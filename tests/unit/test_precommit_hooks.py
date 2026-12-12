@@ -61,6 +61,8 @@ def test_allowed_addresses_pass(hook_id: str, text: str) -> None:
         f"a{AT}users.noreply.github.com.attacker.org",
         f"x{AT}example.com-mail.org",
         f"y{AT}host.test.attacker.org",
+        f"X{AT}EXAMPLE.COM.ATTACKER.ORG",
+        f"s{AT}sub.example.com.attacker.org",
     ],
 )
 def test_other_addresses_are_refused(hook_id: str, text: str) -> None:
