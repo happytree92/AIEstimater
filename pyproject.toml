@@ -1,0 +1,125 @@
+[project]
+name = "estimator"
+version = "0.0.0"  # managed by release-please from M2; do not edit by hand
+description = "Self-hosted AI estimating assistant: a deterministic pricing engine behind a chat UI."
+readme = "README.md"
+requires-python = ">=3.15,<3.16"
+# PolyForm Strict 1.0.0 (ADR-0028). Not an SPDX-listed licence, hence the LicenseRef.
+# The classifier stops accidental uploads to PyPI: the package is not published there.
+license = "LicenseRef-PolyForm-Strict-1.0.0"
+license-files = ["LICENSE.md"]
+classifiers = ["Private :: Do Not Upload"]
+# Runtime dependencies: exact versions, each justified in the PR that adds it
+# (DEVELOPER_PLAN §2.3). Rationale and licences: ADR-0019 and later ADRs.
+dependencies = [
+    "alembic==1.20.1",
+    "anthropic==2.20.0",
+    "fastapi==0.167.0",
+    "psycopg[binary]==3.3.10",
+    "pydantic-settings==2.16.4",
+    "pyyaml==6.0.4",
+    "sqlalchemy[asyncio]==2.1.10",
+    "structlog==26.1.0",
+    "uvicorn==0.56.0",
+]
+
+[dependency-groups]
+# Dev toolchain. Versions are exact; uv.lock pins the full tree. See ADR-0017.
+# httpx2 is required by the Starlette/FastAPI TestClient (ADR-0019).
+dev = [
+    "httpx2==2.18.1",
+    "mypy==2.4.1",
+    "pre-commit==4.7.0",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.7",
+    "types-pyyaml==6.0.12.20261206",
+]
+
+[build-system]
+requires = ["uv_build==0.13.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.13.14"
+
+# --- ruff -------------------------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py315"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",  # pycodestyle
+    "F",       # pyflakes
+    "I",       # isort
+    "N",       # pep8-naming
+    "UP",      # pyupgrade
+    "B",       # bugbear
+    "S",       # bandit (security)
+    "C4",      # comprehensions
+    "DTZ",     # timezone-aware datetimes only
+    "SIM",     # simplify
+    "PT",      # pytest style
+    "PGH",     # no blanket `noqa` / `type: ignore`
+    "RUF",     # ruff-specific, incl. unused `noqa`
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["estimator", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests may use `assert` and run trusted subprocesses.
+"tests/**" = ["S101", "S603"]
+
+# --- mypy -------------------------------------------------------------------
+
+[tool.mypy]
+python_version = "3.15"
+files = ["src", "tests"]
+mypy_path = "src"
+strict = true  # must stay strict for estimator.engine and estimator.tools (DEVELOPER_PLAN §2.3)
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+# --- pytest / coverage --------------------------------------------------------
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+addopts = [
+    "-ra",
+    "--strict-markers",
+    "--strict-config",
+    "--import-mode=importlib",
+    "--cov=estimator",
+    "--cov-branch",
+    "--cov-report=term-missing",
+]
+xfail_strict = true
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+branch = true
+
+[tool.coverage.report]
+# Overall floor. estimator.engine has its own 95 % gate, added to CI in M2.
+fail_under = 80
+show_missing = true
+skip_covered = false
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
+
+# --- alembic (developer CLI, e.g. `uv run alembic revision --autogenerate -m "..."`) ---
+# The app and the migrate service use estimator.db.migrate instead (ADR-0021).
+
+[tool.alembic]
+script_location = "src/estimator/db/migrations"
+file_template = "%%(rev)s_%%(slug)s"

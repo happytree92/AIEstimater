@@ -1,0 +1,5 @@
+{
+  "open_webui_version": "0.14.0",
+  "recorded": "2026-12-11",
+  "how": "Open WebUI's HTTP API driven by scripts/record_openwebui_requests.py (drive), through the recording proxy in compose.record.yaml"
+}

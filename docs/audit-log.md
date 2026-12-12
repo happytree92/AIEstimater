@@ -1,0 +1,487 @@
+# Audit log
+
+An append-only record of every working session: what was done, every action with effects outside the working copy (pushes, PRs, issues, milestones, settings), how the work was verified, and what was decided (ADR-0018).
+
+Rules:
+- **Append only.** Never edit or delete a past entry. To correct one, add a new entry that says what was wrong.
+- One entry per session, newest at the bottom. Times are UTC (ISO 8601).
+- **No time-spent figures.** Durations belong in the private worklog (ADR-0001).
+- **No identifying information** (plan §2.2). This file is public-ready.
+- Owner decisions are recorded as the Owner gave them. Don't paraphrase them into something stronger.
+- **Parts 1 to 23 happened in the first repository,** now the private archive (ADR-0028). Their pull-request numbers (#1, #9 to #22) and commit SHAs refer to the archive, not to this repository. Issue numbers #2 to #8 (milestones M1 to M7) are the same in both. This repository starts at part 24 with one fresh commit.
+
+Entry template:
+
+```markdown
+## YYYY-MM-DD — Session <n> (<agent|Owner>) — <milestone / topic>
+- Context: why the session happened; the starting state.
+- Owner decisions: what the Owner decided this session, and how it was asked.
+- External actions: timestamped pushes, PRs, issues, settings changes (with commit SHAs / numbers).
+- Work done: files and features, by commit.
+- Verification: what was run and the result.
+- Findings: anything surprising.
+- Deferred / not done: with the reason.
+- Next: pointer to docs/HANDOFF.md §2.
+```
+
+---
+
+## 2026-12-11 — Session 1 (agent) — M0 bootstrap
+
+- **Context:** the Owner asked the agent to start on the developer plan. The GitHub repository was private and completely empty: no commits, no `main`. The container had no repo-local git identity, and uv 0.11.32 was preinstalled.
+- **Owner decisions** (asked through a question prompt, answered by the Owner):
+  1. Git identity: repo-local `happytree92` with that handle's GitHub noreply address.
+  2. Branch: use `chore/bootstrap` (the plan's name) instead of the session's pre-assigned `claude/...` branch.
+  3. `main`: the agent pushes one empty root commit so PR #1 has a base. This is a one-time exception to "never commit to main". The agent then opens PR #1.
+  4. Mid-session request: "Make sure that there is a written audit log and decision guide so that if at any point this chat doesn't exist, another agent can pick right up to continue coding." This led to this file, `HANDOFF.md`, `decision-guide.md` and ADR-0018.
+- **External actions:**
+  - 21:03Z: pushed `main` = `4c37c3a` (`chore: initialize repository`, empty).
+  - 21:11Z: pushed `chore/bootstrap` with six commits, `c9d19c1`..`4057037`.
+  - 21:12Z: opened PR #1, `chore: bootstrap repository and guardrails (M0)`.
+  - 21:12Z–21:13Z: created milestones 1–8 (`M0` to `M7`) and tracking issues #2–#8 (M1 to M7). Assigned PR #1 to milestone M0.
+  - After that: pushed the handoff docs commit (this file, `HANDOFF.md`, `decision-guide.md`, ADR-0018) to `chore/bootstrap`, and updated the PR #1 description.
+- **Work done** (commits on `chore/bootstrap`):
+  - `docs: add the developer plan`: verbatim copy into `docs/DEVELOPER_PLAN.md`.
+  - `build: add Python 3.15 project skeleton and dev toolchain`: §5.1 packages, placeholder import test, `pyproject.toml`, `uv.lock`, `.gitignore`, README.
+  - `chore: add pre-commit hooks with gitleaks and an email guard`.
+  - `docs: add ADR template and ADRs 0001-0017`: ADR-0001 to ADR-0016 were drafted by a helper agent from plan §4 and reviewed. ADR-0017 is new.
+  - `chore: add Claude Code worklog hook`: script, `.claude/settings.json`, tests and `.env.example`.
+  - `docs: add CLAUDE.md, security checklist and GitHub templates`.
+  - `docs: add handoff, audit log and decision guide`: ADR-0018 and the CLAUDE.md, README and PR template updates.
+- **Verification:**
+  - Ran on CPython 3.15.2 with uv 0.13.14. `uv run pytest`: 15 passed, 100 % coverage. ruff, ruff format and mypy (strict): clean.
+  - `uv run pre-commit run --all-files`: 11/11 hooks passed.
+  - Canaries, staged and then removed, never committed: the fake email was rejected and the random `ghp_` token was rejected.
+  - `gitleaks dir .` and `gitleaks git .`: no leaks. Manual sweep for names, company strings, IPs and local paths: none.
+  - Tool versions: uv 0.13.14 (upgraded from 0.11.32 with pip), pre-commit 4.7.0, gitleaks 8.30.1 (built by pre-commit), Docker 29.9.3, Go 1.24.7.
+- **Findings:**
+  - The gitleaks `v8.30.1` tag was moved after release from `8d1f98c7` to its child `83d9cd68`, which only changes `.goreleaser.yml`. Pinned by SHA and recorded in ADR-0017.
+  - PR #1 shows the Owner's handle as author, so GitHub won't let the Owner approve it. Options are documented in `security.md` §1.2. The Owner decides.
+  - The plan lists `docs/runbooks/incident-first-steps.md` in §5.1 but no milestone delivers it. It is noted in the M7 issue.
+  - The plan doesn't say how prompt and profile changes are gated by evals before M6 exists. ADR-0014 notes the gap.
+- **Deferred / not done:** `Dockerfile`, `compose.yaml`, `settings.py`, `cli.py`, workflows, `entrypoint.sh`, `seed_synthetic.py`, `CHANGELOG.md` and `LICENSE`, each for the reason in `decision-guide.md` D-005. CI doesn't exist yet (M2), so the PR's "CI green" box is unchecked.
+- **Next:** wait for the Owner's review of PR #1. See `HANDOFF.md` §2.
+
+## 2026-12-11 — Session 1, part 2 (agent) — M1 start
+
+- **Context:** after PR #1 was opened, the Owner asked "what do you need to do first", and later replied "merged PR #1, yes push plan-named branches, start M1".
+- **Owner decisions:** permission to push plan-named branches for milestone work (D-014). Q9 and the optional dev key were asked but not answered, so the defaults apply (D-015).
+- **Finding:** at 21:20Z GitHub reported PR #1 as `open`, `merged=false`, with no merge event, and `main` still at `4c37c3a`. The agent told the Owner and started M1 on branches stacked on `chore/bootstrap` (D-016). Nothing was rewritten or force-pushed.
+- **Plan:** M1 as five stacked PRs, A–E (D-017; table in `HANDOFF.md` §1).
+- **Research:** the Claude API reference used for M1 says the current API version (SDK 2.x) rejects `temperature`, `top_p` and `top_k`, and Sonnet 5.5 and Haiku 5.5 reject non-default sampling. The plan's §7.2 example profile (`temperature: 0.2`) therefore can't be sent as written; PR B will record the change in ADR-0020. Starlette 1.x's test client needs `httpx2` instead of `httpx`.
+- **PR A (`feat/app-settings-health`):** env-only `Settings` (production-safe defaults), structlog JSON logging including Uvicorn's own logs, request-ID middleware, `/healthz`, `/readyz` with a check registry, `/docs` only in dev, `docs/api.md`, ADR-0019. Verification: 28 tests pass, 100 % coverage, ruff and mypy (strict) clean, and a live run of Uvicorn probed with curl.
+- **PR A opened:** PR #9, base `chore/bootstrap`, milestone M1. The agent subscribed to its activity.
+- **PR B (`feat/profiles-and-models`):**
+  - Profile schema and loader with SHA-256 hash.
+  - Example `estimator` (Sonnet 5.5) and `estimator-tasks` (Haiku 5.5) profiles and prompts.
+  - `ESTIMATOR_API_KEY` bearer auth (constant time, minimum 32 characters), OpenAI-format errors, `GET /v1/models`, `profiles` readiness check.
+  - `docs/prompts-and-profiles.md` and ADR-0020, which replaces `temperature` with `effort` and adds `refusal_fallback`. The fallback setting is marked [DECIDE] for the Owner.
+  - Finding: pydantic echoed a rejected secret into validation errors. Fixed with `hide_input_in_errors` (D-019).
+  - Verification: 60 tests pass, 100 % coverage, ruff and mypy (strict, now with the pydantic plugin) clean.
+- **Worker restart:** the session's worker process restarted after PR B was opened. On resume, the repo, branches and scratch files were intact. Two steps hadn't run and were redone: adding PR #10 to milestone M1 and subscribing to it. Lesson: research results are now saved to the repo (`docs/open-webui.md`) instead of only to scratch files.
+- **PR B opened:** PR #10, base `feat/app-settings-health`, milestone M1.
+- **Open WebUI research** (helper agent, read-only, from the 0.14.0 wheel and Dockerfile): pinned version and digest, variable names and defaults, and the request shapes. Recorded in `docs/open-webui.md`. Findings that matter:
+  - tools are sent by default;
+  - `TASK_MODEL_EXTERNAL` was renamed `SYSTEM_MODEL_EXTERNAL`;
+  - the database overrides environment settings unless `ENABLE_PERSISTENT_CONFIG=false`;
+  - code execution and community sharing are on by default;
+  - **Tether** user-added models can't be disabled, an open security risk for the Owner.
+- **PR C (`feat/llm-calls-recording`):**
+  - SQLAlchemy async, psycopg 3 and Alembic, with migrations shipped in the package.
+  - Migration `0001` creates `llm_calls`, plus a `SqlLlmCallRecorder`.
+  - `database` and `migrations` readiness checks; the migrations check is rollback-safe (D-024).
+  - `DatabaseSettings`, so migrate mode needs no API key.
+  - Integration tests on a local PostgreSQL 16.
+  - `docs/data-model.md`, ADR-0021, `docs/open-webui.md`.
+  - Findings, both fixed: an exact-head readiness check would have broken rollback; the migration error path leaked a connection.
+  - Verification: 80 tests pass twice in a row with the database (100 % coverage). Without the database: 74 pass and 6 skip. ruff and mypy clean. `alembic check` reports no drift.
+- **PR C opened:** PR #11, base `feat/profiles-and-models`, milestone M1.
+- **PR D (`feat/chat-completions`):**
+  - Anthropic SDK 2.20.0 wrapper (`AnthropicLlmClient`) that turns SDK errors into our own error kinds.
+  - OpenAI-to-provider message conversion (user and assistant text only).
+  - `POST /v1/chat/completions`, streaming and not:
+    - the first event is awaited before the response starts, so early failures return real HTTP errors;
+    - later errors go into the stream;
+    - an overall deadline applies;
+    - refusals get a note and `content_filter`;
+    - every outcome writes one `llm_calls` row.
+  - ADR-0022.
+  - **Bug found by the end-to-end run, and fixed:** when a client hung up early, the stream's log line carried another request's ID and its status was `ok`. Closed streams are now `cancelled`, and the log names its own request ID.
+  - Verification:
+    - 127 tests pass at 100 % coverage with PostgreSQL. They include an SDK-level test with a mock transport showing that no sampling parameters are sent and the fallback beta is sent only when enabled.
+    - End-to-end: curl → Uvicorn → real SDK → local stub provider → PostgreSQL.
+- **PR D opened:** PR #12, base `feat/llm-calls-recording`, milestone M1.
+- **Environment change (Owner-approved):** pulling Open WebUI from GHCR was refused by the proxy (`pkg-containers.githubusercontent.com`). The agent proposed a personal environment `AIEstimater` with that one extra host, and moved this session onto it. The Owner approved it on the card and then asked for more explanation, which the agent gave in chat (D-028). Docker Hub also returned `429 Too Many Requests` once; that was its anonymous rate limit, and it cleared on retry.
+- **PR E (`build/dev-compose`):**
+  - Dockerfile (uv image, non-root, health check) and an allowlist `.dockerignore`.
+  - `compose.yaml`: postgres 18 + pgvector, one-shot migrate, API, and Open WebUI 0.14.0 configured per `docs/open-webui.md`; the `data` network is internal.
+  - Dev database init script.
+  - Contract-fixture recorder (`scripts/record_openwebui_requests.py`, `compose.record.yaml`), six recorded fixtures, and contract tests.
+  - `docs/architecture.md`, ADR-0023, README quickstart.
+- **Verification** (stand-in provider, no real key):
+  - The image builds and runs as uid 10001.
+  - The whole stack comes up healthy.
+  - Through Open WebUI: sign-up, a model list showing both profiles, a streamed chat with `estimator` → reply → `llm_calls` row with the user ID, and a title request routed to `estimator-tasks`.
+  - The fixtures were recorded and redaction checked. 145 tests pass at 100 % coverage. The stack was stopped and its volumes removed afterwards.
+  - Two scratch-only issues were found and fixed (they didn't affect the product): the stub bound to `127.0.0.1` inside a container, and the driver sent a made-up chat ID that Open WebUI rejected.
+- **Not done:** a chat with the real Anthropic API, because there's no key here. That is listed for the Owner in `HANDOFF.md` §3.
+
+## 2026-12-11 — Session 1, part 3 (agent) — second PR reviewer
+
+- **Context:** M1 is built as PRs #9–#13 and PR #1 is still unmerged. The Owner asked: "I want to create a second code reviewer agent that reviews the PRs. create that agent and then I will give custom instructions."
+- **Owner decisions:** a second reviewer agent; the Owner will supply its custom instructions.
+- **Work done:** branch `chore/pr-reviewer-agent`, stacked on `build/dev-compose` (PR #13) so the handoff files merge without conflicts.
+  - `.claude/agents/pr-reviewer.md`: a project subagent with read-only tools (`Read`, `Grep`, `Glob`, `Bash`; `Write`, `Edit` and `NotebookEdit` disallowed). It reviews a PR's own diff from the merge base, runs checks in a temporary worktree, walks Appendix 14.4 and the Definition of Done, and returns findings ranked blocker, important or nit. It posts only when asked, as a `COMMENT` review. It has an empty "Owner's instructions" section for the Owner's rules (D-031).
+  - `tests/unit/test_claude_agents.py`: every agent file has valid frontmatter whose name matches the file; no agent uses a permission mode that skips prompts; the reviewer has no write tools and keeps its hard limits.
+  - `CLAUDE.md` repository map gains `.claude/`.
+- **Research:** the Claude Code subagent docs list the frontmatter fields used here (`tools`, `disallowedTools`, `model`, `color`) and say an omitted `tools` list inherits every tool, which is why the test requires an explicit list. The GitHub Actions docs don't say whether `claude-code-action` can load a project subagent.
+- **Finding:** this cloud session didn't pick up the new agent type mid-session ("Agent type 'pr-reviewer' not found"). New sessions on a checkout that contains the file should load it.
+- **Verification:** the new tests pass; ruff and mypy clean.
+- **Next:** fold in the Owner's instructions, then open the PR. See `HANDOFF.md` §2.
+
+## 2026-12-12 — Session 1, part 4 (agent) — review loop
+
+- **Context:** the reviewer agent from part 3 existed. The Owner then said: "No. I want another claude agent that will loop and talk to you after it reviews the PRs on the main. then you make the changes. setup that type of workflow." After a worker restart, the Owner sent their reviewer instruction set ("continue. here's the instruciton set").
+- **Owner decisions:**
+  - A second Claude agent reviews the PRs in a loop and messages the coder session, which makes the changes (D-032).
+  - The Owner's instruction set, version 1.0, governs the reviewer (D-033).
+- **Work done** (commit `34a4c51`):
+  - `.claude/agents/pr-reviewer.md` now holds the Owner's instruction set unchanged as §0–12, plus §13 with this repository's rules. It has read and search tools only: no shell, no network, and it never runs PR code (R2, operator note 2).
+  - `docs/review-loop.md`: the procedure for both sessions, the fixed git/gh commands the coordinator uses to prepare a change set, stop rules, and the known gaps against the operator notes.
+  - Agent tests updated. Decisions D-032 and D-033.
+- **External actions:**
+  - 2026-12-11T23:57Z: the PR safety-net check-in found no change on #1 or #9–#13 (empty counts: #1 = 2, others = 1) and was re-armed for 2026-12-12T03:58Z.
+  - 2026-12-12T00:00Z: push of `chore/pr-reviewer-agent` at `34a4c51`.
+  - 2026-12-12T00:00Z: created the **reviewer cloud session** ("Estimater:REVIEWER"):
+    - pinned to `34a4c51`, with clone depth 1000;
+    - in the same environment and on the same model as the coder;
+    - started with the start prompt in `docs/review-loop.md` §5;
+    - given the coder session's ID.
+  - 2026-12-12T00:00Z: created the **scheduled task** "Review loop: reviewer check-in". It fires into the reviewer session every 2 hours; the first run is at 02:06Z.
+- **Verification:**
+  - The coordinator's fetch, diff and worktree commands were dry-run on PR #9: the values were validated, the fetched head matched the API's head SHA, and the worktree was removed afterwards.
+  - 149 tests pass at 100 % coverage with PostgreSQL. The test database had stopped when the worker restarted and was started again.
+  - All pre-commit hooks pass, and the anonymity sweep is clean.
+- **Findings:** the commit was typed `feat:` though it is tooling. Use a `chore:` title for its PR so that a squash merge doesn't bump the minor version.
+- **Deferred:** a PR for `chore/pr-reviewer-agent`; the Owner hasn't asked for one. Closing the gaps in `docs/review-loop.md` §4 needs the Owner (protected `main`, CODEOWNERS) or M2 (`review.yml`).
+- **Next:** handle the reviewer's messages per `docs/review-loop.md` §2. See `HANDOFF.md` §2.
+
+## 2026-12-12 — Session 1, part 5 (agent) — review loop round 1
+
+- **Context:** the reviewer session reviewed all six open PRs with the `pr-reviewer` subagent and sent round 1 at 00:04Z. Verdicts:
+  - #1: COMMENT
+  - #9: REQUEST_CHANGES
+  - #10: COMMENT
+  - #11: COMMENT
+  - #12: BLOCK
+  - #13: NO_ISSUES_FOUND
+- **Verification of findings:** the coder checked each finding against the code (`docs/review-loop.md` §2). Every one held up except #9 F1, which was a documentation gap rather than a bad dependency:
+  - PyPI lists `httpx2` with the `pydantic/httpx2` source repository, under BSD-3-Clause;
+  - Starlette's test client imports it first;
+  - the lockfile resolves it from `pypi.org`.
+- **Fixes**, each on the lowest PR it applies to, then merged upward (no rebase, no force-push):
+  - #9 `6350b73`:
+    - (F2) the request middleware handles app exceptions while the request ID is bound: an `unhandled_error` log line carrying the request ID, and a generic 500 with `X-Request-ID`;
+    - (F1) ADR-0019 records the `httpx2` provenance and corrects its claim about Starlette.
+  - #9 `580ef89`, found during the fixes: structlog logged each traceback frame's **local variables** by default, and a test traceback showed part of the system prompt. Locals could also hold the bearer key. Tracebacks are now logged without locals, with a regression test.
+  - #10 `5eb61a6` (F1, LOW): non-`/v1` validation errors go through FastAPI's own handler, which JSON-encodes them.
+  - #11 `e9de158`:
+    - (F1, LOW) a real `est_cost` Decimal round trip;
+    - (F2, LOW) the integration fixtures refuse to reset any database whose name doesn't end in `_test`, or that equals `ESTIMATOR_DATABASE_URL`.
+  - #12 `1b1351e`:
+    - (F1, HIGH) an interim numbers guard strips every currency amount from model text, with streaming hold-back, exhaustive chunk-split tests and the plan's three §7.4 cases (D-034);
+    - (F2, MEDIUM) unexpected exceptions are recorded as `error` (class name only): a generic 500 before output, an in-stream `server_error` after.
+- **Not changed (Owner decision):** #1 F1 and #12 F3 are the same issue. Every commit carries attribution trailers (a `Co-Authored-By` with a non-GitHub email and a `Claude-Session` link to a claude.ai session), and so does each PR body. Removing them from history would need a rewrite, which is Owner-only. Added to `HANDOFF.md` §3.
+- **Reviewer notes, not findings, recorded only:**
+  - Open WebUI also forwards user name and email headers. They are not stored, and the fixtures redact them.
+  - `refusal_fallback: default` on a Haiku profile would fail only at chat time. The example tasks profile uses `none`.
+  - `_sse` doesn't explicitly close the provider stream on disconnect (below the reporting threshold).
+- **Verification:** the full suite, ruff and mypy pass on every branch at 100 % coverage:
+  - #9: 29 tests
+  - #10: 62
+  - #11: 87
+  - #12: 188
+  - #13: 206
+  - `chore/pr-reviewer-agent`: 210
+
+  The new tests failed before their fixes (checked for #9 locals and #10).
+- **External actions:** pushed all six branches at 2026-12-12 (heads in the reply to the reviewer). Replied to the reviewer session.
+- **Next:** round 2 from the reviewer. See `HANDOFF.md` §2.
+
+## 2026-12-12 — Session 1, part 6 (agent) — Owner decisions on round 1
+
+- **Context:** at 00:13:44Z the Owner typed into the reviewer session: "stop adding the privacy violations. #12 currency - take it out for now. #9 research it and decide what is best #9 add more info into crash reports". The reviewer relayed it at 00:13:57Z. The coder confirmed in the reviewer session's transcript that the message was typed by the Owner on claude.ai, not generated. It also read the reviewer's summary that the Owner was answering: the only options shown for #12 were to strip currency amounts for now, or to accept the risk.
+- **Owner decisions:** D-035 (four parts).
+- **Work done:**
+  - #1 `d3bd70c`: the no-attribution rule in `CLAUDE.md`, and two `commit-msg` hooks: non-noreply emails, and session links or attribution footers. They were tested on a bad message, a vendor email and a clean co-author line. **From this commit on, no commit carries attribution trailers.**
+  - #9 `3bcacc2`:
+    - richer `unhandled_error` crash reports (route, status, duration, exception type, `log_context`);
+    - exception messages capped at 200 characters in logs;
+    - the 500 message names the request ID;
+    - the `httpx2` decision with new evidence in ADR-0019. The Anthropic SDK requires `httpx2>=2.0.0,<3`; FastAPI's `standard` and `all` extras list it; PyPI shows 29 releases since 2026-05-11.
+  - #10 `513fb8d` and #11 `15aa2c5`: the merged test adapted to each branch's helpers.
+  - #12 `abf2d69`:
+    - the chat handler adds the profile to crash reports;
+    - `chat_stream_error` carries the same fields;
+    - the in-stream error names the request ID.
+  - Every branch was merged upward, with no rebase and no force-push.
+- **External actions (2026-12-12):**
+  - Pushed `chore/bootstrap`, `feat/app-settings-health`, `feat/profiles-and-models`, `feat/llm-calls-recording`, `feat/chat-completions` and `build/dev-compose`, then this branch.
+  - **Edited the descriptions of PRs #1 and #9–#13 to remove the session links** (`claude.ai/code/session_…`). The environment's GitHub tooling appends a generic `_Generated by [Claude Code](https://claude.ai/code)_` footer to every PR edit; it has no session ID, and the agent can't stop it. GitHub keeps the edit history of each description.
+- **Verification:** pytest with PostgreSQL, ruff and mypy pass on all seven branches at 100 % coverage:
+  - #1: 15 tests
+  - #9: 30
+  - #10: 63
+  - #11: 88
+  - #12: 189
+  - #13: 207
+  - `chore/pr-reviewer-agent`: 211
+- **Not done:** existing commits keep their trailers. Removing them needs a history rewrite (Owner-only), or squash merges with edited messages.
+- **Next:** round 2 from the reviewer.
+
+## 2026-12-12 — Session 1, part 7 (agent) — review loop round 2
+
+- **Context:** the reviewer's round 2 arrived at 00:23Z. It covered the round-1 heads (#9 `580ef89`, #10 `f709d1e`, #11 `1ca3eef`, #12 `60ed1be`, #13 `847beb3`), before the Owner-decision commits of part 6.
+- **Findings and responses:**
+  - #9 F1 (MEDIUM): exception messages in crash logs could carry secrets or user text, even capped. **Fixed** in `956cf2d`: the log processor drops `exc_value`, `exc_notes` and `syntax_error`, including inside chained and grouped exceptions. Tracebacks keep types, files, lines and function names, with no locals. See D-036.
+  - #9 F2, #10 F1, #11 F1, #12 F3, #13 F1 (MEDIUM): attribution trailers and session links. **Already fixed going forward** in part 6 (D-035; hooks in `d3bd70c`). The commits pushed before that keep theirs; see the list below.
+  - #12 F1 (HIGH, blocking): the currency guard had bypasses. **Fixed** in `f119f91`: the guard now removes every number the model writes (D-036, ADR-0022).
+  - #12 F2 (MEDIUM): quadratic backtracking. **Fixed** in `f119f91`: linear scan with bounded holds; tests cover 50,000-character inputs in one chunk, in 7-character chunks and character by character.
+  - #12 F4 (LOW): stale docs. **Fixed** in `f119f91`: `docs/api.md` no longer says the guard arrives in M5, and ADR-0022 no longer cites D-034, which only exists on the top branch. The PR description is updated.
+  - #13 F2 (LOW): `docs/architecture.md` lacked the guard. **Fixed** in `ad4b77a`: a code-map row and a sequence step.
+  - Nit on #9's description: plain `httpx` gets a deprecation warning from Starlette, not an error. **Fixed** in the description.
+- **Commits still carrying attribution trailers** (pushed before D-035; 29 non-merge commits, each with a vendor `Co-Authored-By` line and a `Claude-Session:` link):
+  - #1: 8 of 8 (`c9d19c1` to `e94c8bc`)
+  - #9: 4 of 6 (`88744fe` to `580ef89`)
+  - #10: 3 of 4 (`7ecbd4c` to `5eb61a6`)
+  - #11: 3 of 4 (`3ab6cbd` to `1e09c79`)
+  - #12: 3 of 5 (`7226ec7` to `1b1351e`)
+  - #13: 4 of 5 (`45cd59c` to `5f6597a`)
+  - `chore/pr-reviewer-agent`: 4 of 5 (`b65b6ad` to `96f8ec9`)
+  - Every commit from part 6 on is clean. Removing these needs the Owner (HANDOFF §3).
+- **External actions (2026-12-12):** pushed every M1 branch and this branch; edited the descriptions of PRs #9, #12 and #13; replied to the reviewer session.
+- **Verification:** pytest with PostgreSQL, ruff and mypy pass on all seven branches at 100 % coverage:
+  - #1: 15 tests
+  - #9: 31
+  - #10: 64
+  - #11: 89
+  - #12: 196
+  - #13: 214
+  - `chore/pr-reviewer-agent`: 218
+- **Next:** round 3, the last round for these PRs. Findings still open after it go to the Owner (`docs/review-loop.md`).
+
+## 2026-12-12 — Session 1, part 8 (agent) — review loop round 3
+
+- **Context:** the reviewer's round 3 arrived at 00:47Z, covering the part-7 heads. It found every round-2 item resolved and closed every PR under `docs/review-loop.md` §1.8: #1 COMMENT, #9 COMMENT, #10 NO_ISSUES_FOUND, #11 NO_ISSUES_FOUND, #12 COMMENT, #13 NO_ISSUES_FOUND. It found four optional LOW findings and gave an Owner list (HANDOFF §3).
+- **Findings and responses** (all LOW and optional, all checked against the code and fixed):
+  - #1 F1: `CLAUDE.md` and the hook config cite D-035, but #1's register stopped at D-013; `security.md` §2 lacked the commit-msg hooks; existing clones need to re-install the hooks. **Fixed** in `00b77a5`: the D-035 row moved down to #1, both hooks are in `security.md` §2 with the re-install note, and HANDOFF says it too.
+  - #9 F1: `request.state.log_context` was unpacked next to the crash report's own keyword arguments. A clashing key or a non-dict raised `TypeError` in the `except` block, so the client got a plain-text 500 without `X-Request-ID`, and a `request_id` key replaced the bound one. **Fixed** in `206c332`: only a dict's string keys that don't clash are used. The new test fails on the old code.
+  - #12 F1: ADR-0022 understated the forms the guard misses. **Fixed** in `8afa188`: ADR-0022, the guard's docstring and `docs/api.md` list them all, and the Owner question now includes the stricter option.
+  - #12 F2: #12 cites D-034 and D-036, but its register stopped at D-027. **Fixed** in `8afa188`: both rows moved down to #12. **Declined** the request to update #12's copy of HANDOFF and the audit log: the current copies live on this branch and replace the stack's copies when it merges; editing each branch's copy would conflict on every merge.
+  - Pre-existing: ADR-0022's evidence named 127 tests. **Fixed** in `8afa188`.
+- **Merges:** the register rows conflicted at every step up the stack (each branch adds rows at the end of the table). Each conflict was resolved by keeping every row from both sides in ID order, with a check that no ID appears twice. The final register on this branch is unchanged (D-001 to D-036).
+- **External actions (2026-12-12):** pushed every M1 branch and this branch; edited the descriptions of PRs #1, #9 and #12; replied to the reviewer session.
+- **Verification:** pytest with PostgreSQL, ruff and mypy pass on all seven branches at 100 % coverage: #1 15, #9 33, #10 66, #11 91, #12 198, #13 216, `chore/pr-reviewer-agent` 220.
+- **Next:** wait for the Owner (HANDOFF §3): merge order, D-036, the trailered commits.
+
+## 2026-12-12 — Session 1, part 9 (agent) — currency-only guard and merge preparation
+
+- **Context:** at 00:49:02Z the Owner answered the round-3 Owner list in the reviewer session: "1. squash merge them 2. accept it 3. currency amounts 4. unknown - research and make the call 5. good. MERGE IT". The reviewer relayed it at 00:49:30Z. The coder checked the words in that session's transcript (typed on claude.ai) and the question they answered. Decisions: D-037 and D-038.
+- **Work done:**
+  - #12 `c345538`: the numbers guard removes **currency amounts only** (D-037). In a block that mentions money, and in a section under a money heading, every number is replaced; numbers elsewhere are kept. Money mentions are currency symbols (Unicode `Sc`), codes and names, and price words. The round-2 bypasses stay closed. Streaming holds a block from its first number until it ends or mentions money, failing closed after 2,000 characters; every hold is bounded, so the work stays linear.
+  - While building it, the coder ran a random-text fuzz of streaming against whole-text scrubbing (about 400,000 cases over several runs, including small block bounds). It found three divergence bugs, all fixed before commit: a cut tail that lost its word boundary; the fail-closed bound marking a whole section depending on chunk timing; and a heading's late money mention missed after the bound. The committed tests include a seeded version of the fuzz.
+  - #13 `d150287`: `docs/architecture.md` describes the currency-only guard.
+  - D-037 and D-038 in the register; D-036 part (1) marked superseded.
+- **Merge procedure, tested:** a throwaway worktree squash-merged #1 onto `main`, then each branch in turn. Merging `main` into the next branch normally gives add/add conflicts, because `main` starts from an empty root commit. Instead, after checking that `main`'s tree equals the branch just merged, `git merge -s ours origin/main` on the next branch makes each PR's diff exactly its own changes, and every squash merge is clean with the branch's tree. HANDOFF §2 has the steps.
+- **Not done, and flagged:** the Owner wrote "MERGE IT". Agents don't merge (`CLAUDE.md` rule 5; the reviewer's own rules), so the coder did not merge, and asked the reviewer to confirm with the Owner before any agent does.
+- **Verification:** pytest with PostgreSQL, ruff and mypy pass at 100 % coverage on every branch: #1 15, #9 33, #10 66, #11 91, #12 213, #13 231, `chore/pr-reviewer-agent` 235.
+- **Next:** the reviewer re-reviews the changed parts; then the Owner merges bottom-up, with the coder updating each next branch per HANDOFF §2.
+
+## 2026-12-12 — Session 1, part 10 (agent) — merge authorization checked
+
+- **Context:** the reviewer session hit its usage limit at 01:17Z, before its re-review of the changed parts ran (its six `pr-reviewer` subagents failed). The coder's safety-net check-in fired at 03:58Z and was read at 04:51Z, after the user's own limit reset.
+- **Check-in:** PRs #1 and #9 to #13 are open and unchanged, with no reviews, comments or check runs. Nothing is merged.
+- **Merge authorization:** in the reviewer transcript, the coder found the Owner's answer at 01:00:53Z to the reviewer's merge-method question: "One commit per PR (Recommended)", whose text says the reviewer merges each PR after the coder updates the next branch. With "MERGE IT", that is the explicit go-ahead D-038 asked for. Recorded as D-039: the reviewer squash-merges #1 and #9 to #13 only; the coder still never merges. HANDOFF §2 and §3 updated.
+- **Procedure tweak:** compare `main`'s tree with the merged PR's head SHA rather than its branch, which may be deleted after the merge.
+- **External actions (2026-12-12):** pushed this branch; replied to the reviewer session.
+- **Next:** the reviewer re-reviews the changed parts, then squash-merges #1; the coder updates #9 per HANDOFF §2, and so on up the stack.
+
+## 2026-12-12 — Session 1, part 11 (agent) — merges begin; round-4 guard fixes
+
+- **Context:** after its usage limit reset (04:50Z), the reviewer ran its pre-merge pass on every PR, then squash-merged #1 at 04:56:58Z with the reviewed head SHA and a message it wrote itself (D-039).
+- **Merges so far** (all by the reviewer session; each squash message checked to have no trailers, and each `main` tree checked to equal the PR's reviewed head):
+  - #1 → `af60795`.
+  - #9 → `5e62bcc`, after the coder merged `main` into it with `-s ours` (head `235bca0`, tree unchanged) and retargeted it to `main`.
+  - #10 → `7a14e78`, the same way (head `d021e2f`).
+  - #11 is ready the same way (head `88ef975`), waiting for the reviewer.
+- **Pre-merge pass (round 4):**
+  - #9, #10, #11 and #13: NO_ISSUES_FOUND.
+  - #1: two optional LOWs. The D-035 row cites items that only land with later PRs (harmless once all are merged). The footer was already accepted by the Owner.
+  - #12: REQUEST_CHANGES.
+    - F1 MEDIUM: any sub-heading ended a money section, so "## Cost estimate" then "### Materials" with bare amounts leaked. **Fixed** in `fecc7e0`: a section ends only at a heading of the same or a higher level.
+    - F2 LOW: "CAD" (computer-aided design) counted as the currency code. **Fixed**: "CAD" and "RUB" count only in upper case next to a number.
+    - Optional suggestions, **done**: a money block ending with a colon covers the next block; "amount" is a money word.
+  - Optional LOWs not done (they'd reopen merged PRs), listed in HANDOFF §2 for M2: `log_context` keys `self` and `method_name` (#9); a wider footer regex in the commit-msg check (#1).
+- **Bug found by fuzzing:** a heading held past the block bound was re-examined from the hold start with a tail that already held that text, so streaming could see a false "CAD 1". **Fixed**: only unexamined text is checked. A regression test was added, and it fails without the fix. 0 mismatches in 840,000 streams over seven block bounds.
+- **Found, for the Owner:** GitHub stamps each squash commit's author date with the account's timezone (a non-UTC offset, redacted under ADR-0028), not UTC (`CLAUDE.md`). It can't be removed without rewriting `main`. HANDOFF §3.
+- **External actions (2026-12-12):**
+  - pushed `feat/app-settings-health`, `feat/profiles-and-models` and `feat/llm-calls-recording` (one `-s ours` merge each);
+  - pushed `feat/chat-completions`, `build/dev-compose` and this branch;
+  - retargeted PRs #9, #10 and #11 to `main`;
+  - replied to the reviewer session.
+- **Verification:** pytest with PostgreSQL, ruff, mypy and pre-commit pass at 100 % coverage: #9 33, #10 66, #11 91, #12 230, #13 248, this branch 252.
+- **Decisions:** D-040.
+- **Next:** the reviewer merges #11 and re-reviews `fecc7e0`. The coder then merges `main` into #12 with `-s ours`; the reviewer merges #12, and #13 follows the same way.
+
+## 2026-12-12 — Session 1, part 12 (agent) — the M1 stack is merged
+
+- **Merges** (all by the reviewer session under D-039; each squash message has no trailers, and each `main` tree equals the PR's reviewed head):
+  - #11 → `bf4f52f` (head `88ef975`).
+  - #12 → `12ed1fd`, after the reviewer re-reviewed `c345538..fecc7e0` with verdict NO_ISSUES_FOUND (F1, F2, the colon rule and the examination fix verified). The coder merged `main` into it with `-s ours` (head `f87c09e`, tree unchanged from `fecc7e0`).
+  - #13 → `e678d82`, the same way (head `d8d7e03`, tree unchanged).
+  - `main` is now `4c37c3a` (root) plus six squash commits, tree `ac20093`. This branch got `main` with `-s ours` (tree unchanged).
+- **Found, for the Owner:** the root commit `4c37c3a` carries a `Co-Authored-By` line and a `Claude-Session:` link (pushed before D-035, and missing from part 7's list). The squash merges could not keep it off `main`. Removing it needs a rewrite of `main`, which only the Owner may do. HANDOFF §3.
+- **The reviewer's optional follow-ups for M2:** code fences are not recognised by the numbers guard; `_into_money`'s docstring is out of date with the colon rule. Both are in HANDOFF §2.
+- **Also noted:** ADR-0017 to ADR-0023 still read "Proposed" although merging accepted them; a docs PR in M2 fixes that. The merged branches remain on GitHub.
+- **External actions (2026-12-12):** pushed `feat/chat-completions` and `build/dev-compose` (one `-s ours` merge each) and this branch; retargeted PRs #12 and #13 to `main`; edited PR #12's description (round 4, 230 tests); replied to the reviewer session; deleted the coder's safety-net check-in, since every PR it watched is merged.
+- **Verification:** 248 tests on `main`'s tree and 252 on this branch pass at 100 % coverage with PostgreSQL; ruff, mypy and pre-commit pass.
+- **Next:** M2 (HANDOFF §2), and the Owner items in HANDOFF §3.
+
+## 2026-12-12 — Session 1, part 13 (agent) — cleanup after M1
+
+- **Context:** the Owner asked to clean things up as much as possible, then work on M2.
+- **Done:**
+  - Opened PR #14 for `chore/pr-reviewer-agent`, so the reviewer rules and these records reach `main`.
+  - ADR-0017 to ADR-0023 marked **Accepted**, each with the PR and squash commit that accepted it; the ADR index is updated. ADR-0020's refusal-fallback [DECIDE] stays open.
+  - Local `main` fast-forwarded to `e678d82`.
+- **Not done:** deleting the six merged branches (each tip was checked to equal its merged PR head) was refused by the session's permission check; it needs the Owner's say-so. HANDOFF §3.
+
+## 2026-12-12 — Session 1, part 13a (agent) — IDs out of the records
+
+- **Context:** the reviewer's round 1 on PR #14 (F1, MEDIUM): the handoff and this log held three cloud-session IDs and two scheduled-task IDs. A session ID plus the public URL prefix rebuilds the session links the Owner called privacy violations (D-035).
+- **Done:** the IDs were replaced with neutral labels in `HANDOFF.md` and in the part 4 and part 5 entries above (the only edit to earlier entries: a redaction, D-042). `docs/review-loop.md` §5 now records titles, not IDs. The sessions are found by title with `list_sessions`.
+- **Also (F2, LOW):** the handoff says PR #14 is open, the "open a PR" Owner row is gone, and `review-loop.md` §4 no longer says `main` is empty.
+## 2026-12-12 — Session 1, part 14 (agent) — M2 starts: `ci.yml`
+
+- **Work done:** branch `ci/ci-workflow`, stacked on #14 (PR #15): `.github/workflows/ci.yml`, ADR-0024, `docs/security.md` (required checks, Actions allowlist, guardrails table).
+- **Found:** the gitleaks pre-commit hook scans staged changes only, so pre-commit in CI would scan nothing. CI downloads the gitleaks 8.30.1 release binary, checks its SHA-256, and scans every commit.
+- **Found:** `anchore/scan-action` v7.4.3 is an annotated tag; the workflow pins the commit it points to (`11983a5`), not the tag object (`8204909`).
+- **Verification:** every step of the checks job ran locally with `CI=true` (252 tests, 100 % coverage; the engine gate; the CLI migration round trip); `actionlint` 1.7.12 with shellcheck is clean; gitleaks found no leaks in 57 commits. The Grype scan could not run here (its database host is blocked by this sandbox's network policy).
+- **Also:** the local PostgreSQL had stopped since the last run (container restart). With `CI=true` the integration tests failed loudly, as intended; restarted.
+- **External actions (2026-12-12):** pushed `ci/ci-workflow`; opened PR #15.
+
+## 2026-12-12 — Session 1, part 15 (agent) — M2: the `MODE` entrypoint
+
+- **Work done:** branch `feat/mode-entrypoint`, stacked on #15 (PR #16): `scripts/entrypoint.sh`, Dockerfile (`ENTRYPOINT`, `MODE=api` default), `.dockerignore` (allows only the entrypoint from `scripts/`), `compose.yaml` (`MODE` per service), tests, `docs/architecture.md`, D-041.
+- **Found while building:** the `.dockerignore` allowlist kept `scripts/` out of the build context. Only a real `docker build` showed it; fixed.
+- **Not done, for the Owner:** the pre-deploy dump of both databases (plan §9.3). It touches backups (`CLAUDE.md`: stop and ask). Options and a recommendation are in HANDOFF §3.
+- **Verification:**
+  - 7 new tests (stand-in `uvicorn` and `python` on `PATH`).
+  - A locally built image: `MODE=migrate` migrated an empty database; the default mode served `/healthz`, `/readyz` (database and migrations ok) and `/v1/models`, turned healthy, ran uvicorn as PID 1 and stopped with exit 0; `worker` and an unknown mode exited 64; arguments ran instead of the mode.
+  - `docker compose config` passes for `compose.yaml` alone and with `compose.record.yaml`.
+- **External actions (2026-12-12):** pushed `feat/mode-entrypoint`; opened PR #16.
+
+## 2026-12-12 — Session 1, part 16 (agent) — M2: release-please
+
+- **Work done:** branch `ci/release-please`, stacked on #16 (PR #17): `.github/workflows/release-please.yml`, `release-please-config.json`, `.release-please-manifest.json` (`0.0.0`), ADR-0025, `docs/security.md` (allowlist, the PR-creation setting, the optional `RELEASE_PLEASE_TOKEN`).
+- **Found:** the project version is in `pyproject.toml` and in `uv.lock`; a release PR that bumps only the first would break `uv sync --locked`. release-please's TOML updater now bumps both. Tested with release-please 17.12.0 (the version the pinned action bundles) on this repository's files; `uv lock --check` accepted the result.
+- **Found:** tags and PRs made with `GITHUB_TOKEN` start no workflows, so a tag-triggered `publish.yml` would never run. ADR-0025: `publish.yml` will be called from the release workflow.
+- **Verification:** `actionlint` clean; the config validates against release-please's schema. release-please itself can't be dry-run here (it needs GitHub's GraphQL API, which this session can't reach).
+- **External actions (2026-12-12):** pushed `ci/release-please`; opened PR #17.
+
+## 2026-12-12 — Session 1, part 16a (agent) — review round 1 on #17
+
+- **F1 (MEDIUM), fixed:** with `GITHUB_TOKEN` as the default, release-please needs "Allow GitHub Actions to create and approve pull requests". That is one switch, so it would also let any workflow with `pull-requests: write` approve PRs, and release PRs would get no CI, so the Owner would merge every release by bypass. The default is now a short-lived token from the Owner's GitHub App (`actions/create-github-app-token` v3.4.0, pinned by SHA), with the setting kept off; `GITHUB_TOKEN` is a documented fallback until the App exists. ADR-0025, `security.md` §1.5 and §1.6, HANDOFF §3.
+- **F2 (LOW), fixed with F1:** an installation token can't be stored as a secret (it expires after an hour); the App's private key is stored and a token is minted per run. The optional `RELEASE_PLEASE_TOKEN` is gone.
+- **Verification:** `actionlint` clean; the action's inputs read at the pinned commit (`client-id`, `private-key`, `permission-*`; `app-id` is deprecated).
+## 2026-12-12 — Session 1, part 16b (agent) — Owner decision on the release token
+
+- **Context:** the Owner, typed in the reviewer session and relayed: "17 turn that on". Asked in the coder session whether that meant the repository setting or the GitHub App, the Owner answered "what is the best option".
+- **Decision (D-043):** the GitHub App, as #17 already does. The setting stays off. HANDOFF §3 now lists the exact steps for creating the App.
+## 2026-12-12 — Session 1, part 17 (agent) — M2: `publish.yml`
+
+- **Work done:** branch `ci/publish`, stacked on #17 (PR #18): `.github/workflows/publish.yml`, a `publish` job in `release-please.yml` that calls it when a release is created, ADR-0026, `docs/security.md` (Actions allowlist), ADR-0025 and the ADR index.
+- **Found:** keyless cosign signing logs a certificate naming the signing workflow (`github.com/<owner>/<repo>/...`) in Sigstore's public, append-only logs. Signing from this private, anonymous repository would publish its name for good. GitHub's attestations for private repositories avoid the public logs but may need a paid plan (**verify**). So the attestation and the signature run only while the repository is public; until then BuildKit's SBOM and provenance go with the image. The Owner chooses when signing starts (HANDOFF §3).
+- **Verification:** `actionlint` 1.7.12 with shellcheck is clean for every workflow. Each action's inputs and outputs were read at its pinned commit, and `docker/metadata-action`'s source was read to confirm that `context: git` takes the commit from the checked-out tag. The workflow itself can't run here (it needs a release tag and GHCR).
+- **External actions (2026-12-12):** pushed `ci/publish`; opened PR #18.
+
+## 2026-12-12 — Session 1, part 17a (agent) — review round 1 on #18
+
+- **F1 (LOW), fixed:** the tag check ran `grep` line by line, so a dispatched value "v1.2.3" plus a second line passed and could add a tag rule to `docker/metadata-action`. It is now a whole-string bash match; checked on four values (a two-line value is rejected).
+- **F2 (LOW), fixed:** a run by hand no longer pushes `X.Y`, so republishing an older release can't move it back; ADR-0026 and the input's description say that a rebuild gives `X.Y.Z` a new digest.
+- **Verification:** `actionlint` clean.
+## 2026-12-12 — Session 1, part 18 (agent) — M2: `review.yml` and `evals.yml`
+
+- **Work done:** branch `ci/review-evals`, stacked on #18 (PR #19): `.github/workflows/review.yml`, `.github/workflows/evals.yml`, pr-reviewer §13.5 (how the workflow runs the reviewer), `tests/unit/test_workflows.py`, ADR-0027, `docs/security.md` (allowlist, secret names), `docs/review-loop.md` §4.
+- **Design:** the model runs in a job with a read-only token and only Read, Grep and Glob, with `pr-reviewer.md` (restored from the base branch by the action) as its appended system prompt. It returns Part A and Part B as structured output, and a second job without a model posts them as one comment. No second copy of the rules (D-033).
+- **Found:** creating a PR through the API appends a footer with this session's link; editing the description leaves only the generic footer the Owner accepted (D-038). The descriptions of #15 to #18 had the session link; each was edited to remove it. HANDOFF §5 now says to edit after creating.
+- **Verification:** 272 tests pass at 100 % coverage with PostgreSQL; ruff, mypy and `actionlint` (with shellcheck) are clean. The new workflow guards pass on every workflow. `review.yml` can't run without the Owner's key; with none, it should skip with a notice.
+- **External actions (2026-12-12):** edited the descriptions of PRs #15 to #18; pushed `ci/review-evals`; opened PR #19.
+
+## 2026-12-12 — Session 1, part 18a (agent) — review round 1 on #19
+
+- **F1 (HIGH), fixed:** the action restores `.claude/settings.json` from the base branch, and its SessionStart and SessionEnd hooks run `"$CLAUDE_PROJECT_DIR"/scripts/worklog-hook.sh`, which comes from the PR-head checkout. The action's own security notes describe exactly this. A PR could have run a shell command in the job holding `ANTHROPIC_API_KEY_REVIEW`, outside `--disallowedTools Bash`. The run now passes `--settings '{"disableAllHooks": true}'`, and a step first overwrites the script with a no-op. Each guard has a test, and removing either one fails it.
+- **F2 (MEDIUM), fixed:** the workflow tests now also check that no workflow uses `pull_request_target` or `workflow_run`; that `review.yml` runs only on `pull_request`; that jobs with API keys skip forks; that every checkout keeps no credentials; and that no `run:` block holds an expression. YAML reads `on` as `True`; the tests allow for that.
+- **F3 (LOW), fixed:** `review-loop.md` §4 no longer claims that the reviewers see CI results.
+- **Nit, fixed:** pr-reviewer §13.5 says that in a stacked PR the base is the PR below it.
+- **Verification:** 31 workflow tests pass, plus the full suite below; `actionlint` clean.
+## 2026-12-12 — Session 1, part 18b (agent) — Owner decision on the review workflow's helper
+
+- **Context:** the Owner, typed in the reviewer session and relayed: "the helper in git should not exit, that was a poor decition by claude. 19 - fix that !!". The coder asked whether that meant removing the helper or not turning it into a no-op; the Owner chose not to turn it into a no-op (D-044).
+- **Done:** the no-op step in `review.yml` is replaced by one that fetches the base `.claude/settings.json` by the base commit and puts the base branch's copy of each hook script in place; any hook command not of the form `"$CLAUDE_PROJECT_DIR"/<path>` (or a path with `..` or spaces) fails the job. Hooks stay disabled for the run. ADR-0027 updated; the test checks the restore step, that no `exit 0` overwrite remains, and that every hook command has the supported form. Removing the restore step fails the test.
+- **Verification:** the parsing was dry-run on this repository's settings (restores `scripts/worklog-hook.sh`) and on three bad commands (all rejected); `actionlint` clean (one intended SC2016, disabled with a reason); 31 workflow tests pass.
+## 2026-12-12 — Session 1, part 19 (agent) — the reviewer's pre-merge follow-ups
+
+- **Work done:** branch `fix/m2-follow-ups`, stacked on #19 (PR #20). These are the four optional items from the reviewer's pre-merge passes (HANDOFF §2):
+  - `log_context` keys named like the logger's parameters broke the crash report. A probe of the configured logger showed that `self`, `method_name` and `event` raise a `TypeError`, that `level`, `logger`, `timestamp` and `exception` are overwritten, and that `stack_info` adds a stack trace. All of them are now reserved. A new test case failed before the fix and passes after it.
+  - The D-035 `commit-msg` check now also catches "Generated by Claude Code". It was checked on four messages: two footers are blocked, an ordinary "generated … by" message and a plain one pass.
+  - A contract test sends replies with currency amounts, split mid-number, to the recorded title, tag and follow-up requests. The guarded replies still parse as the JSON Open WebUI expects, with every number removed.
+  - ADR-0022 lists unrecognised code fences as a gap (marked as added after acceptance). `_into_money`'s docstring now says that a block ending with a colon, a too-long one included, also covers the next block.
+- **Verification:** 276 tests pass at 100 % coverage with PostgreSQL; ruff and mypy are clean.
+- **External actions (2026-12-12):** pushed `fix/m2-follow-ups`; opened PR #20.
+
+## 2026-12-12 — Session 1, part 20 (agent) — review round 1 on #14 to #20, merged upward
+
+- **Context:** the reviewer session's round 1 on the open stack: #14 REQUEST_CHANGES (1 MEDIUM, 1 LOW), #15 and #16 NO_ISSUES_FOUND, #17 REQUEST_CHANGES (1 MEDIUM, 1 LOW), #18 COMMENT (2 LOW), #19 REQUEST_CHANGES (1 HIGH, 1 MEDIUM, 1 LOW), #20 NO_ISSUES_FOUND.
+- **Done:** each finding was checked against the code and fixed on the lowest PR it applies to: parts 13a (#14), 16a (#17), 17a (#18) and 18a (#19). Each fix was merged upward through the stack with `git merge` (no rebase, no force-push). Conflicts in the records were resolved by keeping each branch's text and applying the same redaction, and by taking the union of register rows.
+- **Verification:** no session or scheduled-task ID remains on any branch of the stack; 294 tests pass at 100 % coverage on the top branch, and every pre-commit hook passes.
+- **External actions (2026-12-12):** pushed `chore/pr-reviewer-agent`, `ci/ci-workflow`, `feat/mode-entrypoint`, `ci/release-please`, `ci/publish`, `ci/review-evals` and `fix/m2-follow-ups`; edited the description of PR #17 (token section); replied to the reviewer session.
+
+## 2026-12-12 — Session 1, part 21 (agent) — Owner decisions merged upward
+
+- **Done:** D-043 (#17) and D-044 (#19) merged upward to #20. The Owner's "remove them" on #14: the session and scheduled-task IDs are gone; the six merged M1 branches remain, because the delete the Owner approved (`git push origin --delete …`, about 12:08Z) was refused by GitHub with HTTP 403. The Owner deletes them in the GitHub UI.
+- **Note:** the local PostgreSQL had stopped after the worker restarted; with `CI=true` the integration tests errored loudly, as intended, and passed once it was restarted.
+- **External actions (2026-12-12):** pushed `ci/release-please`, `ci/publish`, `ci/review-evals` and `fix/m2-follow-ups`; messaged the reviewer session.
+
+## 2026-12-12 — Session 1, part 22 (agent) — review round 2 follow-ups
+
+- **Context:** the reviewer's round 2 cleared #17 and #19 with one new LOW each, and asked for both fixes in one PR on top of the stack, so the merge chain isn't held up. The Owner, relayed by the reviewer: "merge 14 through 20 once they're clear". #14 was squash-merged at 14:45Z as `a3caae9`; the coder updated #15 with a `-s ours` merge of `main` (tree unchanged) and retargeted it to `main`.
+- **Work done:** branch `fix/review-round-2`, stacked on #20 (PR #21):
+  - #17 LOW: the release job has no `GITHUB_TOKEN` fallback. Until the App is configured it posts a notice, instead of failing on every push to `main` and nudging someone to turn on the setting that also lets workflows approve PRs. The job's own token gets no permissions. `security.md` and ADR-0025 lose their "turn it on until the App exists" wording.
+  - #19 LOW: the restore step runs with `shell: bash`, which is `-eo pipefail`, so a failed `jq` fails the step. The test's hook-path rule now matches the workflow's.
+- **Verification:** 295 tests pass at 100 % coverage; ruff, mypy and `actionlint` are clean. Tests cover both fixes; removing `shell: bash` or restoring the fallback fails two tests.
+- **External actions (2026-12-12):** pushed `ci/ci-workflow` (the `-s ours` merge) and `fix/review-round-2`; retargeted PR #15 to `main`; opened PR #21; messaged the reviewer session.
+
+## 2026-12-12 — Session 1, part 23 (agent) — the M2 stack is merged
+
+- **Context:** the Owner, typed in the reviewer session and relayed: "merge 14 through 20 once they're clear". The reviewer session squash-merged #14 to #20 between 14:45Z and 15:11Z. It then asked the Owner "Should I merge #21 now?"; the Owner answered "good, merge and then remind me before we start testing deployment.", and the reviewer merged #21 at 15:15Z. For this PR (#22) the Owner said "merge 22 once it's clear". Merge commits: #14 `a3caae9`, #15 `51fe099`, #16 `85dce30`, #17 `60ff2a1`, #18 `58c5bf6`, #19 `f31556f`, #20 `28463b3`, #21 `4755969`.
+- **Done by the coder:** after each merge, checked that `main`'s tree equalled the reviewed head and that the merge message had no trailers. Then updated the next PR with `git merge -s ours origin/main` (its tree unchanged), pushed it, and retargeted it to `main`.
+- **Release runs on `main`:** while #17 to #20 were the tip of `main` (before #21 removed the `GITHUB_TOKEN` fallback), "Release PR and tag" failed four times (on `60ff2a1`, `58c5bf6`, `f31556f`, `28463b3`) with "GitHub Actions is not permitted to create or approve pull requests", as expected with that setting off. Release-please had already pushed its branch `release-please--branches--main--components--estimator` (`d957a48`, "chore(main): release 0.1.0", by `github-actions[bot]`), which is left on GitHub with no PR; deleting it is in HANDOFF §3. On `4755969` (#21) the release job succeeded through its notice path (no release App yet) and the publish job was skipped, as designed (ADR-0025, D-043). Found while answering review of #22.
+- **Review of #22 (reviewer, 8daa544):** three MEDIUM records findings, all fixed: §1 still described `main` at #13; the gate's branch and history rows still counted only M1 (all fourteen squash commits carry the non-UTC offset, the reviewer checked); #21's merge authority was recorded as "merge 14 through 20". The gate also lists every M3 row now.
+- **This PR:** ADR-0024 to ADR-0027 marked Accepted with their merge commits; HANDOFF brought up to date; and, at the Owner's request relayed by the reviewer ("remind me before we start testing deployment."), a "Before deployment testing (M3)" gate at the top of HANDOFF §3 (D-045).
+- **External actions (2026-12-12):** pushed `ci/ci-workflow`, `feat/mode-entrypoint`, `ci/release-please`, `ci/publish`, `ci/review-evals`, `fix/m2-follow-ups` and `fix/review-round-2` (one `-s ours` merge each) and retargeted PRs #15 to #21 to `main`; deleted the coder's safety-net check-in; pushed `docs/m2-merged` and opened its PR.
+
+## 2026-12-12 — Session 1, part 24 (agent) — a public repository with a fresh history
+
+- **Context:** the `main` ruleset was created, but GitHub does not enforce rulesets on a private repository on the free plan ("Upgrade to GitHub Pro or make this repository public to enable this feature."). The Owner asked for an anonymity check and a licence recommendation, said "stay private", then: "I want to make the code public at some point so i can push it to a public VPS. Lets make it public, clean up the stuff, and do it right." Asked in the coder session, the Owner chose "PolyForm Strict 1.0.0", "New repo, same name" and "One fresh commit" (ADR-0028, D-046).
+- **Owner's GitHub changes checked:** only `main` was left (all sixteen merged branches and the stray release branch deleted); automatic deletion of head branches on. The ruleset could not be read (not enforced). Actions settings, the release App, variables and secrets cannot be read from the agent's session.
+- **Anonymity check of the first repository** (a mirror clone, every ref including `refs/pull/*`: 141 commits, 936 objects; the 22 issue and PR descriptions; the repository's description; gitleaks over the history):
+  - Clean: no names or company names; no email addresses other than the GitHub noreply address and synthetic ones (`example.com`, `.invalid`, `.example`); no IP addresses other than `0.0.0.0` and `127.0.0.1`; no personal paths; no images; no secrets (gitleaks: no leaks); no issue or PR comments, no releases; no session or task IDs on `main`.
+  - Found: 31 commits with a `Co-Authored-By` line and a `Claude-Session:` link (the root commit and 30 commits reachable only from `refs/pull/*`); old file versions on pull-request references with cloud-session and scheduled-task IDs; all 15 squash merges on `main` with the account's non-UTC offset; the generic "Generated by Claude Code" footer on all 22 descriptions, which the tooling adds back on every edit (accepted, D-038). Pull-request references can't be deleted by the Owner or the agents, so the old repository can't be cleaned in place.
+- **This commit** is the archive's `main` at `3f18581` plus:
+  - `LICENSE.md`: PolyForm Strict 1.0.0, copied unchanged from the PolyForm Project's repository (commit `a2316cf`), with "Copyright 2026 happytree92" above it. `pyproject.toml` declares it (`License-Expression: LicenseRef-PolyForm-Strict-1.0.0`, checked in a built wheel, which carries `LICENSE.md`); the `Dockerfile` and `.dockerignore` copy it into the image build.
+  - `README.md` licence section; `SECURITY.md`; ADR-0028 and the ADR index; plan §13 Q3 answered; `docs/security.md` §1.4, §1.5 and §1.7 and the reporting line updated for a public repository; `docs/review-loop.md` §4 note 6.
+  - **Redactions:** the account's timezone offset, quoted in parts 11 and 23 of this log and in the handoff, is replaced by "a non-UTC offset" (identifying information, plan §2.2). This is the only edit to past entries; this note records it.
+  - Decision register: D-045 points to the current gate; D-046. The handoff rewritten for the new repository.
+- **Verified before pushing:** `uv sync --locked`; ruff; mypy; every pre-commit hook; 295 tests at 100 % coverage with PostgreSQL; actionlint; the same anonymity scan on this tree (no session or task IDs, no timezone offset, no email addresses other than the noreply and synthetic ones); gitleaks on the new commit.
+- **External actions (2026-12-12):** after the Owner renamed the old repository to `AIEstimater-archive`: created the new private repository `AIEstimater` through the API; recreated issues #1 (M0, closed) to #8 (M1 to M7) from the archive's issue text; pushed this commit as the first commit of `main` (the Owner asked for the new repository; no pull request is possible for a first commit). The Owner makes it public.

@@ -1,0 +1,73 @@
+"""Application settings, read only from environment variables.
+
+Every variable is documented in `.env.example` (DEVELOPER_PLAN §2.2). The app never
+reads a `.env` file itself; Docker Compose or the shell provides the environment.
+Missing or invalid required values fail at startup, not at first use.
+"""
+
+from enum import StrEnum
+from pathlib import Path
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Environment(StrEnum):
+    """Where the app runs. Anything other than `dev` hides developer-only surfaces."""
+
+    DEV = "dev"
+    TEST = "test"
+    PROD = "prod"
+
+
+class LogLevel(StrEnum):
+    DEBUG = "DEBUG"
+    INFO = "INFO"
+    WARNING = "WARNING"
+    ERROR = "ERROR"
+
+
+class _EnvSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="ESTIMATOR_",
+        env_file=None,
+        extra="ignore",
+        frozen=True,
+        # Never echo rejected values (they may be secrets) in validation errors.
+        hide_input_in_errors=True,
+    )
+
+
+class DatabaseSettings(_EnvSettings):
+    """What the `migrate` mode needs: only the database connection."""
+
+    # SQLAlchemy URL using the psycopg 3 driver, for example
+    # postgresql+psycopg://estimator:<password>@postgres:5432/estimator
+    database_url: SecretStr
+
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg_url(cls, value: SecretStr) -> SecretStr:
+        if not value.get_secret_value().startswith("postgresql+psycopg://"):
+            raise ValueError("must start with postgresql+psycopg://")
+        return value
+
+
+class Settings(DatabaseSettings):
+    """Configuration for the API. Variables use the `ESTIMATOR_` prefix."""
+
+    # Default to production so a missing variable never exposes developer surfaces.
+    env: Environment = Environment.PROD
+    log_level: LogLevel = LogLevel.INFO
+
+    # Internal bearer key shared only with Open WebUI. At least 32 characters;
+    # generate one with `openssl rand -hex 32`.
+    api_key: SecretStr = Field(min_length=32)
+
+    # Anthropic API key. Keeps the provider's standard variable name, without the
+    # ESTIMATOR_ prefix (ADR-0019). Only estimator-api holds it; Open WebUI never does.
+    anthropic_api_key: SecretStr = Field(min_length=1, validation_alias="ANTHROPIC_API_KEY")
+
+    # Directory holding `profiles/` and `prompts/`. In production the private deploy
+    # repo's `config/` is mounted here read-only.
+    config_dir: Path = Path()

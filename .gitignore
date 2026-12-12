@@ -1,0 +1,46 @@
+# --- Secrets and local configuration (DEVELOPER_PLAN §2.2) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.age
+*.p12
+*.pfx
+
+# --- Real data never enters the repository ---
+data/
+*.dump
+*.sql.gz
+*.backup
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.python-build/
+
+# --- Tool caches and reports ---
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# --- Claude Code: personal settings stay local ---
+.claude/settings.local.json
+CLAUDE.local.md
+
+# --- IDE and OS files ---
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db

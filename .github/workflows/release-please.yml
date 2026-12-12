@@ -1,0 +1,63 @@
+# Release chain, step 1 (DEVELOPER_PLAN §9.1, ADR-0010, ADR-0025): on every push to main,
+# release-please keeps a release PR up to date. Merging that PR creates the tag vX.Y.Z and a
+# GitHub release. The action only calls the GitHub API: it doesn't check out or run our code.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release PR and tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The job's own GITHUB_TOKEN needs nothing: release-please uses the App's token.
+    permissions: {}
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      # ADR-0025, D-043: a token from the Owner's GitHub App, minted for this run and limited
+      # to this repository, so the release PR gets CI like any other PR and the setting that
+      # also lets workflows approve PRs stays off. There is no GITHUB_TOKEN fallback: until the
+      # App is configured the job only says so, instead of failing on every push to main.
+      - name: Skip until the release App is configured
+        if: vars.RELEASE_APP_CLIENT_ID == ''
+        run: echo "::notice::Release App not configured, so no release PR was made (docs/HANDOFF.md §3)."
+      - id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      - id: release
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  publish:
+    name: Publish the release image
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    # The permissions publish.yml needs; no other job in this workflow gets them.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}

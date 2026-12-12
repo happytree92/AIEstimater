@@ -1,0 +1,397 @@
+"""`POST /v1/chat/completions`: streaming (SSE) and non-streaming (DEVELOPER_PLAN §7.1).
+
+The provider is always called in streaming mode. The first event is awaited before
+the HTTP response starts, so failures before any output get a proper error status.
+Failures after output has started are sent in the stream as an OpenAI-style `error`
+object, followed by `[DONE]`. Every call, however it ends, writes one `llm_calls` row.
+Currency amounts in the model's text are replaced before they reach the client
+(`numbers_guard`); the row keeps the model's own text and the count replaced.
+"""
+
+import asyncio
+import json
+import re
+import time
+import uuid
+from collections.abc import AsyncGenerator, AsyncIterator
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+
+from estimator.api.auth import require_api_key
+from estimator.api.errors import OpenAIError
+from estimator.api.middleware import internal_error_body
+from estimator.api.services import Services
+from estimator.observability.llm_calls import CallPurpose, CallStatus, LlmCallRecord
+from estimator.observability.logging import get_logger
+from estimator.orchestrator.chat import ChatCompletionRequest, NoUserMessageError, build_request
+from estimator.orchestrator.llm import (
+    LlmEvent,
+    LlmRequest,
+    LlmResult,
+    ProviderError,
+    ProviderErrorKind,
+    TextDelta,
+)
+from estimator.orchestrator.numbers_guard import NumbersGuard, scrub
+from estimator.orchestrator.profiles import Profile, ProfileRegistry
+
+log = get_logger(__name__)
+router = APIRouter(prefix="/v1", tags=["openai"], dependencies=[Depends(require_api_key)])
+
+REFUSAL_NOTE = "The model declined to answer this request. Try rephrasing it."
+FINISH_REASONS = {"end_turn": "stop", "stop_sequence": "stop", "max_tokens": "length"}
+_SAFE_REF = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+_ROUTE = "/v1/chat/completions"
+
+_ERRORS: dict[ProviderErrorKind, tuple[int, str, str]] = {
+    ProviderErrorKind.RATE_LIMITED: (
+        429,
+        "rate_limit_error",
+        "The model provider is busy. Try again in a minute.",
+    ),
+    ProviderErrorKind.UNAVAILABLE: (
+        502,
+        "api_error",
+        "The model provider is unavailable. Try again shortly.",
+    ),
+    ProviderErrorKind.CONNECTION: (
+        502,
+        "api_error",
+        "The model provider could not be reached. Try again shortly.",
+    ),
+    ProviderErrorKind.TIMEOUT: (504, "api_error", "The model took too long to answer."),
+    ProviderErrorKind.REJECTED: (
+        502,
+        "api_error",
+        "The model provider rejected the request. Ask the administrator to check the logs.",
+    ),
+    ProviderErrorKind.AUTH: (
+        502,
+        "api_error",
+        "The server's model provider credentials were rejected. Ask the administrator.",
+    ),
+}
+
+
+def _provider_error(exc: ProviderError) -> OpenAIError:
+    status, type_, message = _ERRORS[exc.kind]
+    return OpenAIError(status, message, type_=type_, code=f"upstream_{exc.kind.value}")
+
+
+def _safe_ref(value: str | None) -> str | None:
+    return value if value is not None and _SAFE_REF.fullmatch(value) else None
+
+
+class ChatRun:
+    """One completion: consumes provider events under a deadline, then records it."""
+
+    def __init__(
+        self,
+        *,
+        request: Request,
+        body: ChatCompletionRequest,
+        profile: Profile,
+        llm_request: LlmRequest,
+        services: Services,
+    ) -> None:
+        self.body = body
+        self.profile = profile
+        self.llm_request = llm_request
+        self.services = services
+        self.request_id: str | None = getattr(request.state, "request_id", None)
+        self.user_ref = _safe_ref(request.headers.get("x-openwebui-user-id"))
+        self.conversation_ref = _safe_ref(request.headers.get("x-openwebui-chat-id"))
+        self.started_at = datetime.now(UTC)
+        self._t0 = time.perf_counter()
+        self.parts: list[str] = []
+        self.ttft_ms: int | None = None
+        self.result: LlmResult | None = None
+        self.status = CallStatus.OK
+        self.error_type: str | None = None
+        self.numbers_removed = 0
+        self._recorded = False
+
+    @property
+    def text(self) -> str:
+        return "".join(self.parts)
+
+    @property
+    def refused(self) -> bool:
+        return self.result is not None and self.result.stop_reason == "refusal"
+
+    @property
+    def finish_reason(self) -> str:
+        if self.refused:
+            return "content_filter"
+        stop = self.result.stop_reason if self.result else None
+        return FINISH_REASONS.get(stop or "", "stop")
+
+    async def text_deltas(self) -> AsyncIterator[str]:
+        """Provider text, enforcing `limits.request_timeout_s` over the whole call."""
+        deadline = self._t0 + self.llm_request.timeout_s
+        events = aiter(self.services.llm.stream(self.llm_request))
+        while True:
+            remaining = deadline - time.perf_counter()
+            try:
+                if remaining <= 0:
+                    raise TimeoutError
+                event: LlmEvent = await asyncio.wait_for(anext(events), remaining)
+            except StopAsyncIteration:
+                break
+            except TimeoutError:
+                raise ProviderError(ProviderErrorKind.TIMEOUT, "request_timeout_s") from None
+            if isinstance(event, TextDelta):
+                if self.ttft_ms is None:
+                    self.ttft_ms = self._elapsed_ms()
+                self.parts.append(event.text)
+                yield event.text
+            else:
+                self.result = event.result
+        if self.result is None:
+            raise ProviderError(ProviderErrorKind.UNAVAILABLE, "stream ended without a result")
+
+    def fail(self, exc: ProviderError) -> None:
+        self.status = (
+            CallStatus.TIMEOUT if exc.kind is ProviderErrorKind.TIMEOUT else CallStatus.ERROR
+        )
+        self.error_type = exc.detail
+
+    def fail_unexpected(self, exc: Exception) -> None:
+        """A bug or an unclassified error: record the class name only, never the message."""
+        self.status = CallStatus.ERROR
+        self.error_type = type(exc).__name__
+
+    def usage(self) -> dict[str, int]:
+        usage = self.result.usage if self.result else None
+        prompt = sum(
+            value or 0
+            for value in (
+                usage.input_tokens if usage else None,
+                usage.cache_read_input_tokens if usage else None,
+                usage.cache_creation_input_tokens if usage else None,
+            )
+        )
+        completion = (usage.output_tokens if usage else None) or 0
+        return {
+            "prompt_tokens": prompt,
+            "completion_tokens": completion,
+            "total_tokens": prompt + completion,
+        }
+
+    def _elapsed_ms(self) -> int:
+        return int((time.perf_counter() - self._t0) * 1000)
+
+    async def record(self) -> None:
+        if self._recorded:
+            return
+        self._recorded = True
+        if self.status is CallStatus.OK and self.refused:
+            self.status = CallStatus.REFUSAL
+        result = self.result
+        usage = result.usage if result else None
+        spec = self.profile.spec
+        response: dict[str, Any] | None = None
+        if result is not None or self.parts:
+            response = {
+                "text": self.text,
+                "stop_reason": result.stop_reason if result else None,
+                "served_model": result.served_model if result else None,
+                "numbers_removed": self.numbers_removed,
+            }
+        call = LlmCallRecord(
+            started_at=self.started_at,
+            purpose=CallPurpose.CHAT,
+            request_id=self.request_id,
+            profile_id=self.profile.id,
+            profile_version=spec.version,
+            profile_hash=self.profile.sha256,
+            model_id=spec.model,
+            served_model=result.served_model if result else None,
+            provider_request_id=result.provider_request_id if result else None,
+            user_ref=self.user_ref,
+            conversation_ref=self.conversation_ref,
+            stream=self.body.stream,
+            status=self.status,
+            stop_reason=result.stop_reason if result else None,
+            error_type=self.error_type,
+            input_tokens=usage.input_tokens if usage else None,
+            output_tokens=usage.output_tokens if usage else None,
+            cache_read_input_tokens=usage.cache_read_input_tokens if usage else None,
+            cache_creation_input_tokens=usage.cache_creation_input_tokens if usage else None,
+            latency_ms=self._elapsed_ms(),
+            ttft_ms=self.ttft_ms,
+            request={
+                **self.llm_request.provider_params(),
+                "timeout_s": self.llm_request.timeout_s,
+            },
+            response=response,
+        )
+        log.info(
+            "chat_completion",
+            # Explicit: a stream closed late can run this in another request's context.
+            request_id=self.request_id,
+            profile_id=self.profile.id,
+            status=self.status.value,
+            stream=self.body.stream,
+            latency_ms=call.latency_ms,
+            ttft_ms=self.ttft_ms,
+            output_tokens=call.output_tokens,
+            served_model=call.served_model,
+            error_type=self.error_type,
+            numbers_removed=self.numbers_removed,
+        )
+        await self.services.recorder.record(call)
+
+
+def _chunk(run_id: str, created: int, model: str, delta: dict[str, str], finish: str | None) -> str:
+    payload = {
+        "id": run_id,
+        "object": "chat.completion.chunk",
+        "created": created,
+        "model": model,
+        "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+    }
+    return f"data: {json.dumps(payload)}\n\n"
+
+
+async def _sse(run: ChatRun, first: str | None, rest: AsyncIterator[str]) -> AsyncGenerator[str]:
+    run_id = f"chatcmpl-{uuid.uuid4().hex}"
+    created = int(time.time())
+    model = run.body.model
+    role_sent = False
+    finished = False
+    guard = NumbersGuard()
+
+    def content(text: str) -> str:
+        """A content chunk; the first one also carries the role."""
+        nonlocal role_sent
+        delta = {"content": text} if role_sent else {"role": "assistant", "content": text}
+        role_sent = True
+        return _chunk(run_id, created, model, delta, None)
+
+    def note(text: str) -> str:
+        return content(f"\n\n{text}" if role_sent else text)
+
+    try:
+        if first is not None and (safe := guard.feed(first)):
+            yield content(safe)
+        async for text in rest:
+            if safe := guard.feed(text):
+                yield content(safe)
+        if tail := guard.flush():
+            yield content(tail)
+        if run.refused:
+            yield note(REFUSAL_NOTE)
+        yield _chunk(run_id, created, model, {}, run.finish_reason)
+        options = run.body.stream_options
+        if options is not None and options.include_usage:
+            usage = {"id": run_id, "object": "chat.completion.chunk", "created": created}
+            usage |= {"model": model, "choices": [], "usage": run.usage()}
+            yield f"data: {json.dumps(usage)}\n\n"
+        yield "data: [DONE]\n\n"
+        finished = True
+    except ProviderError as exc:
+        run.fail(exc)
+        if tail := guard.flush():
+            yield content(tail)
+        yield f"data: {json.dumps(_provider_error(exc).body())}\n\n"
+        yield "data: [DONE]\n\n"
+        finished = True
+    except Exception as exc:
+        run.fail_unexpected(exc)
+        # The crash report for errors after the response started; same fields as the
+        # middleware's unhandled_error. Explicit request_id: see ChatRun.record.
+        log.exception(
+            "chat_stream_error",
+            request_id=run.request_id,
+            route=_ROUTE,
+            status=200,
+            duration_ms=run._elapsed_ms(),
+            exc_type=type(exc).__name__,
+            profile_id=run.profile.id,
+        )
+        if tail := guard.flush():
+            yield content(tail)
+        yield f"data: {json.dumps(internal_error_body(run.request_id))}\n\n"
+        yield "data: [DONE]\n\n"
+        finished = True
+    finally:
+        run.numbers_removed = guard.removed
+        # Closed before [DONE]: the client disconnected (task cancelled, or the
+        # generator closed later by the event loop).
+        if not finished and run.status is CallStatus.OK:
+            run.status = CallStatus.CANCELLED
+        await asyncio.shield(run.record())
+
+
+@router.post("/chat/completions")
+async def chat_completions(body: ChatCompletionRequest, request: Request) -> Response:
+    registry: ProfileRegistry = request.app.state.profiles
+    services: Services = request.app.state.services
+    profile = registry.get(body.model)
+    if profile is not None:
+        # Safe identifiers for the middleware's crash report (unhandled_error).
+        request.state.log_context = {"profile_id": profile.id}
+    if profile is None:
+        raise OpenAIError(
+            404, f"The model '{body.model}' does not exist.", param="model", code="model_not_found"
+        )
+    try:
+        llm_request = build_request(profile, body.messages)
+    except NoUserMessageError as exc:
+        raise OpenAIError(400, str(exc), param="messages", code="invalid_request") from exc
+
+    run = ChatRun(
+        request=request, body=body, profile=profile, llm_request=llm_request, services=services
+    )
+    deltas = run.text_deltas()
+    try:
+        first = await anext(deltas, None)
+        if not body.stream:
+            async for _ in deltas:
+                pass
+    except ProviderError as exc:
+        run.fail(exc)
+        await run.record()
+        raise _provider_error(exc) from exc
+    except asyncio.CancelledError:
+        run.status = CallStatus.CANCELLED
+        await asyncio.shield(run.record())
+        raise
+    except Exception as exc:
+        # Record it, then let the request middleware log the traceback and return
+        # its generic 500 with the request ID.
+        run.fail_unexpected(exc)
+        await run.record()
+        raise
+
+    if body.stream:
+        return StreamingResponse(
+            _sse(run, first, deltas),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    content, run.numbers_removed = scrub(run.text)
+    await run.record()
+    if run.refused:
+        content = f"{content}\n\n{REFUSAL_NOTE}" if content else REFUSAL_NOTE
+    return JSONResponse(
+        {
+            "id": f"chatcmpl-{uuid.uuid4().hex}",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": body.model,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": content},
+                    "finish_reason": run.finish_reason,
+                }
+            ],
+            "usage": run.usage(),
+        }
+    )

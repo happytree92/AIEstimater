@@ -1,0 +1,34 @@
+# Overlay for recording Open WebUI contract fixtures (tests/contract/README.md).
+# Puts a recording proxy between Open WebUI and estimator-api:
+#
+#   docker compose -f compose.yaml -f compose.record.yaml up --build
+#
+# Never use this overlay for anything else.
+
+services:
+  recorder:
+    image: estimator:dev
+    command:
+      - python
+      - /scripts/record_openwebui_requests.py
+      - proxy
+      - --listen=8000
+      - --upstream=http://estimator-api:8000
+      - --out=/fixtures
+    user: "${RECORD_UID:-10001}"
+    volumes:
+      - ./scripts/record_openwebui_requests.py:/scripts/record_openwebui_requests.py:ro
+      - ./tests/contract/fixtures:/fixtures
+    healthcheck:
+      disable: true
+    depends_on:
+      estimator-api:
+        condition: service_healthy
+    networks: [app]
+
+  open-webui:
+    environment:
+      OPENAI_API_BASE_URLS: http://recorder:8000/v1
+    depends_on:
+      recorder:
+        condition: service_started

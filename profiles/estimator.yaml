@@ -1,0 +1,19 @@
+# EXAMPLE profile (generic). Real profiles live in the private deploy repo and are
+# mounted read-only at ESTIMATOR_CONFIG_DIR. Bump `version` on any change, including
+# a change to the prompt file. Schema: docs/prompts-and-profiles.md (ADR-0020).
+id: estimator
+version: 1
+display_name: Estimator
+enabled: true
+model: claude-sonnet-5-5
+max_tokens: 16000
+effort: medium
+# On a safety-classifier refusal, let the API retry on Anthropic's recommended
+# fallback model. The model that actually answered is recorded per call.
+refusal_fallback: default
+system_prompt: prompts/estimator.v1.md
+tools: []
+limits:
+  max_tool_iterations: 8
+  request_timeout_s: 120
+  max_input_tokens: 60000

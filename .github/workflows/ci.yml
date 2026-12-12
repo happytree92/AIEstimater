@@ -1,0 +1,123 @@
+# CI: lint, types, tests, migrations, secret scan, image build and scan (DEVELOPER_PLAN §9.1).
+# Every action is pinned by full commit SHA, with the version in a comment (§2.3, §8.4).
+# No job here gets a secret or a write permission: they run third-party code (§8.4).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.13.14"
+  # uv's newest CPython 3.15 build; the image pins its own patch release (ADR-0024).
+  PYTHON_VERSION: "3.15"
+
+jobs:
+  checks:
+    name: Lint, types, tests and migrations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        # The same image and digest as compose.yaml.
+        image: pgvector/pgvector:1.0.0-pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+        env:
+          # A disposable database that lives only as long as this job.
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: estimator_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # With CI set, integration tests fail instead of skipping when the database is missing.
+      CI: "true"
+      ESTIMATOR_TEST_DATABASE_URL: postgresql+psycopg://postgres:ci@localhost:5432/estimator_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install the locked dependencies
+        run: uv sync --locked
+      - name: ruff
+        run: |
+          uv run --locked ruff check --output-format=github
+          uv run --locked ruff format --check
+      - name: mypy (strict)
+        run: uv run --locked mypy
+      - name: Other pre-commit hooks
+        # ruff and mypy ran above; gitleaks runs over the whole history in its own job.
+        env:
+          SKIP: ruff-check,ruff-format,mypy,gitleaks
+        run: uv run --locked pre-commit run --all-files --show-diff-on-failure
+      - name: Tests (unit, integration and contract), 80 % overall coverage
+        run: uv run --locked pytest
+      - name: 95 % coverage on estimator.engine
+        run: uv run --locked coverage report --include="src/estimator/engine/*" --fail-under=95
+      - name: Alembic round trip (upgrade head, downgrade base, upgrade head)
+        env:
+          PGPASSWORD: ci
+          ESTIMATOR_DATABASE_URL: postgresql+psycopg://postgres:ci@localhost:5432/estimator_migrations
+        run: |
+          createdb --host localhost --username postgres estimator_migrations
+          uv run --locked python -m estimator.db.migrate upgrade head
+          uv run --locked python -m estimator.db.migrate downgrade base
+          uv run --locked python -m estimator.db.migrate upgrade head
+
+  secrets:
+    name: Secret scan (gitleaks, whole history)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      # sha256 of gitleaks_8.30.1_linux_x64.tar.gz, checked against the release's checksums file.
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks, verified by checksum
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar --extract --gzip --file "$RUNNER_TEMP/$archive" --directory "$RUNNER_TEMP" gitleaks
+      - name: Scan every commit
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --verbose .'
+
+  image:
+    name: Image build and vulnerability scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image (no push)
+        run: docker build --tag estimator:ci .
+      - name: Scan the image (Grype)
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: estimator:ci
+          grype-version: v0.122.1
+          # Fail on high or critical vulnerabilities that have a fix (ADR-0024).
+          severity-cutoff: high
+          only-fixed: "true"
+          fail-build: "true"
+          output-format: table

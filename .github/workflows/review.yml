@@ -1,0 +1,145 @@
+# Advisory Claude review of every pull request (DEVELOPER_PLAN §9.1, Appendix 14.4; ADR-0027).
+# The reviewer's rules are .claude/agents/pr-reviewer.md, loaded from the PR's base branch.
+# The job that runs the model has a read-only token and no shell or write tools; a separate
+# job with pull-requests: write posts its output as one comment, updated on each push.
+# Without the ANTHROPIC_API_KEY_REVIEW secret the review is skipped with a notice.
+name: Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Claude review (advisory)
+    # Not on drafts, and never on pull requests from forks (no secrets reach them anyway).
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      review: ${{ steps.claude.outputs.structured_output }}
+    env:
+      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY_REVIEW != '' }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Skip without a review key
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::No ANTHROPIC_API_KEY_REVIEW secret, so the Claude review was skipped (docs/security.md §1.6)."
+      - if: env.HAS_KEY == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Prepare the change set (pr-reviewer §13.1)
+        if: env.HAS_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf .review-input
+          mkdir .review-input
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" \
+            --jq '{number, title, body, base: .base.ref, head: .head.ref, head_sha: .head.sha}' \
+            > .review-input/meta.json
+          gh api -H "Accept: application/vnd.github.diff" "repos/${GITHUB_REPOSITORY}/pulls/${PR}" \
+            > .review-input/pr.diff
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}/commits?per_page=100" \
+            --jq '.[] | "commit " + .sha + "\n" + .commit.message + "\n"' \
+            > .review-input/commits.txt
+      - name: Use the base branch's copies of the hook scripts
+        # The action restores .claude/ from the base branch, but the hooks there run scripts
+        # from this PR-head checkout (review round 1, #19 F1). Put the base branch's copies in
+        # place, so the hooks run the same code as on the base and no PR code runs through a
+        # hook (D-044). Hooks are also disabled below. Any other hook form fails the job.
+        if: env.HAS_KEY == 'true'
+        # bash -eo pipefail: a failure anywhere in the jq | while pipeline fails the step.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          raw="Accept: application/vnd.github.raw"
+          gh api -H "$raw" "repos/${GITHUB_REPOSITORY}/contents/.claude/settings.json?ref=${BASE_SHA}" \
+            > "$RUNNER_TEMP/base-settings.json"
+          # The literal text the hook commands start with, not an expansion.
+          # shellcheck disable=SC2016
+          prefix='"$CLAUDE_PROJECT_DIR"/'
+          jq -r '[.hooks // {} | .[][] | .hooks[] | .command] | unique[]' "$RUNNER_TEMP/base-settings.json" |
+            while IFS= read -r command; do
+              path=${command#"$prefix"}
+              if [ "$path" = "$command" ] || ! printf '%s' "$path" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_./-]*$' \
+                || printf '%s' "$path" | grep -q '\.\.'; then
+                echo "::error::Unexpected hook command in the base settings"
+                exit 1
+              fi
+              rm -f "$path"
+              gh api -H "$raw" "repos/${GITHUB_REPOSITORY}/contents/${path}?ref=${BASE_SHA}" > "$path"
+              chmod 0755 "$path"
+            done
+      - id: claude
+        if: env.HAS_KEY == 'true'
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY_REVIEW }}
+          github_token: ${{ github.token }}
+          prompt: |
+            Review pull request #${{ github.event.pull_request.number }} of this repository, following
+            your operating instructions, including §13 and §13.5. The change set is in .review-input/
+            and the working directory is the checkout of the PR head. Check DEVELOPER_PLAN Appendix
+            14.4 as part of §13.3. Return Part A as part_a and Part B as part_b.
+          claude_args: |
+            --settings '{"disableAllHooks": true}'
+            --model ${{ vars.REVIEW_MODEL || 'claude-sonnet-5-5' }}
+            --max-turns 40
+            --append-system-prompt-file .claude/agents/pr-reviewer.md
+            --allowedTools Read,Grep,Glob
+            --disallowedTools Bash,Write,Edit,NotebookEdit,WebFetch,WebSearch
+            --json-schema '{"type":"object","properties":{"part_a":{"type":"string"},"part_b":{"type":"object"}},"required":["part_a","part_b"]}'
+
+  comment:
+    name: Post the review
+    needs: review
+    if: needs.review.outputs.review != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Create or update the review comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW: ${{ needs.review.outputs.review }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          marker='<!-- estimator-claude-review -->'
+          {
+            echo "$marker"
+            echo "_Advisory Claude review of \`${HEAD_SHA}\` (\`review.yml\`). The Owner decides._"
+            echo
+            # Model text: no @-mentions, so a hijacked review can't notify anyone.
+            printf '%s' "$REVIEW" | jq -r '.part_a | gsub("@"; "@\u200b")'
+            echo
+            echo '<details><summary>Part B (JSON)</summary>'
+            echo
+            echo '```json'
+            printf '%s' "$REVIEW" | jq '.part_b'
+            echo '```'
+            echo
+            echo '</details>'
+          } > "$RUNNER_TEMP/review.md"
+          existing=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments?per_page=100" \
+            --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"${marker}\")))][0].id // empty")
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${existing}" -F "body=@$RUNNER_TEMP/review.md" > /dev/null
+          else
+            gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" -F "body=@$RUNNER_TEMP/review.md" > /dev/null
+          fi

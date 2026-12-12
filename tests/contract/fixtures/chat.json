@@ -1,0 +1,30 @@
+{
+  "body": {
+    "messages": [
+      {
+        "content": "I need an estimate for repainting a small office.",
+        "role": "user"
+      },
+      {
+        "content": "Happy to help. What is included in the job?",
+        "role": "assistant"
+      },
+      {
+        "content": "Walls and ceilings, two rooms, one coat of primer.",
+        "role": "user"
+      }
+    ],
+    "model": "estimator",
+    "stream": false
+  },
+  "headers": {
+    "authorization": "Bearer <redacted>",
+    "content-type": "application/json",
+    "x-openwebui-user-email": "<redacted>",
+    "x-openwebui-user-id": "00000000-0000-4000-8000-000000000001",
+    "x-openwebui-user-name": "<redacted>",
+    "x-openwebui-user-role": "admin"
+  },
+  "method": "POST",
+  "path": "/v1/chat/completions"
+}

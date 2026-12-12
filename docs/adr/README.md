@@ -1,0 +1,34 @@
+# Architecture Decision Records
+
+Every significant decision is recorded here as an ADR (ADR-0001). To add one, copy [`0000-template.md`](0000-template.md) to `NNNN-kebab-title.md` with the next free number, fill in every section, link the PR, and add a row to the index below in the same PR. Write an ADR for a new dependency, service or provider; a schema or data-model decision; a security posture change; any deviation from `docs/DEVELOPER_PLAN.md`; a choice between real alternatives; or a production change to profiles or models (with eval results). Accepted ADRs are immutable: to change one, write a new ADR marked "Supersedes ADR-NNNN" and set the old one's status to "Superseded by ADR-MMMM" (DEVELOPER_PLAN §12.2). Timestamps are ISO 8601 in UTC.
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-record-decisions-as-adrs.md) | Record decisions as ADRs; keep the work log private | Accepted |
+| [0002](0002-two-repositories.md) | Two repositories — public-ready app repo, private deploy repo | Accepted |
+| [0003](0003-single-vps-docker-compose.md) | Single VPS running Docker Compose | Accepted |
+| [0004](0004-python-fastapi-postgresql.md) | Python, FastAPI and PostgreSQL (with pgvector available) | Accepted |
+| [0005](0005-deterministic-pricing-engine.md) | A deterministic pricing engine owns every number | Accepted |
+| [0006](0006-structured-line-items-and-text-search.md) | Structured line items first; text search before embeddings | Proposed |
+| [0007](0007-open-webui-front-end.md) | Open WebUI as the front end, pinned and hardened | Accepted |
+| [0008](0008-estimator-as-openai-compatible-model.md) | Expose the estimator to Open WebUI as an OpenAI-compatible model | Accepted |
+| [0009](0009-no-third-party-llm-gateway.md) | No third-party LLM gateway; a thin in-app profile layer | Accepted |
+| [0010](0010-release-chain.md) | Release chain — Conventional Commits, release-please, SemVer, signed images | Accepted |
+| [0011](0011-gitops-deploy.md) | GitOps deploy — deploy repo, doco-cd, SOPS/age, Renovate | Accepted |
+| [0012](0012-pangolin-newt-ingress.md) | Ingress through Pangolin with a Newt tunnel; no published host ports | Accepted |
+| [0013](0013-postgres-backed-job-queue.md) | Background jobs in worker mode with a Postgres-backed queue | Accepted (queue library: Proposed) |
+| [0014](0014-eval-suite-gates-model-changes.md) | An eval suite gates every change to prompts, profiles, models and the orchestrator | Accepted |
+| [0015](0015-single-tenant.md) | Single-tenant — one instance per organization | Proposed |
+| [0016](0016-no-agent-production-access.md) | Agents have no production access; the Owner runs production from runbooks | Proposed |
+| [0017](0017-python-version-and-dev-toolchain.md) | Python version and dev toolchain | Accepted |
+| [0018](0018-handoff-audit-log-and-decision-guide.md) | Handoff file, audit log and decision guide in the app repo | Accepted |
+| [0019](0019-web-stack-and-configuration-contract.md) | Web stack dependencies and the configuration contract | Accepted |
+| [0020](0020-profile-schema-effort-and-refusal-fallback.md) | Profile schema: `effort` instead of `temperature`, and opt-in refusal fallback | Accepted |
+| [0021](0021-database-access-and-llm-calls-schema.md) | Database access stack and the `llm_calls` schema | Accepted |
+| [0022](0022-chat-completions-behaviour.md) | Chat completions: provider calls, errors, refusals and recording | Accepted |
+| [0023](0023-container-image-and-dev-stack.md) | Container image and the local development stack | Accepted |
+| [0024](0024-ci-workflow.md) | The CI workflow: what it runs, and how it scans | Accepted |
+| [0025](0025-release-automation-tokens-and-triggers.md) | Release automation: release-please's token, and what starts publishing | Accepted |
+| [0026](0026-image-publishing-and-signing.md) | Publishing the release image, and when to sign it | Accepted |
+| [0027](0027-claude-review-workflow.md) | The Claude review workflow, and the evals placeholder | Accepted |
+| [0028](0028-public-repository-fresh-history-and-licence.md) | A public repository with a fresh history, under PolyForm Strict 1.0.0 | Accepted |

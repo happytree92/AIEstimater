@@ -1,0 +1,81 @@
+# Data model
+
+The schema lives in `src/estimator/db/models.py` and changes only through Alembic migrations in `src/estimator/db/migrations/versions/` (ADR-0021). This page grows with every migration (DEVELOPER_PLAN §12.1).
+
+**Current revision:** `0001` (creates `llm_calls`). The business tables from plan §7.6 (`source_documents`, `invoices`, `invoice_lines`, `items`, `estimates`, `estimate_lines`) arrive in M4/M5, once the Owner has answered §13 Q1, Q2 and Q8.
+
+```mermaid
+erDiagram
+    llm_calls {
+        bigint id PK
+        timestamptz ts "indexed; call start (UTC)"
+        text purpose "chat (M1); extraction, eval later"
+        text request_id "X-Request-ID of the API request"
+        text profile_id
+        int profile_version
+        text profile_hash "SHA-256 of profile + prompt"
+        text model_id "pinned model in the profile"
+        text served_model "model that answered (may differ on refusal fallback)"
+        text provider_request_id "Anthropic request-id"
+        text user_ref "Open WebUI user id, if forwarded"
+        text conversation_ref "Open WebUI chat id, if forwarded"
+        bool stream
+        text status "ok | refusal | error | timeout | cancelled"
+        text stop_reason
+        text error_type
+        int input_tokens
+        int output_tokens
+        int cache_read_input_tokens
+        int cache_creation_input_tokens
+        int latency_ms
+        int ttft_ms "time to first token (streams)"
+        numeric est_cost "NUMERIC(12,6) USD, from M6"
+        jsonb request "body sent to the provider"
+        jsonb response "body or summary received"
+        bigint estimate_id "FK to estimates added in M5"
+    }
+```
+
+## `llm_calls`
+
+One row per call to the model provider. It is the source of truth for cost, debugging and audit (DEVELOPER_PLAN §3.2 step 7, §7.8).
+
+- **Written by:** `SqlLlmCallRecorder` after each call. A failed write is logged as `llm_call_record_failed` and doesn't fail the user's request.
+- **Contains user content.** `request` and `response` hold the full prompt and answer bodies. They must never be copied into logs (§2.3).
+- **Traceability:** `profile_id` + `profile_version` + `profile_hash` identify the exact configuration, and `served_model` the model that actually answered. `engine_version` is added by an expand migration when the engine exists (M5).
+- **Status values** are application enums (`CallStatus` in `estimator.observability.llm_calls`). There is no database `CHECK` constraint, so new values need no migration.
+- **Retention:** not decided. Rows are kept indefinitely until the Owner sets a retention period. Deleting data is an Owner decision (plan §2.4); it is listed in `docs/HANDOFF.md` §3.
+
+## Money and rounding
+
+- Money is never `float`. In Python it is `Decimal`, and in PostgreSQL `NUMERIC`.
+- `llm_calls.est_cost` is an internal metric, not a price shown to users: `NUMERIC(12,6)` in US dollars. It is computed from token counts from M6.
+- Prices, line totals, tax and estimate totals come with the M4 schema (`NUMERIC(12,2)` or integer cents, plan §7.6). Their rounding rule (mode and where rounding happens) will be written here with that migration, and is enforced in `estimator.engine` (M5).
+
+## Migration rules
+
+- **Expand/contract** (plan §2.3): app version N−1 must run on schema N. Add columns and tables first; remove or rename only in a later release, once no running version uses them.
+- Every migration has a working `downgrade()`. CI runs `upgrade head → downgrade base → upgrade head` from M2. The integration tests already do this locally.
+- `tests/integration/test_migrations.py` fails if a model changes without a matching migration.
+- **Readiness** (`/readyz` → `migrations`): ready at this code's head revision, *or at a revision this code doesn't know*. An unknown revision means a newer schema, which is the rollback case (N−1 on N). A known revision other than head means the schema is behind: not ready.
+- Revision IDs are sequential four-digit numbers (`0001`, `0002`, …), so their order is obvious.
+
+Commands:
+
+```bash
+uv run python -m estimator.db.migrate upgrade
+```
+
+```bash
+uv run python -m estimator.db.migrate current
+```
+
+```bash
+uv run alembic revision --autogenerate -m "short description"
+```
+
+Then rename the generated file and its `revision` to the next number, and review the generated operations by hand.
+
+## Database roles (from M3)
+
+Per plan §8.1: the `migrate` role owns the schema; the `api` and `worker` roles get DML only (`SELECT`, `INSERT`, `UPDATE`, `DELETE`); `openwebui` reaches only its own database.

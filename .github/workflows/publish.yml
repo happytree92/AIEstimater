@@ -1,0 +1,111 @@
+# Release chain, step 2 (DEVELOPER_PLAN §9.1, §8.4; ADR-0010, ADR-0025, ADR-0026): build the
+# image for a release tag, push it to GHCR as X.Y.Z, X.Y and sha-<short> with BuildKit's SBOM
+# and provenance, then add a GitHub build-provenance attestation and a keyless cosign signature.
+# Started by the release workflow when release-please creates a release, or by hand to
+# republish an existing tag. This is the only workflow with package, OIDC and attestation
+# write permissions.
+#
+# ADR-0026: keyless signing writes the repository's name to public transparency logs, for
+# good. So the attestation and the signature run only while the repository is public; a
+# missing visibility counts as private.
+name: Publish
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to publish, for example v0.1.0
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to rebuild and push again, for example v0.1.0 (moves X.Y.Z and sha-<short> to a new digest; never X.Y)
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Build, push, attest and sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # push to GHCR
+      id-token: write # keyless signing and provenance
+      attestations: write # GitHub build-provenance attestation
+    env:
+      TAG: ${{ inputs.tag }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/estimator
+    steps:
+      - name: Accept only release tags
+        # Plain semver tags, as release-please makes them; anything else stops before a checkout.
+        # The whole value must match: a line-by-line check would let "v1.2.3\n<more>" through.
+        shell: bash
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Not a release tag"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          # Take the commit from the checked-out tag, not from the event (which may be main).
+          context: git
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ inputs.tag }}
+            # A run by hand rebuilds one tag; it must not move X.Y back to an older release.
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag }},enable=${{ github.event_name != 'workflow_dispatch' }}
+            type=sha
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          sbom: true
+          provenance: mode=max
+      - if: github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - if: github.event.repository.visibility == 'public'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.5
+      - name: Sign the image (keyless)
+        if: github.event.repository.visibility == 'public'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+      - name: Summary
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          {
+            echo "Published \`${IMAGE}@${DIGEST}\` for \`${TAG}\`."
+            if [ "$VISIBILITY" = public ]; then
+              echo "Attested and signed (keyless)."
+            else
+              echo "Not attested or signed: the repository is not public (ADR-0026)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

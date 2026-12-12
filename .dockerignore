@@ -1,0 +1,12 @@
+# Allowlist: only what the image needs. Keeps .env, .git, data and caches out.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE.md
+!src/
+!profiles/
+!prompts/
+!scripts/entrypoint.sh
+**/__pycache__
+**/*.pyc

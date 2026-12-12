@@ -1,0 +1,84 @@
+# Architecture
+
+This page shows what exists today. The target design is in [DEVELOPER_PLAN §3](DEVELOPER_PLAN.md#3-architecture), and decisions are in the [ADRs](adr/). Keep the diagrams current (§12.1).
+
+**State:** M1, walking skeleton. Chat works end to end. There are no tools, engine, ingestion or worker yet (M4–M5). There is no production pipeline yet (M2–M3).
+
+## Local development stack (`compose.yaml`)
+
+```mermaid
+flowchart LR
+  B[Browser] -- "localhost:3000" --> OW["open-webui :8080<br/>v0.14.0"]
+  Dev[curl / docs] -. "localhost:8000 (dev only)" .-> API
+  subgraph app["network: app"]
+    OW -- "OpenAI-compatible API<br/>Bearer ESTIMATOR_API_KEY" --> API["estimator-api :8000"]
+  end
+  subgraph data["network: data (internal, no internet)"]
+    PG[("postgres 18 + pgvector<br/>DBs: estimator, openwebui")]
+    M["migrate (one-shot)"]
+  end
+  API --> PG
+  OW --> PG
+  M --> PG
+  API -- "Messages API (HTTPS)" --> A[Anthropic]
+```
+
+| Service | Image | Role | Started after |
+|---|---|---|---|
+| `postgres` | `pgvector/pgvector:1.0.0-pg18`, by digest | Two databases (`estimator`, `openwebui`), each with its own owner | — |
+| `migrate` | `estimator:dev`, `MODE=migrate` | Runs `python -m estimator.db.migrate upgrade head`, then exits | postgres healthy |
+| `estimator-api` | `estimator:dev`, `MODE=api` | `uvicorn estimator.api.app:create_app --factory` | migrate completed successfully |
+| `open-webui` | `ghcr.io/open-webui/open-webui:v0.14.0`, by digest | Chat UI; its only model connection is `estimator-api` | api healthy, postgres healthy |
+
+- **Networks.** `data` is `internal`: `postgres` and `migrate` have no route to the internet. `estimator-api` also joins `app` so it can reach Anthropic, and Open WebUI joins `app` to reach the API. Production adds an `edge` network for the Newt tunnel and publishes **no** host ports (ADR-0012). In dev, ports bind to `127.0.0.1` only.
+- **Open WebUI settings** are in `compose.yaml` and explained in [`open-webui.md`](open-webui.md). Background calls (titles, tags, follow-ups) go to the `estimator-tasks` profile.
+
+## Request flow (chat)
+
+```mermaid
+sequenceDiagram
+  participant U as User (browser)
+  participant OW as Open WebUI
+  participant API as estimator-api
+  participant DB as postgres
+  participant AN as Anthropic
+  U->>OW: message, model "Estimator"
+  OW->>API: POST /v1/chat/completions (stream) + user/chat id headers
+  API->>API: load profile; keep only user/assistant text
+  API->>AN: messages.stream(model, system, messages, max_tokens, effort)
+  AN-->>API: text deltas, then final message (usage, stop reason)
+  API->>API: numbers guard removes currency amounts (interim, until M5)
+  API-->>OW: SSE chunks, finish_reason, [DONE]
+  API->>DB: INSERT llm_calls (profile hash, served model, tokens, status, …)
+  OW-->>U: streamed answer
+```
+
+From M5, the API runs a tool loop between the model and the pricing engine, and appends an engine-rendered estimate block (DEVELOPER_PLAN §3.2). The numbers guard then strips only numbers that don't match the engine output (§7.4).
+
+## Code map
+
+| Module | Responsibility | ADR |
+|---|---|---|
+| `estimator.settings` | Environment-only settings; fails at startup on bad values | 0019 |
+| `estimator.api.app` | App factory: profiles, services, routers, middleware, lifespan | 0019 |
+| `estimator.api.health` | `/healthz`, `/readyz` with a check registry | 0019, 0021 |
+| `estimator.api.openai_compat` | `GET /v1/models` | 0008, 0020 |
+| `estimator.api.chat_completions` | `POST /v1/chat/completions` (SSE and JSON) | 0022 |
+| `estimator.api.services` | Builds the database, recorder and LLM client; tests swap in fakes | 0021 |
+| `estimator.orchestrator.profiles` | Profile schema, loader, SHA-256 | 0020 |
+| `estimator.orchestrator.chat` | OpenAI → provider message conversion | 0022 |
+| `estimator.orchestrator.llm` | The only code that calls Anthropic | 0022 |
+| `estimator.orchestrator.numbers_guard` | Removes currency amounts the model writes: every number in a block or section that mentions money, streamed or not (interim, until M5) | 0022 |
+| `estimator.db` | Models, async sessions, migrations (`python -m estimator.db.migrate`) | 0021 |
+| `estimator.observability` | JSON logging; the `llm_calls` recorder | 0019, 0021 |
+
+## Container image
+
+One image (`Dockerfile`) for every process mode (ADR-0023):
+- **Base:** `python:3.15.3-slim`, pinned by digest.
+- **Build:** dependencies from `uv.lock`, installed by uv 0.13.14 from its official image, also pinned by digest.
+- **Runtime:** a non-root user (uid 10001), and a health check against `/healthz`.
+
+- **Entrypoint:** `scripts/entrypoint.sh` (D-041). `MODE` selects the process: `api` (the default), `migrate`, or `worker` (exits with code 64 until the job queue arrives in M4). Arguments, if given, run instead (`docker run <image> python -c ...`). The process replaces the script, so it receives signals directly.
+
+Still to come in M2: signing and provenance (`publish.yml`).

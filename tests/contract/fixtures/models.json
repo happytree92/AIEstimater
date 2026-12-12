@@ -1,0 +1,12 @@
+{
+  "body": null,
+  "headers": {
+    "authorization": "Bearer <redacted>",
+    "x-openwebui-user-email": "<redacted>",
+    "x-openwebui-user-id": "00000000-0000-4000-8000-000000000001",
+    "x-openwebui-user-name": "<redacted>",
+    "x-openwebui-user-role": "admin"
+  },
+  "method": "GET",
+  "path": "/v1/models"
+}

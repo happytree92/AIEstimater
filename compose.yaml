@@ -1,0 +1,120 @@
+# Local development stack (DEVELOPER_PLAN §3.1, M1). NOT for production: the
+# production Compose file lives in the private deploy repo, with no published host
+# ports (ADR-0002, ADR-0012).
+#
+#   cp .env.example .env      # then fill in the values in the "Docker Compose" section
+#   docker compose up --build
+#
+# Open WebUI: http://localhost:3000. The first account you create becomes admin.
+# Every image is pinned by version and digest (DEVELOPER_PLAN §2.3).
+
+name: estimator
+
+x-estimator-db-url: &estimator-db-url postgresql+psycopg://estimator:${ESTIMATOR_DB_PASSWORD:?set ESTIMATOR_DB_PASSWORD in .env}@postgres:5432/estimator
+
+services:
+  postgres:
+    image: pgvector/pgvector:1.0.0-pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      ESTIMATOR_DB_PASSWORD: ${ESTIMATOR_DB_PASSWORD:?set ESTIMATOR_DB_PASSWORD in .env}
+      OPENWEBUI_DB_PASSWORD: ${OPENWEBUI_DB_PASSWORD:?set OPENWEBUI_DB_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./scripts/dev-init-db.sh:/docker-entrypoint-initdb.d/10-dev-init-db.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [data]
+
+  # One-shot: applies migrations, then exits. The API starts only after it succeeds.
+  migrate:
+    build: .
+    image: estimator:dev
+    environment:
+      MODE: migrate
+      ESTIMATOR_DATABASE_URL: *estimator-db-url
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: "no"
+    networks: [data]
+
+  estimator-api:
+    image: estimator:dev
+    environment:
+      MODE: api
+      ESTIMATOR_ENV: dev
+      ESTIMATOR_LOG_LEVEL: ${ESTIMATOR_LOG_LEVEL:-INFO}
+      ESTIMATOR_API_KEY: ${ESTIMATOR_API_KEY:?set ESTIMATOR_API_KEY in .env}
+      ESTIMATOR_DATABASE_URL: *estimator-db-url
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # Development convenience only (curl, /docs). Production publishes nothing.
+    ports: ["127.0.0.1:8000:8000"]
+    networks: [app, data]
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:v0.14.0@sha256:91698f9fdb11b70a07db780f95a1d4dd06ffdfa36a0830424bb0ff4312e12c10
+    # Every variable below was checked against the 0.14.0 source: docs/open-webui.md.
+    environment:
+      # Environment (and so git) stays authoritative over values saved in its DB.
+      ENABLE_PERSISTENT_CONFIG: "false"
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?set WEBUI_SECRET_KEY in .env}
+      WEBUI_URL: http://localhost:3000
+      DATABASE_URL: postgresql://openwebui:${OPENWEBUI_DB_PASSWORD:?set OPENWEBUI_DB_PASSWORD in .env}@postgres:5432/openwebui
+      # The only model connection: estimator-api. Open WebUI holds no provider key.
+      ENABLE_OPENAI_API: "true"
+      OPENAI_API_BASE_URLS: http://estimator-api:8000/v1
+      OPENAI_API_KEYS: ${ESTIMATOR_API_KEY:?set ESTIMATOR_API_KEY in .env}
+      ENABLE_OLLAMA_API: "false"
+      DEFAULT_MODELS: estimator
+      # Titles, tags and follow-ups go to the cheap, tool-less profile.
+      SYSTEM_MODEL_EXTERNAL: estimator-tasks
+      ENABLE_TITLE_GENERATION: "true"
+      ENABLE_TAGS_GENERATION: "true"
+      ENABLE_FOLLOW_UP_GENERATION: "true"
+      ENABLE_AUTOCOMPLETE_GENERATION: "false"
+      ENABLE_SEARCH_QUERY_GENERATION: "false"
+      ENABLE_RETRIEVAL_QUERY_GENERATION: "false"
+      # Record which user and chat each call belongs to (llm_calls.user_ref, conversation_ref).
+      ENABLE_FORWARD_USER_INFO_HEADERS: "true"
+      # Off: features that run code, call out, or share data.
+      DEFAULT_MODEL_METADATA: '{"capabilities":{"builtin_tools":false}}'
+      ENABLE_PLUGINS: "false"
+      ENABLE_CODE_EXECUTION: "false"
+      ENABLE_CODE_INTERPRETER: "false"
+      ENABLE_WEB_SEARCH: "false"
+      ENABLE_IMAGE_GENERATION: "false"
+      ENABLE_COMMUNITY_SHARING: "false"
+      OFFLINE_MODE: "true"
+      # Development: local sign-up; the first account becomes admin. Production uses
+      # Microsoft Entra ID with sign-up off (DEVELOPER_PLAN §8.2, M3).
+      ENABLE_SIGNUP: "true"
+      DEFAULT_USER_ROLE: pending
+    volumes:
+      - openwebui-data:/app/backend/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      estimator-api:
+        condition: service_healthy
+    ports: ["127.0.0.1:3000:8080"]
+    networks: [app, data]
+
+networks:
+  # open-webui ↔ estimator-api
+  app: {}
+  # services ↔ postgres; internal: no route to the internet
+  data:
+    internal: true
+
+volumes:
+  postgres-data: {}
+  openwebui-data: {}

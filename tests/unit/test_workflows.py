@@ -1,0 +1,161 @@
+"""Guards for the GitHub Actions workflows (plan §2.3, §8.4, §9.1; ADR-0024 to ADR-0027)."""
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+WORKFLOWS_DIR = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+WORKFLOW_FILES = sorted(WORKFLOWS_DIR.glob("*.yml"))
+# owner/repo[/path]@<40 hex> # vX.Y.Z
+PINNED = re.compile(r"^[\w.-]+/[\w.-]+(/[\w./-]+)?@[0-9a-f]{40} # v\d+(\.\d+)*$")
+
+
+def load(path: Path) -> dict[str, Any]:
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
+def triggers(path: Path) -> dict[str, Any]:
+    # YAML 1.1 reads the key `on` as True.
+    data: dict[object, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
+    on = data[True]
+    assert isinstance(on, dict)
+    return on
+
+
+def all_steps(path: Path) -> list[dict[str, Any]]:
+    return [step for job in load(path)["jobs"].values() for step in job.get("steps", [])]
+
+
+def uses_lines(path: Path) -> list[str]:
+    return [
+        line.split("uses:", 1)[1].strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip().removeprefix("- ").startswith("uses:")
+    ]
+
+
+def test_expected_workflows_exist() -> None:
+    names = {path.name for path in WORKFLOW_FILES}
+    assert {"ci.yml", "release-please.yml", "publish.yml", "review.yml", "evals.yml"} <= names
+
+
+@pytest.mark.parametrize("path", WORKFLOW_FILES, ids=lambda p: p.stem)
+def test_actions_are_pinned_by_sha_with_a_version_comment(path: Path) -> None:
+    for ref in uses_lines(path):
+        if ref.startswith("./"):
+            continue  # a workflow in this repository
+        assert PINNED.match(ref), f"{path.name}: not pinned by full SHA with a version: {ref}"
+
+
+@pytest.mark.parametrize("path", WORKFLOW_FILES, ids=lambda p: p.stem)
+def test_top_level_permissions_are_explicit_and_read_only(path: Path) -> None:
+    permissions = load(path).get("permissions")
+    assert permissions is not None, f"{path.name}: no top-level permissions"
+    assert all(value in ("read", "none") for value in permissions.values())
+
+
+def write_scopes(job: dict[str, Any]) -> set[str]:
+    return {scope for scope, value in (job.get("permissions") or {}).items() if value == "write"}
+
+
+def test_only_publish_gets_package_oidc_and_attestation_writes() -> None:
+    # Plan §8.4: only publish.yml (and the job in release-please.yml that calls it).
+    privileged = {"packages", "id-token", "attestations"}
+    for path in WORKFLOW_FILES:
+        for name, job in load(path)["jobs"].items():
+            if path.name == "publish.yml" or (path.name, name) == ("release-please.yml", "publish"):
+                continue
+            assert not write_scopes(job) & privileged, f"{path.name}:{name}"
+
+
+def test_reviewer_job_is_read_only() -> None:
+    jobs = load(WORKFLOWS_DIR / "review.yml")["jobs"]
+    review = jobs["review"]
+    assert write_scopes(review) == set()
+    action = "anthropics/claude-code-action@"
+    steps = [step for step in review["steps"] if action in step.get("uses", "")]
+    assert len(steps) == 1
+    args = steps[0]["with"]["claude_args"]
+    allowed = re.search(r"--allowedTools (\S+)", args)
+    assert allowed is not None
+    assert set(allowed.group(1).split(",")) <= {"Read", "Grep", "Glob"}
+    disallowed = re.search(r"--disallowedTools (\S+)", args)
+    assert disallowed is not None
+    assert {"Bash", "Write", "Edit"} <= set(disallowed.group(1).split(","))
+    assert "--append-system-prompt-file .claude/agents/pr-reviewer.md" in args
+    # Only the job that posts the comment may write, and only to pull requests.
+    assert write_scopes(jobs["comment"]) == {"pull-requests"}
+    assert "steps" in jobs["comment"]
+    assert not any("uses" in step for step in jobs["comment"]["steps"])
+
+
+@pytest.mark.parametrize("path", WORKFLOW_FILES, ids=lambda p: p.stem)
+def test_no_trigger_runs_with_secrets_on_untrusted_code(path: Path) -> None:
+    # pull_request_target and workflow_run run with secrets in the base context; a later
+    # switch to either would hand secrets to fork code (review round 1, #19 F2).
+    assert not {"pull_request_target", "workflow_run"} & set(triggers(path))
+
+
+@pytest.mark.parametrize("path", WORKFLOW_FILES, ids=lambda p: p.stem)
+def test_checkouts_keep_no_credentials(path: Path) -> None:
+    for step in all_steps(path):
+        if step.get("uses", "").startswith("actions/checkout@"):
+            assert step.get("with", {}).get("persist-credentials") is False, path.name
+
+
+@pytest.mark.parametrize("path", WORKFLOW_FILES, ids=lambda p: p.stem)
+def test_no_expressions_inside_run_blocks(path: Path) -> None:
+    # Expressions go through env: and quoted variables, never into the script text.
+    for step in all_steps(path):
+        assert "${{" not in step.get("run", ""), f"{path.name}: {step.get('name')}"
+
+
+@pytest.mark.parametrize(("name", "job"), [("review.yml", "review"), ("evals.yml", "evals")])
+def test_jobs_with_api_keys_skip_forks(name: str, job: str) -> None:
+    condition = load(WORKFLOWS_DIR / name)["jobs"][job]["if"]
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in condition
+
+
+def test_reviewer_runs_only_on_pull_request_with_hooks_off() -> None:
+    path = WORKFLOWS_DIR / "review.yml"
+    assert set(triggers(path)) == {"pull_request"}
+    steps = load(path)["jobs"]["review"]["steps"]
+    claude = next(step for step in steps if "claude-code-action@" in step.get("uses", ""))
+    settings = re.search(r"--settings '([^']*)'", claude["with"]["claude_args"])
+    assert settings is not None
+    assert json.loads(settings.group(1)) == {"disableAllHooks": True}
+    # Second guard (D-044): before Claude runs, the base branch's copy of every hook script
+    # replaces the PR's. The restore step only handles "$CLAUDE_PROJECT_DIR"/<path> commands.
+    hooks = json.loads((WORKFLOWS_DIR.parents[1] / ".claude" / "settings.json").read_text())
+    commands = [
+        hook["command"]
+        for groups in hooks.get("hooks", {}).values()
+        for group in groups
+        for hook in group["hooks"]
+    ]
+    # The same rule as the restore step: a relative path without "..".
+    supported = r'"\$CLAUDE_PROJECT_DIR"/[A-Za-z0-9_][A-Za-z0-9_./-]*'
+    assert all(re.fullmatch(supported, c) and ".." not in c for c in commands), commands
+    before = steps[: steps.index(claude)]
+    marker = ".claude/settings.json?ref=${BASE_SHA}"
+    restore = [step for step in before if marker in step.get("run", "")]
+    assert len(restore) == 1
+    assert restore[0].get("shell") == "bash", "bash -eo pipefail, so a failed jq fails the step"
+    assert restore[0]["env"]["BASE_SHA"] == "${{ github.event.pull_request.base.sha }}"
+    assert "exit 0" not in "".join(step.get("run", "") for step in before), "no no-op overwrite"
+
+
+def test_release_uses_only_the_app_token() -> None:
+    # ADR-0025, D-043: no GITHUB_TOKEN fallback, and the job's own token gets no permissions.
+    job = load(WORKFLOWS_DIR / "release-please.yml")["jobs"]["release-please"]
+    assert job["permissions"] == {}
+    release = next(step for step in job["steps"] if step.get("id") == "release")
+    source = release["with"]["token"]
+    assert source.replace(" ", "") == "${{steps.app-token.outputs.token}}", source
+    assert release["if"] == "vars.RELEASE_APP_CLIENT_ID != ''"
