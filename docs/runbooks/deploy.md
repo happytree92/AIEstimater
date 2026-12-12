@@ -28,7 +28,17 @@ The Owner runs this; agents never do (ADR-0016). It covers the first deploy of a
 
 1. Docker Engine with the Compose plugin, the system clock on NTP.
 2. `git`, plus `age` and `sops` (only to create the key; the secrets can be written on another machine).
-3. As root, in a directory only root can read (for example `/opt/estimator-deploy`): `git clone https://github.com/happytree92/estimator-deploy.git` (use the token as the password).
+3. As root, clone into a directory only root can read (use the token as the password):
+
+```bash
+git clone https://github.com/happytree92/estimator-deploy.git /opt/estimator-deploy
+```
+
+```bash
+chmod 700 /opt/estimator-deploy
+```
+
+   The runbooks run their commands from the clone's root, `/opt/estimator-deploy`.
 4. Create the age key in the clone's `bootstrap/` directory:
 
 ```bash

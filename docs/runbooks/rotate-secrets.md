@@ -56,17 +56,23 @@ age-keygen >> bootstrap/age-key.txt
 ```
 
    Note the new public key it prints.
-2. On a machine that holds the old key: put the new public key in `.sops.yaml` (replacing the old one), then for each file:
+2. On **your own machine**, which holds the old key (not the server: its clone has a read-only token and cannot push): put the new public key in `.sops.yaml` (replacing the old one). Then, for each file, in **one** step, generate a new data key and swap the recipients:
 
 ```bash
-sops updatekeys --yes secrets/<name>.enc.env
+sops rotate --in-place --add-age <new public key> --rm-age <old public key> secrets/<name>.enc.env
+```
+
+   One step, because the order matters: `sops rotate` must decrypt with the old key. Running `sops updatekeys` first would leave the file readable only by the new key, which exists only on the server, and the rotation could not follow. Checked with sops 3.13.3: afterwards the file has a new data key, decrypts with the new key only, and lists only the new recipient. Confirm both for each file:
+
+```bash
+grep -c '_map_recipient=' secrets/<name>.enc.env
 ```
 
 ```bash
-sops rotate --in-place secrets/<name>.enc.env
+grep -c '<new public key>' secrets/<name>.enc.env
 ```
 
-   `sops rotate` generates a new data key (sops 3.9 and later; older versions: `sops -r -i`).
+   Both must print `1`.
 3. Open a PR, check CI, merge. doco-cd decrypts with the new key, which the server already holds.
 4. If the old key leaked: rotate every secret in the table above, in further PRs. The old encrypted files stay readable in git history to whoever holds the old key.
 5. Remove the old key from `bootstrap/age-key.txt` (keep only the new one's three lines), `docker restart doco-cd-doco-cd-1`, and update your offline copy.

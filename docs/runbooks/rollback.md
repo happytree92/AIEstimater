@@ -31,7 +31,7 @@ For example, a broken secrets file, or doco-cd itself fails after an update.
 A MAJOR release whose notes say its migration cannot be undone (plan §9.2): reverting the version is not enough, and the order matters.
 
 1. Stop doco-cd and the writers (`restore-backup.md` §2.1, §2.2).
-2. Restore both databases from the dumps `backup` took just before that deploy, the newest older than the deploy's time (`restore-backup.md` §2.3 to §2.5).
+2. Restore both databases from the two dumps `backup` wrote **during that deploy**, just before `migrate` ran (`restore-backup.md` §2.3 to §2.5). Find them by name: `docker logs` of that deploy's `backup` container prints them (`backup.dumped`), and their UTC stamp is within a minute of the deploy in doco-cd's log. Don't take "the newest dump older than the deploy": that can be the previous night's dump, which lacks the day's data.
 3. Only then merge the revert (§1 steps 1 and 2 here).
 4. Start doco-cd and run the smoke test (`restore-backup.md` §2.7, §2.8).
 

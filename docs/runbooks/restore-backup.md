@@ -94,18 +94,55 @@ docker start doco-cd-doco-cd-1
 
 ## 3. Restore from the off-site copy (new server, or local dumps lost)
 
-1. Deploy the stack first (`deploy.md`), so the init script creates the roles in an empty data volume. Then do §2.1 and §2.2.
-2. Fetch the newest snapshot into the `backups` volume. restic reads the bucket settings and password from the decrypted `offsite.enc.env`; it runs on Docker's default network, which exists on a fresh server:
+1. Deploy the stack first (`deploy.md`), so the init script creates the roles in an empty data volume. **Straight away** do §2.1 (stop doco-cd), then §2.2. If doco-cd kept running, its nightly jobs would dump the new, empty databases and upload them as the newest snapshot.
+2. List the snapshots and choose one. restic reads the bucket settings and password from the decrypted `offsite.enc.env`, and runs on Docker's default network, which exists on a fresh server:
 
 ```bash
-docker run --rm -v estimator_backups:/restore --env-file <(sops --decrypt secrets/offsite.enc.env) -e RESTIC_CACHE_DIR=/tmp/restic-cache "$RESTIC_IMAGE" restore latest --host estimator --target /restore; echo "exit: $?"
+docker run --rm --env-file <(sops --decrypt secrets/offsite.enc.env) -e RESTIC_CACHE_DIR=/tmp/restic-cache "$RESTIC_IMAGE" snapshots --host estimator
+```
+
+   Pick the newest snapshot taken **before** the loss: check its time, because a snapshot made by the new server holds empty dumps. If the list is empty or ends too early, the newest objects may have been hidden: see §3a. Then set `SNAP=<its ID>`.
+3. Fetch that snapshot into the `backups` volume:
+
+```bash
+docker run --rm -v estimator_backups:/restore --env-file <(sops --decrypt secrets/offsite.enc.env) -e RESTIC_CACHE_DIR=/tmp/restic-cache "$RESTIC_IMAGE" restore "$SNAP" --host estimator --target /restore; echo "exit: $?"
 ```
 
    It must print `exit: 0`. The dumps are now under `backups/<db>/` in the volume (the snapshot's path, `/backups`, restored under the target). List them with §1's command, adding `/backups/backups/estimator`.
 
-3. Continue with §2.3 to §2.8, with `F=backups/estimator/<file>`.
+4. Continue with §2.3 to §2.8, with `F=backups/estimator/<file>`.
 
 Without `RESTIC_PASSWORD` (from `offsite.enc.env` with the age key, or your offline copy) the off-site data cannot be read.
+
+## 3a. Recover older versions after a compromised server (bucket history)
+
+A compromised server's key can overwrite or delete the *current* objects (ADR-0031). restic then sees a damaged or empty repository, while the bucket still keeps the older **versions**, until they expire: **90 days** by default (deploy runbook §1.1). Act well within that window, from a clean machine, never the old server.
+
+1. Choose a time `T` before the compromise, in UTC, for example `2026-12-01T00:00:00`.
+2. With the **pruning key** (it can list and read versions; the server's key must not be used), copy every object as it was at `T` to a new prefix. With the AWS CLI (any S3-compatible provider; set `E` to its endpoint, `B` to the bucket, `P` to the repository's prefix, e.g. `estimator`):
+
+```bash
+aws s3api list-object-versions --endpoint-url "$E" --bucket "$B" --prefix "$P/" --output json > versions.json
+```
+
+```bash
+jq -r --arg t "$T" '([.Versions[]? | . + {m: false}] + [.DeleteMarkers[]? | . + {m: true}]) | map(select(.LastModified <= $t)) | group_by(.Key)[] | max_by(.LastModified) | select(.m | not) | [.Key, .VersionId] | @tsv' versions.json | while IFS="$(printf '	')" read -r key vid; do aws s3api copy-object --endpoint-url "$E" --bucket "$B" --key "recovered-$T/${key#"$P"/}" --copy-source "$B/$key?versionId=$vid" > /dev/null || echo "FAILED $key"; done
+```
+
+   For each key, this takes the newest version at or before `T`, and skips keys deleted by then. Your provider's console or tool may offer the same as "restore to a point in time".
+3. Point restic at the copy, check it, and list its snapshots. restic needs `RESTIC_PASSWORD` and the pruning key as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in its environment:
+
+```bash
+restic -r "s3:$E/$B/recovered-$T" check
+```
+
+```bash
+restic -r "s3:$E/$B/recovered-$T" snapshots --host estimator
+```
+
+   `check` must report no errors.
+4. Restore as in §3 steps 3 and 4, with `RESTIC_REPOSITORY` set to the recovered prefix.
+5. Then give the new server a new bucket key, and rotate the restic password (`rotate-secrets.md`).
 
 ## 4. Pruning the off-site history (by hand, with a separate key)
 
@@ -121,6 +158,7 @@ Then `restic -r <RESTIC_REPOSITORY> check`. The bucket's version expiry removes 
 
 On the local target, or on a scratch machine:
 
-1. Restore both databases from the newest off-site snapshot (§3) into a fresh stack.
+1. Restore both databases from an off-site snapshot (§3) into a fresh stack: stop doco-cd straight after the first deploy, and choose the snapshot by its time, not `latest`.
 2. Sign in, open an old chat, and count the `llm_calls` rows.
-3. Record the date above and any step that did not work as written.
+3. Once a year, also rehearse §3a: copy the versions as of a past time to a scratch prefix, run `restic check` on it, then delete the scratch prefix with the pruning key.
+4. Record the date above and any step that did not work as written.

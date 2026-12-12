@@ -530,3 +530,8 @@ Entry template:
   - F8: the PR footer is declined under D-038; squash messages must not take the PR description (HANDOFF §3).
   - Pre-existing notes: the `openwebui-data` volume is now named as not backed up, and the restic image and 14-day deletion are put to the Owner (HANDOFF §3).
 - **Deploy repository review notes taken into the ADR:** the server no longer creates the restic repository (a mistyped address fails instead); the Owner initializes it once (`deploy.md` §1.3).
+- **Review of #15, round 2 (`5091763`), fixed in the next commit:**
+  - F9: replacing the age key now rotates the data key and swaps the recipients in one `sops rotate --add-age --rm-age` step, on the Owner's machine. Running `updatekeys` first would have locked the rotation out. Checked with sops 3.13.3 and throwaway keys: new data key, new recipient only, the old key can no longer decrypt.
+  - F10: an off-site restore stops doco-cd straight after the first deploy, lists the snapshots, and restores one chosen by its time, not `latest`. The rehearsal does the same.
+  - F11: new `restore-backup.md` §3a recovers the bucket's older versions after a compromise (copy the versions as of a time before it to a new prefix with the pruning key, then `restic check`), within the 90-day expiry. The `jq` selection was checked on sample data (delete markers and later versions are skipped).
+  - Pre-existing: `deploy.md` clones straight into `/opt/estimator-deploy`; `rollback.md` names the dumps written during the deploy, not "the newest older than it"; `CLAUDE.md` mentions D-038 next to D-035.
