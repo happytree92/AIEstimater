@@ -1,13 +1,13 @@
 # Runbooks
 
-Step-by-step procedures the Owner runs. Agents write them; agents never run them (ADR-0016). Each runbook has a "Last rehearsed:" date.
+Step-by-step procedures the Owner runs. Agents write them; agents never run them (ADR-0016). Each runbook has a "Last rehearsed:" date. The deploy files they refer to are in the private deploy repository (ADR-0030, ADR-0031).
 
 | Runbook | Milestone |
 |---|---|
-| `deploy.md` | M3 |
-| `rollback.md` | M3 |
-| `restore-backup.md` | M3 |
-| `rotate-secrets.md` | M3 |
-| `upgrade-open-webui.md` | M3 |
-| `user-access.md` | M3 |
+| [`deploy.md`](deploy.md): First deploy of a server, later deploys, smoke test, daily checks | M3 |
+| [`rollback.md`](rollback.md): Revert a deploy | M3 |
+| [`restore-backup.md`](restore-backup.md): Restore a database from a local or off-site backup; prune off-site | M3 |
+| [`rotate-secrets.md`](rotate-secrets.md): Change any secret | M3 |
+| [`upgrade-open-webui.md`](upgrade-open-webui.md): Upgrade Open WebUI safely | M3 |
+| [`user-access.md`](user-access.md): Add, remove and review users | M3 |
 | `incident-first-steps.md` | not yet scheduled (listed in DEVELOPER_PLAN §5.1, not in a milestone) |

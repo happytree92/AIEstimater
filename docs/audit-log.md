@@ -504,3 +504,18 @@ Entry template:
 - **Review loop restarted** (`docs/review-loop.md` §5): a new cloud session "Estimater:REVIEWER" on this repository at `87a2064`, with the start prompt and a 2-hourly "Review loop: reviewer check-in" task. The first reviewer session (archive) is retitled "Estimater:REVIEWER (retired: archive repo)", told to stop, and its check-in task disabled (not deleted).
 - **External actions (2026-12-12):** re-ran the failed "Claude review (advisory)" job once on PR #9; squash-merged PR #9; created the new reviewer session and its scheduled task; disabled the old check-in task; retitled the old reviewer session and messaged it; pushed `docs/release-0.1.0` and opened its PR.
 - **Review of #10 (reviewer, round 1, `9defec7`):** F1 MEDIUM, D-047 read as a standing permission for the coder to merge and did not quote the Owner's words for #10: **fixed**, D-047 now quotes the question and the answer, covers #9 and #10 only and says what it replaces. F2 LOW, stale HANDOFF lines (M2's Definition of Done, the idle loop, the release step, the settings row): **fixed**.
+
+## 2026-12-12 — Session 1, part 30 (agent) — M3: the deploy repository, its ADRs and the runbooks
+
+(Parts 27 to 29 are in PRs #12, #13 and #14.)
+
+- **Deploy repository** (`happytree92/estimator-deploy`, private): `main` starts with an empty root commit, `24c5680`, made by the coder with the anonymous identity in UTC (D-054). Three stacked PRs, each sent to the reviewer session:
+  - #1, scaffold: rules, `.sops.yaml`, `scripts/check_encrypted.py` with tests, CI, pre-commit, Renovate (no auto-merge).
+  - #2, the production Compose stack: two targets, the doco-cd bootstrap, roles, Entra-only sign-in.
+  - #3, backups: the `backup` service before `migrate` and nightly; restic off-site, which never deletes.
+- **Run in the cloud session:** the whole stack, including backups (restic to a local repository instead of S3), with an app image built from PR #14's branch; a restore was rehearsed. Not run: doco-cd itself, Newt, a real S3 provider.
+- **Refused in this session:** running doco-cd's own Go code to parse the deploy files (the permission classifier blocked it). The files follow the 0.99.1 documentation and source, read but not run.
+- **ADR-0030** (deployment layout) and **ADR-0031** (backups; supersedes "migrate dumps" in plan §3.1, §8.1 and §9.3), both Proposed. They should merge before deploy PR #3.
+- **Runbooks:** `deploy`, `rollback`, `restore-backup`, `rotate-secrets`, `upgrade-open-webui`, `user-access`. None rehearsed on a server yet.
+- **Slip:** the coder's fix commit on #14 (`a2d9de5`) also included these two ADR drafts. `9f03ad4` removed them without rewriting history, and the reviewer was told.
+- **External actions (2026-12-12):** pushed `main` (the empty root) and three branches to the deploy repository, and opened its PRs #1 to #3; pushed review fixes to #12, #13 and #14; pushed this branch and opened its PR.
