@@ -53,14 +53,14 @@ repos:
         language: pygrep
         # Allowed: GitHub noreply addresses and reserved example domains (RFC 2606).
         entry: >-
-          (?i)[a-z0-9._%+-]+@(?!(users\.)?noreply\.github\.com\b|example\.(com|org|net)\b|[a-z0-9-]+\.(example|invalid|test)\b)[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\b
+          (?i)[a-z0-9._%+-]+@(?!(users\.)?noreply\.github\.com(?![\w-]|\.[\w-])|example\.(com|org|net)(?![\w-]|\.[\w-])|[a-z0-9-]+\.(example|invalid|test)(?![\w-]|\.[\w-]))[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\b
         exclude: ^uv\.lock$
       - id: no-email-addresses-in-commit-message
         name: no email addresses except noreply in the commit message (DEVELOPER_PLAN §2.2)
         language: pygrep
         stages: [commit-msg]
         entry: >-
-          (?i)[a-z0-9._%+-]+@(?!(users\.)?noreply\.github\.com\b|example\.(com|org|net)\b|[a-z0-9-]+\.(example|invalid|test)\b)[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\b
+          (?i)[a-z0-9._%+-]+@(?!(users\.)?noreply\.github\.com(?![\w-]|\.[\w-])|example\.(com|org|net)(?![\w-]|\.[\w-])|[a-z0-9-]+\.(example|invalid|test)(?![\w-]|\.[\w-]))[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\b
       - id: no-attribution-links-in-commit-message
         name: no tool attribution or session links in the commit message (D-035)
         language: pygrep
