@@ -56,7 +56,7 @@ Settings → Actions → General:
   - `googleapis/release-please-action@*` (`release-please.yml`)
   - `docker/setup-buildx-action@*`, `docker/login-action@*`, `docker/metadata-action@*`, `docker/build-push-action@*` (`publish.yml`)
   - `sigstore/cosign-installer@*` (`publish.yml`; `actions/attest-build-provenance` is GitHub-owned)
-  - `anthropics/claude-code-action@*` (`review.yml`)
+  - `anthropics/claude-code-action@*` (`review.yml`), and `oven-sh/setup-bun@*`, which that action runs inside itself (pinned by SHA in its `action.yml`). GitHub checks every action when a job starts, even steps that would be skipped, so without this entry the review job fails at setup.
 
   Workflows pin each action by full commit SHA (ADR-0024).
 - [ ] Require actions to be pinned to a full-length commit SHA, if offered (**verify**).
