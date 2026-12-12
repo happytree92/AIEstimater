@@ -12,7 +12,6 @@ If ESTIMATOR_DB_RUNTIME_ROLE is set, `upgrade` then grants that role data access
 (plan §8.1). Migrations follow expand/contract (plan §2.3).
 """
 
-import re
 import sys
 from collections.abc import Sequence
 
@@ -21,7 +20,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 
-from estimator.settings import DatabaseSettings
+from estimator.settings import DatabaseSettings, is_safe_role_name
 
 SCRIPT_LOCATION = "estimator.db:migrations"
 
@@ -68,17 +67,17 @@ def upgrade(database_url: str, revision: str = "head") -> None:
     command.upgrade(alembic_config(database_url), revision)
 
 
-_ROLE = re.compile(r"[a-z_][a-z0-9_]{0,62}")
-
-
 def grant_runtime_privileges(database_url: str, role: str) -> None:
     """Give `role` data access only, as plan §8.1 asks of the api and worker roles.
 
     SELECT, INSERT, UPDATE and DELETE on every table and USAGE and SELECT on every sequence
     in the public schema, but only SELECT on alembic_version (readiness reads it), and no
-    CREATE on the schema. Run after every upgrade, so new tables are covered; idempotent.
+    CREATE on the schema. Whatever else the role held on those tables and sequences
+    (TRUNCATE, REFERENCES, TRIGGER, MAINTAIN, granted by hand or by an init script) is
+    revoked first, in the same transaction, so every upgrade restores exactly this set.
+    Run after every upgrade, so new tables are covered; idempotent.
     """
-    if not _ROLE.fullmatch(role):
+    if not is_safe_role_name(role):
         raise ValueError("invalid role name")
     engine = create_engine(database_url)
     try:
@@ -86,13 +85,24 @@ def grant_runtime_privileges(database_url: str, role: str) -> None:
             if connection.execute(text("SELECT current_user")).scalar() == role:
                 # Revoking from the owner itself would stop it recording migrations.
                 raise ValueError("the runtime role must differ from the migrating role")
-            # The name passed the pattern above and is quoted as an identifier: no injection.
+            superuser = connection.execute(
+                text("SELECT rolsuper FROM pg_roles WHERE rolname = :role"), {"role": role}
+            ).scalar()
+            if superuser is None:
+                raise ValueError("the runtime role does not exist")
+            if superuser:
+                # A superuser bypasses every privilege check: granting would mean nothing.
+                raise ValueError("the runtime role must not be a superuser")
+            # The name passed is_safe_role_name (no reserved names, no quotes) and is quoted
+            # as an identifier, so it can only name this one role.
             quoted = connection.dialect.identifier_preparer.quote(role)
             for statement in (
+                f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {quoted}",
+                f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {quoted}",
                 f"GRANT USAGE ON SCHEMA public TO {quoted}",
                 f"REVOKE CREATE ON SCHEMA public FROM {quoted}",
                 f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {quoted}",
-                f"REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON alembic_version FROM {quoted}",
+                f"REVOKE INSERT, UPDATE, DELETE ON alembic_version FROM {quoted}",
                 f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {quoted}",
             ):
                 connection.execute(text(statement))

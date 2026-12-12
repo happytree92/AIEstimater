@@ -5,6 +5,7 @@ reads a `.env` file itself; Docker Compose or the shell provides the environment
 Missing or invalid required values fail at startup, not at first use.
 """
 
+import re
 from enum import StrEnum
 from pathlib import Path
 
@@ -38,6 +39,21 @@ class _EnvSettings(BaseSettings):
     )
 
 
+_ROLE_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+# Names PostgreSQL treats specially in GRANT and REVOKE even when quoted ("public" is the
+# PUBLIC pseudo-role), and the pg_ prefix it reserves for its own roles.
+_RESERVED_ROLE_NAMES = frozenset({"public", "none", "current_user", "current_role", "session_user"})
+
+
+def is_safe_role_name(role: str) -> bool:
+    """True if `role` can name the runtime database role (plan §8.1, D-052)."""
+    return (
+        _ROLE_NAME.fullmatch(role) is not None
+        and role not in _RESERVED_ROLE_NAMES
+        and not role.startswith("pg_")
+    )
+
+
 class DatabaseSettings(_EnvSettings):
     """What the `migrate` mode needs: only the database connection."""
 
@@ -49,7 +65,17 @@ class DatabaseSettings(_EnvSettings):
     # `migrate upgrade` grants it data access only: SELECT, INSERT, UPDATE and DELETE on
     # every table and SELECT on alembic_version, and nothing that changes the schema. Unset in
     # development, where one role does everything.
-    db_runtime_role: str | None = Field(default=None, pattern=r"^[a-z_][a-z0-9_]{0,62}$")
+    db_runtime_role: str | None = None
+
+    @field_validator("db_runtime_role")
+    @classmethod
+    def _runtime_role_name(cls, value: str | None) -> str | None:
+        if value is not None and not is_safe_role_name(value):
+            raise ValueError(
+                "must be lower-case letters, digits and underscores (at most 63), and not "
+                "public, none, a CURRENT_/SESSION_ keyword or a pg_ name"
+            )
+        return value
 
     @field_validator("database_url")
     @classmethod

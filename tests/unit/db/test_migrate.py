@@ -42,20 +42,42 @@ def test_known_revisions_include_head() -> None:
     assert migrate.head_revision() in migrate.known_revisions()
 
 
-@pytest.mark.parametrize(
-    "role", ["Estimator", "1app", "app-role", 'x"; DROP TABLE y; --', "a" * 64, ""]
-)
+UNSAFE_ROLES = [
+    "Estimator",
+    "1app",
+    "app-role",
+    'x"; DROP TABLE y; --',
+    "a" * 64,
+    "",
+    # PostgreSQL reads "public" as the PUBLIC pseudo-role even when quoted.
+    "public",
+    "none",
+    "current_user",
+    "current_role",
+    "session_user",
+    "pg_read_all_data",
+]
+
+
+@pytest.mark.parametrize("role", UNSAFE_ROLES)
 def test_grant_rejects_unsafe_role_names_before_connecting(role: str) -> None:
     with pytest.raises(ValueError, match="invalid role name"):
         migrate.grant_runtime_privileges("postgresql+psycopg://test@db.invalid/test", role)
 
 
-@pytest.mark.parametrize("role", ["Estimator", "app-role", "a" * 64])
+@pytest.mark.parametrize("role", UNSAFE_ROLES)
 def test_settings_reject_unsafe_runtime_roles(role: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ESTIMATOR_DATABASE_URL", "postgresql+psycopg://test@db.invalid/test")
     monkeypatch.setenv("ESTIMATOR_DB_RUNTIME_ROLE", role)
     with pytest.raises(ValidationError):
         DatabaseSettings()
+
+
+@pytest.mark.parametrize("role", ["estimator_app", "_app", "a" * 63, "publicity", "app_pg_x"])
+def test_settings_accept_safe_runtime_roles(role: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ESTIMATOR_DATABASE_URL", "postgresql+psycopg://test@db.invalid/test")
+    monkeypatch.setenv("ESTIMATOR_DB_RUNTIME_ROLE", role)
+    assert DatabaseSettings().db_runtime_role == role
 
 
 def test_upgrade_grants_only_when_a_runtime_role_is_set(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -29,9 +29,13 @@ def _privileges(url: str, role: str, table: str) -> set[str]:
     engine = create_engine(url)
     try:
         with engine.connect() as connection:
+            names = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"]
+            version = connection.execute(text("SHOW server_version_num")).scalar()
+            if int(str(version)) >= 170000:
+                names.append("MAINTAIN")  # PostgreSQL 17 and later
             return {
                 privilege
-                for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES")
+                for privilege in names
                 if connection.execute(
                     text("SELECT has_table_privilege(:role, :table, :privilege)"),
                     {"role": role, "table": table, "privilege": privilege},
@@ -69,6 +73,73 @@ def test_runtime_role_cannot_change_the_schema(fresh_db: str, runtime_role: str)
             with pytest.raises(ProgrammingError, match="must be owner"):
                 connection.execute(text("ALTER TABLE llm_calls ADD COLUMN extra int"))
             connection.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_runtime_role_can_write_rows_but_not_the_migration_version(
+    fresh_db: str, runtime_role: str
+) -> None:
+    migrate.grant_runtime_privileges(fresh_db, runtime_role)
+    engine = create_engine(fresh_db)
+    try:
+        with engine.connect() as connection:
+            connection.execute(text(f'SET ROLE "{runtime_role}"'))
+            row_id = connection.execute(
+                text(
+                    "INSERT INTO llm_calls (purpose, profile_id, profile_version, profile_hash,"
+                    " model_id, stream, status, latency_ms, request)"
+                    " VALUES ('chat', 'p', 1, 'h', 'm', false, 'ok', 1, '{}') RETURNING id"
+                )
+            ).scalar()
+            connection.execute(
+                text("UPDATE llm_calls SET status = 'error' WHERE id = :id"), {"id": row_id}
+            )
+            connection.execute(text("DELETE FROM llm_calls WHERE id = :id"), {"id": row_id})
+            with pytest.raises(ProgrammingError, match="permission denied"):
+                connection.execute(text("INSERT INTO alembic_version VALUES ('9999')"))
+            connection.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_grant_resets_privileges_granted_earlier(fresh_db: str, runtime_role: str) -> None:
+    engine = create_engine(fresh_db)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(f'GRANT ALL ON ALL TABLES IN SCHEMA public TO "{runtime_role}"')
+            )
+    finally:
+        engine.dispose()
+    assert "TRUNCATE" in _privileges(fresh_db, runtime_role, "llm_calls")
+    migrate.grant_runtime_privileges(fresh_db, runtime_role)
+    assert _privileges(fresh_db, runtime_role, "llm_calls") == {
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE",
+    }
+    assert _privileges(fresh_db, runtime_role, "alembic_version") == {"SELECT"}
+
+
+def test_grant_refuses_a_missing_role(fresh_db: str) -> None:
+    with pytest.raises(ValueError, match="does not exist"):
+        migrate.grant_runtime_privileges(fresh_db, f"missing_{secrets.token_hex(4)}")
+
+
+def test_grant_refuses_a_superuser(fresh_db: str) -> None:
+    role = f"super_{secrets.token_hex(4)}"
+    engine = create_engine(fresh_db)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(f'CREATE ROLE "{role}" NOLOGIN SUPERUSER'))
+        try:
+            with pytest.raises(ValueError, match="superuser"):
+                migrate.grant_runtime_privileges(fresh_db, role)
+        finally:
+            with engine.begin() as connection:
+                connection.execute(text(f'DROP ROLE "{role}"'))
     finally:
         engine.dispose()
 
