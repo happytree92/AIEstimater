@@ -28,7 +28,14 @@ For example, a broken secrets file, or doco-cd itself fails after an update.
 
 ## 3. If the release was marked irreversible
 
-A MAJOR release whose notes say its migration cannot be undone (plan §9.2): reverting the version is not enough. Follow `restore-backup.md` with the dump that `backup` took just before that deploy (the newest dump older than the deploy's time).
+A MAJOR release whose notes say its migration cannot be undone (plan §9.2): reverting the version is not enough, and the order matters.
+
+1. Stop doco-cd and the writers (`restore-backup.md` §2.1, §2.2).
+2. Restore both databases from the dumps `backup` took just before that deploy, the newest older than the deploy's time (`restore-backup.md` §2.3 to §2.5).
+3. Only then merge the revert (§1 steps 1 and 2 here).
+4. Start doco-cd and run the smoke test (`restore-backup.md` §2.7, §2.8).
+
+Reverting first would run version N−1's `migrate` against a revision it does not know; restoring and then starting doco-cd before the revert would run release N's irreversible migration again.
 
 ## Rehearsal
 

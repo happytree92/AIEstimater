@@ -29,16 +29,47 @@ SOPS_AGE_KEY_FILE=bootstrap/age-key.txt sops secrets/<name>.enc.env
 | `POSTGRES_PASSWORD` | `postgres.enc.env` | `ALTER ROLE postgres` (below), then edit and merge. |
 | Bucket key | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` in `offsite.enc.env` | New key at the provider → edit → merge → watch the next nightly `offsite` run → delete the old key. |
 | `RESTIC_PASSWORD` | `offsite.enc.env` | Don't just edit it: the repository is encrypted with it. Add a key with `restic key add`, update the file, check a run, then `restic key remove` the old one. Update your offline copy. |
+| The pruning key (bucket key that can delete versions; never on the server) | your own machine | New key at the provider → test a `restic snapshots` with it → delete the old one. |
 | GitHub token for doco-cd | `bootstrap/git-token.txt` on the server (not in git) | New token, same scope (`deploy.md` §1.1) → replace the file → `docker restart doco-cd-doco-cd-1` → revoke the old one. |
-| The age key | `bootstrap/age-key.txt` on the server, `.sops.yaml` | New key with `age-keygen` → put its public key in `.sops.yaml` → `sops updatekeys secrets/*.enc.env` on a machine with the old key → merge → replace the server's file → `docker restart doco-cd-doco-cd-1` → update the offline copy. If the old key leaked, rotate every secret above too: the old encrypted files are in git history. |
+| The age key | `bootstrap/age-key.txt` on the server, `.sops.yaml` | See "Replacing the age key" below. |
 
 ### Changing a database password
 
+Use psql's interactive `\password`, which asks for the new value twice and sends only its SCRAM hash, so the password reaches neither the process list, the shell history nor the server's statement log:
+
 ```bash
-docker compose -p estimator exec postgres psql -U postgres -c "ALTER ROLE estimator_app PASSWORD 'NEW-VALUE'"
+docker compose -p estimator exec postgres psql -U postgres
 ```
 
-Then merge the PR with the new value at once: until then, the service using that role cannot log in after its next restart. Run the command in a shell that doesn't keep history (for example, start the line with a space where `HISTCONTROL=ignorespace` is set).
+Then, at the `postgres=#` prompt, `\password estimator_app` (or the role you rotate), paste the new value twice, and `\q`.
+
+Merge the PR with the new value at once: until then, the service using that role cannot log in after its next restart.
+
+### Replacing the age key
+
+`sops updatekeys` only re-wraps each file's existing data key, and later edits reuse it. If the old age key leaked, anyone holding it and the git history can recover that data key, so each file also needs a new data key (`sops rotate`), and then every secret in it must change.
+
+1. On the server, create the new key and **add** it to the identity file, keeping the old one for now (age reads several identities from one file):
+
+```bash
+age-keygen >> bootstrap/age-key.txt
+```
+
+   Note the new public key it prints.
+2. On a machine that holds the old key: put the new public key in `.sops.yaml` (replacing the old one), then for each file:
+
+```bash
+sops updatekeys --yes secrets/<name>.enc.env
+```
+
+```bash
+sops rotate --in-place secrets/<name>.enc.env
+```
+
+   `sops rotate` generates a new data key (sops 3.9 and later; older versions: `sops -r -i`).
+3. Open a PR, check CI, merge. doco-cd decrypts with the new key, which the server already holds.
+4. If the old key leaked: rotate every secret in the table above, in further PRs. The old encrypted files stay readable in git history to whoever holds the old key.
+5. Remove the old key from `bootstrap/age-key.txt` (keep only the new one's three lines), `docker restart doco-cd-doco-cd-1`, and update your offline copy.
 
 ## After each rotation
 

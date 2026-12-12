@@ -519,3 +519,14 @@ Entry template:
 - **Runbooks:** `deploy`, `rollback`, `restore-backup`, `rotate-secrets`, `upgrade-open-webui`, `user-access`. None rehearsed on a server yet.
 - **Slip:** the coder's fix commit on #14 (`a2d9de5`) also included these two ADR drafts. `9f03ad4` removed them without rewriting history, and the reviewer was told.
 - **External actions (2026-12-12):** pushed `main` (the empty root) and three branches to the deploy repository, and opened its PRs #1 to #3; pushed review fixes to #12, #13 and #14; pushed this branch and opened its PR.
+- **Review of #15 (reviewer, round 1, `ca57372`), all fixed in the next commit:**
+  - F1 HIGH: the off-site key could delete versions. ADR-0031 and `deploy.md` now state the key's rights (current objects only; no version deletion, no versioning, lifecycle, lock or policy changes), add a check that must fail with that key, and soften the title.
+  - F2: the off-site restore read the still-encrypted file. It now runs `restic` with `sops --decrypt` on Docker's default network, from a named directory with the age key.
+  - F3: `pg_restore` now has `--exit-on-error`, other sessions are ended first, exit 0 is required, and a post-restore check follows.
+  - F4: the order after an irreversible release is stated in both runbooks: restore, then the revert, then doco-cd.
+  - F5: images are taken by digest from the deploy `compose.yaml`; the listing runs with no network.
+  - F6: replacing the age key adds `sops rotate`, and the new key is on the server before the merge.
+  - F7: database passwords change with psql's `\password`.
+  - F8: the PR footer is declined under D-038; squash messages must not take the PR description (HANDOFF §3).
+  - Pre-existing notes: the `openwebui-data` volume is now named as not backed up, and the restic image and 14-day deletion are put to the Owner (HANDOFF §3).
+- **Deploy repository review notes taken into the ADR:** the server no longer creates the restic repository (a mistyped address fails instead); the Owner initializes it once (`deploy.md` §1.3).

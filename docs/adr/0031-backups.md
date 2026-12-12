@@ -1,4 +1,4 @@
-# ADR-0031: Backups: a pre-migrate dump, nightly dumps, and restic to an S3 bucket that the server cannot erase
+# ADR-0031: Backups: a pre-migrate dump, nightly dumps, and encrypted restic copies to an S3 bucket whose history the server's key cannot delete
 
 - Status: Proposed
 - Date: 2026-12-12T18:10Z
@@ -45,22 +45,24 @@ For keeping the history safe from the server:
 - **`offsite` service** (`backup/offsite.sh`): restic 0.18.1, from restic's own image `ghcr.io/restic/restic`.
   - It runs nightly at 02:47 UTC as a doco-cd job.
   - It encrypts on the server, then uploads `/backups` to the bucket.
-  - It creates the restic repository on first use (exit code 10), and stops on any other error.
+  - It never creates the repository: when it is missing (restic exit code 10) the run fails with a message, so a mistyped `RESTIC_REPOSITORY` cannot start an empty one. The Owner initializes it once by hand (`deploy.md` §1.3).
   - **It never runs `forget` or `prune`.**
   - It sits behind the Compose profile `offsite`: on for the VPS target, and off for the local target until a bucket exists.
 - **Bucket:** at a provider other than the server's.
-  - The key reaches only this bucket.
-  - Versioning or object lock is on, with old versions expiring after a period the Owner sets (default: 90 days).
+  - Versioning is on (or object lock in compliance mode), with old versions expiring after a period the Owner sets (default: 90 days).
+  - **The server's key** reaches only this bucket and may list, read, write and delete *current* objects (restic removes its own lock files). It may **not** delete object versions, and may not change versioning, lifecycle rules, object lock or the bucket policy. With those rights withheld, whoever takes the server can hide the newest objects but cannot destroy older versions or shorten how long they are kept.
+  - **The rights are checked before relying on them** (`deploy.md` §1.1): with the server's key, deleting a specific object version and changing the lifecycle configuration must both fail. If the provider cannot express this, use compliance-mode object lock instead, or record the gap as a risk.
   - The restic password has an offline copy kept by the Owner: without it the backups cannot be read.
   - Pruning is a manual step with a separate key (`restore-backup.md`).
 - **Restore** is rehearsed before v1.0.0 and every quarter after it (plan §8.1), and recorded in `restore-backup.md`.
 
 ## Consequences
 
-- Easier: every deploy has a dump taken just before it. Nightly copies leave the server encrypted, and nothing on the server can erase them.
+- Easier: every deploy has a dump taken just before it. Nightly copies leave the server encrypted, and once the key's rights are checked as above, nothing on the server can destroy their history.
 - Harder: off-site storage grows until the Owner prunes. A deploy's pre-migrate dump goes off-site only with the next nightly run, because doco-cd does not start job-only services on a deploy.
 - Must do: the Owner creates the bucket, the key and the restic password before the VPS's first deploy, and rehearses a restore (M3 Definition of Done). Backup failures are visible only in container logs until monitoring exists; check them in the deploy runbook's daily checks.
-- How we would know this was wrong: restic cannot work with the chosen provider's key and bucket settings, or a restore rehearsal fails.
+- Not backed up: the `openwebui-data` volume. Open WebUI keeps its users, chats and settings in its PostgreSQL database (`DATABASE_URL`), which is dumped; the volume holds files users attach in chats, and caches. Attached files would be lost with the server's disk; whether that is acceptable is the Owner's call (HANDOFF §3). If it is not, or once knowledge collections are used, add the volume (and, from M4, the raw-document volume, plan §8.1) to `/backups`.
+- How we would know this was wrong: restic cannot work with the chosen provider's key and bucket settings, the server's key can delete a version, or a restore rehearsal fails.
 
 ## Evidence
 

@@ -13,67 +13,99 @@ The Owner runs this (ADR-0016). Design: ADR-0031. Restore is rehearsed before v1
 
 Each dump is a `pg_dump --format=custom` file of one database: `estimator` or `openwebui`.
 
-## 1. Pick the dump
+## 0. Set up the shell (every section below uses it)
 
-- The newest dump before the problem started. For a failed irreversible migration: the dump taken just before that deploy.
-- List the local dumps:
+As root on the server, in bash:
 
 ```bash
-docker run --rm -v estimator_backups:/backups:ro alpine ls -l /backups/estimator /backups/openwebui
+cd /opt/estimator-deploy && git pull
 ```
 
-- If the server or its disk is gone, take them from the off-site copy (§3).
+```bash
+export SOPS_AGE_KEY_FILE=/opt/estimator-deploy/bootstrap/age-key.txt
+```
+
+The images, exactly as deployed (never a bare tag: an older `pg_restore` cannot read a newer dump):
+
+```bash
+PG_IMAGE=$(grep -oE 'pgvector/pgvector:[^ ]+@sha256:[0-9a-f]{64}' compose.yaml | head -1); RESTIC_IMAGE=$(grep -oE 'ghcr\.io/restic/restic:[^ ]+@sha256:[0-9a-f]{64}' compose.yaml | head -1); echo "$PG_IMAGE"; echo "$RESTIC_IMAGE"
+```
+
+Both lines must print an image with `@sha256:`.
+
+## 1. Pick the dump
+
+- The newest dump before the problem started. For an irreversible release: the dump taken just before that deploy.
+- List the local dumps (no network):
+
+```bash
+docker run --rm --network none -v estimator_backups:/backups:ro "$PG_IMAGE" ls -l /backups/estimator /backups/openwebui
+```
+
+- If the server or its disk is gone, fetch them from the off-site copy first (§3).
 
 ## 2. Restore on the server
 
-1. Stop the services that write, so nothing changes during the restore. Do not stop postgres:
+**After an irreversible release** (`rollback.md` §3), keep this order: stop doco-cd, stop the writers, restore, **then** merge the revert of the release, then start doco-cd. Restoring first and reverting before anything restarts means neither version ever runs against the other's schema.
 
-```bash
-docker compose -p estimator stop open-webui estimator-api
-```
-
-2. Also stop doco-cd, so it doesn't start them again:
+1. Stop doco-cd first, so it neither restarts services nor runs the nightly jobs:
 
 ```bash
 docker stop doco-cd-doco-cd-1
 ```
 
-3. Restore one database. `estimator` is shown here; for `openwebui`, use its dump and database. This drops and recreates the database from the dump, as the superuser. Set `F` to the dump's file name:
+2. Stop the services that write. Leave postgres running:
 
 ```bash
-docker run --rm --network estimator_data -v estimator_backups:/backups:ro --env-file <(sops --decrypt /opt/estimator-deploy/secrets/postgres.enc.env) -e F=estimator/estimator-YYYYMMDDTHHMMSSZ.dump pgvector/pgvector:1.0.0-pg18 sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h postgres -U postgres -d postgres --clean --if-exists --create "/backups/$F"'
+docker compose -p estimator stop open-webui estimator-api
 ```
 
-   (`--env-file <(…)` needs bash, and `SOPS_AGE_KEY_FILE=/opt/estimator-deploy/bootstrap/age-key.txt` set for `sops`.) The dump keeps owners and grants, so the roles `estimator`, `estimator_app`, `openwebui` and `backup` must exist; they do, unless the data volume is new (§3).
+3. End every other session on the database you restore (`estimator` here; for `openwebui`, change both names in this step and the next), so it can be dropped:
 
-4. Start doco-cd again; it brings the services back:
+```bash
+docker compose -p estimator exec postgres psql -U postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'estimator' AND pid <> pg_backend_pid()"
+```
+
+4. Restore. This drops the database and recreates it from the dump, as the superuser, and stops at the first error. Set `F` to the dump's path under the volume, for example `estimator/estimator-20261212T021700Z.dump` (or `backups/estimator/...` after §3):
+
+```bash
+docker run --rm --network estimator_data -v estimator_backups:/backups:ro --env-file <(sops --decrypt secrets/postgres.enc.env) -e F=estimator/estimator-YYYYMMDDTHHMMSSZ.dump "$PG_IMAGE" sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h postgres -U postgres -d postgres --clean --if-exists --create --exit-on-error "/backups/$F"'; echo "exit: $?"
+```
+
+   **It must print `exit: 0`.** If not, do not start anything: read the error, fix it (most often a session still connected; repeat step 3), and run step 4 again. The dump keeps owners and grants, so the roles `estimator`, `estimator_app`, `openwebui` and `backup` must exist; they do, unless the data volume is new (§3).
+
+5. Check what came back (for `estimator`):
+
+```bash
+docker compose -p estimator exec postgres psql -U postgres -d estimator -c "SELECT version_num FROM alembic_version" -c "SELECT count(*), max(ts) FROM llm_calls"
+```
+
+   The revision is the one from before the problem, and the newest `ts` is from before the dump's time.
+
+6. After an irreversible release only: merge the revert of that release now (`rollback.md` §1, steps 1 and 2).
+
+7. Start doco-cd again; it brings the services back on its next poll:
 
 ```bash
 docker start doco-cd-doco-cd-1
 ```
 
-   If it does not, wait for the next poll or start them by hand:
-
-```bash
-docker compose -p estimator start estimator-api open-webui
-```
-
-5. Run the smoke test (`deploy.md` §2), and check that the newest `llm_calls` rows are from before the dump's time.
+8. Run the smoke test (`deploy.md` §2).
 
 ## 3. Restore from the off-site copy (new server, or local dumps lost)
 
-1. Deploy the stack first (`deploy.md`): an empty data volume gets the roles from the init script. Then stop the writers as in §2.1 and §2.2.
-2. Fetch the dumps from restic into the `backups` volume. The `offsite` service has the bucket settings; `restic restore` puts the files under `/restore/backups/...`:
+1. Deploy the stack first (`deploy.md`), so the init script creates the roles in an empty data volume. Then do §2.1 and §2.2.
+2. Fetch the newest snapshot into the `backups` volume. restic reads the bucket settings and password from the decrypted `offsite.enc.env`; it runs on Docker's default network, which exists on a fresh server:
 
 ```bash
-docker compose -p estimator --profile offsite run --rm --no-deps -v estimator_backups:/restore --entrypoint restic offsite restore latest --host estimator --target /restore
+docker run --rm -v estimator_backups:/restore --env-file <(sops --decrypt secrets/offsite.enc.env) -e RESTIC_CACHE_DIR=/tmp/restic-cache "$RESTIC_IMAGE" restore latest --host estimator --target /restore; echo "exit: $?"
 ```
 
-   Then pick the dump under `/backups/backups/<db>/` in §2.3 (the snapshot's path is `/backups`, restored under the target).
+   It must print `exit: 0`. The dumps are now under `backups/<db>/` in the volume (the snapshot's path, `/backups`, restored under the target). List them with §1's command, adding `/backups/backups/estimator`.
 
-3. Continue with §2.3 to §2.5.
+3. Continue with §2.3 to §2.8, with `F=backups/estimator/<file>`.
 
-Without `RESTIC_PASSWORD` (from the offline copy, or from `offsite.enc.env` with the age key) the off-site data cannot be read.
+Without `RESTIC_PASSWORD` (from `offsite.enc.env` with the age key, or your offline copy) the off-site data cannot be read.
 
 ## 4. Pruning the off-site history (by hand, with a separate key)
 
@@ -83,7 +115,7 @@ The server never deletes off-site data (ADR-0031). A few times a year, from your
 restic -r <RESTIC_REPOSITORY> forget --host estimator --keep-daily 14 --keep-weekly 8 --keep-monthly 12 --prune
 ```
 
-Then `restic -r <RESTIC_REPOSITORY> check`. The bucket's version expiry removes the deleted objects for good after its delay.
+Then `restic -r <RESTIC_REPOSITORY> check`. The bucket's version expiry removes the deleted objects for good after its delay. Keep this pruning key off the server, and rotate it like the others (`rotate-secrets.md`).
 
 ## Rehearsal (quarterly)
 

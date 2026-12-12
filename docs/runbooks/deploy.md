@@ -17,7 +17,11 @@ The Owner runs this; agents never do (ADR-0016). It covers the first deploy of a
    - Enterprise application → Properties → **Assignment required: Yes**. Users and groups: assign **only yourself** for now (D-051).
 4. **VPS target only:** in Pangolin, create a site (it gives the Newt ID and secret) and a resource for your host that targets `http://open-webui:8080`.
 5. **Local target only:** a reverse proxy on the same machine that terminates HTTPS for your host and forwards to `http://127.0.0.1:3000`. If the proxy runs on another machine, see `compose.local.yaml`.
-6. **Off-site bucket** (VPS target; local when you want it): an S3-compatible bucket at a provider other than the server's, with versioning or object lock on, old versions expiring after 90 days, and a key that reaches only this bucket (ADR-0031).
+6. **Off-site bucket** (VPS target; local when you want it), at a provider other than the server's (ADR-0031):
+   - versioning on (or object lock in compliance mode), old versions expiring after 90 days;
+   - **the server's key:** this bucket only; list, read, write and delete current objects; **no** deleting object versions, **no** changing versioning, lifecycle, object lock or the bucket policy;
+   - **check it** with that key and any S3 client: upload a test object, overwrite it, then try to delete the first version by its version ID, and try to change the lifecycle rules. Both must be refused. If your provider can't express these rights, use compliance-mode object lock, or note the gap;
+   - a second key that can delete versions, kept off the server, for pruning (`restore-backup.md` §4).
 7. **GitHub token for doco-cd:** fine-grained, resource owner `happytree92`, only the `estimator-deploy` repository, Contents read-only and Metadata read-only. Note its expiry date.
 
 ### 1.2 The server
@@ -53,6 +57,7 @@ chmod 600 bootstrap/age-key.txt
    Also: `ESTIMATOR_API_KEY` in `estimator.env` equals `OPENAI_API_KEYS` in `openwebui.env`. `WEBUI_URL`, `CORS_ALLOW_ORIGIN` and the host in `MICROSOFT_REDIRECT_URI` are your public `https://` address.
 
 3. Store `RESTIC_PASSWORD` offline as well: without it the off-site backups cannot be read.
+   Initialize the restic repository once, from your own machine (the server never creates it, so a mistyped address fails instead of starting an empty repository): `restic -r <RESTIC_REPOSITORY> init`, with the same password and the server's key in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
 4. Encrypt each file, then delete the plaintext (`secrets/README.md` in the deploy repository):
 
 ```bash
