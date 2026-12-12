@@ -45,6 +45,12 @@ class DatabaseSettings(_EnvSettings):
     # postgresql+psycopg://estimator:<password>@postgres:5432/estimator
     database_url: SecretStr
 
+    # The role that estimator-api (and, from M4, the worker) log in as (plan §8.1). When set,
+    # `migrate upgrade` grants it data access only: SELECT, INSERT, UPDATE and DELETE on
+    # every table and SELECT on alembic_version, and nothing that changes the schema. Unset in
+    # development, where one role does everything.
+    db_runtime_role: str | None = Field(default=None, pattern=r"^[a-z_][a-z0-9_]{0,62}$")
+
     @field_validator("database_url")
     @classmethod
     def _psycopg_url(cls, value: SecretStr) -> SecretStr:

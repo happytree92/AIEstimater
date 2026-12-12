@@ -79,3 +79,11 @@ Then rename the generated file and its `revision` to the next number, and review
 ## Database roles (from M3)
 
 Per plan §8.1: the `migrate` role owns the schema; the `api` and `worker` roles get DML only (`SELECT`, `INSERT`, `UPDATE`, `DELETE`); `openwebui` reaches only its own database.
+
+How the app does its part (D-052):
+
+- `migrate` logs in as the **owner** role (`ESTIMATOR_DATABASE_URL` in the `migrate` service). It creates and changes every table.
+- `estimator-api` (and, from M4, the worker) log in as a **runtime** role (their own `ESTIMATOR_DATABASE_URL`).
+- With `ESTIMATOR_DB_RUNTIME_ROLE` set on `migrate`, every `upgrade` ends by granting the runtime role `SELECT`, `INSERT`, `UPDATE` and `DELETE` on every table, `USAGE` and `SELECT` on every sequence, only `SELECT` on `alembic_version` (readiness reads it), and `USAGE` but not `CREATE` on the schema. The grants are repeated after each upgrade, so new tables are covered. The command refuses to grant to the role it runs as.
+- Creating the roles, their passwords and the two databases is the deploy repository's job (its PostgreSQL init script), not the app's.
+- Tested on PostgreSQL in `tests/integration/test_runtime_role.py`: the runtime role can read and write rows, but cannot create a table, alter one, or write `alembic_version`.

@@ -7,15 +7,19 @@ Usage (the `migrate` service runs `upgrade` from M2):
     python -m estimator.db.migrate current
     python -m estimator.db.migrate head
 
-Reads ESTIMATOR_DATABASE_URL. Migrations follow expand/contract (plan §2.3).
+Reads ESTIMATOR_DATABASE_URL, which in production logs in as the role that owns the schema.
+If ESTIMATOR_DB_RUNTIME_ROLE is set, `upgrade` then grants that role data access only
+(plan §8.1). Migrations follow expand/contract (plan §2.3).
 """
 
+import re
 import sys
 from collections.abc import Sequence
 
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from sqlalchemy import create_engine, text
 
 from estimator.settings import DatabaseSettings
 
@@ -64,6 +68,38 @@ def upgrade(database_url: str, revision: str = "head") -> None:
     command.upgrade(alembic_config(database_url), revision)
 
 
+_ROLE = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+
+
+def grant_runtime_privileges(database_url: str, role: str) -> None:
+    """Give `role` data access only, as plan §8.1 asks of the api and worker roles.
+
+    SELECT, INSERT, UPDATE and DELETE on every table and USAGE and SELECT on every sequence
+    in the public schema, but only SELECT on alembic_version (readiness reads it), and no
+    CREATE on the schema. Run after every upgrade, so new tables are covered; idempotent.
+    """
+    if not _ROLE.fullmatch(role):
+        raise ValueError("invalid role name")
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            if connection.execute(text("SELECT current_user")).scalar() == role:
+                # Revoking from the owner itself would stop it recording migrations.
+                raise ValueError("the runtime role must differ from the migrating role")
+            # The name passed the pattern above and is quoted as an identifier: no injection.
+            quoted = connection.dialect.identifier_preparer.quote(role)
+            for statement in (
+                f"GRANT USAGE ON SCHEMA public TO {quoted}",
+                f"REVOKE CREATE ON SCHEMA public FROM {quoted}",
+                f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {quoted}",
+                f"REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON alembic_version FROM {quoted}",
+                f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {quoted}",
+            ):
+                connection.execute(text(statement))
+    finally:
+        engine.dispose()
+
+
 def downgrade(database_url: str, revision: str) -> None:
     command.downgrade(alembic_config(database_url), revision)
 
@@ -77,9 +113,12 @@ def main(argv: Sequence[str]) -> int:
     if action == "head":
         print(head_revision())
         return 0
-    url = DatabaseSettings().database_url.get_secret_value()
+    settings = DatabaseSettings()
+    url = settings.database_url.get_secret_value()
     if action == "upgrade":
         upgrade(url, rest[0] if rest else "head")
+        if settings.db_runtime_role:
+            grant_runtime_privileges(url, settings.db_runtime_role)
     elif action == "downgrade":
         if not rest:
             print(usage, file=sys.stderr)

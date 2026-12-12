@@ -1,8 +1,10 @@
 """Tests for the migration command line that need no database."""
 
 import pytest
+from pydantic import ValidationError
 
 from estimator.db import migrate
+from estimator.settings import DatabaseSettings
 
 
 def test_head_revision_is_latest_migration() -> None:
@@ -38,3 +40,35 @@ def test_migration_status(current: str | None, expected: str | None) -> None:
 
 def test_known_revisions_include_head() -> None:
     assert migrate.head_revision() in migrate.known_revisions()
+
+
+@pytest.mark.parametrize(
+    "role", ["Estimator", "1app", "app-role", 'x"; DROP TABLE y; --', "a" * 64, ""]
+)
+def test_grant_rejects_unsafe_role_names_before_connecting(role: str) -> None:
+    with pytest.raises(ValueError, match="invalid role name"):
+        migrate.grant_runtime_privileges("postgresql+psycopg://test@db.invalid/test", role)
+
+
+@pytest.mark.parametrize("role", ["Estimator", "app-role", "a" * 64])
+def test_settings_reject_unsafe_runtime_roles(role: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ESTIMATOR_DATABASE_URL", "postgresql+psycopg://test@db.invalid/test")
+    monkeypatch.setenv("ESTIMATOR_DB_RUNTIME_ROLE", role)
+    with pytest.raises(ValidationError):
+        DatabaseSettings()
+
+
+def test_upgrade_grants_only_when_a_runtime_role_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(migrate, "upgrade", lambda url, rev="head": calls.append(("upgrade", rev)))
+    monkeypatch.setattr(
+        migrate, "grant_runtime_privileges", lambda url, role: calls.append(("grant", role))
+    )
+    monkeypatch.setenv("ESTIMATOR_DATABASE_URL", "postgresql+psycopg://test@db.invalid/test")
+    monkeypatch.delenv("ESTIMATOR_DB_RUNTIME_ROLE", raising=False)
+    assert migrate.main(["upgrade"]) == 0
+    assert calls == [("upgrade", "head")]
+    calls.clear()
+    monkeypatch.setenv("ESTIMATOR_DB_RUNTIME_ROLE", "estimator_app")
+    assert migrate.main(["upgrade", "0001"]) == 0
+    assert calls == [("upgrade", "0001"), ("grant", "estimator_app")]

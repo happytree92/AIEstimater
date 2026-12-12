@@ -504,3 +504,11 @@ Entry template:
 - **Review loop restarted** (`docs/review-loop.md` §5): a new cloud session "Estimater:REVIEWER" on this repository at `87a2064`, with the start prompt and a 2-hourly "Review loop: reviewer check-in" task. The first reviewer session (archive) is retitled "Estimater:REVIEWER (retired: archive repo)", told to stop, and its check-in task disabled (not deleted).
 - **External actions (2026-12-12):** re-ran the failed "Claude review (advisory)" job once on PR #9; squash-merged PR #9; created the new reviewer session and its scheduled task; disabled the old check-in task; retitled the old reviewer session and messaged it; pushed `docs/release-0.1.0` and opened its PR.
 - **Review of #10 (reviewer, round 1, `9defec7`):** F1 MEDIUM, D-047 read as a standing permission for the coder to merge and did not quote the Owner's words for #10: **fixed**, D-047 now quotes the question and the answer, covers #9 and #10 only and says what it replaces. F2 LOW, stale HANDOFF lines (M2's Definition of Done, the idle loop, the release step, the settings row): **fixed**.
+
+## 2026-12-12 — Session 1, part 29 (agent) — the runtime database role
+
+- **Context:** M3 (the Owner: "THen work on M3"); plan §8.1: `migrate` owns the schema, `api` and `worker` get DML only.
+- **This PR (D-052):** `ESTIMATOR_DB_RUNTIME_ROLE` (validated as a lower-case identifier) makes `python -m estimator.db.migrate upgrade` end with `grant_runtime_privileges`: DML on every table, sequences readable, only `SELECT` on `alembic_version`, no `CREATE` on the schema; it refuses the migrating role itself. Docs: `docs/data-model.md` "Database roles", `.env.example`.
+- **Tests:** unit (unsafe role names rejected before connecting and by settings; the CLI grants only when the role is set) and integration on PostgreSQL (privileges as listed, idempotent; as the runtime role, reading works and `CREATE TABLE` and `ALTER TABLE` fail; the self-grant is refused; the CLI path grants). Dropping the `alembic_version` revoke, or granting `CREATE`, makes a test fail (checked). 311 tests at 100 % coverage.
+- **Numbering:** this branch was cut before the records PR with D-048 to D-051 was merged, so its decision is D-052 and the order is fixed when `main` is merged in.
+- **External actions (2026-12-12):** pushed `feat/runtime-db-role` and opened its PR.
