@@ -1,4 +1,8 @@
-"""Guards for the local pre-commit hooks that keep identifying information out (plan §2.2)."""
+"""Guards for the local pre-commit hooks that keep identifying information out (plan §2.2).
+
+pre-commit's pygrep compiles the pattern as bytes and searches bytes (where \\w would be
+ASCII-only), so these tests do the same.
+"""
 
 import re
 from pathlib import Path
@@ -21,6 +25,10 @@ def local_hook(hook_id: str) -> dict[str, Any]:
     raise AssertionError(f"no local hook {hook_id!r}")
 
 
+def search(pattern: str, text: str) -> re.Match[bytes] | None:
+    return re.search(pattern.encode(), text.encode())
+
+
 EMAIL_HOOKS = ["no-email-addresses", "no-email-addresses-in-commit-message"]
 # Built at run time so this file does not trip the hook it tests.
 AT = "@"
@@ -40,7 +48,7 @@ AT = "@"
     ],
 )
 def test_allowed_addresses_pass(hook_id: str, text: str) -> None:
-    assert re.search(local_hook(hook_id)["entry"], text) is None
+    assert search(local_hook(hook_id)["entry"], text) is None
 
 
 @pytest.mark.parametrize("hook_id", EMAIL_HOOKS)
@@ -56,7 +64,7 @@ def test_allowed_addresses_pass(hook_id: str, text: str) -> None:
     ],
 )
 def test_other_addresses_are_refused(hook_id: str, text: str) -> None:
-    assert re.search(local_hook(hook_id)["entry"], text) is not None
+    assert search(local_hook(hook_id)["entry"], text) is not None
 
 
 def test_both_email_hooks_use_the_same_pattern() -> None:

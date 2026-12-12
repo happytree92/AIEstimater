@@ -12,13 +12,21 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
     hooks:
+      # The hook repo asks only for ruamel.yaml>=0.15; every hook here pins it, so they
+      # share one environment with no floating dependency (bump it with the hook repo, ADR-0017).
       - id: detect-private-key
+        additional_dependencies: &hooks-deps ["ruamel.yaml==0.19.1"]
       - id: check-added-large-files
         args: ["--maxkb=500"]
+        additional_dependencies: *hooks-deps
       - id: end-of-file-fixer
+        additional_dependencies: *hooks-deps
       - id: check-yaml
+        additional_dependencies: *hooks-deps
       - id: check-toml
+        additional_dependencies: *hooks-deps
       - id: check-json
+        additional_dependencies: *hooks-deps
 
   - repo: https://github.com/gitleaks/gitleaks
     # The v8.30.1 tag was moved after release to a child commit that only changes
@@ -53,14 +61,14 @@ repos:
         language: pygrep
         # Allowed: GitHub noreply addresses and reserved example domains (RFC 2606).
         entry: >-
-          (?i)[a-z0-9._%+-]+@(?!(users\.)?noreply\.github\.com(?![\w-]|\.[\w-])|example\.(com|org|net)(?![\w-]|\.[\w-])|[a-z0-9-]+\.(example|invalid|test)(?![\w-]|\.[\w-]))[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\b
+          (?i)[a-z0-9._%+-]+@(?!(users\.)?noreply\.github\.com(?![a-z0-9_-]|\.[a-z0-9_-])|example\.(com|org|net)(?![a-z0-9_-]|\.[a-z0-9_-])|[a-z0-9-]+\.(example|invalid|test)(?![a-z0-9_-]|\.[a-z0-9_-]))[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\b
         exclude: ^uv\.lock$
       - id: no-email-addresses-in-commit-message
         name: no email addresses except noreply in the commit message (DEVELOPER_PLAN §2.2)
         language: pygrep
         stages: [commit-msg]
         entry: >-
-          (?i)[a-z0-9._%+-]+@(?!(users\.)?noreply\.github\.com(?![\w-]|\.[\w-])|example\.(com|org|net)(?![\w-]|\.[\w-])|[a-z0-9-]+\.(example|invalid|test)(?![\w-]|\.[\w-]))[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\b
+          (?i)[a-z0-9._%+-]+@(?!(users\.)?noreply\.github\.com(?![a-z0-9_-]|\.[a-z0-9_-])|example\.(com|org|net)(?![a-z0-9_-]|\.[a-z0-9_-])|[a-z0-9-]+\.(example|invalid|test)(?![a-z0-9_-]|\.[a-z0-9_-]))[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\b
       - id: no-attribution-links-in-commit-message
         name: no tool attribution or session links in the commit message (D-035)
         language: pygrep
