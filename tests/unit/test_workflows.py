@@ -77,6 +77,25 @@ def test_only_publish_gets_package_oidc_and_attestation_writes() -> None:
             assert not write_scopes(job) & privileged, f"{path.name}:{name}"
 
 
+def test_publish_splits_its_write_permissions_by_job() -> None:
+    # Only the index job, which runs no Dockerfile, gets OIDC and attestation writes; the
+    # build jobs, which run the Dockerfile, may only push packages (review round 1 on #13).
+    publish = load(WORKFLOWS_DIR / "publish.yml")["jobs"]
+    assert publish["check-tag"]["permissions"] == {}
+    for name in ("build-amd64", "build-arm64"):
+        assert write_scopes(publish[name]) == {"packages"}, name
+    assert write_scopes(publish["publish"]) == {"packages", "id-token", "attestations"}
+    platform = load(WORKFLOWS_DIR / "publish-platform.yml")["jobs"]
+    assert list(platform) == ["build"]
+    assert write_scopes(platform["build"]) == {"packages"}
+
+
+def test_publish_serializes_the_index_job_per_tag() -> None:
+    concurrency = load(WORKFLOWS_DIR / "publish.yml")["jobs"]["publish"]["concurrency"]
+    assert "inputs.tag" in concurrency["group"]
+    assert concurrency["cancel-in-progress"] is False
+
+
 def test_reviewer_job_is_read_only() -> None:
     jobs = load(WORKFLOWS_DIR / "review.yml")["jobs"]
     review = jobs["review"]

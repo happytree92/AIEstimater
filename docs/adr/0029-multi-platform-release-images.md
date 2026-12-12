@@ -4,7 +4,7 @@
 - Date: 2026-12-12T17:45Z
 - Decided by: Agent-proposed, following the Owner's answer to plan §13 Q4 (D-050)
 - PR: (this PR)
-- Supersedes: none. Changes how ADR-0026's `publish.yml` builds; what it publishes and signs is unchanged.
+- Supersedes: none. Changes how ADR-0026's `publish.yml` builds. The signing identity, the tags and the visibility gate are unchanged; what gets signed grows: `--recursive` also signs each platform manifest and its BuildKit attestation manifest.
 
 ## Context
 
@@ -22,7 +22,7 @@
 
 Option 2.
 
-- `publish.yml`: `check-tag` (the release-tag check, now its own job with no permissions), then `build-amd64` and `build-arm64`, which call `publish-platform.yml` with `packages: write` only, then `publish`, which joins the two digests into one index tagged `X.Y.Z`, `X.Y` and `sha-<short>` (unchanged rules, no `latest`), attests the index and signs it with `cosign sign --recursive`, which also signs each platform image.
+- `publish.yml`: `check-tag` (the release-tag check, now its own job with no permissions), then `build-amd64` and `build-arm64`, which call `publish-platform.yml` with `packages: write` only, then `publish`, which joins the two digests into one index tagged `X.Y.Z`, `X.Y` and `sha-<short>` (unchanged rules, no `latest`), attests the index and signs it with `cosign sign --recursive`, which also signs each platform image. That job runs one at a time per tag (a `concurrency` group), because it reads the digest back from the `X.Y.Z` tag. Each platform build sets the image's version label to `X.Y.Z` from the tag, as before.
 - `publish-platform.yml`: one platform on a native runner, pushed by digest only, with `sbom: true` and `provenance: mode=max`. Only `publish.yml` calls it (a test checks this).
 - `ci.yml`: a new job, **Image build (linux/arm64)**, builds the image on `ubuntu-24.04-arm` and checks that it imports the app and reports `aarch64`. Grype still scans the amd64 build; the Python dependencies are the same on both platforms.
 

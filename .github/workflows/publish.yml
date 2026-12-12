@@ -77,6 +77,12 @@ jobs:
   publish:
     name: Build, push, attest and sign
     needs: [build-amd64, build-arm64]
+    # One index-and-sign job per tag at a time: the digest it attests and signs is read
+    # back from the X.Y.Z tag, so an overlapping run for the same tag must not move that
+    # tag in between (review round 1 on #13, F1). A queued run waits; it is not cancelled.
+    concurrency:
+      group: publish-index-${{ inputs.tag }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
