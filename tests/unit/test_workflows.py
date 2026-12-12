@@ -159,3 +159,45 @@ def test_release_uses_only_the_app_token() -> None:
     source = release["with"]["token"]
     assert source.replace(" ", "") == "${{steps.app-token.outputs.token}}", source
     assert release["if"] == "vars.RELEASE_APP_CLIENT_ID != ''"
+
+
+RULESETS_DIR = WORKFLOWS_DIR.parent / "rulesets"
+GITHUB_ACTIONS_APP_ID = 15368
+
+
+def ruleset(name: str) -> dict[str, Any]:
+    data = json.loads((RULESETS_DIR / name).read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
+def rules_by_type(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {rule["type"]: rule.get("parameters", {}) for rule in data["rules"]}
+
+
+def test_main_ruleset_requires_every_ci_job_and_blocks_history_changes() -> None:
+    data = ruleset("main.json")
+    assert data["target"] == "branch"
+    assert data["enforcement"] == "active"
+    assert data["bypass_actors"] == []
+    assert data["conditions"]["ref_name"]["include"] == ["~DEFAULT_BRANCH"]
+    rules = rules_by_type(data)
+    assert {"deletion", "non_fast_forward", "required_linear_history"} <= rules.keys()
+    assert rules["pull_request"]["allowed_merge_methods"] == ["squash"]
+    assert rules["pull_request"]["dismiss_stale_reviews_on_push"] is True
+    checks = rules["required_status_checks"]
+    assert checks["strict_required_status_checks_policy"] is True
+    ci_jobs = {job["name"] for job in load(WORKFLOWS_DIR / "ci.yml")["jobs"].values()}
+    required = checks["required_status_checks"]
+    assert {check["context"] for check in required} == ci_jobs
+    assert {check["integration_id"] for check in required} == {GITHUB_ACTIONS_APP_ID}
+
+
+def test_release_tags_cannot_be_moved_or_deleted() -> None:
+    data = ruleset("release-tags.json")
+    assert data["target"] == "tag"
+    assert data["enforcement"] == "active"
+    assert data["bypass_actors"] == []
+    assert data["conditions"]["ref_name"]["include"] == ["refs/tags/v*"]
+    # Creating a tag stays allowed: the release App creates them (ADR-0025).
+    assert set(rules_by_type(data)) == {"deletion", "update"}

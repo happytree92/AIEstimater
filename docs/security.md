@@ -18,7 +18,7 @@ Applied on: _not yet_
 
 ### 1.2 Branch protection for `main`
 
-Use a ruleset (Settings → Rules → Rulesets) or a classic branch protection rule targeting `main`.
+Use a ruleset: Settings → Rules → Rulesets → New ruleset → **Import a ruleset** → [`.github/rulesets/main.json`](../.github/rulesets/main.json). It sets every rule below except the approvals note; `tests/unit/test_workflows.py` checks that it requires exactly the `ci.yml` jobs. If the file changes, edit the ruleset on GitHub to match (or delete and import it again).
 
 - [ ] Require a pull request before merging.
 - [ ] Required approvals: see the note below.
@@ -38,7 +38,7 @@ Use a ruleset (Settings → Rules → Rulesets) or a classic branch protection r
 
 ### 1.3 Tags
 
-- [ ] A tag ruleset for `v*` blocks deletion and updates (release tags are immutable; DEVELOPER_PLAN §2.1 rule 7).
+- [ ] A tag ruleset for `v*` blocks deletion and updates (release tags are immutable; DEVELOPER_PLAN §2.1 rule 7): import [`.github/rulesets/release-tags.json`](../.github/rulesets/release-tags.json). Tag creation stays allowed for the release App.
 
 ### 1.4 Code security
 
