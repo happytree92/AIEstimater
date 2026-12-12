@@ -144,6 +144,45 @@ def test_grant_refuses_a_superuser(fresh_db: str) -> None:
         engine.dispose()
 
 
+def test_grant_refuses_a_member_of_the_owner_role(fresh_db: str, runtime_role: str) -> None:
+    engine = create_engine(fresh_db)
+    try:
+        with engine.connect() as connection:
+            owner = connection.execute(text("SELECT current_user")).scalar()
+        with engine.begin() as connection:
+            connection.execute(text(f'GRANT "{owner}" TO "{runtime_role}"'))
+        try:
+            with pytest.raises(ValueError, match="member of the migrating role"):
+                migrate.grant_runtime_privileges(fresh_db, runtime_role)
+        finally:
+            with engine.begin() as connection:
+                connection.execute(text(f'REVOKE "{owner}" FROM "{runtime_role}"'))
+    finally:
+        engine.dispose()
+
+
+def test_grant_refuses_a_member_of_the_schema_owner(fresh_db: str, runtime_role: str) -> None:
+    schema_owner = f"schema_owner_{secrets.token_hex(4)}"
+    engine = create_engine(fresh_db)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(f'CREATE ROLE "{schema_owner}" NOLOGIN'))
+            connection.execute(text(f'GRANT "{schema_owner}" TO "{runtime_role}"'))
+            old = connection.execute(
+                text("SELECT nspowner::regrole::text FROM pg_namespace WHERE nspname = 'public'")
+            ).scalar()
+            connection.execute(text(f'ALTER SCHEMA public OWNER TO "{schema_owner}"'))
+        try:
+            with pytest.raises(ValueError, match="public schema"):
+                migrate.grant_runtime_privileges(fresh_db, runtime_role)
+        finally:
+            with engine.begin() as connection:
+                connection.execute(text(f"ALTER SCHEMA public OWNER TO {old}"))
+                connection.execute(text(f'DROP ROLE "{schema_owner}"'))
+    finally:
+        engine.dispose()
+
+
 def test_grant_refuses_the_migrating_role_itself(fresh_db: str) -> None:
     engine = create_engine(fresh_db)
     try:

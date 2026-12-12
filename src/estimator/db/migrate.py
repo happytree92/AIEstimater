@@ -75,6 +75,9 @@ def grant_runtime_privileges(database_url: str, role: str) -> None:
     CREATE on the schema. Whatever else the role held on those tables and sequences
     (TRUNCATE, REFERENCES, TRIGGER, MAINTAIN, granted by hand or by an init script) is
     revoked first, in the same transaction, so every upgrade restores exactly this set.
+    Refused: the migrating role itself, a missing role, a superuser, and a role that holds
+    the owner's rights through membership (of the migrating role, or of the owner of the
+    database or of the public schema).
     Run after every upgrade, so new tables are covered; idempotent.
     """
     if not is_safe_role_name(role):
@@ -93,6 +96,24 @@ def grant_runtime_privileges(database_url: str, role: str) -> None:
             if superuser:
                 # A superuser bypasses every privilege check: granting would mean nothing.
                 raise ValueError("the runtime role must not be a superuser")
+            owner_rights = connection.execute(
+                text(
+                    "SELECT pg_has_role(:role, current_user, 'MEMBER')"
+                    " OR EXISTS (SELECT 1 FROM pg_database d"
+                    "   WHERE d.datname = current_database()"
+                    "   AND pg_has_role(:role, d.datdba, 'MEMBER'))"
+                    " OR EXISTS (SELECT 1 FROM pg_namespace n"
+                    "   WHERE n.nspname = 'public' AND pg_has_role(:role, n.nspowner, 'MEMBER'))"
+                ),
+                {"role": role},
+            ).scalar()
+            if owner_rights:
+                # Through membership it would hold the owner's rights, which no REVOKE on
+                # the role itself removes: ALTER, DROP, TRUNCATE, writing alembic_version.
+                raise ValueError(
+                    "the runtime role must not be a member of the migrating role or own "
+                    "the database or the public schema"
+                )
             # The name passed is_safe_role_name (no reserved names, no quotes) and is quoted
             # as an identifier, so it can only name this one role.
             quoted = connection.dialect.identifier_preparer.quote(role)
