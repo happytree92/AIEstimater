@@ -23,7 +23,7 @@ Use a ruleset: Settings → Rules → Rulesets → New ruleset → **Import a ru
 - [ ] Require a pull request before merging.
 - [ ] Required approvals: see the note below.
 - [ ] Dismiss stale approvals when new commits are pushed.
-- [ ] Require status checks to pass: the three `ci.yml` jobs, **Lint, types, tests and migrations**, **Secret scan (gitleaks, whole history)** and **Image build and vulnerability scan** (ADR-0024). They appear in the list after the workflow has run once.
+- [ ] Require status checks to pass: the four `ci.yml` jobs, **Lint, types, tests and migrations**, **Secret scan (gitleaks, whole history)**, **Image build and vulnerability scan** (ADR-0024) and **Image build (linux/arm64)** (ADR-0029). They appear in the list after the workflow has run once.
 - [ ] Require branches to be up to date before merging.
 - [ ] Require linear history.
 - [ ] Block force pushes.

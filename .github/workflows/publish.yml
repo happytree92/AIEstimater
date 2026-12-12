@@ -1,6 +1,8 @@
-# Release chain, step 2 (DEVELOPER_PLAN §9.1, §8.4; ADR-0010, ADR-0025, ADR-0026): build the
-# image for a release tag, push it to GHCR as X.Y.Z, X.Y and sha-<short> with BuildKit's SBOM
-# and provenance, then add a GitHub build-provenance attestation and a keyless cosign signature.
+# Release chain, step 2 (DEVELOPER_PLAN §9.1, §8.4; ADR-0010, ADR-0025, ADR-0026, ADR-0029):
+# build the image for a release tag on native linux/amd64 and linux/arm64 runners, push each by
+# digest with BuildKit's SBOM and provenance, join them into one multi-platform index tagged
+# X.Y.Z, X.Y and sha-<short>, then add a GitHub build-provenance attestation and a keyless cosign
+# signature to that index.
 # Started by the release workflow when release-please creates a release, or by hand to
 # republish an existing tag. This is the only workflow with package, OIDC and attestation
 # write permissions.
@@ -26,29 +28,65 @@ on:
 
 permissions: {}
 
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/estimator
+
 jobs:
-  publish:
-    name: Build, push, attest and sign
+  check-tag:
+    name: Accept only release tags
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write # push to GHCR
-      id-token: write # keyless signing and provenance
-      attestations: write # GitHub build-provenance attestation
-    env:
-      TAG: ${{ inputs.tag }}
-      IMAGE: ghcr.io/${{ github.repository_owner }}/estimator
+    timeout-minutes: 5
+    permissions: {}
     steps:
       - name: Accept only release tags
         # Plain semver tags, as release-please makes them; anything else stops before a checkout.
         # The whole value must match: a line-by-line check would let "v1.2.3\n<more>" through.
         shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Not a release tag"
             exit 1
           fi
+
+  build-amd64:
+    name: Build and push (linux/amd64)
+    needs: check-tag
+    uses: ./.github/workflows/publish-platform.yml
+    permissions:
+      contents: read
+      packages: write # push the platform image by digest
+    with:
+      tag: ${{ inputs.tag }}
+      platform: linux/amd64
+      runner: ubuntu-24.04
+
+  build-arm64:
+    name: Build and push (linux/arm64)
+    needs: check-tag
+    uses: ./.github/workflows/publish-platform.yml
+    permissions:
+      contents: read
+      packages: write # push the platform image by digest
+    with:
+      tag: ${{ inputs.tag }}
+      platform: linux/arm64
+      runner: ubuntu-24.04-arm
+
+  publish:
+    name: Build, push, attest and sign
+    needs: [build-amd64, build-arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write # push the multi-platform index
+      id-token: write # keyless signing and provenance
+      attestations: write # GitHub build-provenance attestation
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag }}
@@ -71,21 +109,38 @@ jobs:
             # A run by hand rebuilds one tag; it must not move X.Y back to an older release.
             type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag }},enable=${{ github.event_name != 'workflow_dispatch' }}
             type=sha
-      - id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          annotations: ${{ steps.meta.outputs.annotations }}
-          sbom: true
-          provenance: mode=max
+      - id: index
+        name: Join the platform images into one tagged index
+        # imagetools keeps each platform's SBOM and provenance manifests in the new index.
+        shell: bash
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          AMD64: ${{ needs.build-amd64.outputs.digest }}
+          ARM64: ${{ needs.build-arm64.outputs.digest }}
+        run: |
+          for digest in "$AMD64" "$ARM64"; do
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::A platform build returned no digest"
+              exit 1
+            fi
+          done
+          args=()
+          while IFS= read -r tag; do
+            [ -n "$tag" ] && args+=(--tag "$tag")
+          done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "${IMAGE}@${AMD64}" "${IMAGE}@${ARM64}"
+          first="$(head -n 1 <<< "$TAGS")"
+          digest="$(docker buildx imagetools inspect "$first" --format '{{json .Manifest}}' | jq -r .digest)"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Could not read the index digest"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - if: github.event.repository.visibility == 'public'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.build.outputs.digest }}
+          subject-digest: ${{ steps.index.outputs.digest }}
           push-to-registry: true
       - if: github.event.repository.visibility == 'public'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -94,15 +149,16 @@ jobs:
       - name: Sign the image (keyless)
         if: github.event.repository.visibility == 'public'
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+          DIGEST: ${{ steps.index.outputs.digest }}
+        # --recursive also signs each platform image in the index.
+        run: cosign sign --yes --recursive "${IMAGE}@${DIGEST}"
       - name: Summary
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.index.outputs.digest }}
           VISIBILITY: ${{ github.event.repository.visibility }}
         run: |
           {
-            echo "Published \`${IMAGE}@${DIGEST}\` for \`${TAG}\`."
+            echo "Published \`${IMAGE}@${DIGEST}\` for \`${TAG}\` (linux/amd64, linux/arm64)."
             if [ "$VISIBILITY" = public ]; then
               echo "Attested and signed (keyless)."
             else

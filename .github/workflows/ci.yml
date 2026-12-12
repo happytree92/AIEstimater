@@ -121,3 +121,22 @@ jobs:
           only-fixed: "true"
           fail-build: "true"
           output-format: table
+
+  image-arm64:
+    name: Image build (linux/arm64)
+    # A native ARM runner (free on public repositories): checks that the release image still
+    # builds and starts on arm64 (ADR-0029). Grype scans the amd64 build above; the Python
+    # dependencies are the same on both platforms.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image (no push)
+        run: docker build --tag estimator:ci-arm64 .
+      - name: Smoke test (imports the app and reports the platform)
+        run: |
+          docker run --rm --entrypoint python estimator:ci-arm64 -c \
+            "import platform, estimator.api.app; print(platform.machine())" | tee "$RUNNER_TEMP/machine"
+          grep -qx aarch64 "$RUNNER_TEMP/machine"
