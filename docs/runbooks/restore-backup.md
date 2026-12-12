@@ -116,33 +116,43 @@ Without `RESTIC_PASSWORD` (from `offsite.enc.env` with the age key, or your offl
 
 ## 3a. Recover older versions after a compromised server (bucket history)
 
-A compromised server's key can overwrite or delete the *current* objects (ADR-0031). restic then sees a damaged or empty repository, while the bucket still keeps the older **versions**, until they expire: **90 days** by default (deploy runbook §1.1). Act well within that window, from a clean machine, never the old server.
+A compromised server's key can overwrite or delete the *current* objects (ADR-0031). restic then sees a damaged or empty repository, while the bucket still keeps the older **versions**, until they expire: **90 days** by default (deploy runbook §1.1). Act well within that window, from a clean machine, never the old server. Whoever took the server also holds its bucket key and `RESTIC_PASSWORD`, so nothing below uses either of them from `offsite.enc.env`.
 
-1. Choose a time `T` before the compromise, in UTC, for example `2026-12-01T00:00:00`.
-2. With the **pruning key** (it can list and read versions; the server's key must not be used), copy every object as it was at `T` to a new prefix. With the AWS CLI (any S3-compatible provider; set `E` to its endpoint, `B` to the bucket, `P` to the repository's prefix, e.g. `estimator`):
+0. **Cut the old server off first:** power it off or isolate its network, and **disable its bucket key at the provider**. Until then it could write a validly encrypted, forged snapshot into the copy below, or put delete markers on it.
+1. Choose a time `T` before the compromise, in UTC, for example `2026-12-01T00:00:00`. Run the next steps with `TZ=UTC` and AWS CLI v2, whose timestamps compare correctly as text.
+2. With the **pruning key** (it can list and read versions), copy every object as it was at `T` to a new prefix, leaving out restic's `locks/`. With the AWS CLI (any S3-compatible provider; set `E` to its endpoint, `B` to the bucket, `P` to the repository's prefix, e.g. `estimator`):
 
 ```bash
 aws s3api list-object-versions --endpoint-url "$E" --bucket "$B" --prefix "$P/" --output json > versions.json
 ```
 
 ```bash
-jq -r --arg t "$T" '([.Versions[]? | . + {m: false}] + [.DeleteMarkers[]? | . + {m: true}]) | map(select(.LastModified <= $t)) | group_by(.Key)[] | max_by(.LastModified) | select(.m | not) | [.Key, .VersionId] | @tsv' versions.json | while IFS="$(printf '	')" read -r key vid; do aws s3api copy-object --endpoint-url "$E" --bucket "$B" --key "recovered-$T/${key#"$P"/}" --copy-source "$B/$key?versionId=$vid" > /dev/null || echo "FAILED $key"; done
+jq -r --arg t "$T" --arg locks "$P/locks/" '([.Versions[]? | . + {m: false}] + [.DeleteMarkers[]? | . + {m: true}]) | map(select(.LastModified <= $t and (.Key | startswith($locks) | not))) | group_by(.Key)[] | max_by(.LastModified) | select(.m | not) | [.Key, .VersionId] | @tsv' versions.json | while IFS="$(printf '\t')" read -r key vid; do aws s3api copy-object --endpoint-url "$E" --bucket "$B" --key "recovered-$T/${key#"$P"/}" --copy-source "$B/$key?versionId=$vid" < /dev/null > /dev/null || echo "FAILED $key"; done
 ```
 
    For each key, this takes the newest version at or before `T`, and skips keys deleted by then. Your provider's console or tool may offer the same as "restore to a point in time".
-3. Point restic at the copy, check it, and list its snapshots. restic needs `RESTIC_PASSWORD` and the pruning key as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in its environment:
+3. Point restic at the copy, check it, and list its snapshots. Set these in your shell, typed or from your offline copy, not from the server's files: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (the pruning key), `RESTIC_PASSWORD`, and `RESTIC_REPOSITORY=s3:$E/$B/recovered-$T`:
 
 ```bash
-restic -r "s3:$E/$B/recovered-$T" check
+restic check
 ```
 
 ```bash
-restic -r "s3:$E/$B/recovered-$T" snapshots --host estimator
+restic snapshots --host estimator
 ```
 
-   `check` must report no errors.
-4. Restore as in §3 steps 3 and 4, with `RESTIC_REPOSITORY` set to the recovered prefix.
-5. Then give the new server a new bucket key, and rotate the restic password (`rotate-secrets.md`).
+   `check` must report no errors. Choose the snapshot as in §3 step 2, and set `SNAP=<its ID>`.
+4. Restore it into the new server's `backups` volume (after §3 step 1), passing the same variables by name:
+
+```bash
+docker run --rm -v estimator_backups:/restore -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e RESTIC_PASSWORD -e RESTIC_REPOSITORY -e RESTIC_CACHE_DIR=/tmp/restic-cache "$RESTIC_IMAGE" restore "$SNAP" --host estimator --target /restore; echo "exit: $?"
+```
+
+   It must print `exit: 0`. Then continue with §3 step 4.
+5. Before the new server makes backups:
+   - give it a **new bucket key**, with the rights in deploy runbook §1.1;
+   - start a **new restic repository** for it (deploy runbook §1.3, a new prefix, a new password). Changing the password of the old repository (`restic key add` / `key remove`) is not enough, because it keeps the same master key, which the attacker may have saved.
+   - Keep the recovered prefix as read-only history until it is no longer needed.
 
 ## 4. Pruning the off-site history (by hand, with a separate key)
 

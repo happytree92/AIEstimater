@@ -55,11 +55,16 @@ Merge the PR with the new value at once: until then, the service using that role
 age-keygen >> bootstrap/age-key.txt
 ```
 
-   Note the new public key it prints.
+   Note the new public key it prints. Restart doco-cd so it reads both identities now, not only at its next start:
+
+```bash
+docker restart doco-cd-doco-cd-1
+```
+
 2. On **your own machine**, which holds the old key (not the server: its clone has a read-only token and cannot push): put the new public key in `.sops.yaml` (replacing the old one). Then, for each file, in **one** step, generate a new data key and swap the recipients:
 
 ```bash
-sops rotate --in-place --add-age <new public key> --rm-age <old public key> secrets/<name>.enc.env
+SOPS_AGE_KEY_FILE=<your copy of the old key> sops rotate --in-place --add-age <new public key> --rm-age <old public key> secrets/<name>.enc.env
 ```
 
    One step, because the order matters: `sops rotate` must decrypt with the old key. Running `sops updatekeys` first would leave the file readable only by the new key, which exists only on the server, and the rotation could not follow. Checked with sops 3.13.3: afterwards the file has a new data key, decrypts with the new key only, and lists only the new recipient. Confirm both for each file:
