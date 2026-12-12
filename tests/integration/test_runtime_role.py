@@ -183,6 +183,40 @@ def test_grant_refuses_a_member_of_the_schema_owner(fresh_db: str, runtime_role:
         engine.dispose()
 
 
+def test_grant_refuses_a_member_of_the_database_owner(fresh_db: str, runtime_role: str) -> None:
+    # Only the database-owner clause can fire: public is owned by the migrating role,
+    # not pg_database_owner, and the runtime role is a member of neither.
+    db_owner = f"db_owner_{secrets.token_hex(4)}"
+    engine = create_engine(fresh_db)
+    try:
+        with engine.begin() as connection:
+            database = connection.execute(text("SELECT current_database()")).scalar()
+            current = connection.execute(text("SELECT current_user")).scalar()
+            old_db_owner = connection.execute(
+                text(
+                    "SELECT datdba::regrole::text FROM pg_database"
+                    " WHERE datname = current_database()"
+                )
+            ).scalar()
+            old_schema_owner = connection.execute(
+                text("SELECT nspowner::regrole::text FROM pg_namespace WHERE nspname = 'public'")
+            ).scalar()
+            connection.execute(text(f'CREATE ROLE "{db_owner}" NOLOGIN'))
+            connection.execute(text(f'GRANT "{db_owner}" TO "{runtime_role}"'))
+            connection.execute(text(f'ALTER SCHEMA public OWNER TO "{current}"'))
+            connection.execute(text(f'ALTER DATABASE "{database}" OWNER TO "{db_owner}"'))
+        try:
+            with pytest.raises(ValueError, match="own the database"):
+                migrate.grant_runtime_privileges(fresh_db, runtime_role)
+        finally:
+            with engine.begin() as connection:
+                connection.execute(text(f'ALTER DATABASE "{database}" OWNER TO {old_db_owner}'))
+                connection.execute(text(f"ALTER SCHEMA public OWNER TO {old_schema_owner}"))
+                connection.execute(text(f'DROP ROLE "{db_owner}"'))
+    finally:
+        engine.dispose()
+
+
 def test_grant_refuses_the_migrating_role_itself(fresh_db: str) -> None:
     engine = create_engine(fresh_db)
     try:
