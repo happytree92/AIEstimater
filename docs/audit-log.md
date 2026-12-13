@@ -514,3 +514,11 @@ Entry template:
 - **Owner answers for M3** (asked with options; D-048 to D-051): pre-migration dump as a separate `backup` service; off-site backups to an S3-compatible bucket; a public image for `linux/amd64` and `linux/arm64`, with testing first on a local ARM64 machine behind a reverse proxy; only the Owner signs in; no auto-merge. Plan §13 Q4, Q5, Q7 and Q10 marked answered.
 - **Deploy repository:** attached to the coder session; private, empty.
 - **External actions (2026-12-12):** merged PR #11; pushed `docs/m2-done-m3-decisions` and opened its PR.
+
+## 2026-12-12 — Session 1, part 28 (agent) — multi-platform images
+
+- **Context:** D-050 (the Owner: "public image - X86-64 with arm"); M3 starts on a local ARM64 machine.
+- **This PR (ADR-0029, Proposed):** `publish.yml` builds on native `ubuntu-24.04` and `ubuntu-24.04-arm` runners through a new reusable `publish-platform.yml` (push by digest, SBOM and provenance), then joins both into one tagged index and attests and signs it (`cosign sign --recursive`). `ci.yml` gains "Image build (linux/arm64)", which builds natively and checks that the app imports on `aarch64`; it is added to `.github/rulesets/main.json` as a required check. Workflow tests: `publish-platform.yml` is called only by `publish.yml`; both platforms build natively; the index digest is what gets signed; the arm64 CI job exists. Removing `--recursive` makes a test fail (checked). actionlint passes.
+- **Not testable here:** the release path itself runs only on a release or a manual "Publish" run; the smoke test command was checked against the local amd64 image (`x86_64`).
+- **For the Owner after merge:** add "Image build (linux/arm64)" to the live `main` ruleset; optionally run "Publish" by hand for `v0.1.0` to get an arm64 image now (ADR-0029).
+- **External actions (2026-12-12):** pushed `ci/multi-arch` and opened its PR.

@@ -42,7 +42,8 @@ def uses_lines(path: Path) -> list[str]:
 
 def test_expected_workflows_exist() -> None:
     names = {path.name for path in WORKFLOW_FILES}
-    assert {"ci.yml", "release-please.yml", "publish.yml", "review.yml", "evals.yml"} <= names
+    expected = {"ci.yml", "release-please.yml", "publish.yml", "publish-platform.yml"}
+    assert expected | {"review.yml", "evals.yml"} <= names
 
 
 @pytest.mark.parametrize("path", WORKFLOW_FILES, ids=lambda p: p.stem)
@@ -69,9 +70,30 @@ def test_only_publish_gets_package_oidc_and_attestation_writes() -> None:
     privileged = {"packages", "id-token", "attestations"}
     for path in WORKFLOW_FILES:
         for name, job in load(path)["jobs"].items():
-            if path.name == "publish.yml" or (path.name, name) == ("release-please.yml", "publish"):
+            if path.name in {"publish.yml", "publish-platform.yml"}:
+                continue
+            if (path.name, name) == ("release-please.yml", "publish"):
                 continue
             assert not write_scopes(job) & privileged, f"{path.name}:{name}"
+
+
+def test_publish_splits_its_write_permissions_by_job() -> None:
+    # Only the index job, which runs no Dockerfile, gets OIDC and attestation writes; the
+    # build jobs, which run the Dockerfile, may only push packages (review round 1 on #13).
+    publish = load(WORKFLOWS_DIR / "publish.yml")["jobs"]
+    assert publish["check-tag"]["permissions"] == {}
+    for name in ("build-amd64", "build-arm64"):
+        assert write_scopes(publish[name]) == {"packages"}, name
+    assert write_scopes(publish["publish"]) == {"packages", "id-token", "attestations"}
+    platform = load(WORKFLOWS_DIR / "publish-platform.yml")["jobs"]
+    assert list(platform) == ["build"]
+    assert write_scopes(platform["build"]) == {"packages"}
+
+
+def test_publish_serializes_the_index_job_per_tag() -> None:
+    concurrency = load(WORKFLOWS_DIR / "publish.yml")["jobs"]["publish"]["concurrency"]
+    assert "inputs.tag" in concurrency["group"]
+    assert concurrency["cancel-in-progress"] is False
 
 
 def test_reviewer_job_is_read_only() -> None:
@@ -201,3 +223,44 @@ def test_release_tags_cannot_be_moved_or_deleted() -> None:
     assert data["conditions"]["ref_name"]["include"] == ["refs/tags/v*"]
     # Creating a tag stays allowed: the release App creates them (ADR-0025).
     assert set(rules_by_type(data)) == {"deletion", "update"}
+
+
+def test_publish_platform_is_only_called_by_publish() -> None:
+    # It pushes with packages: write, so nothing but publish.yml may start it (ADR-0029).
+    assert set(triggers(WORKFLOWS_DIR / "publish-platform.yml")) == {"workflow_call"}
+    callers = [
+        (path.name, name)
+        for path in WORKFLOW_FILES
+        for name, job in load(path)["jobs"].items()
+        if job.get("uses", "").endswith("/publish-platform.yml")
+    ]
+    assert sorted(callers) == [("publish.yml", "build-amd64"), ("publish.yml", "build-arm64")]
+
+
+def test_release_image_is_built_natively_for_both_platforms() -> None:
+    jobs = load(WORKFLOWS_DIR / "publish.yml")["jobs"]
+    platforms = {
+        jobs[name]["with"]["platform"]: jobs[name]["with"]["runner"]
+        for name in ("build-amd64", "build-arm64")
+    }
+    assert platforms == {"linux/amd64": "ubuntu-24.04", "linux/arm64": "ubuntu-24.04-arm"}
+    assert set(jobs["publish"]["needs"]) == {"build-amd64", "build-arm64"}
+    for name in ("build-amd64", "build-arm64"):
+        assert jobs[name]["needs"] == "check-tag"
+    # The index is what gets attested and signed, not one platform's image.
+    publish_steps = jobs["publish"]["steps"]
+    signed = [step for step in publish_steps if "cosign sign" in step.get("run", "")]
+    assert len(signed) == 1
+    assert signed[0]["env"]["DIGEST"] == "${{ steps.index.outputs.digest }}"
+    assert "--recursive" in signed[0]["run"]
+    build = load(WORKFLOWS_DIR / "publish-platform.yml")["jobs"]["build"]
+    push = next(step for step in build["steps"] if step.get("id") == "build")["with"]
+    assert "push-by-digest=true" in push["outputs"]
+    assert push["sbom"] is True
+    assert push["provenance"] == "mode=max"
+    assert "tags" not in push
+
+
+def test_ci_builds_the_image_on_arm64() -> None:
+    job = load(WORKFLOWS_DIR / "ci.yml")["jobs"]["image-arm64"]
+    assert job["runs-on"] == "ubuntu-24.04-arm"
