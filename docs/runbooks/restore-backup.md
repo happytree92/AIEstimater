@@ -119,19 +119,25 @@ Without `RESTIC_PASSWORD` (from `offsite.enc.env` with the age key, or your offl
 A compromised server's key can overwrite or delete the *current* objects (ADR-0031). restic then sees a damaged or empty repository, while the bucket still keeps the older **versions**, until they expire: **90 days** by default (deploy runbook §1.1). Act well within that window, from a clean machine, never the old server. Whoever took the server also holds its bucket key and `RESTIC_PASSWORD`, so nothing below uses either of them from `offsite.enc.env`.
 
 0. **Cut the old server off first:** power it off or isolate its network, and **disable its bucket key at the provider**. Until then it could write a validly encrypted, forged snapshot into the copy below, or put delete markers on it.
-1. Choose a time `T` before the compromise, in UTC, for example `2026-12-01T00:00:00`. Run the next steps with `TZ=UTC` and AWS CLI v2, whose timestamps compare correctly as text.
-2. With the **pruning key** (it can list and read versions), copy every object as it was at `T` to a new prefix, leaving out restic's `locks/`. With the AWS CLI (any S3-compatible provider; set `E` to its endpoint, `B` to the bucket, `P` to the repository's prefix, e.g. `estimator`):
+Everything up to step 4 runs on the **clean machine**. The pruning key can delete bucket history, so it never touches the new server.
+
+1. Choose a time `T` before the compromise, in UTC, for example `2026-12-01T00:00:00`, and a colon-free name for the copy, `R="recovered-$(printf %s "$T" | tr -d :)"`. Run the next steps with `TZ=UTC` and AWS CLI v2, whose timestamps compare correctly as text.
+2. With the **pruning key** (it can list and read versions), copy every object as it was at `T` to the new prefix, leaving out restic's `locks/`. With the AWS CLI (any S3-compatible provider; set `E` to its endpoint, `B` to the bucket, `P` to the repository's prefix, e.g. `estimator`):
 
 ```bash
 aws s3api list-object-versions --endpoint-url "$E" --bucket "$B" --prefix "$P/" --output json > versions.json
 ```
 
 ```bash
-jq -r --arg t "$T" --arg locks "$P/locks/" '([.Versions[]? | . + {m: false}] + [.DeleteMarkers[]? | . + {m: true}]) | map(select(.LastModified <= $t and (.Key | startswith($locks) | not))) | group_by(.Key)[] | max_by(.LastModified) | select(.m | not) | [.Key, .VersionId] | @tsv' versions.json | while IFS="$(printf '\t')" read -r key vid; do aws s3api copy-object --endpoint-url "$E" --bucket "$B" --key "recovered-$T/${key#"$P"/}" --copy-source "$B/$key?versionId=$vid" < /dev/null > /dev/null || echo "FAILED $key"; done
+jq -r --arg t "$T" --arg locks "$P/locks/" '([.Versions[]? | . + {m: false}] + [.DeleteMarkers[]? | . + {m: true}]) | map(select(.LastModified <= $t and (.Key | startswith($locks) | not))) | group_by(.Key)[] | max_by(.LastModified) | select(.m | not) | [.Key, .VersionId] | @tsv' versions.json | while IFS="$(printf '\t')" read -r key vid; do aws s3api copy-object --endpoint-url "$E" --bucket "$B" --key "$R/${key#"$P"/}" --copy-source "$B/$key?versionId=$vid" < /dev/null > /dev/null || echo "FAILED $key"; done
 ```
 
    For each key, this takes the newest version at or before `T`, and skips keys deleted by then. Your provider's console or tool may offer the same as "restore to a point in time".
-3. Point restic at the copy, check it, and list its snapshots. Set these in your shell, typed or from your offline copy, not from the server's files: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (the pruning key), `RESTIC_PASSWORD`, and `RESTIC_REPOSITORY=s3:$E/$B/recovered-$T`:
+3. Point restic at the copy, check it, and list its snapshots. Read the secrets without echo or shell history, from your offline copy, never from the server's files:
+
+```bash
+read -rs AWS_ACCESS_KEY_ID; read -rs AWS_SECRET_ACCESS_KEY; read -rs RESTIC_PASSWORD; export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY RESTIC_PASSWORD RESTIC_REPOSITORY="s3:$E/$B/$R"
+```
 
 ```bash
 restic check
@@ -142,17 +148,30 @@ restic snapshots --host estimator
 ```
 
    `check` must report no errors. Choose the snapshot as in §3 step 2, and set `SNAP=<its ID>`.
-4. Restore it into the new server's `backups` volume (after §3 step 1), passing the same variables by name:
+4. Restore it **on the clean machine** into a local directory, then forget the secrets:
 
 ```bash
-docker run --rm -v estimator_backups:/restore -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e RESTIC_PASSWORD -e RESTIC_REPOSITORY -e RESTIC_CACHE_DIR=/tmp/restic-cache "$RESTIC_IMAGE" restore "$SNAP" --host estimator --target /restore; echo "exit: $?"
+restic restore "$SNAP" --host estimator --target ./restore; echo "exit: $?"
 ```
 
-   It must print `exit: 0`. Then continue with §3 step 4.
-5. Before the new server makes backups:
-   - give it a **new bucket key**, with the rights in deploy runbook §1.1;
+```bash
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY RESTIC_PASSWORD RESTIC_REPOSITORY
+```
+
+   It must print `exit: 0`. The dumps are under `./restore/backups/`.
+5. Copy only the dumps to the new server (after §3 step 1: doco-cd stopped), for example with `scp -r ./restore/backups root@<new server>:/root/restore-dumps`, then on the server put them into the `backups` volume:
+
+```bash
+docker run --rm --network none -v estimator_backups:/restore -v /root/restore-dumps:/src:ro --entrypoint sh "$PG_IMAGE" -c 'mkdir -p /restore/backups && cp -a /src/. /restore/backups/'; echo "exit: $?"
+```
+
+   It must print `exit: 0`. Delete both copies once §2 is done (`rm -r ./restore` on the clean machine, `rm -r /root/restore-dumps` on the server).
+6. **Keep doco-cd stopped**, and before it makes any backup:
+   - give the new server a **new bucket key**, with the rights in deploy runbook §1.1;
    - start a **new restic repository** for it (deploy runbook §1.3, a new prefix, a new password). Changing the password of the old repository (`restic key add` / `key remove`) is not enough, because it keeps the same master key, which the attacker may have saved.
    - Keep the recovered prefix as read-only history until it is no longer needed.
+7. Continue with §2.3 to §2.8, with `F=backups/estimator/<file>`.
+8. Then do a **full rotation** (`rotate-secrets.md`): whoever had the old server had every secret on it, so rotate the age key, the database passwords, the Anthropic key, the Entra client secret, the Newt secret and the GitHub token.
 
 ## 4. Pruning the off-site history (by hand, with a separate key)
 
