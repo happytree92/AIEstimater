@@ -114,44 +114,67 @@ docker run --rm -v estimator_backups:/restore --env-file <(sops --decrypt secret
 
 Without `RESTIC_PASSWORD` (from `offsite.enc.env` with the age key, or your offline copy) the off-site data cannot be read.
 
-## 3a. Recover older versions after a compromised server (bucket history)
+## 3a. After a compromised server: recover the bucket history, in this order
 
-A compromised server's key can overwrite or delete the *current* objects (ADR-0031). restic then sees a damaged or empty repository, while the bucket still keeps the older **versions**, until they expire: **90 days** by default (deploy runbook §1.1). Act well within that window, from a clean machine, never the old server. Whoever took the server also holds its bucket key and `RESTIC_PASSWORD`, so nothing below uses either of them from `offsite.enc.env`.
+A compromised server's key can overwrite or delete the *current* objects (ADR-0031). restic then sees a damaged or empty repository, while the bucket still keeps the older **versions** until they expire: **90 days** by default (deploy runbook §1.1). Whoever had the server also had everything on it: the age key (and so every file in `secrets/`), the GitHub token, and every secret those files hold. So nothing from the old server is trusted again, and the steps run strictly in this order. "Clean machine" means your own machine, never the old or the new server.
 
-0. **Cut the old server off first:** power it off or isolate its network, and **disable its bucket key at the provider**. Until then it could write a validly encrypted, forged snapshot into the copy below, or put delete markers on it.
-Everything up to step 4 runs on the **clean machine**. The pruning key can delete bucket history, so it never touches the new server.
+### A. Contain (first, before anything else)
 
-1. Choose a time `T` before the compromise, in UTC, for example `2026-12-01T00:00:00`, and a colon-free name for the copy, `R="recovered-$(printf %s "$T" | tr -d :)"`. Run the next steps with `TZ=UTC` and AWS CLI v2, whose timestamps compare correctly as text.
-2. With the **pruning key** (it can list and read versions), copy every object as it was at `T` to the new prefix, leaving out restic's `locks/`. With the AWS CLI (any S3-compatible provider; set `E` to its endpoint, `B` to the bucket, `P` to the repository's prefix, e.g. `estimator`):
+1. Power the old server off, or cut its network.
+2. At each provider, **revoke** the old server's credentials:
+   - its bucket key;
+   - the doco-cd GitHub token;
+   - the Anthropic API key;
+   - the Entra client secret;
+   - the Newt credentials (on the Pangolin site).
+
+   From here on, nothing the attacker copied can reach the bucket, the deploy repository, Anthropic, Entra or Pangolin.
+
+### B. New trust roots
+
+3. Set up the new server with `deploy.md` §1.2, including **a new age key**. **Stop before §1.5**: doco-cd stays off.
+4. Create a **new GitHub token** for doco-cd (`deploy.md` §1.1, item 7) and put it on the new server only.
+5. On the clean machine, put the new server's public key in `.sops.yaml`, replacing the old one.
+
+### C. Recover the data (clean machine; can run alongside B)
+
+6. Prepare the shell: `umask 077`, a clone of the deploy repository with §0 run in it (it sets `RESTIC_IMAGE` and `PG_IMAGE` by digest), `TZ=UTC`, AWS CLI v2, and these values:
+   - `T`, a time before the compromise, in UTC as `YYYY-MM-DDTHH:MM:SS`, e.g. `2026-12-01T00:00:00`;
+   - `R="recovered-$(printf %s "$T" | tr -d :)"`, a colon-free name for the copy;
+   - `E` the provider's endpoint, `B` the bucket, `P` the repository's prefix (e.g. `estimator`).
+
+   Then read the **pruning key** and `RESTIC_PASSWORD` from your offline copy, without echo or shell history:
+
+```bash
+read -rsp 'Access key ID: ' AWS_ACCESS_KEY_ID; echo; read -rsp 'Secret access key: ' AWS_SECRET_ACCESS_KEY; echo; read -rsp 'restic password: ' RESTIC_PASSWORD; echo; export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY RESTIC_PASSWORD RESTIC_REPOSITORY="s3:$E/$B/$R"
+```
+
+7. Copy every object as it was at `T` to the new prefix, leaving out restic's `locks/`:
 
 ```bash
 aws s3api list-object-versions --endpoint-url "$E" --bucket "$B" --prefix "$P/" --output json > versions.json
 ```
 
 ```bash
-jq -r --arg t "$T" --arg locks "$P/locks/" '([.Versions[]? | . + {m: false}] + [.DeleteMarkers[]? | . + {m: true}]) | map(select(.LastModified <= $t and (.Key | startswith($locks) | not))) | group_by(.Key)[] | max_by(.LastModified) | select(.m | not) | [.Key, .VersionId] | @tsv' versions.json | while IFS="$(printf '\t')" read -r key vid; do aws s3api copy-object --endpoint-url "$E" --bucket "$B" --key "$R/${key#"$P"/}" --copy-source "$B/$key?versionId=$vid" < /dev/null > /dev/null || echo "FAILED $key"; done
+jq -r --arg t "$T" --arg locks "$P/locks/" '([.Versions[]? | . + {m: false}] + [.DeleteMarkers[]? | . + {m: true}]) | map(select(.LastModified[0:19] <= $t and (.Key | startswith($locks) | not))) | group_by(.Key)[] | max_by(.LastModified[0:19]) | select(.m | not) | [.Key, .VersionId] | @tsv' versions.json | while IFS="$(printf '\t')" read -r key vid; do aws s3api copy-object --endpoint-url "$E" --bucket "$B" --key "$R/${key#"$P"/}" --copy-source "$B/$key?versionId=$vid" < /dev/null > /dev/null || echo "FAILED $key"; done
 ```
 
-   For each key, this takes the newest version at or before `T`, and skips keys deleted by then. Your provider's console or tool may offer the same as "restore to a point in time".
-3. Point restic at the copy, check it, and list its snapshots. Read the secrets without echo or shell history, from your offline copy, never from the server's files:
+   For each key, this takes the newest version at or before `T` (comparing the first 19 characters, so either timestamp format works), and skips keys deleted by then. Your provider's console or tool may offer the same as "restore to a point in time".
+8. Check the copy and choose a snapshot, with the pinned restic image:
 
 ```bash
-read -rs AWS_ACCESS_KEY_ID; read -rs AWS_SECRET_ACCESS_KEY; read -rs RESTIC_PASSWORD; export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY RESTIC_PASSWORD RESTIC_REPOSITORY="s3:$E/$B/$R"
-```
-
-```bash
-restic check
+docker run --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e RESTIC_PASSWORD -e RESTIC_REPOSITORY "$RESTIC_IMAGE" check
 ```
 
 ```bash
-restic snapshots --host estimator
+docker run --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e RESTIC_PASSWORD -e RESTIC_REPOSITORY "$RESTIC_IMAGE" snapshots --host estimator
 ```
 
-   `check` must report no errors. Choose the snapshot as in §3 step 2, and set `SNAP=<its ID>`.
-4. Restore it **on the clean machine** into a local directory, then forget the secrets:
+   `check` must report no errors. Choose the newest snapshot before the compromise, and set `SNAP=<its ID>`.
+9. Restore it into a local directory, then forget the secrets:
 
 ```bash
-restic restore "$SNAP" --host estimator --target ./restore; echo "exit: $?"
+mkdir -p restore && docker run --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e RESTIC_PASSWORD -e RESTIC_REPOSITORY -v "$PWD/restore:/restore" "$RESTIC_IMAGE" restore "$SNAP" --host estimator --target /restore; echo "exit: $?"
 ```
 
 ```bash
@@ -159,19 +182,33 @@ unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY RESTIC_PASSWORD RESTIC_REPOSITORY
 ```
 
    It must print `exit: 0`. The dumps are under `./restore/backups/`.
-5. Copy only the dumps to the new server (after §3 step 1: doco-cd stopped), for example with `scp -r ./restore/backups root@<new server>:/root/restore-dumps`, then on the server put them into the `backups` volume:
+
+### D. Every secret new, under the new age key (one PR)
+
+10. Write **every** file in `secrets/` afresh from its template (`secrets/*.env.example`; `deploy.md` §1.3), with new values only, and encrypt each for the new key:
+    - new database passwords, `ESTIMATOR_API_KEY` and `WEBUI_SECRET_KEY`;
+    - a new Anthropic key, a new Entra client secret, new Newt credentials;
+    - a **new bucket key** with the rights in `deploy.md` §1.1, and a **new restic repository** for the new server (`deploy.md` §1.3: a new prefix and a new password). Changing the old repository's password (`restic key add` / `key remove`) would not be enough, because it keeps the master key the attacker may have saved.
+
+    Open the PR, check CI, merge. The old encrypted files stay in git history, but every value in them is revoked by now.
+
+### E. Restore, and only then start doco-cd
+
+11. Copy only the dumps to the new server (for example `scp -r ./restore/backups root@<new server>:/root/restore-dumps`), then delete the local copy at once (`rm -r ./restore`).
+12. Start doco-cd (`deploy.md` §1.5) so it deploys the stack with the new secrets. **Straight away** stop it again with §2.1, then do §2.2.
+13. Put the dumps into the `backups` volume, then delete the server copy:
 
 ```bash
 docker run --rm --network none -v estimator_backups:/restore -v /root/restore-dumps:/src:ro --entrypoint sh "$PG_IMAGE" -c 'mkdir -p /restore/backups && cp -a /src/. /restore/backups/'; echo "exit: $?"
 ```
 
-   It must print `exit: 0`. Delete both copies once §2 is done (`rm -r ./restore` on the clean machine, `rm -r /root/restore-dumps` on the server).
-6. **Keep doco-cd stopped**, and before it makes any backup:
-   - give the new server a **new bucket key**, with the rights in deploy runbook §1.1;
-   - start a **new restic repository** for it (deploy runbook §1.3, a new prefix, a new password). Changing the password of the old repository (`restic key add` / `key remove`) is not enough, because it keeps the same master key, which the attacker may have saved.
-   - Keep the recovered prefix as read-only history until it is no longer needed.
-7. Continue with §2.3 to §2.8, with `F=backups/estimator/<file>`.
-8. Then do a **full rotation** (`rotate-secrets.md`): whoever had the old server had every secret on it, so rotate the age key, the database passwords, the Anthropic key, the Entra client secret, the Newt secret and the GitHub token.
+```bash
+rm -r /root/restore-dumps
+```
+
+   It must print `exit: 0`.
+14. Restore with §2.3 to §2.8 and `F=backups/estimator/<file>` (then `openwebui`). §2.7 starts doco-cd again.
+15. Go through every row of `rotate-secrets.md` and confirm it is done. Keep the recovered prefix as read-only history until it is no longer needed.
 
 ## 4. Pruning the off-site history (by hand, with a separate key)
 
