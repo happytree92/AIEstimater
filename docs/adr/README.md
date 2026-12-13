@@ -32,5 +32,6 @@ Every significant decision is recorded here as an ADR (ADR-0001). To add one, co
 | [0026](0026-image-publishing-and-signing.md) | Publishing the release image, and when to sign it | Accepted |
 | [0027](0027-claude-review-workflow.md) | The Claude review workflow, and the evals placeholder | Accepted |
 | [0028](0028-public-repository-fresh-history-and-licence.md) | A public repository with a fresh history, under PolyForm Strict 1.0.0 | Accepted |
+| [0029](0029-multi-platform-release-images.md) | Multi-platform release images, built on native runners | Proposed |
 | [0030](0030-production-deployment-layout.md) | Production deployment layout: two targets, doco-cd outside the stack, per-service secrets | Proposed |
 | [0031](0031-backups.md) | Backups: a pre-migrate dump, nightly dumps, and encrypted restic copies to an S3 bucket whose history the server's key cannot delete | Proposed |

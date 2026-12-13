@@ -505,6 +505,34 @@ Entry template:
 - **External actions (2026-12-12):** re-ran the failed "Claude review (advisory)" job once on PR #9; squash-merged PR #9; created the new reviewer session and its scheduled task; disabled the old check-in task; retitled the old reviewer session and messaged it; pushed `docs/release-0.1.0` and opened its PR.
 - **Review of #10 (reviewer, round 1, `9defec7`):** F1 MEDIUM, D-047 read as a standing permission for the coder to merge and did not quote the Owner's words for #10: **fixed**, D-047 now quotes the question and the answer, covers #9 and #10 only and says what it replaces. F2 LOW, stale HANDOFF lines (M2's Definition of Done, the idle loop, the release step, the settings row): **fixed**.
 
+## 2026-12-12 — Session 1, part 27 (agent) — M2 done; M3 starts
+
+- **Context:** the Owner, in the coder session: "I created that repo. merge and push. THen work on M3" (the repo is the private `estimator-deploy`). It answered the coder's previous message, which opened "Release PR #11 is ready for you to merge whenever you choose" and ended with the D-045 reminder (quoted in D-053).
+- **D-045 gate:** the reminder listed the private `estimator-deploy` repository, the pre-migration backup, §13 Q4, Q5, Q7 and Q10, the `llm_calls` retention period and the image's visibility. The Owner created the repository and answered the backup question, Q4 with the visibility, Q5, Q7 and Q10 (D-048 to D-051). The `llm_calls` retention period, ADR-0016, the Open WebUI "Tether" risk, the Unicode-numeric stripping, CODEOWNERS and M1's live chat were not answered; the Owner went ahead with M3 with them open (HANDOFF §3).
+- **Release PR #11 merged** by the coder at those words (D-053: for #11 only, not a standing permission), as `ffca945` (squash, no trailers), after the reviewer session cleared it (NO_ISSUES_FOUND) and all checks passed; GitHub reported it mergeable with no approval.
+- **The release (M2's Definition of Done):** release-please, with the App token, created the tag `v0.1.0` on `ffca945` and the GitHub release (author `aiestimater-release[bot]`). `publish.yml` ("Build, push, attest and sign") succeeded. Checked through the registry with an anonymous token: `ghcr.io/happytree92/estimator` is public, with tags `0.1.0`, `0.1` and `sha-ffca945` (no `latest`); the index `sha256:916c357…` holds a `linux/amd64` image and BuildKit's attestation manifest (SBOM and provenance); its referrers hold two Sigstore bundles (the GitHub attestation and the cosign signature). **Present, not verified:** `cosign verify` and `gh attestation verify` need Sigstore's hosts, which the agent's network does not allow, so the certificate identity and issuer were never checked. The commands are in HANDOFF §3 for the Owner; M2 is done pending that check, and issue #3 stays open until then.
+- **Owner answers for M3** (asked with options; D-048 to D-051): pre-migration dump as a separate `backup` service; off-site backups to an S3-compatible bucket; a public image for `linux/amd64` and `linux/arm64`, with testing first on a local ARM64 machine behind a reverse proxy; only the Owner signs in; no auto-merge. Plan §13 Q4, Q5, Q7 and Q10 marked answered.
+- **Deploy repository:** attached to the coder session; private, empty.
+- **External actions (2026-12-12):** merged PR #11; pushed `docs/m2-done-m3-decisions` and opened its PR.
+
+## 2026-12-12 — Session 1, part 28 (agent) — multi-platform images
+
+- **Context:** D-050 (the Owner: "public image - X86-64 with arm"); M3 starts on a local ARM64 machine.
+- **This PR (ADR-0029, Proposed):** `publish.yml` builds on native `ubuntu-24.04` and `ubuntu-24.04-arm` runners through a new reusable `publish-platform.yml` (push by digest, SBOM and provenance), then joins both into one tagged index and attests and signs it (`cosign sign --recursive`). `ci.yml` gains "Image build (linux/arm64)", which builds natively and checks that the app imports on `aarch64`; it is added to `.github/rulesets/main.json` as a required check. Workflow tests: `publish-platform.yml` is called only by `publish.yml`; both platforms build natively; the index digest is what gets signed; the arm64 CI job exists. Removing `--recursive` makes a test fail (checked). actionlint passes.
+- **Not testable here:** the release path itself runs only on a release or a manual "Publish" run; the smoke test command was checked against the local amd64 image (`x86_64`).
+- **For the Owner after merge:** add "Image build (linux/arm64)" to the live `main` ruleset; optionally run "Publish" by hand for `v0.1.0` to get an arm64 image now (ADR-0029).
+- **External actions (2026-12-12):** pushed `ci/multi-arch` and opened its PR.
+
+## 2026-12-12 — Session 1, part 29 (agent) — the runtime database role
+
+- **Context:** M3 (the Owner: "THen work on M3"); plan §8.1: `migrate` owns the schema, `api` and `worker` get DML only.
+- **This PR (D-052):** `ESTIMATOR_DB_RUNTIME_ROLE` (validated as a lower-case identifier) makes `python -m estimator.db.migrate upgrade` end with `grant_runtime_privileges`: DML on every table, sequences readable, only `SELECT` on `alembic_version`, no `CREATE` on the schema; it refuses the migrating role itself. Docs: `docs/data-model.md` "Database roles", `.env.example`.
+- **Tests:** unit (unsafe role names rejected before connecting and by settings; the CLI grants only when the role is set) and integration on PostgreSQL (privileges as listed, idempotent; as the runtime role, reading works and `CREATE TABLE` and `ALTER TABLE` fail; the self-grant is refused; the CLI path grants). Dropping the `alembic_version` revoke, or granting `CREATE`, makes a test fail (checked). 311 tests at 100 % coverage.
+- **Review round 1 (reviewer):** F1 earlier privileges survived upgrades: **fixed**, REVOKE ALL on tables and sequences before the grants, in one transaction. F2 reserved names such as `public` passed: **fixed**, `is_safe_role_name` in settings and the grant, plus refusing a missing role and a superuser. F3 HANDOFF not updated: **fixed**. Notes: real DML under `SET ROLE` is now tested; `data-model.md` matches the tests. Two ADR drafts were committed here by mistake in `a2d9de5` and removed in `9f03ad4`.
+- **Review round 2 (reviewer):** F7 a member of the owner role keeps the owner's rights: **fixed**, refused when the role is a member of the migrating role, or of the owner of the database or the public schema (bound parameters, tested).
+- **Numbering:** this branch was cut before the records PR with D-048 to D-051 was merged, so its decision is D-052 and the order is fixed when `main` is merged in.
+- **External actions (2026-12-12):** pushed `feat/runtime-db-role` and opened its PR.
+
 ## 2026-12-12 — Session 1, part 30 (agent) — M3: the deploy repository, its ADRs and the runbooks
 
 (Parts 27 to 29 are in PRs #12, #13 and #14.)
