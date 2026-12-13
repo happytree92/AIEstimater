@@ -649,13 +649,13 @@ The Owner wants a record of how much time went into the project and how it was b
 | Q1 | What is being estimated, and what is the line-item taxonomy (categories, units, labor vs material vs service)? | M4 | **Blocks M4** — the agent does not invent it |
 | Q2 | Confirm single-tenant per instance (ADR-0015). | M4 | Single-tenant |
 | Q3 | Licence for public release (e.g. MIT, Apache-2.0)? | Making the repo public | **Answered 2026-12-12:** PolyForm Strict 1.0.0; the repository is published with a fresh history (ADR-0028) |
-| Q4 | VPS CPU architecture and size? | M3 | Build `linux/amd64`; add `arm64` if needed |
-| Q5 | Expected number of users; which Entra group gets access? | M3 | Owner only, until answered |
+| Q4 | VPS CPU architecture and size? | M3 | **Answered 2026-12-12:** build `linux/amd64` and `linux/arm64`; testing starts on a local ARM64 machine (8 cores, 16 GB) behind a reverse proxy, then a VPS (D-050) |
+| Q5 | Expected number of users; which Entra group gets access? | M3 | **Answered 2026-12-12:** Owner only for now (D-051) |
 | Q6 | v1 invoice upload method: CLI/admin API only, or a small upload page exposed as a second Pangolin resource behind SSO? | M4 | CLI/admin API only |
-| Q7 | Off-site backup destination? | M3 | Blocks M3 sign-off |
+| Q7 | Off-site backup destination? | M3 | **Answered 2026-12-12:** an S3-compatible bucket at another provider, encrypted before upload; the Owner picks the provider (D-049) |
 | Q8 | Customer details on invoices: keep, pseudonymize or strip? | M4 | Pseudonymize (hashed reference) |
 | Q9 | Default models per profile and the monthly spend cap? | M1 / M3 | Examples in §6; caps set by the Owner on the keys |
-| Q10 | May estimator **patch** releases auto-merge in the deploy repo? | M3 | No |
+| Q10 | May estimator **patch** releases auto-merge in the deploy repo? | M3 | **Answered 2026-12-12:** no (D-051) |
 
 ---
 
