@@ -522,3 +522,13 @@ Entry template:
 - **Not testable here:** the release path itself runs only on a release or a manual "Publish" run; the smoke test command was checked against the local amd64 image (`x86_64`).
 - **For the Owner after merge:** add "Image build (linux/arm64)" to the live `main` ruleset; optionally run "Publish" by hand for `v0.1.0` to get an arm64 image now (ADR-0029).
 - **External actions (2026-12-12):** pushed `ci/multi-arch` and opened its PR.
+
+## 2026-12-12 — Session 1, part 29 (agent) — the runtime database role
+
+- **Context:** M3 (the Owner: "THen work on M3"); plan §8.1: `migrate` owns the schema, `api` and `worker` get DML only.
+- **This PR (D-052):** `ESTIMATOR_DB_RUNTIME_ROLE` (validated as a lower-case identifier) makes `python -m estimator.db.migrate upgrade` end with `grant_runtime_privileges`: DML on every table, sequences readable, only `SELECT` on `alembic_version`, no `CREATE` on the schema; it refuses the migrating role itself. Docs: `docs/data-model.md` "Database roles", `.env.example`.
+- **Tests:** unit (unsafe role names rejected before connecting and by settings; the CLI grants only when the role is set) and integration on PostgreSQL (privileges as listed, idempotent; as the runtime role, reading works and `CREATE TABLE` and `ALTER TABLE` fail; the self-grant is refused; the CLI path grants). Dropping the `alembic_version` revoke, or granting `CREATE`, makes a test fail (checked). 311 tests at 100 % coverage.
+- **Review round 1 (reviewer):** F1 earlier privileges survived upgrades: **fixed**, REVOKE ALL on tables and sequences before the grants, in one transaction. F2 reserved names such as `public` passed: **fixed**, `is_safe_role_name` in settings and the grant, plus refusing a missing role and a superuser. F3 HANDOFF not updated: **fixed**. Notes: real DML under `SET ROLE` is now tested; `data-model.md` matches the tests. Two ADR drafts were committed here by mistake in `a2d9de5` and removed in `9f03ad4`.
+- **Review round 2 (reviewer):** F7 a member of the owner role keeps the owner's rights: **fixed**, refused when the role is a member of the migrating role, or of the owner of the database or the public schema (bound parameters, tested).
+- **Numbering:** this branch was cut before the records PR with D-048 to D-051 was merged, so its decision is D-052 and the order is fixed when `main` is merged in.
+- **External actions (2026-12-12):** pushed `feat/runtime-db-role` and opened its PR.
