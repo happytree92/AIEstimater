@@ -532,3 +532,50 @@ Entry template:
 - **Review round 2 (reviewer):** F7 a member of the owner role keeps the owner's rights: **fixed**, refused when the role is a member of the migrating role, or of the owner of the database or the public schema (bound parameters, tested).
 - **Numbering:** this branch was cut before the records PR with D-048 to D-051 was merged, so its decision is D-052 and the order is fixed when `main` is merged in.
 - **External actions (2026-12-12):** pushed `feat/runtime-db-role` and opened its PR.
+
+## 2026-12-12 — Session 1, part 30 (agent) — M3: the deploy repository, its ADRs and the runbooks
+
+(Parts 27 to 29 are in PRs #12, #13 and #14.)
+
+- **Deploy repository** (`happytree92/estimator-deploy`, private): `main` starts with an empty root commit, `24c5680`, made by the coder with the anonymous identity in UTC (D-054). Three stacked PRs, each sent to the reviewer session:
+  - #1, scaffold: rules, `.sops.yaml`, `scripts/check_encrypted.py` with tests, CI, pre-commit, Renovate (no auto-merge).
+  - #2, the production Compose stack: two targets, the doco-cd bootstrap, roles, Entra-only sign-in.
+  - #3, backups: the `backup` service before `migrate` and nightly; restic off-site, which never deletes.
+- **Run in the cloud session:** the whole stack, including backups (restic to a local repository instead of S3), with an app image built from PR #14's branch; a restore was rehearsed. Not run: doco-cd itself, Newt, a real S3 provider.
+- **Refused in this session:** running doco-cd's own Go code to parse the deploy files (the permission classifier blocked it). The files follow the 0.99.1 documentation and source, read but not run.
+- **ADR-0030** (deployment layout) and **ADR-0031** (backups; supersedes "migrate dumps" in plan §3.1, §8.1 and §9.3), both Proposed. They should merge before deploy PR #3.
+- **Runbooks:** `deploy`, `rollback`, `restore-backup`, `rotate-secrets`, `upgrade-open-webui`, `user-access`. None rehearsed on a server yet.
+- **Slip:** the coder's fix commit on #14 (`a2d9de5`) also included these two ADR drafts. `9f03ad4` removed them without rewriting history, and the reviewer was told.
+- **External actions (2026-12-12):** pushed `main` (the empty root) and three branches to the deploy repository, and opened its PRs #1 to #3; pushed review fixes to #12, #13 and #14; pushed this branch and opened its PR.
+- **Review of #15 (reviewer, round 1, `ca57372`), all fixed in the next commit:**
+  - F1 HIGH: the off-site key could delete versions. ADR-0031 and `deploy.md` now state the key's rights (current objects only; no version deletion, no versioning, lifecycle, lock or policy changes), add a check that must fail with that key, and soften the title.
+  - F2: the off-site restore read the still-encrypted file. It now runs `restic` with `sops --decrypt` on Docker's default network, from a named directory with the age key.
+  - F3: `pg_restore` now has `--exit-on-error`, other sessions are ended first, exit 0 is required, and a post-restore check follows.
+  - F4: the order after an irreversible release is stated in both runbooks: restore, then the revert, then doco-cd.
+  - F5: images are taken by digest from the deploy `compose.yaml`; the listing runs with no network.
+  - F6: replacing the age key adds `sops rotate`, and the new key is on the server before the merge.
+  - F7: database passwords change with psql's `\password`.
+  - F8: the PR footer is declined under D-038; squash messages must not take the PR description (HANDOFF §3).
+  - Pre-existing notes: the `openwebui-data` volume is now named as not backed up, and the restic image and 14-day deletion are put to the Owner (HANDOFF §3).
+- **Deploy repository review notes taken into the ADR:** the server no longer creates the restic repository (a mistyped address fails instead); the Owner initializes it once (`deploy.md` §1.3).
+- **Review of #15, round 2 (`5091763`), fixed in the next commit:**
+  - F9: replacing the age key now rotates the data key and swaps the recipients in one `sops rotate --add-age --rm-age` step, on the Owner's machine. Running `updatekeys` first would have locked the rotation out. Checked with sops 3.13.3 and throwaway keys: new data key, new recipient only, the old key can no longer decrypt.
+  - F10: an off-site restore stops doco-cd straight after the first deploy, lists the snapshots, and restores one chosen by its time, not `latest`. The rehearsal does the same.
+  - F11: new `restore-backup.md` §3a recovers the bucket's older versions after a compromise (copy the versions as of a time before it to a new prefix with the pruning key, then `restic check`), within the 90-day expiry. The `jq` selection was checked on sample data (delete markers and later versions are skipped).
+  - Pre-existing: `deploy.md` clones straight into `/opt/estimator-deploy`; `rollback.md` names the dumps written during the deploy, not "the newest older than it"; `CLAUDE.md` mentions D-038 next to D-035.
+- **Review of #15, round 3 (`6b86bf8`):** F9 to F11 confirmed fixed. F12 (MEDIUM): §3a used the compromised server's key and password until its last step. It now cuts the old server off and disables its bucket key first (step 0), restores with the pruning key and variables passed by name, and gives the new server a new bucket key and a new restic repository, since a password change keeps the master key. Optional notes taken: restart doco-cd after adding the new age key, name the old key file for `sops rotate`, run §3a with `TZ=UTC` and AWS CLI v2, skip `locks/`, and add `< /dev/null` in the copy loop.
+- **Verification of #15 (`dd5211d`):** F12 confirmed fixed. F13 (MEDIUM): §3a exported the pruning key in the new server's shell. It now restores on the clean machine into a local directory (secrets read with `read -rs`, unset afterwards) and copies only the dumps to the server, so that key never touches the server. Optional notes taken: doco-cd stays stopped until the new bucket key and repository exist, a full secrets rotation follows, and the copy's prefix has no colons.
+- **Verification of #15 (`ef7587a`):** F13 confirmed fixed. F14 (MEDIUM): the age key and the doco-cd token were replaced only after the new bucket key had been committed under the old age key, so an attacker holding both could have read it. F15: step 2 used the pruning key before step 3 read it. As the reviewer suggested, §3a is now one ordered checklist instead of another patch:
+  - A: contain (isolate the server; revoke the bucket key, GitHub token, Anthropic key, Entra secret and Newt credentials);
+  - B: new trust roots (age key, token);
+  - C: recover on the clean machine with the pinned restic image;
+  - D: every secret written afresh under the new key, with a new bucket key and repository;
+  - E: only then start doco-cd, restore, and confirm every rotation.
+  Optional notes taken: `umask 077`, `read -rsp`, the local copy deleted straight after `scp`, and timestamps compared on their first 19 characters, so a version at exactly `T` is included (checked on sample data).
+- **Verification of #15 (`a6de24c`):** COMMENT; F14 and F15 closed. Optional notes taken:
+  - F16: the new GitHub token comes before the server setup that clones with it;
+  - F17: `chown` the restored dumps on rootful Docker, so they can be copied and deleted;
+  - the server copy is deleted only after a successful copy;
+  - the age-key and restic-password rotation rows are covered by parts B and D;
+  - only §0's image line is used on the clean machine;
+  - Open WebUI API keys: `ENABLE_API_KEYS` defaults to false in 0.14.0 (checked in its `config.py`), so restored keys can't be used unless it is turned on.
