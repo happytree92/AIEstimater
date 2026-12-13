@@ -132,13 +132,13 @@ A compromised server's key can overwrite or delete the *current* objects (ADR-00
 
 ### B. New trust roots
 
-3. Set up the new server with `deploy.md` §1.2, including **a new age key**. **Stop before §1.5**: doco-cd stays off.
-4. Create a **new GitHub token** for doco-cd (`deploy.md` §1.1, item 7) and put it on the new server only.
+3. Create a **new GitHub token** for doco-cd (`deploy.md` §1.1, item 7). It is needed to clone the repository in the next step, and it goes on the new server only.
+4. Set up the new server with `deploy.md` §1.2, using that token and creating **a new age key**. **Stop before §1.5**: doco-cd stays off.
 5. On the clean machine, put the new server's public key in `.sops.yaml`, replacing the old one.
 
 ### C. Recover the data (clean machine; can run alongside B)
 
-6. Prepare the shell: `umask 077`, a clone of the deploy repository with §0 run in it (it sets `RESTIC_IMAGE` and `PG_IMAGE` by digest), `TZ=UTC`, AWS CLI v2, and these values:
+6. Prepare the shell: `umask 077`, `TZ=UTC`, AWS CLI v2, and in a clone of the deploy repository only §0's line that sets `RESTIC_IMAGE` and `PG_IMAGE` by digest (the rest of §0 is for the server). Then set these values:
    - `T`, a time before the compromise, in UTC as `YYYY-MM-DDTHH:MM:SS`, e.g. `2026-12-01T00:00:00`;
    - `R="recovered-$(printf %s "$T" | tr -d :)"`, a colon-free name for the copy;
    - `E` the provider's endpoint, `B` the bucket, `P` the repository's prefix (e.g. `estimator`).
@@ -181,7 +181,11 @@ mkdir -p restore && docker run --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KE
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY RESTIC_PASSWORD RESTIC_REPOSITORY
 ```
 
-   It must print `exit: 0`. The dumps are under `./restore/backups/`.
+   It must print `exit: 0`. The dumps are under `./restore/backups/`. With rootful Docker on Linux they belong to root, so take them back before copying or deleting them:
+
+```bash
+sudo chown -R "$(id -u):$(id -g)" restore
+```
 
 ### D. Every secret new, under the new age key (one PR)
 
@@ -202,13 +206,13 @@ unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY RESTIC_PASSWORD RESTIC_REPOSITORY
 docker run --rm --network none -v estimator_backups:/restore -v /root/restore-dumps:/src:ro --entrypoint sh "$PG_IMAGE" -c 'mkdir -p /restore/backups && cp -a /src/. /restore/backups/'; echo "exit: $?"
 ```
 
+   Only once it has printed `exit: 0`, delete the server copy:
+
 ```bash
 rm -r /root/restore-dumps
 ```
-
-   It must print `exit: 0`.
 14. Restore with §2.3 to §2.8 and `F=backups/estimator/<file>` (then `openwebui`). §2.7 starts doco-cd again.
-15. Go through every row of `rotate-secrets.md` and confirm it is done. Keep the recovered prefix as read-only history until it is no longer needed.
+15. Go through every row of `rotate-secrets.md` and confirm it is done. The age-key and `RESTIC_PASSWORD` rows were covered by parts B and D (a new key and a new repository): don't run their procedures, which assume the old key and the old repository. Open WebUI's own API keys are off (`ENABLE_API_KEYS` defaults to false in 0.14.0 and compose doesn't set it); if they were ever turned on, delete every user's keys after the restore. Keep the recovered prefix as read-only history until it is no longer needed.
 
 ## 4. Pruning the off-site history (by hand, with a separate key)
 

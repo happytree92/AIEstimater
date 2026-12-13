@@ -544,3 +544,10 @@ Entry template:
   - D: every secret written afresh under the new key, with a new bucket key and repository;
   - E: only then start doco-cd, restore, and confirm every rotation.
   Optional notes taken: `umask 077`, `read -rsp`, the local copy deleted straight after `scp`, and timestamps compared on their first 19 characters, so a version at exactly `T` is included (checked on sample data).
+- **Verification of #15 (`a6de24c`):** COMMENT; F14 and F15 closed. Optional notes taken:
+  - F16: the new GitHub token comes before the server setup that clones with it;
+  - F17: `chown` the restored dumps on rootful Docker, so they can be copied and deleted;
+  - the server copy is deleted only after a successful copy;
+  - the age-key and restic-password rotation rows are covered by parts B and D;
+  - only §0's image line is used on the clean machine;
+  - Open WebUI API keys: `ENABLE_API_KEYS` defaults to false in 0.14.0 (checked in its `config.py`), so restored keys can't be used unless it is turned on.
