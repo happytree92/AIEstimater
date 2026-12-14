@@ -123,3 +123,24 @@ transmission, turbo and turbocharger, and FMIC and front-mount intercooler.
 Related terms appear with the matching job. Always check the application
 and original documentation. A search match never substitutes a part number,
 rewrites invoice descriptions or supplies a price.
+
+## Testing history suggestions
+
+After confirming at least two different estimates with final invoices, open
+**Administration → Test history suggestions**. The admin-only
+`POST /workspace/api/history-check` reads up to 50 recent confirmed pairs
+locally and returns counts. It makes no model calls and changes no records.
+
+For each job, the check uses the original quoted descriptions as a stand-in
+for the work request. It excludes the job itself and other revisions of the
+same app estimate or imports with the same estimate reference. It compares
+up to 20 distinct suggestions against the additions on the withheld invoice.
+
+- **Invoice additions anticipated** shows how many actual additions were suggested.
+- **Suggestions that appeared on the invoice** shows how many suggestions were billed.
+- **No examples** means the denominator was zero.
+
+Jobs without a similar match still count toward missed additions. Differences
+in wording or later scope changes can affect scores. Other jobs may be newer
+than the job being checked, so this measures similarity across the sample.
+It cannot tell you how often a future quote will be right.

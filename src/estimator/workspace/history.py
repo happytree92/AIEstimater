@@ -264,9 +264,32 @@ def work_terms(text: str) -> set[str]:
     }
 
 
+type JobRow = tuple[int, int | None, int | None, dict[str, Any]]
+SAMPLE = 50
+
+
+async def records(db: AsyncSession, limit: int | None = None) -> list[JobRow]:
+    stmt = select(
+        Reconciliation.id,
+        Reconciliation.estimate_id,
+        Reconciliation.revision,
+        Reconciliation.review,
+    ).order_by(Reconciliation.id.desc())
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return [
+        (key, estimate, revision, review)
+        for key, estimate, revision, review in await db.execute(stmt)
+    ]
+
+
 async def matches(
     db: AsyncSession, query: str, *, for_draft: bool = False, scope: str = ""
 ) -> list[dict[str, Any]]:
+    return rank(await records(db), query, for_draft=for_draft, scope=scope)
+
+
+def rank(rows: list[JobRow], query: str, *, for_draft: bool, scope: str) -> list[dict[str, Any]]:
     limit = 50
     terms = tokens(vocabulary(query)) | tokens(query)
     work = work_terms(scope) if for_draft else set()
@@ -276,14 +299,8 @@ async def matches(
         work -= work_terms(query.removesuffix(scope))
     if for_draft and (not terms or (scope.strip() and not work)):
         return []
-    stmt = select(
-        Reconciliation.id,
-        Reconciliation.estimate_id,
-        Reconciliation.revision,
-        Reconciliation.review,
-    ).order_by(Reconciliation.id.desc())
     candidates = []
-    for key, estimate_id, revision, review in await db.execute(stmt):
+    for key, estimate_id, revision, review in rows:
         descriptions = [
             line["description"]
             for kind in ("estimate", "invoice")
@@ -342,3 +359,50 @@ async def detail(db: AsyncSession, key: int) -> dict[str, Any]:
     if review is None:
         raise HTTPException(404, "Pair not found.")
     return dict(review)
+
+
+def measure(rows: list[JobRow]) -> dict[str, int]:
+    """Use only quoted text as a query. Separate revisions cannot predict each other."""
+    tested = covered = hits = added = suggested = 0
+    for key, estimate_id, _, review in rows:
+        original = review["estimate"]
+        others = [
+            row
+            for row in rows
+            if row[0] != key
+            and (
+                (row[1] != estimate_id)
+                if estimate_id is not None
+                else (
+                    row[1] is not None
+                    or row[3]["estimate"]["ref"].casefold() != original["ref"].casefold()
+                )
+            )
+        ]
+        if not others:
+            continue
+        tested += 1
+        scope = " ".join(line["description"] for line in original["lines"])
+        examples = rank(others, scope, for_draft=True, scope=scope)
+        covered += int(bool(examples))
+        quoted = {description_key(line["description"]) for line in original["lines"]}
+        prompts: dict[str, None] = {}
+        for example in examples:
+            for description in example["unmatched"]:
+                term = description_key(description)
+                if term not in quoted:
+                    prompts[term] = None
+        # Match the draft UI's twenty-prompt limit before looking at the held-out result.
+        predicted = set(list(prompts)[:20])
+        actual = {description_key(item) for item in unmatched(review)}
+        hits += len(predicted & actual)
+        added += len(actual)
+        suggested += len(predicted)
+    return {
+        "sample": len(rows),
+        "tested": tested,
+        "covered": covered,
+        "matched": hits,
+        "added": added,
+        "suggested": suggested,
+    }

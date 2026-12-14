@@ -279,3 +279,12 @@ def test_review_waits_for_current_non_private_candidate() -> None:
     assert packet["env"]["EXPECTED"] == "${{ github.event.pull_request.head.sha }}"
     assert ' "$current" == "$EXPECTED"' in packet["run"]
     assert "deny_matches" in packet["run"]
+
+
+def test_evaluations_run_offline_only() -> None:
+    path = WORKFLOWS_DIR / "evals.yml"
+    workflow = path.read_text(encoding="utf-8")
+    assert "secrets" not in workflow
+    assert "--live" not in workflow
+    commands = [step["run"] for step in all_steps(path) if "run" in step]
+    assert "uv run --locked python -m evals.run" in commands

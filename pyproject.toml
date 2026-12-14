@@ -99,6 +99,7 @@ warn_required_dynamic_aliases = true
 [tool.pytest.ini_options]
 minversion = "9.0"
 testpaths = ["tests"]
+pythonpath = ["."]  # Include the source-only synthetic evaluation package.
 addopts = [
     "-ra",
     "--strict-markers",

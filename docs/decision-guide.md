@@ -101,3 +101,4 @@ Append new rows. Don't rewrite old ones: if a decision changes, add a row that s
 | D-064 | 2026-12-14 | Keep technical PDFs in an append-only local library. Surface page excerpts to the estimator. Require the estimator to identify the applicable part rather than treating a text hit as proof of fitment. |
 | D-065 | 2026-12-14 | Use the job label and original estimate for work overlap. Invoice additions can prompt review only after the job matches. Keep vehicle browsing separate. |
 | D-066 | 2026-12-14 | Restrict automotive aliases to historical search. Keep catalogue pricing tied to precise identifiers and never infer fitment from a wording match. |
+| D-067 | 2026-12-14 | Keep scripted regression checks separate from paid synthetic evaluation. Check confirmed invoices locally by withholding each job and its sibling revisions. Report aggregate counts only. |

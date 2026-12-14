@@ -458,3 +458,35 @@ def test_decimal_dimensions_never_alias_catalogue_prices(fresh_db: str) -> None:
         wrong, exact = response.json()["items"]
         assert "unit_price" not in wrong
         assert exact["unit_price"] == "3.50"
+
+
+def test_admin_history_score_is_aggregate_only(app: TestClient) -> None:
+    with app as client:
+        path = API + "/history-check"
+        assert client.post(path).status_code == 401
+        login(client)
+        assert client.post(path).status_code == 403
+        login(client, ADMIN)
+        assert client.post(path).json()["sample"] == 0
+        for index in (1, 2):
+            pair = {
+                "original": sample_pdf("Estimate", f"TEST-Q-{index}", "45.00"),
+                "invoice": sample_pdf("Invoice", f"TEST-I-{index}", "46.00"),
+            }
+            preview = client.post(API + "/pairs", json=pair).json()
+            preview["invoice"]["lines"][1]["description"] = "New synthetic item"
+            review = preview | {"label": "Training job", "verified": True, "note": "Corrected text"}
+            assert (
+                client.post(API + "/pairs", json=pair | {"confirmation": review}).status_code == 200
+            )
+        response = client.post(path)
+        assert response.json() == {
+            "sample": 2,
+            "tested": 2,
+            "covered": 2,
+            "matched": 2,
+            "added": 2,
+            "suggested": 2,
+        }
+        assert response.headers["cache-control"] == "no-store"
+        assert client.post(path).json() == response.json()

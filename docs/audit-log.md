@@ -649,3 +649,8 @@ Entry template:
 ## Historical dimension matching
 
 - Keep decimal points, fractions, thread pitch and signed offsets distinct in the server comparison and browser checklist. A different dimension should remain visible for owner review.
+
+## Estimate evaluation
+
+- Replayed three synthetic jobs with nine expected lines and exact totals. The GitHub evaluation workflow uses offline replay only.
+- Exercised the admin history check with an empty database and two synthetic confirmed pairs in a browser. Tested sibling exclusion and role restrictions. No live provider or private pilot data was used.

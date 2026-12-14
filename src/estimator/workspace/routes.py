@@ -337,6 +337,12 @@ async def pair_documents(body: evidence.Pair, db: DB) -> dict[str, Any]:
     return await evidence.reconcile(body, db)
 
 
+@private.post("/history-check", dependencies=[Depends(admin)])
+async def history_check(db: DB) -> dict[str, int]:
+    rows = await evidence.records(db, evidence.SAMPLE)
+    return await run_in_threadpool(evidence.measure, rows)
+
+
 @private.post("/comparisons")
 async def comparisons(body: evidence.Lookup, db: DB) -> list[dict[str, Any]]:
     return await evidence.matches(db, body.query)
