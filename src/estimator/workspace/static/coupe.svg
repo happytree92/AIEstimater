@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 290" fill="none" stroke-linejoin="round">
+<defs>
+<pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#d7fff1" opacity=".26"/></pattern>
+<g id="wheel" stroke="#cee4df" stroke-width="1.4">
+<circle r="66" fill="#0e2828"/><circle r="62"/><circle r="49"/><circle r="46"/><circle r="38" stroke-dasharray="1 4"/><circle r="13"/><circle r="5"/>
+<g id="pair"><path d="M-7-12L-12-44L-4-45L0-16L8-45L15-43L6-12"/><circle cy="-9" r="1.4"/></g>
+<use href="#pair" transform="rotate(72)"/><use href="#pair" transform="rotate(144)"/><use href="#pair" transform="rotate(216)"/><use href="#pair" transform="rotate(288)"/>
+</g>
+</defs>
+<path fill="url(#grid)" d="M0 0H800V270H0Z"/>
+<g stroke="#9dcac1" opacity=".5" stroke-dasharray="7 6"><path d="M0 183H800M32 248H768M183 16V270M634 16V270M85 40H618"/></g>
+<g fill="#133b38" stroke="#cadedb" stroke-width="2">
+<path d="M48 203L54 156L73 141L63 109L49 102L55 94L158 91Q233 49 302 42Q348 35 413 51L547 108Q670 114 730 148L748 165L744 191L754 216L738 224L693 223Q710 130 641 114Q571 108 560 217L256 222Q266 124 190 113Q118 105 108 221L75 221Z"/>
+<path fill="#0d2929" d="M185 93Q295 23 407 60L506 105L277 98Z"/>
+<path d="M270 53L280 99L288 99L279 51M409 59L496 104L474 109L438 103M282 99L274 112L293 203H462L492 148L487 110M68 122L178 107Q370 117 587 117M184 95L146 100L72 105M642 119L714 148L681 147Z"/>
+<path fill="#a8e69d" d="M688 150L729 154L738 165L712 162ZM60 115L126 114L115 124L64 126Z"/>
+<path d="M106 176Q126 98 190 105Q255 113 263 177L286 211L538 212L553 198Q559 122 613 111M264 152L478 139L530 143L495 183L302 199M490 181L509 151L543 147L521 176ZM69 166L102 158L89 193L55 195M707 175L741 181L737 205L703 202ZM255 217L561 211M492 99L478 93L462 96L464 103L484 105Z"/>
+<path d="M252 220L568 218L550 226H251ZM45 92L143 86L148 92L55 98ZM704 221L759 216L765 222L698 228Z" fill="#b7f291"/>
+<rect x="304" y="119" width="30" height="4" rx="2"/>
+</g><use href="#wheel" x="183" y="182"/><use href="#wheel" x="634" y="182"/>
+<g stroke="#b7f291" stroke-width="1.3"><path d="M183 270H634M183 263V277M634 263V277M427 74L498 17H611"/><circle cx="427" cy="74" r="4"/><circle cx="611" cy="17" r="3"/></g>
+</svg>

@@ -2,13 +2,14 @@
 
 This page shows what exists today. The target design is in [DEVELOPER_PLAN §3](DEVELOPER_PLAN.md#3-architecture), and decisions are in the [ADRs](adr/). Keep the diagrams current (§12.1).
 
-**State:** M1, walking skeleton. Chat works end to end. There are no tools, engine, ingestion or worker yet (M4–M5). There is no production pipeline yet (M2–M3).
+The [estimate workspace](workspace.md) is opt-in alongside Open WebUI. FastAPI serves the UI and its session-authenticated routes. PostgreSQL stores settings, inventory, editable drafts and exported snapshots (ADR-0033). The stateless engine prices both previews and exports (ADR-0032). Only the explicit research action calls the model from this workspace. The local PDF reader and job history compare confirmed pairs (ADR-0034). Technical reference pages use the same local reader with a separate private table (D-064).
 
 ## Local development stack (`compose.yaml`)
 
 ```mermaid
 flowchart LR
   B[Browser] -- "localhost:3000" --> OW["open-webui :8080<br/>v0.14.0"]
+  B -- "optional /workspace/ on localhost:8000" --> API
   Dev[curl / docs] -. "localhost:8000 (dev only)" .-> API
   subgraph app["network: app"]
     OW -- "OpenAI-compatible API<br/>Bearer ESTIMATOR_API_KEY" --> API["estimator-api :8000"]

@@ -16,8 +16,10 @@ dependencies = [
     "anthropic==2.20.0",
     "fastapi==0.167.0",
     "psycopg[binary]==3.3.10",
+    "pypdf==7.3.1",
     "pydantic-settings==2.16.4",
     "pyyaml==6.0.4",
+    "reportlab==5.1.3",
     "sqlalchemy[asyncio]==2.1.10",
     "structlog==26.1.0",
     "uvicorn==0.56.0",
@@ -28,12 +30,14 @@ dependencies = [
 # httpx2 is required by the Starlette/FastAPI TestClient (ADR-0019).
 dev = [
     "httpx2==2.18.1",
+    "hypothesis==6.173.2",
     "mypy==2.4.1",
     "pre-commit==4.7.0",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "ruff==0.17.7",
     "types-pyyaml==6.0.12.20261206",
+    "types-reportlab==5.1.0.20261204",
 ]
 
 [build-system]

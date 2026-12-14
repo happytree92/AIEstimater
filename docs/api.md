@@ -1,11 +1,12 @@
 # API
 
-`estimator-api` serves three groups of endpoints. Only `open-webui` can reach it in production; it publishes no host port (DEVELOPER_PLAN §3.1).
+`estimator-api` serves four groups of endpoints. Only `open-webui` can reach it in production; it publishes no host port (DEVELOPER_PLAN §3.1).
 
 | Group | Endpoints | Auth | Status |
 |---|---|---|---|
 | Health | `GET /healthz`, `GET /readyz` | none | available |
 | OpenAI-compatible | `GET /v1/models`, `POST /v1/chat/completions` | internal bearer key | available |
+| Estimate preview | `POST /v1/estimates/preview` | internal bearer key | stateless |
 | Admin | ingest and review | to be decided | M4 |
 
 Interactive docs (`/docs`, `/openapi.json`) are served only when `ESTIMATOR_ENV=dev` (DEVELOPER_PLAN §7.8).
@@ -132,3 +133,34 @@ Messages are generic. Provider error text is never passed to the client; the exc
 **Recording:** every call writes one `llm_calls` row, whether it ends `ok`, `refusal`, `error`, `timeout` or `cancelled` (the client went away before `[DONE]`). It also writes one `chat_completion` log line with status, latency, time to first token, token count and served model, but never content.
 
 **Not enforced yet:** `limits.max_input_tokens` and `limits.max_tool_iterations`, which arrive with the tool loop in M5. M5 also narrows the numbers guard to numbers that differ from the engine output (§7.4).
+
+## Internal estimate preview
+
+`POST /v1/estimates/preview` uses the existing server-side bearer key.
+Never send that key to a browser or expose this operation as a model tool.
+The API does not save, export or send the estimate anywhere.
+
+Synthetic request with an explicit tax rate and shared hourly rate:
+
+```json
+{
+  "tax_percent": "5",
+  "hourly_rate": "80",
+  "lines": [
+    {"line_id":"p1","description":"Demo part","kind":"part","quantity":"2","taxable":true,"unit_cost":"10","markup_percent":"25"},
+    {"line_id":"l1","description":"Demo installation","kind":"labour","quantity":"1.5","taxable":true,"hours_confirmed":true}
+  ]
+}
+```
+
+Expect a subtotal of 145.00, tax of 7.25 and total of 152.25. Decimal
+results are strings. Each line returns its ID, pricing basis, unit price,
+amount and any issues. The estimator can edit and resubmit the draft.
+
+Use one to 500 lines with distinct IDs. For part, fee, service or material,
+provide `unit_price` directly or `unit_cost` and `markup_percent`. An
+explicit selling price may retain cost but excludes markup. Labour uses
+the common rate. Customer-supplied lines use `customer_supplied` and
+always contribute zero. Neither accepts individual prices. Set `taxable`
+on every line. Missing decisions yield HTTP 200 and null totals. Invalid
+inputs or overflow yield HTTP 400. See [rounding rules](data-model.md).

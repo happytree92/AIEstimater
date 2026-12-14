@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Check every outgoing ref, including intermediate commits removed at the tip.
+set -euo pipefail
+hooks=$(git rev-parse --git-path hooks)
+while read -r local_ref head remote_ref old; do
+  printf '%s\n' "$local_ref" "$remote_ref" | python3 "$hooks/privacy.py" text
+  [[ "$head" =~ ^0+$ ]] && continue
+  [[ "$remote_ref" == refs/heads/* ]] || { echo 'Owner handles non-branch refs.' >&2; exit 1; }
+  if [[ "$old" =~ ^0+$ ]]; then
+    range=("$head" --not "--remotes=$1")
+  else
+    range=("$old..$head")
+  fi
+  git rev-list "${range[@]}" | python3 "$hooks/privacy.py" commits
+  "$hooks/gitleaks" git --no-banner --redact --log-opts="${range[*]}" .
+done

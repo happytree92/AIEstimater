@@ -18,13 +18,29 @@ def _tables(url: str) -> set[str]:
 
 
 def test_upgrade_downgrade_upgrade_round_trip(fresh_db: str) -> None:
-    assert "llm_calls" in _tables(fresh_db)
+    assert {
+        "llm_calls",
+        "estimates",
+        "estimate_exports",
+        "catalogue",
+        "shop_settings",
+        "reconciliations",
+        "technical_references",
+    } <= _tables(fresh_db)
 
     migrate.downgrade(fresh_db, "base")
     assert _tables(fresh_db) <= {"alembic_version"}
 
     migrate.upgrade(fresh_db)
-    assert "llm_calls" in _tables(fresh_db)
+    assert {
+        "llm_calls",
+        "estimates",
+        "estimate_exports",
+        "catalogue",
+        "shop_settings",
+        "reconciliations",
+        "technical_references",
+    } <= _tables(fresh_db)
 
 
 def test_models_match_migrations(fresh_db: str) -> None:

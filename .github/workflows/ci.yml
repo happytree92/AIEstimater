@@ -91,6 +91,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check outgoing commits for private records
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          git rev-list "$BASE..$HEAD" | python3 scripts/privacy.py commits
+          jq -r '.pull_request | select(.) | .title, .body, .head.ref' "$GITHUB_EVENT_PATH" |
+            python3 scripts/privacy.py text
       - name: Install gitleaks, verified by checksum
         run: |
           archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"

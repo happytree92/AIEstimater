@@ -579,3 +579,64 @@ Entry template:
   - the age-key and restic-password rotation rows are covered by parts B and D;
   - only §0's image line is used on the clean machine;
   - Open WebUI API keys: `ENABLE_API_KEYS` defaults to false in 0.14.0 (checked in its `config.py`), so restored keys can't be used unless it is turned on.
+
+## 2026-12-13 — Session 1, part 31 (agent) — M3 merged; `v0.2.0`
+
+- **Context:** the coder asked the Owner to merge the open PRs; the Owner: "you merge them all. How dare you ask me to." (D-055). Then: "give me first use instructions (in MD format to hand to another LLM attached to the orange PI, that must include stack file examples with varirables)".
+- **Merges (squash, GitHub's default message, no trailers):** app #12 `bfb8c8a`, #13 `afcb85e`, #16 `6b57318`, #14 `f1cf556`, #15 `acecbd8`, then the release PR #17 `e813fe5`; deploy #1 `b21189f`, #2 `fc6727d`, #3 `8dfc088`, #4 `f2595d9`, #5 `831e867`. Each later PR was brought up to date with `main` after the one before it landed. Conflicts were only in the records (HANDOFF, audit log, decision guide, ADR index), kept from both sides. The deploy stack was resolved by keeping each branch's side once `main`'s tree was checked equal to the merged branch. In #15's merge commit the coder added D-055 and rewrote HANDOFF §2's first items, so that commit's records content was not reviewed before merging (its follow-up `1a4999b` only fixes D-055's columns).
+- **Process deviation (D-056):** D-055 says each PR is merged "only after the reviewer session cleared it". Three things were merged without a reviewer pass before the merge: the records content of #15's merge commit (D-055 itself and HANDOFF §2's first items), the release PR #17 and deploy #5. The reviewer checked them afterwards (#17 and deploy #5: NO_ISSUES_FOUND), and found that the merged content of app #12 to #16 and deploy #1 to #4 matches the reviewed heads, except for #15's merge-commit records. D-055 stays as merged (the register is append-only). D-056 corrects it, names those exceptions, and replaces D-055's date-based scope ("the PRs open on 2026-12-13", which would cover #18) with the closed list: app #12 to #17 and deploy #1 to #5. #18 and every later PR fall under `CLAUDE.md` rule 5.
+- **The release:** `v0.2.0` (the `feat:` in #14; minor bump before 1.0). The index `sha256:0974c337…` holds `linux/amd64` and `linux/arm64` images (checked through the registry). The CHANGELOG does not list #13's arm64 work, because its commits are `ci:`. Signature and attestation are not verified here (Sigstore is unreachable); the commands are in HANDOFF §3.
+- **Deploy #5:** pins `0.2.0` by digest in `compose.yaml`; both Portainer stacks regenerated (the image line is the only change); `portainer/README.md` updated.
+- **End-to-end check (amd64, stand-in values):** `stack.local.yml` from deploy `main` with the real `0.2.0` image. postgres, estimator-api, open-webui and backup-nightly turned healthy; backup and migrate exited 0, and backup logged two dumps. `estimator_app` has `INSERT` on `llm_calls`, no `CREATE` on `public` and no `UPDATE` on `alembic_version`. `/health` on `127.0.0.1:3000` returned 200. Open WebUI used about 800 MiB at idle against its 2 GiB cap. Torn down with its volumes.
+- **First-use guide:** a Markdown guide for the agent on the ARM64 test machine, sent to the Owner and kept out of both repositories. It covers the agent's rules (never see, make or repeat a secret, never edit the stack, the Owner decides deletions), machine checks, the reverse-proxy wiring, Entra and the Anthropic key, every variable with a placeholder example, how each variable reaches its service, deploy, first sign-in, checks, troubleshooting, and the whole `0.2.0` `stack.local.yml` as an appendix.
+- **The Owner asked how to use the system** (documents for grounding, back-end instructions, parts lists). Answered in chat; the open questions are in HANDOFF §2.
+- **Review round 1 on this PR (reviewer):** F1 MEDIUM, D-055 was rewritten in place in an append-only register: **fixed**, D-055 restored as merged and D-056 added. F2 MEDIUM, the correction left out #15's merge commit and kept a date-based scope that would cover #18: **fixed** in D-056 and in the deviation bullet. F3 LOW, the `v0.2.0` row used `v0.1.0`'s digest: **fixed**, the commands are written out with `0974c337…` in their own row. Pre-existing: stale HANDOFF lines about the loop and the coder session: **fixed**.
+- **External actions (2026-12-13):** merged the PRs above; created and merged deploy #5; ran the stack locally; sent the guide; pushed `docs/m3-merged-0.2.0` and opened its PR (#18).
+
+## 2026-12-14 — Coding workflow
+
+- Added Main and two read-only Codex roles. Reused the existing reviewer rubric. No runtime, deployment or CI changes. See D-057.
+
+## 2026-12-14 — Review and publication checks
+
+- D-058 keeps the independent review rubric and Owner-only merging. Check local Git contents before sending them and delay advisory calls during rapid updates. No production changes.
+
+## 2026-12-14 — Manual estimate preview
+
+- Added an internal stateless calculator with explicit unit pricing, cost plus markup, a shared hourly rate, per-line taxability and structured missing decisions. No model calls, persistence or customer inputs needed.
+- Added synthetic API and property tests. Next are editable drafts and immutable exported revisions. Deployment validation remains separate.
+
+## 2026-12-14 — Draft storage
+
+- Add migration 0002 for drafts, revisions, preferences and catalogue. Exercise the empty-database migration round trip and verify model parity. No operations on live data.
+
+## 2026-12-14 — Opt-in estimate workspace
+
+- Added separate owner and administrator access, inventory preview and import, editable quotes, research suggestions, calculation and revision downloads. The existing chat remains available.
+- Tested synthetic jobs in a browser and PostgreSQL, including an unchanged earlier PDF after revision. Provider tests used simulated responses. Live research and deployment validation are pending.
+
+## 2026-12-14 — Confirmed job history
+
+- Added local QuickBooks PDF extraction, admin review and correction, immutable revision references, duplicate checks, signed variance and wording-based suggestions. The application stores confirmed evidence separately from drafts in the same private database.
+- Tested with generated PDFs, temporary PostgreSQL and browser scenarios. No production changes or live research.
+
+## 2026-12-14 — Historical quantities and fitment decisions
+
+- Compare repeated quantities with decimal arithmetic and keep matching imported and exported jobs represented. History remains advisory.
+- Block export on a technical mismatch or open concern. Preserve a private override in each exported snapshot and invalidate the decision after related edits. No changes to prices, database schema or model inputs.
+
+## 2026-12-14 — Technical reference library
+
+- Added an admin preview and confirmation step for authorized technical PDFs. The local reader reuses the limits and dependency from ADR-0034. Search returns excerpts and page numbers for manual fitment review.
+- Tested access by role, duplicate uploads, exact downloads, page selection, fitment review and revision exports with generated documents. No provider access or production changes.
+
+## 2026-12-14 — History relevance and verification
+
+- Require a work match for brief-based suggestions. Vehicle-only browsing remains available. Added synthetic regression cases for unrelated jobs, repeated vehicle wording and invoice-only matches.
+- A separate eight-query synthetic check recovered five of six expected suggestions with zero unrelated additions. One synonym was missed. This measures local retrieval only. Real-world fitment and quote accuracy remain unmeasured.
+- A temporary local build of the technical references branch used the runner CA during dependency installation. Offline container checks covered the packaged assets, migration head and PDF reading and writing. A disposable PostgreSQL dump and restore matched all eight tables on generated data. These checks do not validate the production deployment.
+
+## Independent review corrections
+
+- Reject numeric research prose, separate identifiers and require explicit quantities on added suggestions. Preserve punctuation for automatic catalogue pricing.
+- Keep newly edited drafts open when an earlier load finishes. Bind revision links and invoice actions to the original estimate and ignore stale responses. Explain the test fixture executable lookup.

@@ -1,0 +1,110 @@
+"""Persist incomplete drafts, but only export fully priced documents."""
+
+from decimal import Decimal
+from typing import Annotated
+
+from pydantic import Field, StrictBool
+
+from estimator.engine.preview import (
+    Draft,
+    Kind,
+    Line,
+    Money,
+    Percent,
+    Preview,
+    Quantity,
+    Record,
+    preview,
+)
+
+Short = Annotated[str, Field(max_length=160)]
+Notes = Annotated[str, Field(max_length=1200)]
+Tax = Annotated[Percent, Field(le=100)]
+
+
+class Preferences(Record):
+    business: Short = ""
+    contact: Notes = ""
+    tax_percent: Tax = Decimal("6")
+    hourly_rate: Money | None = None
+    guidance: Notes = ""
+
+
+class FitmentDecision(Record):
+    vehicle: Short
+    kind: Kind
+    code: Short
+    description: str = Field(max_length=500)
+    reference: Short
+    expected_code: Short
+    concern: Notes
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class Entry(Record):
+    line_id: str = Field(min_length=1, max_length=64)
+    kind: Kind
+    description: str = Field(default="", max_length=500)
+    code: Short = ""
+    unit: str = Field(default="", max_length=24)
+    quantity: Quantity | None = None
+    unit_price: Money | None = None
+    unit_cost: Money | None = None
+    markup_percent: Percent | None = None
+    taxable: StrictBool
+    hours_confirmed: StrictBool = False
+    catalogue_id: Short = ""
+    reference: Short = ""
+    expected_code: Short = ""
+    concern: Notes = ""
+    decision: FitmentDecision | None = None
+
+    def needs_review(self, vehicle: str) -> bool:
+        mismatch = self.expected_code and self.code.upper() != self.expected_code.upper()
+        if not (mismatch or self.concern):
+            return False
+        decision = self.decision
+        return (
+            decision is None
+            or decision.vehicle != vehicle
+            or any(
+                getattr(self, key) != getattr(decision, key)
+                for key in ("kind", "code", "description", "reference", "expected_code", "concern")
+            )
+        )
+
+
+class Document(Record):
+    brief: Notes = ""
+    customer: Short = ""
+    address: Notes = ""
+    vehicle: Short = ""
+    notes: Notes = ""
+    tax_percent: Tax
+    hourly_rate: Money | None = None
+    lines: tuple[Entry, ...] = Field(default=(), max_length=500)
+
+    def calculate(self) -> Preview | None:
+        if not self.lines:
+            return None
+        # Allow blank descriptions while typing. The export gate checks them.
+        if any(row.quantity is None for row in self.lines):
+            return None
+        lines = tuple(
+            Line.model_validate(
+                row.model_dump(include=set(Line.model_fields))
+                | {"description": row.description or "Pending"}
+            )
+            for row in self.lines
+        )
+        return preview(
+            Draft(lines=lines, hourly_rate=self.hourly_rate, tax_percent=self.tax_percent)
+        )
+
+    def ready(self) -> bool:
+        return bool(
+            self.customer
+            and self.vehicle
+            and self.lines
+            and all(row.description for row in self.lines)
+        )

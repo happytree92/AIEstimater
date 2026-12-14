@@ -1,0 +1,456 @@
+"""Exercise the complete private draft/export contract with a temporary PostgreSQL database."""
+
+from io import BytesIO
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from pypdf import PdfReader
+from sqlalchemy import create_engine, select
+
+from estimator.api.app import create_app
+from estimator.db.models import Export
+from tests.conftest import make_app, make_settings
+
+ADMIN = "test-admin-" + "z" * 20
+OWNER = "test-owner-" + "y" * 20
+API = "/workspace/api"
+LINE: dict[str, Any] = {
+    "line_id": "one",
+    "kind": "part",
+    "description": "Test kit",
+    "code": "DEMO-1",
+    "quantity": "2",
+    "unit_cost": "23.22",
+    "unit_price": "50",
+    "taxable": True,
+}
+DOC: dict[str, Any] = {
+    "customer": "Demo & Son",
+    "address": "Example",
+    "tax_percent": "5",
+    "vehicle": "Demo coupe",
+    "lines": [LINE],
+}
+
+
+@pytest.fixture
+def app(fresh_db: str) -> TestClient:
+    return TestClient(
+        create_app(
+            make_settings(database_url=fresh_db, workspace_password=OWNER, admin_password=ADMIN)
+        )
+    )
+
+
+def login(client: TestClient, password: str = OWNER) -> None:
+    assert client.post(API + "/login", json={"password": password}).status_code == 200
+
+
+def test_workspace_opt_in_and_admin(app: TestClient) -> None:
+    assert TestClient(make_app()).get("/workspace/").status_code == 404
+    with app as client:
+        assert client.get(API + "/start").status_code == 401
+        assert client.post(API + "/login", json={"password": "unknown"}).status_code == 401
+        login(client)
+        assert client.get(API + "/start").json()["admin"] is False
+        assert client.put(API + "/settings", json={}).status_code == 403
+        login(client, ADMIN)
+        assert (
+            client.put(
+                API + "/settings", json={"business": "Demo", "guidance": "Internal only"}
+            ).status_code
+            == 200
+        )
+        assert client.get(API + "/start").json()["settings"]["guidance"] == "Internal only"
+        login(client)
+        assert "guidance" not in client.get(API + "/start").json()["settings"]
+        client.post(API + "/logout")
+        assert client.get(API + "/estimates").status_code == 401
+
+
+def test_saved_draft_revisions(app: TestClient, fresh_db: str) -> None:
+    with app as client:
+        login(client)
+        assert client.get(API + "/estimates").json() == []
+        pending = DOC | {"lines": [LINE | {"quantity": None}]}
+        assert client.post(API + "/calculate", json=pending).json() is None
+        result = client.post(API + "/estimates", json=pending).json()
+        path = f"{API}/estimates/{result['id']}"
+        assert client.get(path).json()["document"]["lines"][0]["quantity"] is None
+        assert client.post(path + "/export", json={"generation": 1}).status_code == 409
+        assert client.put(path, json={"generation": 1, "document": DOC}).json()["generation"] == 2
+        assert client.put(path, json={"generation": 1, "document": pending}).status_code == 409
+        first = client.post(path + "/export", json={"generation": 2})
+        assert first.status_code == 200
+        assert client.post(path + "/export", json={"generation": 2}).status_code == 409
+        visible = PdfReader(BytesIO(first.content)).pages[0].extract_text()
+        for label in ["$105.00", "Demo & Son", "DEMO-1", "$5.00", "Test kit"]:
+            assert label in visible
+        assert "23.22" not in visible
+        assert "unit_cost" not in visible
+        assert client.get(API + "/estimates").json()[0]["revision"] == 1
+        assert (
+            client.put(
+                path, json={"generation": 3, "document": DOC | {"tax_percent": "8"}}
+            ).status_code
+            == 200
+        )
+        second = client.post(path + "/export", json={"generation": 4})
+        assert second.content != first.content
+        assert client.get(path + "/revisions/1").content == first.content
+        assert client.get(path + "/revisions/2").content == second.content
+        history = client.get(path + "/revisions").json()
+        assert [record["total"] for record in history] == ["108.00", "105.00"]
+        assert client.get(path + "/revisions/3").status_code == 404
+        assert client.get(API + "/estimates/99999").status_code == 404
+        engine = create_engine(fresh_db)
+        with engine.connect() as conn:
+            saved = conn.scalar(select(Export.snapshot).where(Export.revision == 1))
+            assert saved
+            assert saved["document"]["tax_percent"] == "5"
+            assert saved["pricing"]["engine_version"] == "manual-1"
+        engine.dispose()
+
+
+def test_incomplete_and_conflicting_inputs(app: TestClient) -> None:
+    with app as client:
+        login(client)
+        for extra in (
+            {"description": ""},
+            {"unit_price": None},
+            {"kind": "labour", "unit_price": None, "unit_cost": None},
+        ):
+            msg = DOC | {"lines": [LINE | extra]}
+            response = client.post(API + "/estimates", json=msg)
+            assert response.status_code == 200
+            path = f"{API}/estimates/{response.json()['id']}/export"
+            assert client.post(path, json={"generation": 1}).status_code == 409
+        assert (
+            client.post(API + "/estimates", json=DOC | {"lines": [LINE, LINE]}).status_code == 400
+        )
+        assert client.post(API + "/estimates", json=DOC | {"lines": []}).status_code == 200
+
+
+CSV = (
+    "\ufeffQuickBooks Item ID,Item Name,Sales Price,"
+    "Purchase Cost,Taxable,SKU,Description,Category\r\n"
+)
+ROW = '001,SIM-103,3.50,2.50,Yes,,"Hose, by the foot",Testing\r\n'
+
+
+def test_import_is_idempotent_and_private(app: TestClient) -> None:
+    with app as client:
+        login(client)
+        body: dict[str, Any] = {"content": CSV + ROW + ",,,,,,,TOTAL (1 item)\r\n"}
+        assert client.post(API + "/inventory", json=body).status_code == 403
+        login(client, ADMIN)
+        assert client.post(API + "/inventory", json=body).json()["new"] == 1
+        assert client.get(API + "/start").json()["parts"] == 0
+        body["confirm"] = True
+        assert client.post(API + "/inventory", json=body).json()["new"] == 1
+        assert client.post(API + "/inventory", json=body).json()["unchanged"] == 1
+        body["content"] = CSV + ROW.replace("3.50", "4.50")
+        assert client.post(API + "/inventory", json=body).json()["updated"] == 1
+        login(client)
+        for query in ("sim103", "SIM-103", "hose", "103 foot"):
+            item = client.post(API + "/parts", json={"query": query}).json()[0]
+            assert (item["external_id"], item["unit"], item["price"]) == ("001", "ft", "4.50")
+        login(client, ADMIN)
+        for content in (
+            "invalid",
+            CSV,
+            CSV + ROW + ROW,
+            CSV + ROW.replace("Yes", "maybe"),
+            CSV + ROW.replace("3.50", "x"),
+        ):
+            assert (
+                client.post(
+                    API + "/inventory", json={"content": content, "confirm": True}
+                ).status_code
+                == 400
+            )
+        assert client.get(API + "/start").json()["parts"] == 1
+
+
+def test_draft_suggestions_are_private_and_unpriced_by_model(fresh_db: str) -> None:
+    from estimator.api.services import build_services
+    from tests.conftest import FakeLlm, MemoryRecorder, final
+
+    settings = make_settings(database_url=fresh_db, workspace_password=OWNER, admin_password=ADMIN)
+    services = build_services(settings)
+    llm = FakeLlm(
+        [
+            '{"items":[{"kind":"part","description":"Hose","code":"SIM-103"},'
+            '{"kind":"labour","description":"Fit hose"}]}',
+            final(),
+        ]
+    )
+    services.llm = llm
+    recorder = MemoryRecorder()
+    services.recorder = recorder
+    request = {"vehicle": "Example coupe", "brief": "Fit new hose"}
+    with TestClient(create_app(settings, services)) as client:
+        login(client, ADMIN)
+        client.post(API + "/inventory", json={"content": CSV + ROW, "confirm": True})
+        client.post(API + "/estimates", json=DOC)
+        login(client)
+        response = client.post(API + "/suggest", json=request)
+        assert response.status_code == 200
+        first, second = response.json()["items"]
+        assert first["unit_price"] == "3.50"
+        assert first["catalogue_id"] == "001"
+        assert "unit_price" not in second
+        assert len(client.get(API + "/estimates").json()) == 1
+        assert recorder.calls[0].input_tokens == 11
+        assert "brief" not in recorder.calls[0].request
+        params = llm.requests[0].provider_params()
+        assert params["tools"][0]["max_uses"] == 3
+        assert params["output_config"] == {"effort": "medium"}
+        assert DOC["customer"] not in str(params)
+        assert LINE["unit_cost"] not in str(params)
+        private = request | {"brief": "test@example.com"}
+        assert client.post(API + "/suggest", json=private).status_code == 400
+        assert len(llm.requests) == 1
+        login(client, ADMIN)
+        duplicate = ROW.replace("001,", "002,")
+        client.post(API + "/inventory", json={"content": CSV + duplicate, "confirm": True})
+        login(client)
+        candidate = client.post(API + "/suggest", json=request).json()["items"][0]
+        assert "Multiple inventory records" in candidate["concern"]
+        assert "unit_price" not in candidate
+        for output in (
+            '{"items":[{"kind":"part","description":"test","unit_price":"500"}]}',
+            '{"items":[{"kind":"part","description":"test $125"}]}',
+            '{"items":[{"kind":"part","description":"Install 4 clamps"}]}',
+            '{"items":[{"kind":"labour","description":"Allow two hours"}]}',
+            '{"items":[{"kind":"part","description":"Hose","code":"4"}]}',
+            '{"items":[{"kind":"part","description":"Hose"}],"questions":["Allow ½ hour?"]}',
+            '{"items":[{"kind":"part","description":"Test","code":"4hrs"}]}',
+            "not JSON",
+        ):
+            llm.script = [output, final()]
+            assert client.post(API + "/suggest", json=request).status_code == 502
+
+
+def test_workspace_pages_and_multipage_export(app: TestClient) -> None:
+    with app as client:
+        assert client.get("/workspace/").status_code == 200
+        assert client.get("/workspace/static/app.js").status_code == 200
+        login(client)
+        response = client.post(API + "/calculate", json=DOC | {"tax_percent": "never-echo"})
+        assert response.status_code == 422
+        assert "never-echo" not in response.text
+        lines = [LINE | {"line_id": str(i), "description": f"Synthetic row {i}"} for i in range(75)]
+        result = client.post(
+            API + "/estimates", json=DOC | {"lines": lines, "brief": "Internal only"}
+        ).json()
+        pdf = client.post(f"{API}/estimates/{result['id']}/export", json={"generation": 1})
+        pages = PdfReader(BytesIO(pdf.content)).pages
+        assert len(pages) > 1
+        text = " ".join(page.extract_text() for page in pages)
+        assert "Internal only" not in text
+        assert "Synthetic row 74" in text
+        assert "$7,875.00" in text
+
+
+def sample_pdf(kind: str, ref: str, total: str) -> str:
+    import base64
+
+    from reportlab.pdfgen.canvas import Canvas
+
+    buffer = BytesIO()
+    pdf = Canvas(buffer)
+    for n, line in enumerate(
+        [
+            f"{kind} no.: {ref}",
+            "1. Synthetic hose 2 $20.00 $40.00",
+            "2. Test fitting 1 $5.00 $5.00",
+            "Subtotal $45.00",
+            f"Total ${total}",
+            "Balance due $0.00",
+        ]
+    ):
+        pdf.drawString(55, 760 - n * 25, line)
+    pdf.save()
+    return base64.b64encode(buffer.getvalue()).decode()
+
+
+def test_pair_local_review_and_duplicate_handling(app: TestClient) -> None:
+    pair = {
+        "original": sample_pdf("Estimate", "Q-TEST", "47.25"),
+        "invoice": sample_pdf("Invoice", "I-TEST", "48.10"),
+    }
+    path = API + "/pairs"
+    with app as client:
+        login(client)
+        assert client.post(path, json=pair).status_code == 403
+        login(client, ADMIN)
+        assert client.post(path, json=pair | {"invoice": "broken"}).status_code == 400
+        assert client.post(path, json=pair | {"invoice": pair["original"]}).status_code == 400
+        assert client.post(path, json=pair | {"revision": 1}).status_code == 422
+        preview = client.post(path, json=pair).json()
+        assert preview["invoice"]["total"] == "48.10"
+        assert len(preview["estimate"]["lines"]) == 2
+        assert client.post(API + "/comparisons", json={}).json() == []
+        review = preview | {"verified": True, "label": "Demo coupe"}
+        invalid = review | {"invoice": review["invoice"] | {"subtotal": "10.00"}}
+        assert client.post(path, json=pair | {"confirmation": invalid}).status_code == 422
+        review["estimate"]["lines"][0]["description"] = "Synthetic hose assembly"
+        assert client.post(path, json=pair | {"confirmation": review}).status_code == 409
+        review["note"] = "Restored wrapped description"
+        payload = pair | {"confirmation": review}
+        saved = client.post(path, json=payload).json()
+        assert saved["variance"] == "0.85"
+        assert client.post(path, json=payload).status_code == 409
+        assert client.post(path, json=pair).status_code == 409
+        login(client)
+        assert client.post(API + "/comparisons", json={"query": "unrelated"}).json() == []
+        results = client.post(API + "/comparisons", json={"query": "Hose"}).json()
+        assert len(results) == 1
+        assert results[0]["estimate_id"] is None
+        checks = client.post(API + "/checks", json={"query": "Demo coupe"}).json()
+        assert checks[0]["unmatched"] == ["Synthetic hose"]
+        assert client.post(API + "/checks", json={}).json() == []
+        assert "note" not in results[0]
+        assert client.get(API + "/comparisons/9999").status_code == 404
+        record = client.get(API + f"/comparisons/{saved['id']}").json()
+        assert record["note"] == review["note"]
+        assert "original" not in record
+
+
+def test_pair_against_frozen_revision(app: TestClient) -> None:
+    with app as client:
+        login(client, ADMIN)
+        doc = client.post(API + "/estimates", json=DOC).json()
+        path = API + f"/estimates/{doc['id']}"
+        pair = {
+            "estimate_id": doc["id"],
+            "revision": 1,
+            "invoice": sample_pdf("Invoice", "ABC", "45.00"),
+        }
+        assert client.post(API + "/pairs", json=pair).status_code == 404
+        original = client.post(path + "/export", json={"generation": 1}).content
+        changed = DOC | {"tax_percent": "10"}
+        client.put(path, json={"generation": 2, "document": changed})
+        preview = client.post(API + "/pairs", json=pair).json()
+        assert preview["estimate"]["total"] == "105.00"
+        review = preview | {"verified": True, "label": "Test job"}
+        fake = review | {"estimate": review["estimate"] | {"total": "90.00"}, "note": "Override"}
+        assert client.post(API + "/pairs", json=pair | {"confirmation": fake}).status_code == 409
+        saved = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
+        assert saved["variance"] == "-60.00"
+        assert client.get(path + "/revisions/1").content == original
+        assert client.get(path).json()["document"]["tax_percent"] == "10"
+        assert client.post(API + "/comparisons", json={}).json()[0]["revision"] == 1
+
+
+def test_fitment_override_private_scoped_and_required_for_conflict(app: TestClient) -> None:
+    line = LINE | {"expected_code": "OTHER-CODE", "reference": "Test diagram"}
+    decision = {k: line[k] for k in ("code", "description", "reference", "kind", "expected_code")}
+    decision.update(vehicle=DOC["vehicle"], concern="", reason="Verified revised component")
+    with app as client:
+        login(client)
+        data = client.post(API + "/estimates", json=DOC | {"lines": [line]}).json()
+        path = API + f"/estimates/{data['id']}"
+        assert client.post(path + "/export", json={"generation": 1}).status_code == 409
+        assert client.get(path + "/revisions").json() == []
+        approved = line | {"decision": decision}
+        payload = DOC | {"lines": [approved]}
+        client.put(path, json={"generation": 1, "document": payload})
+        pdf = client.post(path + "/export", json={"generation": 2})
+        assert pdf.status_code == 200
+        text = PdfReader(BytesIO(pdf.content)).pages[0].extract_text()
+        assert "DEMO-1" in text
+        for key in ("reason", "expected_code", "reference"):
+            assert decision[key] not in text
+        changed = payload | {"vehicle": "Other car"}
+        client.put(path, json={"generation": 3, "document": changed})
+        assert client.post(path + "/export", json={"generation": 4}).status_code == 409
+        corrected = DOC | {"lines": [line | {"code": "other-code"}]}
+        client.put(path, json={"generation": 4, "document": corrected})
+        assert client.post(path + "/export", json={"generation": 5}).status_code == 200
+
+
+def test_fitment_decision_bound_to_relevant_fields() -> None:
+    from estimator.workspace.documents import Entry
+
+    line = LINE | {"concern": "Check mounting", "reference": "Guide"}
+    fields = {key: line[key] for key in ("code", "description", "kind", "concern", "reference")}
+    decision = fields | {
+        "vehicle": "Test vehicle",
+        "reason": "Checked on lift",
+        "expected_code": "",
+    }
+    record = Entry.model_validate(line | {"decision": decision})
+    assert not record.needs_review("Test vehicle")
+    assert not record.model_copy(update={"taxable": False}).needs_review("Test vehicle")
+    for key in ("reference", "code", "description", "concern", "expected_code"):
+        assert record.model_copy(update={key: "changed"}).needs_review("Test vehicle")
+    assert Entry.model_validate(line).needs_review("Test vehicle")
+
+
+def test_private_technical_pages(app: TestClient) -> None:
+    import base64
+
+    from reportlab.pdfgen.canvas import Canvas
+
+    out = BytesIO()
+    pdf = Canvas(out)
+    pdf.drawString(50, 700, "Example instructions")
+    pdf.showPage()
+    pdf.drawString(50, 750, "Kit REF-100   includes gasket <demo>")
+    pdf.save()
+    path = API + "/references"
+    payload = {"label": "Parts guide", "pdf": base64.b64encode(out.getvalue()).decode()}
+    query = {"query": "ref-100"}
+    with app as client:
+        assert client.post(path + "/search", json=query).status_code == 401
+        login(client)
+        assert client.post(path, json=payload).status_code == 403
+        login(client, ADMIN)
+        assert client.post(path, json=payload | {"pdf": "wrong"}).status_code == 400
+        assert client.post(path, json=payload).json() == {"searchable": 2, "count": 2}
+        assert client.post(path + "/search", json=query).json() == []
+        confirmed = payload | {"confirm": True}
+        key = client.post(path, json=confirmed).json()["id"]
+        assert client.post(path, json=confirmed).status_code == 409
+        login(client)
+        assert client.post(path + "/search", json=query).json() == [
+            {
+                "id": key,
+                "label": "Parts guide",
+                "page": 2,
+                "excerpt": "Kit REF-100 includes gasket <demo>",
+            }
+        ]
+        assert len(client.post(path + "/search", json={"query": "guide"}).json()) == 2
+        assert client.get(path + "/99999").status_code == 404
+        result = client.get(path + f"/{key}")
+        assert result.content == out.getvalue()
+        assert "no-store" in result.headers["cache-control"]
+        client.post(API + "/logout")
+        assert client.get(path + f"/{key}").status_code == 401
+
+
+def test_decimal_dimensions_never_alias_catalogue_prices(fresh_db: str) -> None:
+    from estimator.api.services import build_services
+    from tests.conftest import FakeLlm, final
+
+    settings = make_settings(database_url=fresh_db, workspace_password=OWNER, admin_password=ADMIN)
+    services = build_services(settings)
+    services.llm = FakeLlm(
+        [
+            '{"items":[{"kind":"part","description":"Bolt","code":"M15"},'
+            '{"kind":"part","description":"Bolt","code":"m1.5"}]}',
+            final(),
+        ]
+    )
+    with TestClient(create_app(settings, services)) as client:
+        login(client, ADMIN)
+        csv = CSV + ROW.replace("SIM-103", "M1.5")
+        client.post(API + "/inventory", json={"content": csv, "confirm": True})
+        response = client.post(API + "/suggest", json={"vehicle": "Synthetic", "brief": "Bolt"})
+        wrong, exact = response.json()["items"]
+        assert "unit_price" not in wrong
+        assert exact["unit_price"] == "3.50"

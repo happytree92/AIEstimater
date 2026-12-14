@@ -34,6 +34,10 @@ jobs:
       - name: Skip without a review key
         if: env.HAS_KEY != 'true'
         run: echo "::notice::No ANTHROPIC_API_KEY_REVIEW secret, so the Claude review was skipped (docs/security.md §1.6)."
+      # Let per-PR concurrency cancel rapid pushes before spending model tokens.
+      - name: Wait for updates to settle
+        if: env.HAS_KEY == 'true'
+        run: sleep 45
       - if: env.HAS_KEY == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,7 +55,7 @@ jobs:
             > .review-input/meta.json
           gh api -H "Accept: application/vnd.github.diff" "repos/${GITHUB_REPOSITORY}/pulls/${PR}" \
             > .review-input/pr.diff
-          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}/commits?per_page=100" \
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR}/commits?per_page=100" \
             --jq '.[] | "commit " + .sha + "\n" + .commit.message + "\n"' \
             > .review-input/commits.txt
       - name: Use the base branch's copies of the hook scripts
@@ -84,8 +88,34 @@ jobs:
               gh api -H "$raw" "repos/${GITHUB_REPOSITORY}/contents/${path}?ref=${BASE_SHA}" > "$path"
               chmod 0755 "$path"
             done
-      - id: claude
+      - name: Check review packet and skip stale heads
+        id: packet
         if: env.HAS_KEY == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # No scripts or configuration from the candidate run in this job.
+          git ls-files -z > "$RUNNER_TEMP/tracked"
+          deny_matches() {
+            local status=0
+            grep "$@" >/dev/null || status=$?
+            if [[ "$status" != 1 ]]; then
+              echo "::error::Private data check failed. Withholding review packet."
+              exit 1
+            fi
+          }
+          deny_matches -ziE '\.(pdf|csv|tsv|xls\w*|ods|db|sqlite|dump|zip|pem|key|png|jpe?g|log)$' "$RUNNER_TEMP/tracked"
+          deny_matches -iE '(^[+ ]*bill to\b|qty on hand,[ ]*purchase cost,[ ]*sales price)' .review-input/*
+          current=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" --jq 'select(.state=="open" and .draft==false) | .head.sha')
+          if [[ "$current" == "$EXPECTED" && "$(jq -r .head_sha .review-input/meta.json)" == "$EXPECTED" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Superseded or inactive review request."
+          fi
+      - id: claude
+        if: env.HAS_KEY == 'true' && steps.packet.outputs.ready == 'true'
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY_REVIEW }}

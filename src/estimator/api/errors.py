@@ -47,6 +47,16 @@ async def _openai_error_handler(_: Request, exc: Exception) -> JSONResponse:
 
 async def _validation_error_handler(request: Request, exc: Exception) -> JSONResponse:
     validation_error = cast(RequestValidationError, exc)  # dispatched by type
+    if request.url.path.startswith("/workspace/"):
+        # Framework error objects contain submitted values. Return field names only.
+        errors = validation_error.errors()
+        location = ".".join(str(key) for key in errors[0]["loc"][1:]) if errors else ""
+        detail = "Check the submitted fields."
+        if location and all(
+            part.isidentifier() or part.isdecimal() for part in location.split(".")
+        ):
+            detail = f"Check {location.replace('_', ' ')}."
+        return JSONResponse(status_code=422, content={"detail": detail})
     if not request.url.path.startswith("/v1/"):
         # FastAPI's own handler JSON-encodes the errors, including exception objects
         # that a validator's ValueError leaves in "ctx".

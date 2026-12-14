@@ -1,0 +1,272 @@
+// Keep unconfirmed PDFs confined to the open review. Do not use browser storage.
+export function jobHistory({ api, show, field, esc, money, message }) {
+  const $ = (id) => document.getElementById(id);
+  const origin = (row) =>
+    row.estimate_id ? "Export #" + row.estimate_id + " · R" + row.revision : "QuickBooks";
+  const summary = (row) =>
+    "<span>" +
+    esc(row.label) +
+    "<small>" +
+    origin(row) +
+    " · " +
+    money(row.estimate) +
+    " → " +
+    money(row.invoice) +
+    "</small></span><strong>" +
+    money(row.variance) +
+    "</strong>";
+  const table = (doc) =>
+    "<div>" +
+    doc.lines
+      .map(
+        (line) =>
+          '<div class="result"><span>' +
+          esc(line.description) +
+          "<small>Qty " +
+          esc(line.quantity) +
+          "</small></span><strong>" +
+          money(line.amount) +
+          "</strong></div>",
+      )
+      .join("") +
+    "</div>";
+  function withErrors(button, fn) {
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        await fn();
+      } catch (error) {
+        message(error.message);
+      } finally {
+        button.disabled = false;
+      }
+    };
+  }
+  async function list(admin, query = "") {
+    show(
+      "Job history",
+      "<p>Compare billed totals with quotes. A positive difference means more was invoiced.</p>" +
+        (admin ? '<button class="primary" data-act="pair">Import a QuickBooks pair</button>' : "") +
+        field("lookup", "Find confirmed jobs", query, "Vehicle, job or part") +
+        '<div id="pairs"></div>',
+    );
+    const input = $("lookup"),
+      box = $("pairs");
+    let seq = 0,
+      delay;
+    async function search() {
+      const request = ++seq;
+      const rows = await api("comparisons", { query: input.value });
+      if (request !== seq || !box.isConnected) return;
+      box.innerHTML =
+        rows.map((r) => '<button class="result">' + summary(r) + "</button>").join("") ||
+        '<p class="blank">No matching confirmed jobs.</p>';
+      [...box.children].forEach((button, i) => {
+        if (!rows[i]) return;
+        withErrors(button, async () => {
+          const item = await api("comparisons/" + rows[i].id);
+          if (!button.isConnected || !$("modal").open) return;
+          show(
+            "Quoted vs. billed",
+            '<button class="text" id="backPairs">← Job history</button><h3>' +
+              esc(item.label) +
+              '</h3><p class="hint">' +
+              origin(rows[i]) +
+              " · Difference " +
+              money(item.variance) +
+              "</p>" +
+              ["estimate", "invoice"]
+                .map(
+                  (k) =>
+                    "<h3>" +
+                    (k === "invoice" ? "Invoice " : "Estimate ") +
+                    esc(item[k].ref) +
+                    " · " +
+                    money(item[k].total) +
+                    "</h3>" +
+                    table(item[k]),
+                )
+                .join("") +
+              (item.note ? "<p>Review note · " + esc(item.note) + "</p>" : ""),
+          );
+          withErrors($("backPairs"), () => list(admin, input.value));
+        });
+      });
+    }
+    input.oninput = () => {
+      clearTimeout(delay);
+      delay = setTimeout(() => search().catch((err) => message(err.message)), 200);
+    };
+    await search();
+  }
+  function references(rows, lines) {
+    function quantities(row) {
+      return row.increases
+        .map((change) => {
+          const matches = lines.filter(
+            (l) => l.description.trim().replace(/\s+/g, " ").toLowerCase() === change.description,
+          );
+          const current =
+            matches.map((l) => l.quantity || "pending").join(" + ") || "no matching line";
+          return (
+            '<p class="hint">Check quantity · ' +
+            esc(change.description) +
+            "<br>Quoted " +
+            esc(change.quoted) +
+            " → billed " +
+            esc(change.billed) +
+            " · Draft " +
+            esc(current) +
+            "</p>"
+          );
+        })
+        .join("");
+    }
+    return rows?.length
+      ? "<h3>Similar jobs · private</h3><p>Matched locally by wording. Check fitment independently. These amounts do not set prices.</p>" +
+          rows
+            .map((row) => '<div class="result">' + summary(row) + "</div>" + quantities(row))
+            .join("")
+      : "";
+  }
+  async function read(file) {
+    if (!file || file.size > 5000000)
+      throw Error("Select a text PDF up to 5 MB for each document.");
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = () => reject(Error("Could not read PDF."));
+      reader.readAsDataURL(file);
+    });
+  }
+  function start(link) {
+    show(
+      "Record actuals",
+      "<p>Pair one estimate with the final invoice for the same work. Text PDFs only, up to 20 pages and 5 MB each. Extraction runs locally.</p>" +
+        (link
+          ? '<p class="hint">Using ' + origin(link) + "</p>"
+          : '<label>Estimate PDF<input type="file" id="quotedFile" accept=".pdf"></label>') +
+        '<label>Invoice PDF<input type="file" id="actualFile" accept=".pdf"></label><button id="previewPair" class="primary">Review documents</button>',
+    );
+    const preview = $("previewPair");
+    withErrors(preview, async () => {
+      const inv = $("actualFile").files[0],
+        est = $("quotedFile")?.files[0];
+      const pair = { ...link, invoice: await read(inv) };
+      if (!link) pair.original = await read(est);
+      const parsed = await api("pairs", pair);
+      if (
+        !preview.isConnected ||
+        !$("modal").open ||
+        inv !== $("actualFile").files[0] ||
+        est !== $("quotedFile")?.files[0]
+      )
+        return;
+      review(pair, parsed);
+    });
+  }
+  function entry(line = {}) {
+    const col = (name, val, max) =>
+      '<input aria-label="' +
+      name +
+      '" placeholder="' +
+      name +
+      '" maxlength="' +
+      max +
+      '" value="' +
+      esc(val) +
+      '">';
+    return (
+      '<div class="past-line">' +
+      col("Description", line.description, 500) +
+      col("Qty", line.quantity, 16) +
+      col("Amount", line.amount, 14) +
+      '<button class="icon" aria-label="Remove row" type="button">×</button></div>'
+    );
+  }
+  const cents = (value) =>
+    /^\d{1,10}(\.\d{1,2})?$/.test(value)
+      ? BigInt(value.split(".")[0] + (value.split(".")[1] || "").padEnd(2, "0"))
+      : null;
+  function collect(kind) {
+    const lines = Array.from($(kind + "Rows").children, (el) => {
+      const [description, quantity, amount] = [...el.querySelectorAll("input")].map((input) =>
+        input.value.trim(),
+      );
+      if (!description || !(Number(quantity) > 0) || cents(amount) === null)
+        throw Error("Check the " + kind + " descriptions, quantities and amounts.");
+      return { description, quantity, amount };
+    });
+    const ref = $(kind + "Ref").value.trim(),
+      subtotal = $(kind + "Sub").value.trim(),
+      total = $(kind + "Total").value.trim();
+    if (!ref || !lines.length || cents(total) === null)
+      throw Error("Check the " + kind + " number, rows and total.");
+    if (lines.reduce((sum, l) => sum + cents(l.amount), 0n) !== cents(subtotal))
+      throw Error("The " + kind + " rows must add up to the printed subtotal.");
+    return { ref, subtotal, total, lines };
+  }
+  function review(pair, parsed) {
+    const locked = (k) => k === "estimate" && !pair.original;
+    show(
+      "Check extracted work",
+      "<p>Compare every line and both totals with the originals. Correct any missing or wrapped text. Use invoice total before payments.</p>" +
+        field("jobLabel", "Vehicle and work performed", "", "Searchable job label") +
+        ["estimate", "invoice"]
+          .map((k) => {
+            const doc = parsed[k];
+            return (
+              "<h3>" +
+              (k === "estimate" ? "Estimate" : "Invoice") +
+              "</h3>" +
+              (locked(k)
+                ? "<p>" +
+                  esc(doc.ref) +
+                  " · " +
+                  money(doc.total) +
+                  " · Frozen revision</p>" +
+                  table(doc)
+                : field(k + "Ref", "Document number", doc.ref) +
+                  '<div><div class="past-line"><small>Description</small><small>Qty</small><small>Amount</small></div><div id="' +
+                  k +
+                  'Rows">' +
+                  doc.lines.map(entry).join("") +
+                  '</div></div><button class="text" id="' +
+                  k +
+                  'Add">+ Add missing line</button><div class="pair">' +
+                  field(k + "Sub", "Printed subtotal", doc.subtotal) +
+                  field(k + "Total", "Printed total", doc.total) +
+                  "</div>")
+            );
+          })
+          .join("") +
+        '<label>Review note · required for corrections<textarea id="correction" maxlength="1200"></textarea></label><label class="choice"><input type="checkbox" id="verified">I checked the documents, lines and totals for this job.</label><button class="primary" id="commitPair">Confirm and save</button>',
+    );
+    for (const k of ["estimate", "invoice"]) {
+      if (locked(k)) continue;
+      const rows = $(k + "Rows");
+      $(k + "Add").onclick = () => rows.insertAdjacentHTML("beforeend", entry());
+      rows.onclick = (e) => {
+        if (e.target.closest("button")) e.target.closest(".past-line").remove();
+      };
+    }
+    const save = $("commitPair");
+    withErrors(save, async () => {
+      const label = $("jobLabel").value.trim();
+      if (!label || !$("verified").checked)
+        throw Error("Enter a job label and confirm the review.");
+      const confirmation = {
+        label,
+        verified: true,
+        estimate: locked("estimate") ? parsed.estimate : collect("estimate"),
+        invoice: collect("invoice"),
+        note: $("correction").value.trim(),
+      };
+      const saved = await api("pairs", { ...pair, confirmation });
+      if (!save.isConnected || !$("modal").open) return;
+      await list(true);
+      message("Confirmed · Difference " + money(saved.variance));
+    });
+  }
+  return { start, list, references, read };
+}

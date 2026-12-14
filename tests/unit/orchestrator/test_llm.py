@@ -185,3 +185,47 @@ def test_unexpected_sdk_error_counts_as_unavailable() -> None:
     from estimator.orchestrator.llm import _classify
 
     assert _classify(anthropic.AnthropicError("odd")).kind is ProviderErrorKind.UNAVAILABLE
+
+
+@pytest.mark.anyio
+async def test_research_records_only_https_sources_from_provider_results() -> None:
+    from dataclasses import replace
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        assert body["tools"] == [
+            {"name": "web_search", "type": "web_search_20250305", "max_uses": 3}
+        ]
+        content = message_stream(["{}"])
+        marker = b"event: message_delta"
+        head, tail = content.split(marker)
+        research = sse(
+            {
+                "type": "content_block_start",
+                "index": 1,
+                "content_block": {
+                    "type": "web_search_tool_result",
+                    "tool_use_id": "result",
+                    "content": [
+                        {
+                            "type": "web_search_result",
+                            "title": "Example",
+                            "encrypted_content": "demo",
+                            "url": u,
+                        }
+                        for u in ("https://example.com/part", "http://example.com/part")
+                    ],
+                },
+            },
+            {"type": "content_block_stop", "index": 1},
+        )
+        return httpx2.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=head + research + marker + tail,
+        )
+
+    events = await collect(client_for(handler), replace(make_request(), research=True))
+    done = events[-1]
+    assert isinstance(done, Final)
+    assert done.result.sources == ("https://example.com/part",)

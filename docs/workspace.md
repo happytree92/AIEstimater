@@ -1,0 +1,117 @@
+# Estimate workspace
+
+## Local setup
+
+Follow the [quickstart](../README.md#quickstart). Before starting Compose,
+set `ESTIMATOR_WORKSPACE_PASSWORD` in the ignored local environment file
+to enable the workspace. Use `ESTIMATOR_ADMIN_PASSWORD` for administrative
+access. Generate separate random values of at least 16 characters each.
+Omit unused variables. Never reuse service credentials.
+
+Open <http://127.0.0.1:8000/workspace/>. Enter the administrator password to
+configure the PDF header, hourly rate, tax percentage and technical guidance.
+The owner password allows estimating. Access uses a password per role.
+Sessions last up to eight hours in one API process and end on restart.
+Keep development local with synthetic data. A private pilot needs HTTPS,
+the external access gateway, a single worker and tested database recovery.
+
+## Estimate a job
+
+1. In administration, preview a UTF-8 inventory CSV and confirm import.
+   Required headers are QuickBooks Item ID, Item Name, Sales Price and Taxable.
+   Imports update matching IDs and retain omitted records. An import leaves
+   saved quotes unchanged.
+2. Start an estimate, enter the vehicle and job scope, then search inventory
+   or add lines manually. Research is optional. Review source links, fitment,
+   open questions and alternatives before selecting suggestions.
+3. Verify quantities, prices, taxability and hours. Enter cost and markup when
+   needed. Resolve missing decisions before export. The pricing engine computes
+   the totals. Download the PDF and send it separately.
+4. Reopen a draft to revise it. Each export preserves the PDF and the estimate
+   as they stood then. Download earlier revisions from the history.
+
+## Data boundaries
+
+Research sends vehicle text, the job brief and configured guidance to the
+model provider with public web search available. Use technical details only.
+Omit names, contact details, vehicle identifiers and confidential information.
+Basic filters cannot detect every identifier. The app does not attach customer
+fields or the catalogue. Model suggestions cannot supply numeric pricing inputs.
+Check evidence yourself. Search results may be missing or incomplete.
+
+Private drafts, inventory, settings and exports live in the application database.
+Keep them and all backups outside Git. Customer share links are unavailable.
+
+## Compare a quote with an invoice
+
+1. Sign in as admin. In **Job history**, choose **Import a QuickBooks pair**.
+   To record actuals for a workspace estimate, open its **Revisions** and
+   select the exact sent revision. Supply only the final invoice in this case.
+2. Use numbered QuickBooks text PDFs, each up to 5 MB and 20 pages. Check
+   vehicle and customer against the originals, then label the job by vehicle
+   and work. Confirm descriptions, quantities, line amounts, subtotals and
+   totals. Use the invoice total before payments. Correct extraction errors
+   and explain changes. An exported estimate stays frozen.
+3. Confirm once. This saves original evidence and reviewed fields in the
+   private database. Preview alone does not save anything. Duplicate invoices
+   and repeated use of one revision are blocked.
+4. Search **Job history** by job label or description. The difference is
+   billed total minus quoted total. **Check history** in a draft searches
+   locally, even without a provider call. It flags invoice descriptions
+   missing from similar estimates. Decide whether any apply. Adding a line
+   requires choosing a type. Check the description for private text and
+   enter fresh quantities and prices before export.
+
+This preview targets Linux and standard, text-based QuickBooks layouts.
+Review line wrapping manually. Multiple final invoices, credits, OCR and
+changes to confirmed pairs are unsupported. For extraction limits and data
+separation, see [ADR-0034](adr/0034-confirmed-job-history.md).
+
+## Check quantities and fitment
+
+History checks show up to three matching jobs. When both imported estimates
+and exported revisions match, at least one of each is shown. Increased
+quantities are advisory. Repeated descriptions are grouped within each
+document. Check units, wording and job scope before changing a quantity.
+
+In **Details**, expand **Fitment check** to record a technical source, its
+part number and any concern. Differences in part numbers (ignoring case
+and outer spaces) or an open concern block export. A suggested code with
+several inventory matches also starts with an open concern and no price.
+Correct the discrepancy or record the reason for accepting the alternate.
+The owner makes the fitment decision. A matching number alone cannot
+establish compatibility.
+
+Changing the vehicle, item type, description, number, technical reference
+or concern requires a fresh decision for an outstanding conflict. Saving a
+copy clears overrides. Pricing changes preserve the decision. References
+and reasons stay in private drafts and frozen records, outside the customer
+PDF and model request. Anyone with estimating access acts as the owner.
+
+## Private technical references
+
+1. Under **Administration**, choose **Add reference PDF**. Supply a title
+   and edition. Upload an authorized, unencrypted PDF up to 20 pages and
+   5 MB. Check the text page count and confirm. Identical files are rejected.
+2. In line **Details**, expand **Fitment check**. Search by part number,
+   phrase or document title. A blank query browses recent uploads. Up to
+   40 matching pages appear. Download the original to verify diagrams or
+   any text lost during extraction. Image-only pages have no OCR.
+3. Choose **Use this page** to cite the document and PDF page. Enter the
+   number you verified in the source. Check any discrepancy before export.
+
+The library supplements owner judgement. It does not identify compatible
+parts automatically. Searches are local. The app never sends reference
+pages to the provider. Keep private material out of the external job brief.
+
+When a brief is present, the draft check looks for words from the work
+in the job label or original quoted lines. A vehicle match or a word
+that appears only in the final invoice is insufficient. Matching uses
+words and simple plurals. Different names for the same component can
+miss. Try another term in **Job history** for a broader search.
+
+Research accepts part identifiers separately from prose. Numeric suggestions
+in descriptions or questions are rejected. Enter quantities and hours after
+selecting items. Automatic price lookup requires one catalogue item with a
+matching name or SKU, preserving punctuation and ignoring case. Verify
+unmatched codes manually.

@@ -8,12 +8,12 @@ from estimator.settings import DatabaseSettings
 
 
 def test_head_revision_is_latest_migration() -> None:
-    assert migrate.head_revision() == "0001"
+    assert migrate.head_revision() == "0004"
 
 
 def test_head_command_prints_head(capsys: pytest.CaptureFixture[str]) -> None:
     assert migrate.main(["head"]) == 0
-    assert capsys.readouterr().out.strip() == "0001"
+    assert capsys.readouterr().out.strip() == "0004"
 
 
 @pytest.mark.parametrize("argv", [[], ["explode"], ["downgrade"]])

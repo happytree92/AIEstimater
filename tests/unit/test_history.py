@@ -1,0 +1,130 @@
+"""Synthetic text documents only. Never embed private PDF contents."""
+
+from io import BytesIO
+
+import pytest
+from reportlab.pdfgen.canvas import Canvas
+
+from estimator.workspace.extract import extract, parse
+from estimator.workspace.history import unmatched
+
+
+def test_total_before_payment_and_page_break() -> None:
+    output = BytesIO()
+    pdf = Canvas(output)
+    pdf.drawString(50, 750, "Invoice no.: TEST-ONLY")
+    pdf.drawString(50, 700, "1. Mock pulley 2 $500.00 $1,000.00")
+    pdf.showPage()
+    pdf.drawString(50, 750, "2. Test sleeve 0.5 $5.00 $2.50")
+    pdf.drawString(50, 700, "Subtotal $1,002.50")
+    pdf.drawString(50, 650, "Total $1,010.00")
+    pdf.drawString(50, 620, "Balance due $0.00")
+    pdf.save()
+    data = extract(output.getvalue())
+    assert data["kind"] == "invoice"
+    assert data["total"] == "1010.00"
+    assert data["subtotal"] == "1002.50"
+    assert data["lines"][1] == {"description": "Test sleeve", "quantity": "0.5", "amount": "2.50"}
+
+
+def test_ambiguity_needs_manual_review() -> None:
+    assert parse("Estimate no. T\nTotal $1.00\nTotal $2.00")["total"] == ""
+    with pytest.raises(ValueError, match="single document"):
+        parse("Invoice # A\nEstimate # B")
+    with pytest.raises(ValueError, match="single document"):
+        parse("no readable reference")
+
+
+def test_wording_check_normalizes_and_deduplicates() -> None:
+    assert unmatched(
+        {
+            "estimate": {"lines": [{"description": "KIT-123"}]},
+            "invoice": {
+                "lines": [{"description": s} for s in ("kit 123", "Shop supplies", "SHOP SUPPLIES")]
+            },
+        }
+    ) == ["Shop supplies"]
+
+
+def test_historical_increases_use_exact_quantities_and_group_repeated_lines() -> None:
+    from estimator.workspace.history import increases
+
+    def rows(*items: tuple[str, str]) -> dict[str, list[dict[str, str]]]:
+        return {"lines": [{"description": label, "quantity": qty} for label, qty in items]}
+
+    review = {
+        "estimate": rows(
+            ("Shop work", "0.3"), ("Small kit", "1"), ("2.5 spacer", "1"), ("Stud", "4")
+        ),
+        "invoice": rows(
+            ("shop work", "0.1"),
+            ("Shop work", "0.2"),
+            ("Small kit", "1"),
+            ("SMALL   KIT", "0.25"),
+            ("25 spacer", "2"),
+            ("Stud", "2"),
+            ("Seal", "3"),
+        ),
+    }
+    assert increases(review) == [{"description": "small kit", "quoted": "1", "billed": "1.25"}]
+
+
+def test_draft_examples_represent_both_matching_sources() -> None:
+    from estimator.workspace.history import draft_examples
+
+    assert draft_examples([]) == []
+    original = {"estimate_id": None}
+    revisions = [{"estimate_id": i} for i in range(1, 5)]
+    assert draft_examples([*revisions, original]) == [*revisions[:2], original]
+    assert draft_examples([original, *revisions]) == [original, *revisions[:2]]
+    assert draft_examples([original] * 4) == [original] * 3
+
+
+@pytest.mark.parametrize(
+    ("vehicle", "work", "expected"),
+    [
+        ("Coupe", "install headers", ["Exhaust gasket"]),
+        ("Coupe", "install coilovers", ["Alignment"]),
+        ("Coupe", "replace radiator", ["Coolant"]),
+        ("Hatchback", "replace flywheel", ["Pilot bearing"]),
+        ("Hatchback", "replace rotors", ["Brake fluid"]),
+        ("Roadster", "install supercharger", ["Drive belt"]),
+        ("Coupe", "paint correction", []),
+        ("Coupe", "fix coolant leak", []),
+        ("Coupe", "electrical system upgrade", []),
+        ("Coupe", "paint correction for coupe", []),
+        ("Hatchback", "upholstery", []),
+        ("Coupe", "new customer supplied", []),
+        ("Coupe", "replace header", ["Exhaust gasket"]),
+    ],
+)
+def test_synthetic_history_relevance(vehicle: str, work: str, expected: list[str]) -> None:
+    """Only the historical jobs are searchable. Expected omissions stay outside the query."""
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from estimator.workspace.history import matches
+
+    jobs = [
+        ("Coupe exhaust", "Headers", "Exhaust gasket"),
+        ("Coupe suspension", "Coilovers", "Alignment"),
+        ("Coupe cooling", "Radiator", "Coolant"),
+        ("Hatchback clutch", "Flywheel", "Pilot bearing"),
+        ("Hatchback brakes", "Rotors", "Brake fluid"),
+        ("Roadster induction", "Supercharger", "Drive belt"),
+    ]
+    rows = []
+    for i, (label, part, addition) in enumerate(jobs, 1):
+        base = {"description": part, "quantity": "1"}
+        extra = {"description": addition, "quantity": "1"}
+        review = {
+            "label": label,
+            "estimate": {"total": "10", "lines": [base]},
+            "invoice": {"total": "12", "lines": [base, extra]},
+            "variance": "2",
+        }
+        rows.append((i, None, None, review))
+    db = AsyncMock()
+    db.execute.return_value = rows
+    result = asyncio.run(matches(db, vehicle + " " + work, for_draft=True, scope=work))
+    assert [s for row in result for s in row["unmatched"]] == expected

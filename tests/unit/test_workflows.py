@@ -264,3 +264,18 @@ def test_release_image_is_built_natively_for_both_platforms() -> None:
 def test_ci_builds_the_image_on_arm64() -> None:
     job = load(WORKFLOWS_DIR / "ci.yml")["jobs"]["image-arm64"]
     assert job["runs-on"] == "ubuntu-24.04-arm"
+
+
+def test_review_waits_for_current_non_private_candidate() -> None:
+    workflow = load(WORKFLOWS_DIR / "review.yml")
+    assert workflow["concurrency"]["cancel-in-progress"] is True
+    steps = workflow["jobs"]["review"]["steps"]
+    wait = next(s for s in steps if s.get("run") == "sleep 45")
+    packet = next(s for s in steps if s.get("id") == "packet")
+    model = next(s for s in steps if s.get("id") == "claude")
+    assert steps.index(wait) < steps.index(packet) < steps.index(model)
+    assert "steps.packet.outputs.ready == 'true'" in model["if"]
+    assert "env.HAS_KEY == 'true'" in model["if"]
+    assert packet["env"]["EXPECTED"] == "${{ github.event.pull_request.head.sha }}"
+    assert ' "$current" == "$EXPECTED"' in packet["run"]
+    assert "deny_matches" in packet["run"]

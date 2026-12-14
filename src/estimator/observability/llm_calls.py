@@ -15,6 +15,7 @@ log = get_logger(__name__)
 
 
 class CallPurpose(StrEnum):
+    DRAFT = "draft"
     CHAT = "chat"  # /v1/chat/completions (M1). Later: extraction (M4), eval (M6).
 
 
