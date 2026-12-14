@@ -2,7 +2,7 @@
 
 The schema lives in `src/estimator/db/models.py` and changes only through Alembic migrations in `src/estimator/db/migrations/versions/` (ADR-0021). This page grows with every migration (DEVELOPER_PLAN §12.1).
 
-**Current revision:** `0001` (creates `llm_calls`). The business tables from plan §7.6 (`source_documents`, `invoices`, `invoice_lines`, `items`, `estimates`, `estimate_lines`) arrive in M4/M5, once the Owner has answered §13 Q1, Q2 and Q8.
+**Current revision:** `0001` (creates `llm_calls`). The business tables from plan §7.6 (`source_documents`, `invoices`, `invoice_lines`, `items`, `estimates`, `estimate_lines`) arrive in M4/M5, as separate migrations after the manual preview.
 
 ```mermaid
 erDiagram
@@ -50,7 +50,7 @@ One row per call to the model provider. It is the source of truth for cost, debu
 
 - Money is never `float`. In Python it is `Decimal`, and in PostgreSQL `NUMERIC`.
 - `llm_calls.est_cost` is an internal metric, not a price shown to users: `NUMERIC(12,6)` in US dollars. It is computed from token counts from M6.
-- Prices, line totals, tax and estimate totals come with the M4 schema (`NUMERIC(12,2)` or integer cents, plan §7.6). Their rounding rule (mode and where rounding happens) will be written here with that migration, and is enforced in `estimator.engine` (M5).
+- Prices, line totals, tax and estimate totals come with the M4 schema (`NUMERIC(12,2)` or integer cents, plan §7.6). For preview rounding see the manual calculation contract below.
 
 ## Migration rules
 
@@ -87,3 +87,18 @@ How the app does its part (D-052):
 - With `ESTIMATOR_DB_RUNTIME_ROLE` set on `migrate`, every `upgrade` ends by granting the runtime role `SELECT`, `INSERT`, `UPDATE` and `DELETE` on every table, `USAGE` and `SELECT` on every sequence, only `SELECT` on `alembic_version` (readiness reads it), and `USAGE` but not `CREATE` on the schema. Each upgrade first revokes everything the role held on the schema's tables and sequences, then grants that set again, in one transaction: new tables are covered, and a privilege granted by hand (`TRUNCATE`, `TRIGGER`, ...) does not survive the next deploy. The command refuses the role it runs as, a role that does not exist, a superuser, a role that is a member of the migrating role or of the owner of the database or the public schema (it would hold the owner's rights, which no `REVOKE` removes), and names PostgreSQL treats specially (`public`, `none`, `current_user`, `current_role`, `session_user`, `pg_*`).
 - Creating the roles, their passwords and the two databases is the deploy repository's job (its PostgreSQL init script), not the app's. That script also revokes `CREATE` on the `public` schema from `PUBLIC`, which PostgreSQL 15 and later do by default but a database upgraded in place from 14 or earlier still grants.
 - Tested on PostgreSQL in `tests/integration/test_runtime_role.py`: as the runtime role, a row is inserted, updated and deleted in `llm_calls`, while inserting into `alembic_version`, creating a table and altering one all fail; privileges granted earlier are reset; a missing role, a superuser and a member of the owner role or of the schema's owner are refused.
+
+## Manual calculation contract (ADR-0032)
+
+The preview has no database writes. Preserve the exact input, stable line
+IDs, output and engine version together when adding revision storage.
+The result records which rule supplied each price. Historical inference
+and statistical provenance are out of scope for manual inputs.
+
+For `manual-1`, use decimal strings. Percentages are percentage points.
+Quantity is positive with up to four decimal places. Money is nonnegative
+with two decimal places at most. Use round-half-up to cents, first on
+cost times (1 + markup / 100), then on each quantity times its unit price.
+Sum the rounded taxable lines and round the tax once. Total is subtotal
+plus tax. Reject amounts outside NUMERIC(12,2). Missing and zero differ.
+No provisional hours contribute to a total without confirmation.

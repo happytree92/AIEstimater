@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from estimator.api import chat_completions, health, openai_compat
+from estimator.api import chat_completions, estimates, health, openai_compat
 from estimator.api.errors import install_error_handlers
 from estimator.api.middleware import RequestLogMiddleware
 from estimator.api.services import Services, build_services
@@ -61,6 +61,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     app.include_router(health.router)
     app.include_router(openai_compat.router)
     app.include_router(chat_completions.router)
+    app.include_router(estimates.router)
 
     for profile in profiles.profiles.values():
         log.info(

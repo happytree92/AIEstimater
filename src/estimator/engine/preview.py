@@ -1,0 +1,145 @@
+"""Pure, versioned pricing for a manual draft. No model or catalogue access."""
+
+import re
+from decimal import ROUND_HALF_UP, Context, Decimal, localcontext
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, model_validator
+
+ENGINE_VERSION = "manual-1"
+CENT = Decimal("0.01")
+HUNDRED = Decimal(100)
+
+
+def _decimal(value: object) -> Decimal:
+    # JSON numbers may already have lost precision before validation.
+    if isinstance(value, Decimal):
+        return value
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,4})?", value):
+        return Decimal(value)
+    raise ValueError("Use a non-negative decimal string")
+
+
+Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2), BeforeValidator(_decimal)]
+Quantity = Annotated[
+    Decimal, Field(gt=0, max_digits=12, decimal_places=4), BeforeValidator(_decimal)
+]
+Percent = Annotated[Decimal, Field(ge=0, max_digits=8, decimal_places=4), BeforeValidator(_decimal)]
+Kind = Literal["part", "labour", "service", "material", "fee", "customer_supplied"]
+Basis = Literal["owner", "cost_plus", "hourly_rate", "customer_supplied"]
+Issue = Literal["confirm_hours", "enter_hourly_rate", "enter_price", "enter_markup"]
+
+
+class Record(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+
+class Line(Record):
+    line_id: str = Field(min_length=1, max_length=64)
+    description: str = Field(min_length=1, max_length=500)
+    kind: Kind
+    quantity: Quantity
+    taxable: StrictBool
+    unit_price: Money | None = None
+    unit_cost: Money | None = None
+    markup_percent: Percent | None = None
+    hours_confirmed: StrictBool = False
+
+    @model_validator(mode="after")
+    def consistent_pricing(self) -> Line:
+        if self.kind in {"customer_supplied", "labour"} and any(
+            v is not None for v in (self.unit_price, self.unit_cost, self.markup_percent)
+        ):
+            raise ValueError("This line does not accept individual prices")
+        if self.markup_percent is not None and (
+            self.unit_cost is None or self.unit_price is not None
+        ):
+            raise ValueError("Markup requires cost and cannot accompany an override")
+        return self
+
+
+class Draft(Record):
+    tax_percent: Annotated[Percent, Field(le=100)]
+    hourly_rate: Money | None = None
+    lines: tuple[Line, ...] = Field(min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def unique_ids(self) -> Draft:
+        if len({line.line_id for line in self.lines}) != len(self.lines):
+            raise ValueError("Duplicate line ID")
+        return self
+
+
+class PricedLine(Record):
+    line_id: str
+    unit_price: Decimal | None
+    amount: Decimal | None
+    basis: Basis | None
+    issues: tuple[Issue, ...]
+
+
+class Totals(Record):
+    subtotal: Decimal
+    taxable_subtotal: Decimal
+    tax: Decimal
+    total: Decimal
+
+
+class Preview(Record):
+    engine_version: str = ENGINE_VERSION
+    lines: tuple[PricedLine, ...]
+    totals: Totals | None
+
+
+def _money(value: Decimal) -> Decimal:
+    rounded = value.quantize(CENT)
+    if rounded >= Decimal("10000000000"):
+        raise ValueError("Amount exceeds the supported range")
+    return rounded
+
+
+def _price(line: Line, hourly_rate: Decimal | None) -> PricedLine:
+    issues: list[Issue] = []
+    basis: Basis | None = None
+    price = line.unit_price
+    if line.kind == "customer_supplied":
+        price, basis = Decimal(0), "customer_supplied"
+    elif line.kind == "labour":
+        price, basis = hourly_rate, "hourly_rate"
+        if not line.hours_confirmed:
+            issues.append("confirm_hours")
+        if price is None:
+            issues.append("enter_hourly_rate")
+    elif price is not None:
+        basis = "owner"
+    elif line.unit_cost is None:
+        issues.append("enter_price")
+    elif line.markup_percent is None:
+        issues.append("enter_markup")
+    else:
+        price = line.unit_cost * (1 + line.markup_percent / HUNDRED)
+        basis = "cost_plus"
+
+    unit = None if price is None else _money(price)
+    amount = None if unit is None or issues else _money(unit * line.quantity)
+    return PricedLine(
+        line_id=line.line_id, unit_price=unit, amount=amount, basis=basis, issues=tuple(issues)
+    )
+
+
+def preview(draft: Draft) -> Preview:
+    """Return line decisions even when the estimate is not ready to total."""
+    with localcontext(Context(prec=38, rounding=ROUND_HALF_UP)):
+        lines = tuple(_price(line, draft.hourly_rate) for line in draft.lines)
+        subtotal = taxable = Decimal("0.00")
+        for source, result in zip(draft.lines, lines, strict=True):
+            if result.amount is None:
+                return Preview(lines=lines, totals=None)
+            subtotal += result.amount
+            if source.taxable:
+                taxable += result.amount
+        tax = _money(taxable * draft.tax_percent / HUNDRED)
+        totals = Totals(
+            subtotal=subtotal, taxable_subtotal=taxable, tax=tax, total=_money(subtotal + tax)
+        )
+        return Preview(lines=lines, totals=totals)

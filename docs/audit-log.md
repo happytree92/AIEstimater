@@ -600,3 +600,8 @@ Entry template:
 ## 2026-12-14 — Review and publication checks
 
 - D-058 keeps the independent review rubric and Owner-only merging. Check local Git contents before sending them and delay advisory calls during rapid updates. No production changes.
+
+## 2026-12-14 — Manual estimate preview
+
+- Added an internal stateless calculator with explicit unit pricing, cost plus markup, a shared hourly rate, per-line taxability and structured missing decisions. No model calls, persistence or customer inputs needed.
+- Added synthetic API and property tests. Next are editable drafts and immutable exported revisions. Deployment validation remains separate.
