@@ -177,7 +177,28 @@ async function flush() {
   clearTimeout(timer);
   while (current.dirty || current.saving) await persist();
 }
+function context(line) {
+  return {
+    vehicle: current.document.vehicle.trim(),
+    kind: line.kind,
+    code: line.code.trim(),
+    description: line.description.trim(),
+    reference: (line.reference || "").trim(),
+    expected_code: (line.expected_code || "").trim(),
+    concern: (line.concern || "").trim(),
+  };
+}
+function conflict(fields) {
+  return (
+    fields.concern ||
+    (fields.expected_code && fields.expected_code.toUpperCase() !== fields.code.toUpperCase())
+  );
+}
 function changed() {
+  for (const line of current.document.lines) {
+    if (line.decision && Object.entries(context(line)).some(([k, v]) => line.decision[k] !== v))
+      line.decision = null;
+  }
   current.edits++;
   current.dirty = true;
   $("saved").textContent = "Unsaved";
@@ -223,6 +244,8 @@ function renderTotals(pricing, error) {
     row.querySelector(".money").textContent = money(p?.amount);
     const label = "Line " + (i + 1) + " · ";
     if (!line.description.trim()) issues.push(label + "Add a description");
+    if (conflict(context(line)) && !line.decision)
+      issues.push(label + "Resolve fitment in Details");
     if (!line.quantity) issues.push(label + "Enter quantity");
     if (line.code && seen.has(line.code.trim().toLowerCase()))
       issues.push(label + "Check duplicate part number");
@@ -393,8 +416,42 @@ function editLine(l) {
           "</div>" +
           field("override", "Selling price ($)", l.unit_price)
         : "") +
+      '<details id="fitment" ' +
+      (l.reference || l.expected_code || l.concern ? "open" : "") +
+      "><summary>Fitment check · private</summary>" +
+      field("reference", "Technical source", l.reference, "Manual, diagram or supplier reference") +
+      field("expected", "Part number in reference", l.expected_code) +
+      '<label>Unresolved concern<textarea id="concern" maxlength="1200">' +
+      esc(l.concern) +
+      "</textarea></label>" +
+      '<div id="conflict"><p class="hint">Resolve the discrepancy or explain why this part is appropriate. An unresolved check blocks export.</p>' +
+      field(
+        "reason",
+        "Owner override reason",
+        l.decision?.reason,
+        "Leave blank to keep the check open",
+        500,
+      ) +
+      "</div></details>" +
       '<button class="primary" id="applyLine">Apply changes</button>',
   );
+  const review = () => ({
+    ...context(l),
+    code: $("code").value.trim(),
+    reference: $("reference").value.trim(),
+    expected_code: $("expected").value.trim(),
+    concern: $("concern").value.trim(),
+  });
+  function refreshFitment() {
+    $("conflict").hidden = !conflict(review());
+    if (!$("conflict").hidden) $("fitment").open = true;
+  }
+  for (const id of ["code", "reference", "expected", "concern"])
+    $(id).oninput = () => {
+      $("reason").value = "";
+      refreshFitment();
+    };
+  refreshFitment();
   if (manual) {
     $("override").oninput = () => ($("markup").value = "");
     $("markup").oninput = () => ($("override").value = "");
@@ -416,7 +473,13 @@ function editLine(l) {
         unit_price: price || null,
       });
     }
-    l.code = $("code").value;
+    const fields = review(),
+      reason = $("reason").value.trim();
+    l.code = fields.code;
+    l.reference = fields.reference;
+    l.expected_code = fields.expected_code;
+    l.concern = fields.concern;
+    l.decision = conflict(fields) && reason ? { ...fields, reason } : null;
     l.unit = $("unit").value;
     draw();
     changed();
@@ -625,7 +688,7 @@ async function checkHistory() {
   const items = missing(rows, doc);
   show(
     "Check history",
-    jobs.references(rows) +
+    jobs.references(rows, doc.lines) +
       (items.length
         ? prompts(items) + '<button class="primary" id="applyPast">Add selected items</button>'
         : rows.length
@@ -670,6 +733,7 @@ async function assist() {
                 types[l.kind],
                 l.code,
                 l.optional ? "Optional" : "",
+                l.concern,
                 l.catalogue_id ? "Catalogue match" : "Review required",
               ]
                 .filter(Boolean)
@@ -679,7 +743,7 @@ async function assist() {
         )
         .join("") +
       result.questions.map((q) => "<p>" + esc(q) + "</p>").join("") +
-      jobs.references(result.comparisons) +
+      jobs.references(result.comparisons, doc.lines) +
       prompts(past) +
       "<h3>Research sources</h3>" +
       (result.sources
@@ -792,6 +856,7 @@ async function perform(action, b) {
     case "duplicate": {
       if (current.saving) await current.saving;
       const doc = structuredClone(d);
+      for (const line of doc.lines) line.decision = null;
       openDraft({ document: doc });
       changed();
       await flush();

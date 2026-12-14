@@ -255,6 +255,9 @@ def download(number: int, revision: int, data: bytes) -> Response:
 async def export(number: int, body: Version, db: DB) -> Response:
     record = await find(db, number, body.generation)
     doc = Document.model_validate(record.document)
+    for position, line in enumerate(doc.lines, 1):
+        if line.needs_review(doc.vehicle):
+            raise HTTPException(409, f"Line {position}: resolve the fitment conflict in Details.")
     result = calculate(doc)
     if not doc.ready() or result is None or result.totals is None:
         raise HTTPException(409, "Complete the customer, vehicle, descriptions, pricing and hours.")

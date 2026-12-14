@@ -990,3 +990,12 @@ dialog h2 {
 .past-line small {
   color: var(--muted);
 }
+#fitment summary {
+  cursor: pointer;
+  color: var(--green);
+  font-weight: 600;
+}
+#fitment label,
+#conflict {
+  margin-top: 12px;
+}

@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import sys
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -198,8 +199,27 @@ def unmatched(review: dict[str, Any]) -> list[str]:
     return output
 
 
+def increases(review: dict[str, Any]) -> list[dict[str, str]]:
+    """Group repeated lines, retaining punctuation that can affect part dimensions."""
+
+    def totals(kind: str) -> dict[str, Decimal]:
+        result: dict[str, Decimal] = {}
+        for row in review[kind]["lines"]:
+            key = " ".join(row["description"].casefold().split())
+            result[key] = result.get(key, Decimal(0)) + Decimal(row["quantity"])
+        return result
+
+    quoted = totals("estimate")
+    billed = totals("invoice")
+    return [
+        {"description": key, "quoted": str(quoted[key]), "billed": str(quantity)}
+        for key, quantity in billed.items()
+        if key in quoted and quantity > quoted[key]
+    ]
+
+
 async def matches(db: AsyncSession, query: str, *, for_draft: bool = False) -> list[dict[str, Any]]:
-    limit = 3 if for_draft else 50
+    limit = 50
     terms = tokens(query)
     if for_draft and not terms:
         return []
@@ -232,10 +252,26 @@ async def matches(db: AsyncSession, query: str, *, for_draft: bool = False) -> l
                     "invoice": review["invoice"]["total"],
                     "variance": review["variance"],
                     "unmatched": unmatched(review) if for_draft else [],
+                    "increases": increases(review) if for_draft else [],
                 },
             )
         )
-    return [r for _, r in sorted(candidates, key=lambda item: item[0], reverse=True)[:limit]]
+    ranked = [r for _, r in sorted(candidates, key=lambda item: item[0], reverse=True)]
+    if for_draft:
+        return draft_examples(ranked)
+    return ranked[:limit]
+
+
+def draft_examples(ranked: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep one source from crowding out the other among matching jobs."""
+    examples = ranked[:3]
+    if len({r["estimate_id"] is None for r in examples}) == 1:
+        first_original = examples[0]["estimate_id"] is None
+        for row in ranked[3:]:
+            if (row["estimate_id"] is None) != first_original:
+                examples[-1] = row
+                break
+    return examples
 
 
 async def detail(db: AsyncSession, key: int) -> dict[str, Any]:

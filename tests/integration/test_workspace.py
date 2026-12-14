@@ -212,6 +212,13 @@ def test_draft_suggestions_are_private_and_unpriced_by_model(fresh_db: str) -> N
         private = request | {"brief": "test@example.com"}
         assert client.post(API + "/suggest", json=private).status_code == 400
         assert len(llm.requests) == 1
+        login(client, ADMIN)
+        duplicate = ROW.replace("001,", "002,")
+        client.post(API + "/inventory", json={"content": CSV + duplicate, "confirm": True})
+        login(client)
+        candidate = client.post(API + "/suggest", json=request).json()["items"][0]
+        assert "Multiple inventory records" in candidate["concern"]
+        assert "unit_price" not in candidate
         for output in (
             '{"items":[{"kind":"part","description":"test","unit_price":"500"}]}',
             '{"items":[{"kind":"part","description":"test $125"}]}',
@@ -331,3 +338,48 @@ def test_pair_against_frozen_revision(app: TestClient) -> None:
         assert client.get(path + "/revisions/1").content == original
         assert client.get(path).json()["document"]["tax_percent"] == "10"
         assert client.post(API + "/comparisons", json={}).json()[0]["revision"] == 1
+
+
+def test_fitment_override_private_scoped_and_required_for_conflict(app: TestClient) -> None:
+    line = LINE | {"expected_code": "OTHER-CODE", "reference": "Test diagram"}
+    decision = {k: line[k] for k in ("code", "description", "reference", "kind", "expected_code")}
+    decision.update(vehicle=DOC["vehicle"], concern="", reason="Verified revised component")
+    with app as client:
+        login(client)
+        data = client.post(API + "/estimates", json=DOC | {"lines": [line]}).json()
+        path = API + f"/estimates/{data['id']}"
+        assert client.post(path + "/export", json={"generation": 1}).status_code == 409
+        assert client.get(path + "/revisions").json() == []
+        approved = line | {"decision": decision}
+        payload = DOC | {"lines": [approved]}
+        client.put(path, json={"generation": 1, "document": payload})
+        pdf = client.post(path + "/export", json={"generation": 2})
+        assert pdf.status_code == 200
+        text = PdfReader(BytesIO(pdf.content)).pages[0].extract_text()
+        assert "DEMO-1" in text
+        for key in ("reason", "expected_code", "reference"):
+            assert decision[key] not in text
+        changed = payload | {"vehicle": "Other car"}
+        client.put(path, json={"generation": 3, "document": changed})
+        assert client.post(path + "/export", json={"generation": 4}).status_code == 409
+        corrected = DOC | {"lines": [line | {"code": "other-code"}]}
+        client.put(path, json={"generation": 4, "document": corrected})
+        assert client.post(path + "/export", json={"generation": 5}).status_code == 200
+
+
+def test_fitment_decision_bound_to_relevant_fields() -> None:
+    from estimator.workspace.documents import Entry
+
+    line = LINE | {"concern": "Check mounting", "reference": "Guide"}
+    fields = {key: line[key] for key in ("code", "description", "kind", "concern", "reference")}
+    decision = fields | {
+        "vehicle": "Test vehicle",
+        "reason": "Checked on lift",
+        "expected_code": "",
+    }
+    record = Entry.model_validate(line | {"decision": decision})
+    assert not record.needs_review("Test vehicle")
+    assert not record.model_copy(update={"taxable": False}).needs_review("Test vehicle")
+    for key in ("reference", "code", "description", "concern", "expected_code"):
+        assert record.model_copy(update={key: "changed"}).needs_review("Test vehicle")
+    assert Entry.model_validate(line).needs_review("Test vehicle")

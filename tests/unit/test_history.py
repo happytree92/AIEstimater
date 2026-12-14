@@ -44,3 +44,37 @@ def test_wording_check_normalizes_and_deduplicates() -> None:
             },
         }
     ) == ["Shop supplies"]
+
+
+def test_historical_increases_use_exact_quantities_and_group_repeated_lines() -> None:
+    from estimator.workspace.history import increases
+
+    def rows(*items: tuple[str, str]) -> dict[str, list[dict[str, str]]]:
+        return {"lines": [{"description": label, "quantity": qty} for label, qty in items]}
+
+    review = {
+        "estimate": rows(
+            ("Shop work", "0.3"), ("Small kit", "1"), ("2.5 spacer", "1"), ("Stud", "4")
+        ),
+        "invoice": rows(
+            ("shop work", "0.1"),
+            ("Shop work", "0.2"),
+            ("Small kit", "1"),
+            ("SMALL   KIT", "0.25"),
+            ("25 spacer", "2"),
+            ("Stud", "2"),
+            ("Seal", "3"),
+        ),
+    }
+    assert increases(review) == [{"description": "small kit", "quoted": "1", "billed": "1.25"}]
+
+
+def test_draft_examples_represent_both_matching_sources() -> None:
+    from estimator.workspace.history import draft_examples
+
+    assert draft_examples([]) == []
+    original = {"estimate_id": None}
+    revisions = [{"estimate_id": i} for i in range(1, 5)]
+    assert draft_examples([*revisions, original]) == [*revisions[:2], original]
+    assert draft_examples([original, *revisions]) == [original, *revisions[:2]]
+    assert draft_examples([original] * 4) == [original] * 3

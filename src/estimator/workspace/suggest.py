@@ -132,6 +132,10 @@ async def resolve(db: AsyncSession, proposals: Suggestions) -> list[dict[str, An
     for suggestion in proposals.items:
         line = suggestion.model_dump()
         matches = index.get(normalize(suggestion.code), [])
+        if len(matches) > 1 and suggestion.kind in ("part", "material"):
+            line["concern"] = (
+                "Multiple inventory records match this code. Verify the part and fitment."
+            )
         if len(matches) == 1 and suggestion.kind in ("part", "material"):
             match = matches[0]
             line.update(

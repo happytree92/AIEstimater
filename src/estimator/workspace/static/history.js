@@ -99,10 +99,34 @@ export function jobHistory({ api, show, field, esc, money, message }) {
     };
     await search();
   }
-  function references(rows) {
+  function references(rows, lines) {
+    function quantities(row) {
+      return row.increases
+        .map((change) => {
+          const matches = lines.filter(
+            (l) => l.description.trim().replace(/\s+/g, " ").toLowerCase() === change.description,
+          );
+          const current =
+            matches.map((l) => l.quantity || "pending").join(" + ") || "no matching line";
+          return (
+            '<p class="hint">Check quantity · ' +
+            esc(change.description) +
+            "<br>Quoted " +
+            esc(change.quoted) +
+            " → billed " +
+            esc(change.billed) +
+            " · Draft " +
+            esc(current) +
+            "</p>"
+          );
+        })
+        .join("");
+    }
     return rows?.length
       ? "<h3>Similar jobs · private</h3><p>Matched locally by wording. Check fitment independently. These amounts do not set prices.</p>" +
-          rows.map((row) => '<div class="result">' + summary(row) + "</div>").join("")
+          rows
+            .map((row) => '<div class="result">' + summary(row) + "</div>" + quantities(row))
+            .join("")
       : "";
   }
   async function read(file) {

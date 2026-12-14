@@ -66,3 +66,24 @@ This preview targets Linux and standard, text-based QuickBooks layouts.
 Review line wrapping manually. Multiple final invoices, credits, OCR and
 changes to confirmed pairs are unsupported. For extraction limits and data
 separation, see [ADR-0034](adr/0034-confirmed-job-history.md).
+
+## Check quantities and fitment
+
+History checks show up to three matching jobs. When both imported estimates
+and exported revisions match, at least one of each is shown. Increased
+quantities are advisory. Repeated descriptions are grouped within each
+document. Check units, wording and job scope before changing a quantity.
+
+In **Details**, expand **Fitment check** to record a technical source, its
+part number and any concern. Differences in part numbers (ignoring case
+and outer spaces) or an open concern block export. A suggested code with
+several inventory matches also starts with an open concern and no price.
+Correct the discrepancy or record the reason for accepting the alternate.
+The owner makes the fitment decision. A matching number alone cannot
+establish compatibility.
+
+Changing the vehicle, item type, description, number, technical reference
+or concern requires a fresh decision for an outstanding conflict. Saving a
+copy clears overrides. Pricing changes preserve the decision. References
+and reasons stay in private drafts and frozen records, outside the customer
+PDF and model request. Anyone with estimating access acts as the owner.

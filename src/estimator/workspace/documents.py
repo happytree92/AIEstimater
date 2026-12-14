@@ -30,6 +30,17 @@ class Preferences(Record):
     guidance: Notes = ""
 
 
+class FitmentDecision(Record):
+    vehicle: Short
+    kind: Kind
+    code: Short
+    description: str = Field(max_length=500)
+    reference: Short
+    expected_code: Short
+    concern: Notes
+    reason: str = Field(min_length=1, max_length=500)
+
+
 class Entry(Record):
     line_id: str = Field(min_length=1, max_length=64)
     kind: Kind
@@ -43,6 +54,24 @@ class Entry(Record):
     taxable: StrictBool
     hours_confirmed: StrictBool = False
     catalogue_id: Short = ""
+    reference: Short = ""
+    expected_code: Short = ""
+    concern: Notes = ""
+    decision: FitmentDecision | None = None
+
+    def needs_review(self, vehicle: str) -> bool:
+        mismatch = self.expected_code and self.code.upper() != self.expected_code.upper()
+        if not (mismatch or self.concern):
+            return False
+        decision = self.decision
+        return (
+            decision is None
+            or decision.vehicle != vehicle
+            or any(
+                getattr(self, key) != getattr(decision, key)
+                for key in ("kind", "code", "description", "reference", "expected_code", "concern")
+            )
+        )
 
 
 class Document(Record):

@@ -619,3 +619,8 @@ Entry template:
 
 - Added local QuickBooks PDF extraction, admin review and correction, immutable revision references, duplicate checks, signed variance and wording-based suggestions. The application stores confirmed evidence separately from drafts in the same private database.
 - Tested with generated PDFs, temporary PostgreSQL and browser scenarios. No production changes or live research.
+
+## 2026-12-14 — Historical quantities and fitment decisions
+
+- Compare repeated quantities with decimal arithmetic and keep matching imported and exported jobs represented. History remains advisory.
+- Block export on a technical mismatch or open concern. Preserve a private override in each exported snapshot and invalidate the decision after related edits. No changes to prices, database schema or model inputs.
