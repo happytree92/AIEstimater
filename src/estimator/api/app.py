@@ -59,7 +59,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     install_error_handlers(app)
     app.add_middleware(RequestLogMiddleware)
     app.include_router(health.router)
-    if not settings.local_only:
+    if not settings.local_only and settings.anthropic_api_key is not None:
         app.include_router(openai_compat.router)
         app.include_router(chat_completions.router)
     app.include_router(estimates.router)

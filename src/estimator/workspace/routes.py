@@ -19,16 +19,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from estimator.api.services import Services
-from estimator.db.models import Estimate, Export, Part, Shop, TechnicalReference
+from estimator.db.models import AssistantEvent as Event
+from estimator.db.models import Estimate, Export, LlmCall, Part, Shop, TechnicalReference
 from estimator.engine.preview import Preview, Record
-from estimator.orchestrator.profiles import ProfileRegistry
 from estimator.settings import Environment, Settings
+from estimator.workspace import assistant, references
 from estimator.workspace import history as evidence
-from estimator.workspace import references
+from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize, read_catalogue
 from estimator.workspace.documents import Document, Preferences
 from estimator.workspace.pdf import render
-from estimator.workspace.suggest import Brief, research, resolve
+from estimator.workspace.suggest import Brief, resolve
 
 ROOT = "/workspace"
 STATIC = Path(__file__).parent / "static"
@@ -105,11 +106,6 @@ async def logout(request: Request, response: Response) -> None:
     response.delete_cookie(SESSION, path=ROOT)
 
 
-async def preferences(db: AsyncSession) -> Preferences:
-    row = await db.get(Shop, 1)
-    return Preferences.model_validate(row.preferences) if row else Preferences()
-
-
 @private.get("/start")
 async def start(
     request: Request, db: DB, elevated: Annotated[bool, Depends(session)]
@@ -125,6 +121,14 @@ async def start(
 
 @private.put("/settings", dependencies=[Depends(admin)])
 async def update_settings(body: Preferences, db: DB) -> Preferences:
+    previous = await preferences(db)
+    if (previous.guidance, previous.knowledge) != (body.guidance, body.knowledge):
+        db.add(
+            Event(
+                kind="instructions",
+                data={"guidance": previous.guidance, "knowledge": previous.knowledge},
+            )
+        )
     await db.merge(Shop(id=1, preferences=body.model_dump(mode="json")))
     return body
 
@@ -477,22 +481,114 @@ async def comparison(key: int, db: DB) -> dict[str, Any]:
     return await evidence.detail(db, key)
 
 
+@private.get("/assistant")
+async def setup(
+    request: Request, db: DB, elevated: Annotated[bool, Depends(session)]
+) -> dict[str, Any]:
+    prefs = await preferences(db)
+    result: dict[str, Any] = {
+        "provider": assistant.available(request.app.state.settings, prefs),
+        "guidance": prefs.guidance,
+        "knowledge": prefs.knowledge,
+    }
+    if elevated:
+        result["used"] = await assistant.used(db)
+        result["history"] = [
+            {"saved": row.created, **row.data}
+            for row in await db.scalars(
+                select(Event)
+                .where(Event.kind == "instructions")
+                .order_by(Event.id.desc())
+                .limit(10)
+            )
+        ]
+        result["tokens"] = (
+            await db.scalar(
+                select(
+                    func.sum(
+                        func.coalesce(LlmCall.input_tokens, 0)
+                        + func.coalesce(LlmCall.output_tokens, 0)
+                    )
+                ).where(LlmCall.ts >= assistant.month(), LlmCall.purpose == "draft")
+            )
+        ) or 0
+    return result
+
+
+@private.post("/assistant/test", dependencies=[Depends(admin)])
+async def test_provider(request: Request) -> dict[str, str]:
+    _, _, provider = await assistant.investigate(
+        request,
+        Brief(
+            vehicle="Example coupe", brief="Ask a clarification about a fictional cooling upgrade."
+        ),
+        test=True,
+    )
+    return {"provider": provider}
+
+
+@private.get("/estimates/{number}/conversation")
+async def transcript(number: int, db: DB) -> list[dict[str, Any]]:
+    await find(db, number)
+    rows = await db.scalars(
+        select(Event.data)
+        .where(Event.kind == "turn", Event.estimate_id == number)
+        .order_by(Event.id.desc())
+        .limit(20)
+    )
+    return list(reversed(rows.all()))
+
+
+@private.post("/estimates/{number}/conversation")
+async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[str, Any]:
+    services: Services = request.app.state.services
+    if not services.sessions:
+        raise HTTPException(503, "Storage unavailable.")
+    async with services.sessions.begin() as db:
+        record = await find(db, number, body.generation)
+        doc = Document.model_validate(record.document)
+    proposals = None
+    provider = "local"
+    sources: tuple[str, ...] = ()
+    public = body.public
+    if public:
+        text = " ".join((public.vehicle, public.brief, public.context, public.guidance)).casefold()
+        if any(value and value.casefold() in text for value in (doc.customer, doc.address)):
+            raise HTTPException(400, "Remove customer information before research.")
+        proposals, sources, provider = await assistant.investigate(
+            request, Brief(vehicle=public.vehicle, brief=public.brief), public
+        )
+    async with services.sessions.begin() as db:
+        await find(db, number, body.generation)
+        result = await assistant.local(db, doc, body.message, proposals)
+        result["items"] = await resolve(db, proposals) if proposals else []
+        reply = (
+            proposals.answer
+            if proposals
+            else (
+                f"Local check · {len(result['catalogue'])} inventory candidates, "
+                f"{len(result['pages'])} hits and {len(result['comparisons'])} related jobs. "
+                f"{len(result['checks'])} checks to review."
+            )
+        )
+        turn = {
+            "provider": provider,
+            "message": body.message,
+            "answer": reply,
+            "questions": proposals.questions if proposals else [],
+            "sources": sources,
+            "shared": public.brief if public else "",
+        }
+        db.add(Event(estimate_id=number, kind="turn", data=turn))
+        return dict(turn=turn, **result)
+
+
 @private.post("/suggest")
 async def suggest(body: Brief, request: Request) -> dict[str, Any]:
     services: Services = request.app.state.services
-    profiles: ProfileRegistry = request.app.state.profiles
-    profile = profiles.profiles.get("estimator")
-    if (
-        request.app.state.settings.local_only
-        or services.sessions is None
-        or not profile
-        or not profile.spec.enabled
-    ):
-        raise HTTPException(503, "Research is unavailable.")
-    async with services.sessions() as db:
-        prefs = await preferences(db)
-    # Release the connection during the potentially slow network call.
-    proposals, sources = await research(services, profile, body, prefs.guidance)
+    if services.sessions is None:
+        raise HTTPException(503, "Storage unavailable.")
+    proposals, sources, _ = await assistant.investigate(request, body)
     async with services.sessions() as db:
         return {
             "items": await resolve(db, proposals),

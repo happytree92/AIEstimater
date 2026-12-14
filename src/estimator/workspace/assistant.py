@@ -1,0 +1,200 @@
+"""Keep private matching separate from opt-in public technical research."""
+
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import HTTPException, Request
+from pydantic import Field
+from sqlalchemy import case, func, literal, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from estimator.api.services import Services
+from estimator.db.models import AssistantEvent as Event
+from estimator.db.models import Part, Shop
+from estimator.engine.preview import Record
+from estimator.settings import Settings
+from estimator.workspace import history, references
+from estimator.workspace.catalogue import normalize
+from estimator.workspace.documents import Document, Notes, Preferences
+from estimator.workspace.suggest import IDENTIFIER, Brief, Suggestions, research
+
+
+class Public(Brief):
+    provider: str = Field(max_length=20)
+    guidance: Notes
+    context: str = Field(default="", max_length=3000)
+
+
+class Turn(Record):
+    generation: int
+    message: str = Field(min_length=1, max_length=1200)
+    public: Public | None = None
+
+
+async def preferences(db: AsyncSession) -> Preferences:
+    row = await db.get(Shop, 1)
+    return Preferences.model_validate(row.preferences) if row else Preferences()
+
+
+def available(settings: Settings, prefs: Preferences) -> str:
+    if settings.local_only:
+        return "local"
+    if prefs.provider == "auto":
+        return "anthropic" if settings.anthropic_api_key else "openai"
+    return prefs.provider
+
+
+def month() -> datetime:
+    return datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+async def used(db: AsyncSession) -> int:
+    return (
+        await db.scalar(
+            select(func.count(Event.id)).where(Event.kind == "attempt", Event.created >= month())
+        )
+        or 0
+    )
+
+
+async def investigate(
+    request: Request, brief: Brief, approved: Public | None = None, *, test: bool = False
+) -> tuple[Suggestions, tuple[str, ...], str]:
+    services: Services = request.app.state.services
+    settings: Settings = request.app.state.settings
+    profile = request.app.state.profiles.profiles.get("estimator")
+    if services.sessions is None or not profile or not profile.spec.enabled:
+        raise HTTPException(503, "Research is unavailable.")
+    async with services.sessions.begin() as db:
+        await db.execute(text("SELECT pg_advisory_xact_lock(8040501)"))
+        prefs = await preferences(db)
+        provider = available(settings, prefs)
+        if (
+            provider == "local"
+            or (provider == "openai" and not services.openai)
+            or (provider == "anthropic" and not settings.anthropic_api_key)
+        ):
+            raise HTTPException(
+                503, "Research is unavailable. Check provider configuration or use local lookup."
+            )
+        guidance = "" if test else prefs.guidance
+        if approved and (provider != approved.provider or guidance != approved.guidance):
+            raise HTTPException(409, "Research settings changed. Review the request again.")
+        context = approved.context if approved else ""
+        if any(
+            IDENTIFIER.search(value) for value in (brief.vehicle, brief.brief, context, guidance)
+        ):
+            raise HTTPException(
+                400, "Remove contact details and vehicle identifiers before research."
+            )
+        if await used(db) >= prefs.monthly_calls:
+            raise HTTPException(429, "Monthly research limit reached. Local lookup is available.")
+        db.add(Event(kind="attempt", data={"provider": provider}))
+    model = None
+    if provider == "openai" and services.openai:
+        services = replace(services, llm=services.openai)
+        model = settings.openai_model
+    suggestions, sources = await research(
+        services, profile, brief, guidance, context=context, model=model
+    )
+    return suggestions, sources, provider
+
+
+async def local(
+    db: AsyncSession, doc: Document, message: str, proposals: Suggestions | None = None
+) -> dict[str, Any]:
+    scope = doc.brief + " " + message
+    # Use suggestions as extra search hints only, never as evidence of completed work.
+    hints = " ".join(p.description for p in proposals.items[:12]) if proposals else ""
+    words = history.work_terms(scope + " " + hints) - {
+        "what",
+        "should",
+        "include",
+        "about",
+        "could",
+        "suggest",
+        "missing",
+        "review",
+        "this",
+        "with",
+        "from",
+        "have",
+        "that",
+        "more",
+        "here",
+        "which",
+        "would",
+        "estimate",
+        "planned",
+        "item",
+        "please",
+        "gaps",
+        "fitment",
+    }
+    terms = sorted(
+        filter(None, {normalize(word) for word in words if len(word) >= 4}),
+        key=lambda word: (
+            word not in message.lower(),
+            word not in doc.brief.lower(),
+            -len(word),
+            word,
+        ),
+    )[:8]
+    items = []
+    pages: list[dict[str, Any]] = []
+    if terms:
+        score = sum(
+            (case((Part.lookup.contains(word), 1), else_=0) for word in terms), start=literal(0)
+        )
+        for p in await db.scalars(
+            select(Part.details).where(score > 0).order_by(score.desc(), Part.external_id).limit(8)
+        ):
+            items.append(
+                {
+                    "kind": "part",
+                    "description": p["description"] or p["name"],
+                    "code": p["sku"] or p["name"],
+                    "unit": p["unit"],
+                    "unit_price": p["price"],
+                    "unit_cost": p["cost"],
+                    "taxable": p["taxable"],
+                    "catalogue_id": p["external_id"],
+                }
+            )
+        for term in terms[:3]:
+            hits = await references.lookup(db, references.Query(query=term[:160]))
+            for hit in hits[:2]:
+                if not any(
+                    (page["id"], page["page"]) == (hit["id"], hit["page"]) for page in pages
+                ):
+                    pages.append(hit)
+    checks = []
+    seen = set()
+    for i, line in enumerate(doc.lines, 1):
+        key = (line.code or line.description).casefold()
+        flags = []
+        if key and key in seen:
+            flags.append("possible duplicate")
+        seen.add(key)
+        if line.needs_review(doc.vehicle):
+            flags.append("resolve fitment")
+        if not line.description:
+            flags.append("enter description")
+        if line.kind == "labour":
+            if not line.hours_confirmed or not line.quantity:
+                flags.append("confirm hours")
+            if doc.hourly_rate is None:
+                flags.append("set hourly rate")
+        elif line.kind != "customer_supplied" and (
+            line.unit_price is None and (line.unit_cost is None or line.markup_percent is None)
+        ):
+            flags.append("enter cost and markup or price")
+        if not line.quantity and line.kind != "labour":
+            flags.append("enter quantity")
+        if flags:
+            checks.append(f"Line {i} · {line.description[:60]} — " + ", ".join(flags))
+    if not any(line.kind == "labour" for line in doc.lines):
+        checks.append("Is installation or diagnostic labour in scope?")
+    matches = await history.matches(db, doc.vehicle + " " + scope, for_draft=True, scope=scope)
+    return {"catalogue": items, "pages": pages, "checks": checks, "comparisons": matches}

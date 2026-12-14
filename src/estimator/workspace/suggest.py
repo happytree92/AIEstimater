@@ -6,7 +6,9 @@ import json
 import re
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException
 from pydantic import Field, StrictBool
@@ -30,8 +32,11 @@ Keep alphanumeric part identifiers in code only. Leave code empty if unsure.
 Distinguish customer-supplied parts from chargeable work. Include supporting materials.
 Make alternatives optional and flag uncertainties in questions. Never claim fitment if unknown.
 Respond only with a JSON object of this form:
-{"items":[{"kind":"part","description":"item description","code":"","optional":false}],
+{"answer":"Short technical reply","items":[
+{"kind":"part","description":"item description","code":"","optional":false}],
 "questions":["What needs to be confirmed?"]}
+An empty items list is allowed for clarifications.
+Keep answer and questions free of numbers and links.
 Allowed kinds are part, material, labour, service, fee, customer_supplied.
 """
 IDENTIFIER = re.compile(r"@|\b[A-HJ-NPR-Z0-9]{13}[0-9]{4}\b|\b\d{3}[ .-]?\d{3}[ .-]?\d{4}\b", re.I)
@@ -60,23 +65,39 @@ class Proposal(Record):
 
 
 class Suggestions(Record):
-    items: list[Proposal] = Field(min_length=1, max_length=60)
+    answer: str = Field(default="", max_length=1600)
+    items: list[Proposal] = Field(max_length=60)
     questions: list[Short] = Field(default_factory=list, max_length=12)
 
 
 async def research(
-    services: Services, profile: Profile, brief: Brief, guidance: str
+    services: Services,
+    profile: Profile,
+    brief: Brief,
+    guidance: str,
+    *,
+    model: str | None = None,
+    context: str = "",
+    instructions: str | None = None,
 ) -> tuple[Suggestions, tuple[str, ...]]:
-    if any(IDENTIFIER.search(value) for value in (brief.vehicle, brief.brief, guidance)):
+    if any(IDENTIFIER.search(value) for value in (brief.vehicle, brief.brief, guidance, context)):
         raise HTTPException(
             400, "Remove contact information and vehicle identifiers before research."
         )
     spec = profile.spec
-    system = SYSTEM + "\nShop preferences: " + guidance
+    rules = (
+        instructions
+        if instructions is not None
+        else Path(__file__).with_name("automotive.md").read_text()
+    )
+    system = rules + "\n" + SYSTEM + "\nPublic preferences: " + guidance
+    content = brief.model_dump_json()
+    if context:
+        content = json.dumps({"previous": context, "current": brief.model_dump()})
     request = LlmRequest(
-        model=spec.model,
+        model=model or spec.model,
         system=system,
-        messages=[{"role": "user", "content": brief.model_dump_json()}],
+        messages=[{"role": "user", "content": content}],
         max_tokens=min(4096, spec.max_tokens),
         effort=spec.effort.value,
         refusal_fallback=False,
@@ -99,7 +120,9 @@ async def research(
             raise ValueError
         payload = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
         parsed = Suggestions.model_validate(json.loads(payload))
-        for value in [*parsed.questions, *(p.description for p in parsed.items)]:
+        if not (parsed.items or parsed.answer or any(parsed.questions)):
+            raise ValueError
+        for value in [parsed.answer, *parsed.questions, *(p.description for p in parsed.items)]:
             if (
                 any(char.isnumeric() for char in value)
                 or NUMBER_WORD.search(value)
@@ -116,8 +139,12 @@ async def research(
                 or scrub(item.code)[1]
             ):
                 raise ValueError
+        links = []
+        for link in result.sources:
+            if len(link) <= 2048 and link.startswith("https://") and urlsplit(link).hostname:
+                links.append(link)
         status = CallStatus.OK
-        return parsed, result.sources
+        return parsed, tuple(dict.fromkeys(links))[:12]
     except TimeoutError:
         status = CallStatus.TIMEOUT
         raise HTTPException(504, "Research timed out. Your draft is unchanged.") from None
@@ -134,7 +161,7 @@ async def research(
                 profile_id=spec.id,
                 profile_version=spec.version,
                 profile_hash=hashlib.sha256((profile.sha256 + system).encode()).hexdigest(),
-                model_id=spec.model,
+                model_id=request.model,
                 stream=True,
                 status=status,
                 latency_ms=int((time.monotonic() - before) * 1000),

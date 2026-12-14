@@ -571,3 +571,130 @@ def test_templates_reuse_work_without_customer_or_stale_prices(app: TestClient) 
         assert changed["product"] is None
         assert changed["unresolved"]
         assert client.get(f"{path}/{number}/2").status_code == 404
+
+
+def test_private_assistant_history_and_budget(fresh_db: str) -> None:
+    from estimator.api.services import build_services
+    from tests.conftest import FakeLlm, final
+
+    settings = make_settings(database_url=fresh_db, workspace_password=OWNER, admin_password=ADMIN)
+    services = build_services(settings)
+    llm = FakeLlm(['{"answer":"Check clearance","items":[],"questions":["Which kit?"]}', final()])
+    services.llm = llm
+    with TestClient(create_app(settings, services)) as client:
+        login(client, ADMIN)
+        prefs: dict[str, Any] = {
+            "guidance": "Prefer manufacturer catalogues",
+            "knowledge": "Private checklist",
+            "monthly_calls": 1,
+        }
+        client.put(API + "/settings", json={"guidance": "Old rule"}).raise_for_status()
+        client.put(API + "/settings", json=prefs).raise_for_status()
+        assert client.get(API + "/assistant").json()["history"][0]["guidance"] == "Old rule"
+        client.post(
+            API + "/inventory", json={"content": CSV + ROW, "confirm": True}
+        ).raise_for_status()
+        login(client)
+        assert "history" not in client.get(API + "/assistant").json()
+        assert client.post(API + "/assistant/test").status_code == 403
+        doc = client.post(API + "/estimates", json=DOC).json()
+        path = API + f"/estimates/{doc['id']}/conversation"
+        question = {"message": "Check private hose", "generation": doc["generation"]}
+        local = client.post(path, json=question)
+        local.raise_for_status()
+        assert local.json()["catalogue"][0]["unit_price"] == "3.50"
+        assert local.json()["checks"]
+        public = {
+            "provider": "anthropic",
+            "brief": "Review cooling",
+            "vehicle": "Sample coupe",
+            "guidance": prefs["guidance"],
+            "context": "Prior query",
+        }
+        for override, status in [
+            ({"provider": "openai"}, 409),
+            ({"brief": DOC["customer"]}, 400),
+            ({"context": "test@example.com"}, 400),
+        ]:
+            assert (
+                client.post(path, json=question | {"public": public | override}).status_code
+                == status
+            )
+        assert not llm.requests
+        post = question | {"public": public}
+        assert client.post(path, json=post | {"generation": 99}).status_code == 409
+        reply = client.post(path, json=post)
+        reply.raise_for_status()
+        assert reply.json()["turn"]["questions"] == ["Which kit?"]
+        params = str(llm.requests[0].provider_params())
+        assert "Prior query" in params
+        assert prefs["guidance"] in params
+        for private in [
+            DOC["customer"],
+            prefs["knowledge"],
+            "SIM-103",
+            question["message"],
+            "Test kit",
+        ]:
+            assert private not in params
+        assert len(client.get(path).json()) == 2
+        assert client.get(path.removesuffix("/conversation")).json() == doc
+        assert client.post(path, json=post).status_code == 429
+        assert (
+            client.post(API + "/suggest", json={"vehicle": "Car", "brief": "check"}).status_code
+            == 429
+        )
+        assert client.post(path, json=question).status_code == 200
+        login(client, ADMIN)
+        assert client.get(API + "/assistant").json()["used"] == 1
+
+
+def test_openai_workspace_and_failed_attempt(
+    fresh_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx2
+
+    settings = make_settings(
+        database_url=fresh_db,
+        workspace_password=OWNER,
+        admin_password=ADMIN,
+        ANTHROPIC_API_KEY=None,
+        openai_key="synthetic",
+    )
+    calls = []
+
+    async def post(
+        self: Any, url: str, *, headers: dict[str, str], json: dict[str, Any]
+    ) -> httpx2.Response:
+        assert url == "https://api.openai.com/v1/responses"
+        assert json["store"] is False
+        assert json["max_tool_calls"] == 3
+        calls.append(json)
+        block = {
+            "type": "output_text",
+            "text": '{"answer":"Check fitment","items":[]}',
+            "annotations": [{"type": "url_citation", "url": "https://example.org/test"}],
+        }
+        return httpx2.Response(
+            200 if len(calls) < 3 else 503,
+            request=httpx2.Request("POST", url),
+            json={
+                "status": "completed",
+                "output": [{"type": "message", "content": [block]}],
+                "usage": {"input_tokens": 10, "output_tokens": 8},
+            },
+        )
+
+    monkeypatch.setattr(httpx2.AsyncClient, "post", post)
+    with TestClient(create_app(settings)) as client:
+        login(client, ADMIN)
+        assert client.get(API + "/assistant").json()["provider"] == "openai"
+        assert client.post(API + "/assistant/test").json() == {"provider": "openai"}
+        payload = {"vehicle": "Synthetic", "brief": "Check"}
+        assert client.post(API + "/suggest", json=payload).json()["sources"] == [
+            "https://example.org/test"
+        ]
+        assert client.post(API + "/suggest", json=payload).status_code == 502
+        info = client.get(API + "/assistant").json()
+        assert info["used"] == 3
+        assert info["tokens"] == 36

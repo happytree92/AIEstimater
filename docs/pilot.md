@@ -21,7 +21,7 @@ Record the Git revision with each backup. Use a clean shell without existing
 `PILOT_*` or `COMPOSE_PROJECT_NAME` overrides.
 
 ```sh
-git clone --branch v0.4.0 https://github.com/happytree92/AIEstimater.git
+git clone --branch v0.5.0 https://github.com/happytree92/AIEstimater.git
 cd AIEstimater
 git rev-parse HEAD
 docker compose version
@@ -126,23 +126,45 @@ Never expose port 8010 on the LAN or internet.
 
 ## 5. Optional external research
 
-The default displays **AI off · Local mode**. Checking history stays local.
-For a paid trial, set a provider spend limit, verify model access against
-the included profiles and add `PILOT_PROVIDER_KEY` privately to `.env.pilot`.
-Use a technical-only vehicle description, job brief and admin guidance.
-**Draft with AI** sends those fields to Anthropic and may use public search.
-Exclude names, VINs, contact details, private pricing and confidential text.
-Keep the default mode if those fields must stay on-site. Enabling the overlay
-also enables the bearer-authenticated chat API. Only route the workspace
-through the gateway. Check sources, applicability, hours and prices manually.
+The base stack stays local. Review existing admin guidance before upgrading.
+Public guidance is visible to the owner. Move internal reminders to the private
+checklist. Set provider billing controls separately. Keep keys only in the
+private .env.pilot file on the host. Never put credentials into chat or prompts.
+
+| Service | Private environment variable | Extra Compose file |
+| --- | --- | --- |
+| OpenAI Responses with web search | `PILOT_OPENAI_KEY` | `compose.openai.yaml` |
+| Anthropic with web search | `PILOT_PROVIDER_KEY` | `compose.research.yaml` |
+
+For OpenAI use a model supporting Responses and web search. Override
+`PILOT_OPENAI_MODEL` if needed (default `gpt-4.1`). Anthropic uses the
+estimator profile and also enables the separate bearer-authenticated chat
+API. Only expose the workspace through the gateway.
+
+For example, enable OpenAI with the following commands. Substitute the other
+overlay or append `-f compose.research.yaml` to configure both. Use the same
+base file as your installation.
 
 ```sh
-research() { docker compose --env-file .env.pilot -f compose.pilot.yaml -f compose.research.yaml "$@"; }
+research() { docker compose --env-file .env.pilot -f compose.pilot.yaml -f compose.openai.yaml "$@"; }
 research config -q
 research up -d --no-build --pull never --wait --wait-timeout 180
 ```
 
-Sign in again and try a synthetic brief. Readiness does not test provider
+Sign in again. In Administration choose a provider, save, then test the saved
+provider with a paid synthetic request. Auto prefers Anthropic when both are
+configured. Local disables workspace research. Remove overlays and recreate
+the API to disable external access across the stack.
+
+The workspace cap defaults to 100 attempts per UTC month across both
+providers, including failed calls, tests and the legacy suggestion endpoint.
+Zero blocks new attempts. A reservation is consumed before network access.
+Retries, up to three search tool calls and provider fees can affect cost.
+The token summary includes recorded draft input and output only. The
+separate developer chat API is outside this limit. See the
+[assistant walkthrough](workspace.md#estimating-assistant) before use.
+
+Try a synthetic brief. Readiness does not test provider
 billing, availability or response quality. To switch back, run the base
 `pilot up` command in step 2 and confirm local mode. Remove the unused key
 from the private file. Use the same choice of files during upgrades.
