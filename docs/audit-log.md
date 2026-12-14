@@ -624,3 +624,8 @@ Entry template:
 
 - Compare repeated quantities with decimal arithmetic and keep matching imported and exported jobs represented. History remains advisory.
 - Block export on a technical mismatch or open concern. Preserve a private override in each exported snapshot and invalidate the decision after related edits. No changes to prices, database schema or model inputs.
+
+## 2026-12-14 — Technical reference library
+
+- Added an admin preview and confirmation step for authorized technical PDFs. The local reader reuses the limits and dependency from ADR-0034. Search returns excerpts and page numbers for manual fitment review.
+- Tested access by role, duplicate uploads, exact downloads, page selection, fitment review and revision exports with generated documents. No provider access or production changes.

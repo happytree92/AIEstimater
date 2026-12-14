@@ -1,3 +1,4 @@
+import { library } from "./references.js";
 import { jobHistory } from "./history.js";
 import { icon } from "./icons.js";
 const $ = (id) => document.getElementById(id);
@@ -419,6 +420,8 @@ function editLine(l) {
       '<details id="fitment" ' +
       (l.reference || l.expected_code || l.concern ? "open" : "") +
       "><summary>Fitment check · private</summary>" +
+      field("refQuery", "Find a private PDF page", l.code, "Part number, title or phrase") +
+      '<button id="refSearch" class="text">Search references</button><div id="refHits"></div>' +
       field("reference", "Technical source", l.reference, "Manual, diagram or supplier reference") +
       field("expected", "Part number in reference", l.expected_code) +
       '<label>Unresolved concern<textarea id="concern" maxlength="1200">' +
@@ -435,6 +438,7 @@ function editLine(l) {
       "</div></details>" +
       '<button class="primary" id="applyLine">Apply changes</button>',
   );
+  manuals.bind();
   const review = () => ({
     ...context(l),
     code: $("code").value.trim(),
@@ -582,6 +586,7 @@ function catalogue() {
   search();
 }
 const jobs = jobHistory({ api, show, field, esc, money, message });
+const manuals = library({ api, show, esc, field, message, read: jobs.read });
 function settings() {
   if (!user.admin) {
     show(
@@ -609,7 +614,7 @@ function settings() {
       "<h3>QuickBooks inventory · " +
       user.parts +
       " items</h3><p>Review a UTF-8 CSV before importing. Existing IDs are updated, missing ones are kept.</p>" +
-      '<input id="csv" type="file" accept=".csv,text/csv" aria-label="Inventory file"><p id="changes"></p><button class="plain" data-act="import">Check CSV</button><h3>Historical jobs</h3><button class="plain" data-act="pair">Import a QuickBooks pair</button>',
+      '<input id="csv" type="file" accept=".csv,text/csv" aria-label="Inventory file"><p id="changes"></p><button class="plain" data-act="import">Check CSV</button><h3>Historical jobs</h3><button class="plain" data-act="pair">Import a QuickBooks pair</button><h3>Technical library</h3><button class="plain" data-act="manual">Add reference PDF</button>',
   );
   $("csv").onchange = () => {
     $("changes").textContent = "";
@@ -901,6 +906,9 @@ async function perform(action, b) {
       return;
     case "actuals":
       await jobs.list(user.admin);
+      return;
+    case "manual":
+      manuals.upload();
       return;
     case "pair":
       jobs.start();

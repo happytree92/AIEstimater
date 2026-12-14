@@ -149,3 +149,11 @@ and signed difference (invoice minus estimate). Unique constraints prevent
 reuse of identical documents, invoice numbers and exported revisions.
 Unconfirmed previews do not create rows. A downgrade below 0003 removes
 this evidence. Back up the database before any downgrade.
+
+## Technical references (migration 0004)
+
+Each confirmed upload stores a title, unique SHA-256 digest, original PDF
+and ordered page text in a dedicated private table. Page citations use the
+document ID, title and one-based PDF page. Estimators can search and
+download. Only administrators can add references. The initial library is
+append-only. Keep private backups before any downgrade below 0004.

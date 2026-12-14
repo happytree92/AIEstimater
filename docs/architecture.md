@@ -2,7 +2,7 @@
 
 This page shows what exists today. The target design is in [DEVELOPER_PLAN §3](DEVELOPER_PLAN.md#3-architecture), and decisions are in the [ADRs](adr/). Keep the diagrams current (§12.1).
 
-The [estimate workspace](workspace.md) is opt-in alongside Open WebUI. FastAPI serves the UI and its session-authenticated routes. PostgreSQL stores settings, inventory, editable drafts and exported snapshots (ADR-0033). The stateless engine prices both previews and exports (ADR-0032). Only the explicit research action calls the model from this workspace. The local PDF reader and job history compare confirmed pairs (ADR-0034).
+The [estimate workspace](workspace.md) is opt-in alongside Open WebUI. FastAPI serves the UI and its session-authenticated routes. PostgreSQL stores settings, inventory, editable drafts and exported snapshots (ADR-0033). The stateless engine prices both previews and exports (ADR-0032). Only the explicit research action calls the model from this workspace. The local PDF reader and job history compare confirmed pairs (ADR-0034). Technical reference pages use the same local reader with a separate private table (D-064).
 
 ## Local development stack (`compose.yaml`)
 

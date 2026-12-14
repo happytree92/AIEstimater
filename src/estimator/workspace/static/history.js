@@ -268,5 +268,5 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       message("Confirmed · Difference " + money(saved.variance));
     });
   }
-  return { start, list, references };
+  return { start, list, references, read };
 }

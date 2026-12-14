@@ -999,3 +999,16 @@ dialog h2 {
 #conflict {
   margin-top: 12px;
 }
+#refHits {
+  max-height: 240px;
+  overflow: auto;
+}
+.ref-hit {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-block: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}

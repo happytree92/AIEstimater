@@ -19,11 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from estimator.api.services import Services
-from estimator.db.models import Estimate, Export, Part, Shop
+from estimator.db.models import Estimate, Export, Part, Shop, TechnicalReference
 from estimator.engine.preview import Preview, Record
 from estimator.orchestrator.profiles import ProfileRegistry
 from estimator.settings import Environment, Settings
 from estimator.workspace import history as evidence
+from estimator.workspace import references
 from estimator.workspace.catalogue import normalize, read_catalogue
 from estimator.workspace.documents import Document, Preferences
 from estimator.workspace.pdf import render
@@ -304,6 +305,31 @@ async def revision_pdf(number: int, revision: int, db: DB) -> Response:
     if not row:
         raise HTTPException(404, "Revision not found.")
     return download(number, revision, row.pdf)
+
+
+@private.post("/references", dependencies=[Depends(admin)])
+async def upload_reference(body: references.Upload, db: DB) -> dict[str, Any]:
+    return await references.store_reference(db, body)
+
+
+@private.post("/references/search")
+async def search_references(body: references.Query, db: DB) -> list[dict[str, Any]]:
+    return await references.lookup(db, body)
+
+
+@private.get("/references/{key}")
+async def reference_pdf(key: int, db: DB) -> Response:
+    data = await db.scalar(select(TechnicalReference.pdf).where(TechnicalReference.id == key))
+    if not data:
+        raise HTTPException(404, "Reference not found.")
+    return Response(
+        data,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="reference-{key}.pdf"',
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @private.post("/pairs", dependencies=[Depends(admin)])

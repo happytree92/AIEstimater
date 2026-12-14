@@ -136,3 +136,14 @@ class Reconciliation(Base):
     invoice_ref: Mapped[str] = mapped_column(Text, unique=True)
     review: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TechnicalReference(Base):
+    """Shop-provided technical literature, separate from job history."""
+
+    __tablename__ = "technical_references"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    label: Mapped[str] = mapped_column(Text)
+    digest: Mapped[str] = mapped_column(Text, unique=True)
+    pages: Mapped[list[str]] = mapped_column(JSONB)
+    pdf: Mapped[bytes]

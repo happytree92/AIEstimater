@@ -383,3 +383,46 @@ def test_fitment_decision_bound_to_relevant_fields() -> None:
     for key in ("reference", "code", "description", "concern", "expected_code"):
         assert record.model_copy(update={key: "changed"}).needs_review("Test vehicle")
     assert Entry.model_validate(line).needs_review("Test vehicle")
+
+
+def test_private_technical_pages(app: TestClient) -> None:
+    import base64
+
+    from reportlab.pdfgen.canvas import Canvas
+
+    out = BytesIO()
+    pdf = Canvas(out)
+    pdf.drawString(50, 700, "Example instructions")
+    pdf.showPage()
+    pdf.drawString(50, 750, "Kit REF-100   includes gasket <demo>")
+    pdf.save()
+    path = API + "/references"
+    payload = {"label": "Parts guide", "pdf": base64.b64encode(out.getvalue()).decode()}
+    query = {"query": "ref-100"}
+    with app as client:
+        assert client.post(path + "/search", json=query).status_code == 401
+        login(client)
+        assert client.post(path, json=payload).status_code == 403
+        login(client, ADMIN)
+        assert client.post(path, json=payload | {"pdf": "wrong"}).status_code == 400
+        assert client.post(path, json=payload).json() == {"searchable": 2, "count": 2}
+        assert client.post(path + "/search", json=query).json() == []
+        confirmed = payload | {"confirm": True}
+        key = client.post(path, json=confirmed).json()["id"]
+        assert client.post(path, json=confirmed).status_code == 409
+        login(client)
+        assert client.post(path + "/search", json=query).json() == [
+            {
+                "id": key,
+                "label": "Parts guide",
+                "page": 2,
+                "excerpt": "Kit REF-100 includes gasket <demo>",
+            }
+        ]
+        assert len(client.post(path + "/search", json={"query": "guide"}).json()) == 2
+        assert client.get(path + "/99999").status_code == 404
+        result = client.get(path + f"/{key}")
+        assert result.content == out.getvalue()
+        assert "no-store" in result.headers["cache-control"]
+        client.post(API + "/logout")
+        assert client.get(path + f"/{key}").status_code == 401

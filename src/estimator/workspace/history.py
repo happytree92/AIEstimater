@@ -76,7 +76,7 @@ def read(encoded: str, kind: str) -> tuple[bytes, dict[str, Any]]:
             raise ValueError
         # Fixed interpreter and module path. Only PDF bytes cross stdin, no inherited credentials.
         result = subprocess.run(  # noqa: S603
-            [sys.executable, "-I", str(Path(__file__).with_name("extract.py"))],
+            [sys.executable, "-I", str(Path(__file__).with_name("extract.py")), kind],
             input=source,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -85,10 +85,14 @@ def read(encoded: str, kind: str) -> tuple[bytes, dict[str, Any]]:
             check=True,
         )
         values: dict[str, Any] = json.loads(result.stdout)
-        if values.pop("kind") != kind or len(values["lines"]) > 500:
+        if values.pop("kind") != kind or len(values.get("lines", [])) > 500:
             raise ValueError
         return source, values
     except ValueError, subprocess.SubprocessError:
+        if kind == "technical":
+            raise HTTPException(
+                400, "Use an unencrypted PDF of at most 20 pages and 5 MB."
+            ) from None
         raise HTTPException(
             400,
             f"Check the {kind} PDF. Use a numbered QuickBooks text PDF up to 20 pages and 5 MB.",

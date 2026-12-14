@@ -98,3 +98,4 @@ Append new rows. Don't rewrite old ones: if a decision changes, add a row that s
 | D-061 | 2026-12-14 | Offer research only on request. Keep proposed alternatives transient until selected. Resolve catalogue matches and calculate prices locally. Preserve the existing chat UI alongside the opt-in workspace. |
 | D-062 | 2026-12-14 | Pair each confirmed invoice with a historical quote or exact export. Compare pre-payment totals. Use local historical differences only as suggestions. See ADR-0034. |
 | D-063 | 2026-12-14 | Historical quantities are prompts only. A technical discrepancy requires resolution or a scoped override reason. Preserve decisions in the private export snapshot. |
+| D-064 | 2026-12-14 | Keep technical PDFs in an append-only local library. Surface page excerpts to the estimator. Require the estimator to identify the applicable part rather than treating a text hit as proof of fitment. |

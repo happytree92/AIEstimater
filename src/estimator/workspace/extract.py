@@ -1,4 +1,4 @@
-"""Local reader for text QuickBooks PDFs. Invoked as a bounded child process."""
+"""Local reader for technical and QuickBooks PDFs. Invoked as a bounded child process."""
 
 import json
 import re
@@ -35,7 +35,7 @@ def parse(text: str) -> dict[str, Any]:
     return data
 
 
-def extract(source: bytes) -> dict[str, Any]:
+def extract(source: bytes, *, technical: bool = False) -> dict[str, Any]:
     reader = PdfReader(BytesIO(source), strict=True)
     if reader.is_encrypted or not 1 <= len(reader.pages) <= 20:
         raise ValueError("Unsupported PDF")
@@ -45,6 +45,11 @@ def extract(source: bytes) -> dict[str, Any]:
         if len(text) > 100_000:
             raise ValueError("Page too long")
         pages.append(text)
+    if technical:
+        return {
+            "kind": "technical",
+            "pages": [" ".join(text.replace(chr(0), " ").split()) for text in pages],
+        }
     return parse("\n".join(pages))
 
 
@@ -53,4 +58,6 @@ if __name__ == "__main__":  # pragma: no cover
 
     resource.setrlimit(resource.RLIMIT_CPU, (5, 5))
     resource.setrlimit(resource.RLIMIT_AS, (512 * 1024**2, 512 * 1024**2))
-    print(json.dumps(extract(sys.stdin.buffer.read(5_000_001))))
+    print(
+        json.dumps(extract(sys.stdin.buffer.read(5_000_001), technical=sys.argv[1] == "technical"))
+    )

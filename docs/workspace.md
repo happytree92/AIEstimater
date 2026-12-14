@@ -87,3 +87,19 @@ or concern requires a fresh decision for an outstanding conflict. Saving a
 copy clears overrides. Pricing changes preserve the decision. References
 and reasons stay in private drafts and frozen records, outside the customer
 PDF and model request. Anyone with estimating access acts as the owner.
+
+## Private technical references
+
+1. Under **Administration**, choose **Add reference PDF**. Supply a title
+   and edition. Upload an authorized, unencrypted PDF up to 20 pages and
+   5 MB. Check the text page count and confirm. Identical files are rejected.
+2. In line **Details**, expand **Fitment check**. Search by part number,
+   phrase or document title. A blank query browses recent uploads. Up to
+   40 matching pages appear. Download the original to verify diagrams or
+   any text lost during extraction. Image-only pages have no OCR.
+3. Choose **Use this page** to cite the document and PDF page. Enter the
+   number you verified in the source. Check any discrepancy before export.
+
+The library supplements owner judgement. It does not identify compatible
+parts automatically. Searches are local. The app never sends reference
+pages to the provider. Keep private material out of the external job brief.
