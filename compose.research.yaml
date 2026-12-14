@@ -1,0 +1,6 @@
+# Optional override. Apply only with compose.pilot.yaml.
+services:
+  api:
+    environment:
+      ESTIMATOR_LOCAL_ONLY: "false"
+      ANTHROPIC_API_KEY: ${PILOT_PROVIDER_KEY:?set the provider key privately}

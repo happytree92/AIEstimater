@@ -111,10 +111,13 @@ async def preferences(db: AsyncSession) -> Preferences:
 
 
 @private.get("/start")
-async def start(db: DB, elevated: Annotated[bool, Depends(session)]) -> dict[str, Any]:
+async def start(
+    request: Request, db: DB, elevated: Annotated[bool, Depends(session)]
+) -> dict[str, Any]:
     prefs = await preferences(db)
     return {
         "admin": elevated,
+        "local_only": request.app.state.settings.local_only,
         "settings": prefs.model_dump(mode="json", exclude=set() if elevated else {"guidance"}),
         "parts": await db.scalar(select(func.count()).select_from(Part)),
     }
@@ -363,7 +366,12 @@ async def suggest(body: Brief, request: Request) -> dict[str, Any]:
     services: Services = request.app.state.services
     profiles: ProfileRegistry = request.app.state.profiles
     profile = profiles.profiles.get("estimator")
-    if services.sessions is None or not profile or not profile.spec.enabled:
+    if (
+        request.app.state.settings.local_only
+        or services.sessions is None
+        or not profile
+        or not profile.spec.enabled
+    ):
         raise HTTPException(503, "Research is unavailable.")
     async with services.sessions() as db:
         prefs = await preferences(db)

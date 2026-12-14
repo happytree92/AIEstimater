@@ -1,5 +1,7 @@
 # Estimate workspace
 
+For a first installation use the [Docker pilot guide](pilot.md). The local setup below is for developers.
+
 ## Local setup
 
 Follow the [quickstart](../README.md#quickstart). Before starting Compose,

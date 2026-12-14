@@ -654,3 +654,9 @@ Entry template:
 
 - Replayed three synthetic jobs with nine expected lines and exact totals. The GitHub evaluation workflow uses offline replay only.
 - Exercised the admin history check with an empty database and two synthetic confirmed pairs in a browser. Tested sibling exclusion and role restrictions. No live provider or private pilot data was used.
+
+## First deployment rehearsal
+
+- Built the Linux amd64 image through a temporary build-time CA mount. Started the pilot with an empty PostgreSQL volume, migrated and verified readiness. Recreated the stack with the final image and reopened stored history.
+- Exercised synthetic admin setup, catalogue import, pricing, two PDF revisions and retrieval of the original bytes. Reopened the aggregate history check after restart. Restored a custom-format dump into a separate empty database and compared revision checksums and pair counts.
+- No private imports, paid requests, external gateway changes or production deployment. ARM64 and the target gateway still need operator validation.

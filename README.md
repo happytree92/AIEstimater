@@ -1,8 +1,25 @@
-# Estimator
+# AI Estimator
 
 A self-hosted automotive estimating assistant. The [estimate workspace](docs/workspace.md) lets an estimator look up parts, review suggested work, price a job and export a customer PDF. The owner supplies or confirms quantities and prices. A deterministic engine calculates totals.
 
-> **Status** — Development preview. Open WebUI chat is still available. Local job history compares confirmed QuickBooks invoices with original quotes or exported revisions. See [the plan](docs/DEVELOPER_PLAN.md#10-milestones) and [architecture](docs/architecture.md).
+## First deployment
+
+Use the **[Docker pilot guide](docs/pilot.md)** for a private shop trial.
+It runs the estimating workspace and PostgreSQL without an AI key.
+The optional research overlay enables external requests. Start with a
+synthetic job and verify a backup before importing any private records.
+
+| Task | Guide |
+| --- | --- |
+| Install, connect Pangolin, update or recover | [Pilot operations](docs/pilot.md) |
+| Set rates, import inventory, check work and export | [Workspace guide](docs/workspace.md) |
+| Check suggestions against confirmed invoices | [History evaluation](docs/workspace.md#testing-history-suggestions) |
+| Run synthetic checks | [Evaluation guide](evals/README.md) |
+| Contribute without exposing private data | [Privacy](docs/privacy.md) |
+
+The pilot is for internal estimating. The owner reviews each quote and sends
+the exported PDF. Live research quality and real-world time savings still
+need validation. See [architecture](docs/architecture.md) for development context.
 
 ## Principles
 
@@ -13,7 +30,7 @@ A self-hosted automotive estimating assistant. The [estimate workspace](docs/wor
 
 ## Quickstart
 
-Needs Docker with Compose, and an Anthropic API key with a spend limit.
+This separate developer stack includes Open WebUI chat. It needs Docker with Compose, and an Anthropic API key with a spend limit.
 
 1. Copy the example settings:
 

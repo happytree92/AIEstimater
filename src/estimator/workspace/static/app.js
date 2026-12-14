@@ -69,6 +69,8 @@ function refreshUser() {
 }
 async function start() {
   user = await api("start");
+  $("assist").disabled = user.local_only;
+  $("assist").innerHTML = user.local_only ? "AI off · Local mode" : icon("spark") + "Draft with AI";
   refreshUser();
   $("login").hidden = true;
   $("app").hidden = false;

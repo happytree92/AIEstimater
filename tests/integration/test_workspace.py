@@ -490,3 +490,16 @@ def test_admin_history_score_is_aggregate_only(app: TestClient) -> None:
         }
         assert response.headers["cache-control"] == "no-store"
         assert client.post(path).json() == response.json()
+
+
+def test_local_pilot_without_provider(fresh_db: str) -> None:
+    settings = make_settings(
+        database_url=fresh_db, workspace_password=OWNER, ANTHROPIC_API_KEY=None, local_only=True
+    )
+    with TestClient(create_app(settings)) as client:
+        login(client)
+        assert client.get(API + "/start").json()["local_only"] is True
+        body = {"vehicle": "Example coupe", "brief": "Replace intake"}
+        assert client.post(API + "/suggest", json=body).status_code == 503
+        assert client.post("/v1/chat/completions", json={}).status_code == 404
+        assert client.get("/readyz").status_code == 200

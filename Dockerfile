@@ -5,27 +5,22 @@
 FROM ghcr.io/astral-sh/uv:0.13.14@sha256:c27ad011934a5ce853963fef628d402706dac38f6621bf9ccdae416e8fb225e8 AS uv
 
 FROM python:3.15.3-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS build
-COPY --from=uv /uv /usr/local/bin/uv
-ENV UV_COMPILE_BYTECODE=1 \
-    UV_LINK_MODE=copy \
-    UV_PYTHON_DOWNLOADS=never \
-    UV_PYTHON=/usr/local/bin/python3 \
-    UV_PROJECT_ENVIRONMENT=/opt/venv
-WORKDIR /src
-# Dependencies first, so a code change doesn't rebuild this layer.
-COPY pyproject.toml uv.lock README.md LICENSE.md ./
-RUN uv sync --locked --no-dev --no-install-project
-COPY src ./src
-RUN uv sync --locked --no-dev --no-editable
+# BuildKit mounts keep the source tree, build tools and download cache out of layers.
+RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=bind,target=/src \
+    --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=secret,id=buildca,target=/etc/ssl/certs/ca-certificates.crt \
+    cd /src && UV_SYSTEM_CERTS=true UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never UV_PYTHON=/usr/local/bin/python3 \
+    UV_PROJECT_ENVIRONMENT=/opt/venv uv sync --locked --no-dev --no-editable
 
 FROM python:3.15.3-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS runtime
-RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin estimator
-COPY --from=build /opt/venv /opt/venv
-# Generic example profiles and prompts. Production mounts the deploy repo's config/
-# and points ESTIMATOR_CONFIG_DIR at it (ADR-0002).
-COPY profiles /app/profiles
-COPY prompts /app/prompts
-COPY --chmod=0755 scripts/entrypoint.sh /usr/local/bin/estimator-entrypoint
+# The runtime user must be able to read config even after a restrictive checkout.
+RUN --mount=type=bind,from=build,source=/opt/venv,target=/venv \
+    --mount=type=bind,target=/src \
+    useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin estimator && \
+    cp -a /venv /opt/venv && mkdir /app && cp -r /src/profiles /src/prompts /app/ && \
+    chmod -R a+rX /app && install -m 755 /src/scripts/entrypoint.sh /usr/local/bin/estimator-entrypoint
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
