@@ -1,3 +1,4 @@
+import { lineKey } from "./history.js";
 import { revisionTools } from "./revisions.js";
 import { notebook, wireNotes } from "./notebook.js";
 export function assistantTools({
@@ -195,10 +196,17 @@ export function assistantTools({
         if ($("requiredLines"))
           $("requiredLines").onclick = () => {
             const seen = new Set(
-              doc.lines.map((line) => (line.code || line.description).trim().toLowerCase()),
+              doc.lines.map((line) =>
+                line.kind === "labour"
+                  ? lineKey(line.description)
+                  : lineKey(line.code || line.description),
+              ),
             );
             result.items.forEach((line, index) => {
-              const key = (line.code || line.description).trim().toLowerCase();
+              const key =
+                line.kind === "labour"
+                  ? lineKey(line.description)
+                  : lineKey(line.code || line.description);
               if (!line.optional && !line.concern && !seen.has(key)) {
                 results.querySelector('[data-choice="' + index + '"]').checked = true;
                 seen.add(key);

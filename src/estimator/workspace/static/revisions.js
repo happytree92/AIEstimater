@@ -1,3 +1,4 @@
+import { lineKey } from "./history.js";
 // Stage a copy. The saved document changes only through the generation-checked PUT.
 export function stage(doc, additions, changes) {
   const lines = structuredClone(doc.lines),
@@ -76,12 +77,7 @@ export function revisionTools({ api, esc, money, types, message }) {
       .join("");
     const hours = result.labour
       .map((l, i) => {
-        const matches = doc.lines.flatMap((line, j) =>
-          line.kind === "labour" &&
-          line.description.trim().toLowerCase() === l.description.toLowerCase()
-            ? [j]
-            : [],
-        );
+        const matches = l.indices;
         return `<label>${esc(l.description)} · median ${esc(l.hours)} h (${esc(l.low)}–${esc(l.high)} h)
       <small>${esc(l.sources.join(" / "))}</small><select data-hours="${i}"><option value="">Skip hours</option>
       ${matches.length ? options(matches) : '<option value="new">Confirm hours on new labour line</option>'}</select></label>`;
@@ -109,6 +105,12 @@ export function revisionTools({ api, esc, money, types, message }) {
     for (const el of root.querySelectorAll("[data-hours]"))
       if (el.value) {
         const { description, hours } = result.labour[el.dataset.hours];
+        if (
+          additions.some(
+            (l) => l.kind === "labour" && lineKey(l.description) === lineKey(description),
+          )
+        )
+          throw Error("Select the confirmed hours or the matching labour addition, not both.");
         if (el.value === "new")
           additions.push({ kind: "labour", description, quantity: hours, hours_confirmed: true });
         else changes.push({ action: "hours", index: Number(el.value), hours });
@@ -146,7 +148,7 @@ export function revisionTools({ api, esc, money, types, message }) {
         .join("") + additions.map((l) => `<p>Add · ${esc(summarize(l))}</p>`).join("");
     const seen = new Set();
     const duplicates = after.lines.filter((l) => {
-      const key = (l.code || l.description).trim().toLowerCase();
+      const key = l.kind === "labour" ? lineKey(l.description) : lineKey(l.code || l.description);
       if (seen.has(key)) return true;
       seen.add(key);
       return false;

@@ -79,9 +79,13 @@ async def confirm_hours(db: AsyncSession, key: int, body: Hours) -> Hours:
 
 
 async def labour(
-    db: AsyncSession, matches: list[dict[str, Any]], number: int
+    db: AsyncSession, matches: list[dict[str, Any]], number: int, doc: Document
 ) -> list[dict[str, Any]]:
     """Only confirmed units and one observation per independent job."""
+    draft: dict[str, list[int]] = defaultdict(list)
+    for i, line in enumerate(doc.lines):
+        if line.kind == "labour":
+            draft[description_key(line.description)].append(i)
     groups: dict[str, list[tuple[str, Decimal]]] = defaultdict(list)
     labels = {}
     seen = set()
@@ -122,6 +126,7 @@ async def labour(
             {
                 "description": labels[task],
                 "hours": str(value),
+                "indices": draft[task],
                 "low": str(min(values)),
                 "high": str(max(values)),
                 "sources": [f"{label} · {v} h" for label, v in samples],

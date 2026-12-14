@@ -737,7 +737,7 @@ def test_private_build_revision_and_units(app: TestClient, fresh_db: str) -> Non
                 "invoice": sample_pdf("Invoice", f"I-{i}", "45.00"),
             }
             review = client.post(API + "/pairs", json=pair).json()
-            review["invoice"]["lines"][0].update(description="Fit hose", quantity=qty)
+            review["invoice"]["lines"][0].update(description="Fit  hose kit-123", quantity=qty)
             review.update(note="Verified correction", verified=True, label=f"Hose installation {i}")
             job = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
             units = API + f"/comparisons/{job['id']}/hours"
@@ -758,7 +758,16 @@ def test_private_build_revision_and_units(app: TestClient, fresh_db: str) -> Non
         client.post(path, json=DOC).raise_for_status()
         path += f"/{saved['id']}"
         decisions = {"include": "Hose", "exclude": "Test kit", "pending": "Private confirmation"}
-        change = {"generation": 1, "document": DOC, "decisions": decisions}
+        task = {
+            "line_id": "lab",
+            "description": "Fit hose KIT 123",
+            "kind": "labour",
+            "quantity": "4",
+            "hours_confirmed": True,
+            "taxable": True,
+        }
+        document = DOC | {"lines": [LINE, task], "hourly_rate": "10"}
+        change = {"generation": 1, "document": document, "decisions": decisions}
         client.put(path, json=change).raise_for_status()
         assert client.put(path, json=change).status_code == 409
         assert client.get(path).json()["decisions"]["include"] == "Hose"
@@ -771,6 +780,7 @@ def test_private_build_revision_and_units(app: TestClient, fresh_db: str) -> Non
         assert result["changes"][0]["replacement"] == "cooling kit"
         assert len(result["labour"]) == 1
         hours = result["labour"][0]
+        assert hours["indices"] == [1]
         assert (hours["low"], hours["hours"], hours["high"]) == ("8", "10", "12")
         assert len(hours["sources"]) == 3
         assert client.get(path).json()["document"]["lines"][0]["description"] == "Test kit"

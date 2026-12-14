@@ -635,7 +635,7 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
         record = await find(db, number, body.generation)
         decisions = build.Decisions.model_validate(record.build or {})
         result = await assistant.local(db, doc, body.message, proposals, decisions.include)
-        result["labour"] = await build.labour(db, result["comparisons"], number)
+        result["labour"] = await build.labour(db, result["comparisons"], number, doc)
         result["changes"] = build.revisions(doc, body.message)
         if proposals and not result["changes"]:
             result["changes"] = [
