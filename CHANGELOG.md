@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/happytree92/AIEstimater/compare/v0.4.0...v0.5.0) (2026-12-14)
+
+
+### Features
+
+* add an estimate-specific automotive assistant ([#24](https://github.com/happytree92/AIEstimater/issues/24)) ([b942a16](https://github.com/happytree92/AIEstimater/commit/b942a1672df804792c544d4020f279e29ff283db))
+
 ## [0.4.0](https://github.com/happytree92/AIEstimater/compare/v0.3.0...v0.4.0) (2026-12-14)
 
 
