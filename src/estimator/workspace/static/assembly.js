@@ -1,3 +1,19 @@
+export async function loadTemplate(api, doc, row) {
+  const lines = await api("templates/" + row.estimate_id + "/" + row.revision);
+  const scope = doc.brief.trim() || row.brief.trim();
+  const query = (doc.vehicle + " " + scope).trim();
+  try {
+    const similar = scope ? await api("checks", { query, scope }) : [];
+    return { lines, similar, warning: "" };
+  } catch {
+    return {
+      lines,
+      similar: [],
+      warning: "History unavailable. Review the template now and check history again later.",
+    };
+  }
+}
+
 // Selections stay in this dialog until the estimator explicitly adds them.
 export function assemblyTools({
   api,
@@ -199,12 +215,11 @@ export function assemblyTools({
             if (templates) {
               button.disabled = true;
               try {
-                const lines = await api("templates/" + row.estimate_id + "/" + row.revision);
-                const scope = doc.brief.trim() || row.brief.trim();
-                const query = (doc.vehicle + " " + scope).trim();
-                const similar = scope ? await api("checks", { query, scope }) : [];
-                if (button.isConnected && $("modal").open)
+                const { lines, similar, warning } = await loadTemplate(api, doc, row);
+                if (button.isConnected && $("modal").open) {
                   review(doc, lines, title, missing(similar, doc, lines));
+                  if (warning) message(warning);
+                }
               } catch (error) {
                 if (button.isConnected) message(error.message);
               } finally {
