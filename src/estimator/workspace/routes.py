@@ -20,10 +20,18 @@ from starlette.concurrency import run_in_threadpool
 
 from estimator.api.services import Services
 from estimator.db.models import AssistantEvent as Event
-from estimator.db.models import Estimate, Export, LlmCall, Part, Shop, TechnicalReference
+from estimator.db.models import (
+    Estimate,
+    Export,
+    LlmCall,
+    Part,
+    Reconciliation,
+    Shop,
+    TechnicalReference,
+)
 from estimator.engine.preview import Preview, Record
 from estimator.settings import Environment, Settings
-from estimator.workspace import assistant, references
+from estimator.workspace import assistant, build, references
 from estimator.workspace import history as evidence
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize, read_catalogue
@@ -272,6 +280,7 @@ async def assembly(number: int, revision: int, db: DB) -> list[dict[str, Any]]:
 class Save(Record):
     generation: int = Field(ge=0)
     document: Document
+    decisions: build.Decisions | None = None
 
 
 def calculate(document: Document) -> Preview | None:
@@ -319,6 +328,7 @@ def detail(record: Estimate) -> dict[str, Any]:
         "revision": record.revision,
         "modified": record.modified,
         "document": record.document,
+        "decisions": record.build or {},
     }
 
 
@@ -353,6 +363,7 @@ async def load(number: int, db: DB) -> dict[str, Any]:
 async def create(body: Document, db: DB) -> dict[str, Any]:
     calculate(body)
     record = Estimate(generation=1, revision=0, document=body.model_dump(mode="json"))
+    await build.identities(db, record, body)
     db.add(record)
     await db.flush()
     return detail(record)
@@ -362,6 +373,9 @@ async def create(body: Document, db: DB) -> dict[str, Any]:
 async def save(number: int, body: Save, db: DB) -> dict[str, Any]:
     calculate(body.document)
     record = await find(db, number, body.generation)
+    await build.identities(db, record, body.document)
+    if body.decisions is not None:
+        record.build = body.decisions.model_dump()
     record.document = body.document.model_dump(mode="json")
     record.generation += 1
     await db.flush()
@@ -490,6 +504,46 @@ async def comparison(key: int, db: DB) -> dict[str, Any]:
     return await evidence.detail(db, key)
 
 
+@private.get("/comparisons/{key}/hours")
+async def hour_units(key: int, db: DB) -> build.Hours:
+    row = await db.get(Reconciliation, key)
+    if row is None:
+        raise HTTPException(404, "Pair not found.")
+    return build.Hours(rows=row.hour_rows or [])
+
+
+@private.put("/comparisons/{key}/hours", dependencies=[Depends(admin)])
+async def mark_hours(key: int, body: build.Hours, db: DB) -> build.Hours:
+    return await build.confirm_hours(db, key, body)
+
+
+@private.post("/offers")
+async def offers(body: build.Comparison) -> list[dict[str, Any]]:
+    return [
+        {
+            "supplier": offer.supplier,
+            "availability": offer.availability,
+            "delivered": str(offer.price + offer.shipping) if offer.shipping is not None else None,
+        }
+        for offer in body.offers
+    ]
+
+
+@private.post("/remember")
+async def remember(body: build.Memory, db: DB) -> dict[str, str]:
+    row = await db.get(Shop, 1, with_for_update=True)
+    if row is None:
+        raise HTTPException(409, "Have an administrator save shop settings first.")
+    prefs = await preferences(db)
+    line = f"[{body.scope}] {body.note}"
+    if line not in prefs.knowledge.splitlines():
+        knowledge = (prefs.knowledge + "\n" + line).strip()
+        if len(knowledge) > 1200:
+            raise HTTPException(400, "Checklist full. Edit it in Administration.")
+        prefs = await update_settings(prefs.model_copy(update={"knowledge": knowledge}), db)
+    return {"knowledge": prefs.knowledge}
+
+
 @private.get("/assistant")
 async def setup(
     request: Request, db: DB, elevated: Annotated[bool, Depends(session)]
@@ -536,6 +590,16 @@ async def test_provider(request: Request) -> dict[str, str]:
     return {"provider": provider}
 
 
+@private.get("/estimates/{number}/scope")
+async def scope_review(number: int, db: DB) -> list[str]:
+    record = await find(db, number)
+    prefs = await preferences(db)
+    rules = [line for line in prefs.knowledge.splitlines() if line.startswith("[rule] ")]
+    return rules + build.conflicts(
+        Document.model_validate(record.document), build.Decisions.model_validate(record.build or {})
+    )
+
+
 @private.get("/estimates/{number}/conversation")
 async def transcript(number: int, db: DB) -> list[dict[str, Any]]:
     await find(db, number)
@@ -568,8 +632,16 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
             request, Brief(vehicle=public.vehicle, brief=public.brief), public
         )
     async with services.sessions.begin() as db:
-        await find(db, number, body.generation)
-        result = await assistant.local(db, doc, body.message, proposals)
+        record = await find(db, number, body.generation)
+        decisions = build.Decisions.model_validate(record.build or {})
+        result = await assistant.local(db, doc, body.message, proposals, decisions.include)
+        result["labour"] = await build.labour(db, result["comparisons"], number)
+        result["changes"] = build.revisions(doc, body.message)
+        if proposals and not result["changes"]:
+            result["changes"] = [
+                build.change(doc, e.action, e.target, e.replacement) for e in proposals.edits
+            ]
+        result["checks"].extend(build.conflicts(doc, decisions))
         result["items"] = await resolve(db, proposals) if proposals else []
         reply = (
             proposals.answer

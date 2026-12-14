@@ -21,7 +21,7 @@ Record the Git revision with each backup. Use a clean shell without existing
 `PILOT_*` or `COMPOSE_PROJECT_NAME` overrides.
 
 ```sh
-git clone --branch v0.5.0 https://github.com/happytree92/AIEstimater.git
+git clone --branch v0.6.0 https://github.com/happytree92/AIEstimater.git
 cd AIEstimater
 git rev-parse HEAD
 docker compose version

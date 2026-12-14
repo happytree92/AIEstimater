@@ -79,10 +79,25 @@ class LlmCall(Base):
     estimate_id: Mapped[int | None] = mapped_column(BigInteger)
 
 
+class Customer(Base):
+    __tablename__ = "customers"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    label: Mapped[str] = mapped_column(Text)
+
+
+class Vehicle(Base):
+    __tablename__ = "vehicles"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    label: Mapped[str] = mapped_column(Text)
+
+
 class Estimate(Base):
     """One editable draft. Generation changes on every write, including export."""
 
     __tablename__ = "estimates"
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"))
+    vehicle_id: Mapped[int | None] = mapped_column(ForeignKey("vehicles.id"))
+    build: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     generation: Mapped[int]
     revision: Mapped[int]
@@ -136,6 +151,7 @@ class Reconciliation(Base):
     invoice: Mapped[bytes]
     invoice_hash: Mapped[str] = mapped_column(Text, unique=True)
     invoice_ref: Mapped[str] = mapped_column(Text, unique=True)
+    hour_rows: Mapped[list[int] | None] = mapped_column(JSONB)
     review: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

@@ -48,20 +48,72 @@ customer-supplied radiator and ask “What supporting parts should I check?”
    question and previous context. Read the public instructions too.
    Edit out anything confidential before sending. A follow-up can say
    “The kit includes hoses. Focus on mounting and testing.” Only the last
-   three public exchanges with this provider are offered as context, up
-   to 3,000 characters. Restate important constraints in the brief.
+   three public exchanges with this provider and the latest public suggestions
+   from this open panel are offered as context, up to 3,000 characters. Restate important constraints in the brief.
 3. Compare the reply and questions with the local evidence. Review the
    linked sources. The model cannot see private records or draft lines.
    It may have no web results. Use local lookup if a call fails.
-4. Check the additions you want and assign a type to any missing work.
-   **Add selected to draft** preserves existing lines. Enter quantities,
-   confirm hours and verify current prices. Rerun the local check before
-   exporting. A new reply replaces unselected proposals.
+4. **Select required research items** groups the main suggestions. Review
+   each selection. Optional items and local candidates remain individual.
+   Choose a type for missing work. A new reply replaces the current proposal.
+5. **Preview selected changes** shows the affected lines and totals. An
+   incomplete draft shows a priced subtotal when available. Check the box
+   for changes to existing lines, then **Apply reviewed changes**. A changed
+   draft invalidates the preview. An edit saved in another tab blocks the save.
 
-The database keeps the conversation with each estimate. The assistant shows
-the latest 20 turns. Chat, suggestions and internal checks stay outside the
-export snapshot. Only selected lines enter the draft. Check their descriptions
-before export. Copying lines into another job leaves the conversation behind.
+### Revise a draft
+
+Try “Replace clutch with street clutch” or “Make line 2 customer supplied”.
+Separate commands with a semicolon or a new line. Select the affected line
+for each change. Local matching understands remove, replace and supply
+requests. External research can interpret other phrasing and suggest changes.
+It sees the approved question. The workspace identifies possible matches
+locally. Unresolved targets stay skipped. Try a line number instead.
+
+A replacement keeps the line type, tax setting and existing fitment checks.
+It clears the old code, quantity, pricing, catalogue link and prior fitment
+approval. Recheck reference details. Customer-supplied conversions clear
+billing inputs. Removing a line removes its details. Only the current
+draft changes. Already exported revisions are frozen.
+
+### Private build decisions and memory
+
+Open **Build decisions** to record intended use, installed components,
+supplied parts, inclusions, exclusions and open questions. These autosave
+with this draft. List separate components with commas. Included work helps
+local matching. Open questions and possible scope conflicts appear during
+checks and before PDF export. Wording differences can miss a match.
+
+Use **Shop checklist** to confirm a note for future jobs. A preference
+appears in the checklist. A standing rule also prompts for review before
+export in the workspace. They are reminders for the estimator. An admin
+can edit or remove lines in the private checklist. Keep the `[rule]` prefix
+to retain a reminder. Use public instructions only for guidance safe to
+send to a provider.
+
+The assistant displays the latest 20 saved turns. Copying an estimate
+leaves behind build decisions and chat. These stay outside PDF snapshots.
+Review selected line descriptions for private information before export.
+
+### Labor recommendations and sourcing
+
+In **Job history** an administrator can open a confirmed pair and mark
+invoice rows where quantity represents hours. Save the units. Clear a
+checkbox and save again to correct a classification. These labels leave the
+original invoice and reviewed amounts intact.
+
+The assistant uses up to three locally matched jobs. At least two distinct
+jobs must have the same normalized task description marked as hours. Repeated
+task rows within a job are summed. The current estimate and sibling revisions
+of the same job cannot provide extra observations. Check the source jobs,
+range and median. Select an existing matching labor line or confirm a new
+line before applying. The current estimate supplies the hourly rate.
+
+Use **Find supplier options** to preview a public sourcing request.
+Check linked pages for fitment, pricing and stock. **Compare supplier quotes**
+calculates costs for up to three manually verified offers in the panel.
+Enter zero for free shipping. Missing shipping stays unknown. Offer details
+are temporary and never set a selling price automatically.
 
 ### Administration
 

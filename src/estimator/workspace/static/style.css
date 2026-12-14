@@ -1052,3 +1052,96 @@ dialog h2 {
 #chat:empty {
   display: none;
 }
+#copilot {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(408px, 100vw);
+  z-index: 9;
+  background: white;
+  box-shadow: -10px 0 36px #122e2914;
+  border-left: 1px solid var(--line);
+  padding: 0 20px 28px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+#copilot:not([hidden]),
+#reviewLines:not(:empty),
+#approval:not(:empty),
+#copilot [data-summary]:not(:empty) {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+#copilot > .section-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 17px 0;
+  background: white;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+}
+#copilot h2 {
+  font-size: 20px;
+}
+#copilot details {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--pale);
+}
+#copilot summary {
+  font-weight: 650;
+  cursor: pointer;
+  color: var(--green);
+}
+#copilot details > * + * {
+  margin-top: 9px;
+}
+#copilot fieldset {
+  min-width: 0;
+  border: 1px solid var(--line);
+}
+#copilot p:empty {
+  display: none;
+}
+#copilot a {
+  color: var(--green);
+}
+#copilot input,
+#copilot select,
+#copilot textarea,
+#copilot label,
+#copilot div {
+  min-width: 0;
+  max-width: 100%;
+}
+#copilot [data-summary]:not(:empty) {
+  padding: 14px;
+  background: var(--pale);
+}
+#costs {
+  white-space: pre-line;
+}
+@media (min-width: 1050px) {
+  .working main {
+    margin-right: 408px;
+  }
+  .working .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .working .right {
+    position: static;
+  }
+}
+@media (min-width: 1050px) and (max-width: 1410px) {
+  .working aside:not(.open) {
+    display: none;
+  }
+  .working main {
+    margin-left: 0;
+  }
+  .working #bar [data-act="menu"] {
+    display: flex;
+  }
+}

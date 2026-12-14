@@ -723,3 +723,107 @@ def test_previous_settings_contract_after_save(app: TestClient, fresh_db: str) -
             assert old["business"] == "Demo"
     finally:
         engine.dispose()
+
+
+def test_private_build_revision_and_units(app: TestClient, fresh_db: str) -> None:
+    from estimator.db.models import Estimate
+
+    with app as client:
+        login(client, ADMIN)
+        client.put(API + "/settings", json={}).raise_for_status()
+        for i, qty in enumerate(["8", "10", "12"]):
+            pair = {
+                "original": sample_pdf("Estimate", f"Q-{i}", "45.00"),
+                "invoice": sample_pdf("Invoice", f"I-{i}", "45.00"),
+            }
+            review = client.post(API + "/pairs", json=pair).json()
+            review["invoice"]["lines"][0].update(description="Fit hose", quantity=qty)
+            review.update(note="Verified correction", verified=True, label=f"Hose installation {i}")
+            job = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
+            units = API + f"/comparisons/{job['id']}/hours"
+            assert client.put(units, json={"rows": [8]}).status_code == 400
+            client.put(units, json={"rows": [0, 0]}).raise_for_status()
+            assert client.get(units).json() == {"rows": [0]}
+        login(client)
+        assert client.put(units, json={"rows": []}).status_code == 403
+        rule = {"note": "Review scope", "scope": "rule"}
+        for _ in range(2):
+            assert (
+                client.post(API + "/remember", json=rule).json()["knowledge"]
+                == "[rule] Review scope"
+            )
+        assert client.post(API + "/remember", json=rule | {"note": "bad\nrule"}).status_code == 422
+        path = API + "/estimates"
+        saved = client.post(path, json=DOC).json()
+        client.post(path, json=DOC).raise_for_status()
+        path += f"/{saved['id']}"
+        decisions = {"include": "Hose", "exclude": "Test kit", "pending": "Private confirmation"}
+        change = {"generation": 1, "document": DOC, "decisions": decisions}
+        client.put(path, json=change).raise_for_status()
+        assert client.put(path, json=change).status_code == 409
+        assert client.get(path).json()["decisions"]["include"] == "Hose"
+        checks = client.get(path + "/scope").json()
+        assert "[rule] Review scope" in checks
+        assert "Line 1 · check against excluded scope" in checks
+        turn = {"generation": 2, "message": "Replace test kit with cooling kit; remove line 1"}
+        result = client.post(path + "/conversation", json=turn).json()
+        assert [c["choices"] for c in result["changes"]] == [[0], [0]]
+        assert result["changes"][0]["replacement"] == "cooling kit"
+        assert len(result["labour"]) == 1
+        hours = result["labour"][0]
+        assert (hours["low"], hours["hours"], hours["high"]) == ("8", "10", "12")
+        assert len(hours["sources"]) == 3
+        assert client.get(path).json()["document"]["lines"][0]["description"] == "Test kit"
+        pdf = client.post(path + "/export", json={"generation": 2})
+        text = PdfReader(BytesIO(pdf.content)).pages[0].extract_text()
+        assert "Private confirmation" not in text
+        assert "Review scope" not in text
+        assert client.post(path + "/conversation", json=turn).status_code == 409
+    engine = create_engine(fresh_db)
+    try:
+        with engine.connect() as db:
+            for column in (Estimate.customer_id, Estimate.vehicle_id):
+                ids = set(db.scalars(select(column)))
+                assert len(ids) == 2
+                assert None not in ids
+    finally:
+        engine.dispose()
+
+
+def test_supplier_costs_require_shipping(app: TestClient) -> None:
+    with app as client:
+        login(client)
+        base = {"supplier": "Synthetic", "price": "10.20"}
+        result = client.post(API + "/offers", json={"offers": [base, base | {"shipping": "0.10"}]})
+        assert [r["delivered"] for r in result.json()] == [None, "10.30"]
+        assert (
+            client.post(API + "/offers", json={"offers": [base | {"shipping": "-1"}]}).status_code
+            == 422
+        )
+
+
+def test_technical_edits_need_owner_action(fresh_db: str) -> None:
+    from estimator.api.services import build_services
+    from tests.conftest import FakeLlm, final
+
+    settings = make_settings(database_url=fresh_db, workspace_password=OWNER)
+    services = build_services(settings)
+    llm = FakeLlm(['{"items":[],"edits":[{"action":"supply","target":"Test kit"}]}', final()])
+    services.llm = llm
+    with TestClient(create_app(settings, services)) as client:
+        login(client)
+        doc = client.post(API + "/estimates", json=DOC).json()
+        path = API + f"/estimates/{doc['id']}"
+        public = {
+            "vehicle": "Coupe",
+            "brief": "Owner brings test kit",
+            "provider": "anthropic",
+            "guidance": "",
+        }
+        result = client.post(
+            path + "/conversation",
+            json={"message": "Revise this", "generation": 1, "public": public},
+        )
+        assert result.json()["changes"][0]["choices"] == [0]
+        assert client.get(path).json() == doc
+        assert DOC["customer"] not in str(llm.requests[0].provider_params())
