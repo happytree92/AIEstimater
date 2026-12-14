@@ -629,3 +629,9 @@ Entry template:
 
 - Added an admin preview and confirmation step for authorized technical PDFs. The local reader reuses the limits and dependency from ADR-0034. Search returns excerpts and page numbers for manual fitment review.
 - Tested access by role, duplicate uploads, exact downloads, page selection, fitment review and revision exports with generated documents. No provider access or production changes.
+
+## 2026-12-14 — History relevance and verification
+
+- Require a work match for brief-based suggestions. Vehicle-only browsing remains available. Added synthetic regression cases for unrelated jobs, repeated vehicle wording and invoice-only matches.
+- A separate eight-query synthetic check recovered five of six expected suggestions with zero unrelated additions. One synonym was missed. This measures local retrieval only. Real-world fitment and quote accuracy remain unmeasured.
+- A temporary local build of the technical references branch used the runner CA during dependency installation. Offline container checks covered the packaged assets, migration head and PDF reading and writing. A disposable PostgreSQL dump and restore matched all eight tables on generated data. These checks do not validate the production deployment.

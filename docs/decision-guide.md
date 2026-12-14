@@ -99,3 +99,4 @@ Append new rows. Don't rewrite old ones: if a decision changes, add a row that s
 | D-062 | 2026-12-14 | Pair each confirmed invoice with a historical quote or exact export. Compare pre-payment totals. Use local historical differences only as suggestions. See ADR-0034. |
 | D-063 | 2026-12-14 | Historical quantities are prompts only. A technical discrepancy requires resolution or a scoped override reason. Preserve decisions in the private export snapshot. |
 | D-064 | 2026-12-14 | Keep technical PDFs in an append-only local library. Surface page excerpts to the estimator. Require the estimator to identify the applicable part rather than treating a text hit as proof of fitment. |
+| D-065 | 2026-12-14 | Use the job label and original estimate for work overlap. Invoice additions can prompt review only after the job matches. Keep vehicle browsing separate. |

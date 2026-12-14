@@ -181,6 +181,10 @@ class Lookup(Record):
     query: str = Field(default="", max_length=1400)
 
 
+class DraftLookup(Lookup):
+    scope: str = Field(default="", max_length=1200)
+
+
 def tokens(text: str) -> set[str]:
     return {
         word
@@ -222,10 +226,50 @@ def increases(review: dict[str, Any]) -> list[dict[str, str]]:
     ]
 
 
-async def matches(db: AsyncSession, query: str, *, for_draft: bool = False) -> list[dict[str, Any]]:
+def work_terms(text: str) -> set[str]:
+    """Require work overlap for suggestions. These are search hints, never part identifiers."""
+    common = {
+        "install",
+        "replace",
+        "new",
+        "work",
+        "job",
+        "customer",
+        "supplied",
+        "service",
+        "check",
+        "repair",
+        "need",
+        "needs",
+        "please",
+        "remove",
+        "replacement",
+        "all",
+        "existing",
+        "system",
+        "upgrade",
+        "fix",
+    }
+    words = tokens(text) - common
+    return {
+        word[:-1]
+        if len(word) > 4 and word.isalpha() and word.endswith("s") and not word.endswith("ss")
+        else word
+        for word in words
+    }
+
+
+async def matches(
+    db: AsyncSession, query: str, *, for_draft: bool = False, scope: str = ""
+) -> list[dict[str, Any]]:
     limit = 50
     terms = tokens(query)
-    if for_draft and not terms:
+    work = work_terms(scope) if for_draft else set()
+    if work and query.endswith(scope):
+        # The UI combines the vehicle and the brief. Repeating a vehicle in the
+        # brief must not count as evidence of similar work.
+        work -= work_terms(query.removesuffix(scope))
+    if for_draft and (not terms or (scope.strip() and not work)):
         return []
     stmt = select(
         Reconciliation.id,
@@ -241,7 +285,13 @@ async def matches(db: AsyncSession, query: str, *, for_draft: bool = False) -> l
             for line in review[kind]["lines"]
         ]
         label = tokens(review["label"])
-        score = 2 * len(terms & label) + len(terms & tokens(" ".join(descriptions)))
+        description = " ".join(descriptions)
+        # An unquoted invoice addition cannot establish that the original job was similar.
+        original = " ".join(row["description"] for row in review["estimate"]["lines"])
+        overlap = work & work_terms(review["label"] + " " + original) if work else set()
+        if work and not overlap:
+            continue
+        score = 2 * len(terms & label) + len(terms & tokens(description)) + 3 * len(overlap)
         if query.strip() and not score:
             continue
         candidates.append(

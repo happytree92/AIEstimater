@@ -103,3 +103,9 @@ PDF and model request. Anyone with estimating access acts as the owner.
 The library supplements owner judgement. It does not identify compatible
 parts automatically. Searches are local. The app never sends reference
 pages to the provider. Keep private material out of the external job brief.
+
+When a brief is present, the draft check looks for words from the work
+in the job label or original quoted lines. A vehicle match or a word
+that appears only in the final invoice is insufficient. Matching uses
+words and simple plurals. Different names for the same component can
+miss. Try another term in **Job history** for a broader search.

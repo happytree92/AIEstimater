@@ -78,3 +78,53 @@ def test_draft_examples_represent_both_matching_sources() -> None:
     assert draft_examples([*revisions, original]) == [*revisions[:2], original]
     assert draft_examples([original, *revisions]) == [original, *revisions[:2]]
     assert draft_examples([original] * 4) == [original] * 3
+
+
+@pytest.mark.parametrize(
+    ("vehicle", "work", "expected"),
+    [
+        ("Coupe", "install headers", ["Exhaust gasket"]),
+        ("Coupe", "install coilovers", ["Alignment"]),
+        ("Coupe", "replace radiator", ["Coolant"]),
+        ("Hatchback", "replace flywheel", ["Pilot bearing"]),
+        ("Hatchback", "replace rotors", ["Brake fluid"]),
+        ("Roadster", "install supercharger", ["Drive belt"]),
+        ("Coupe", "paint correction", []),
+        ("Coupe", "fix coolant leak", []),
+        ("Coupe", "electrical system upgrade", []),
+        ("Coupe", "paint correction for coupe", []),
+        ("Hatchback", "upholstery", []),
+        ("Coupe", "new customer supplied", []),
+        ("Coupe", "replace header", ["Exhaust gasket"]),
+    ],
+)
+def test_synthetic_history_relevance(vehicle: str, work: str, expected: list[str]) -> None:
+    """Only the historical jobs are searchable. Expected omissions stay outside the query."""
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from estimator.workspace.history import matches
+
+    jobs = [
+        ("Coupe exhaust", "Headers", "Exhaust gasket"),
+        ("Coupe suspension", "Coilovers", "Alignment"),
+        ("Coupe cooling", "Radiator", "Coolant"),
+        ("Hatchback clutch", "Flywheel", "Pilot bearing"),
+        ("Hatchback brakes", "Rotors", "Brake fluid"),
+        ("Roadster induction", "Supercharger", "Drive belt"),
+    ]
+    rows = []
+    for i, (label, part, addition) in enumerate(jobs, 1):
+        base = {"description": part, "quantity": "1"}
+        extra = {"description": addition, "quantity": "1"}
+        review = {
+            "label": label,
+            "estimate": {"total": "10", "lines": [base]},
+            "invoice": {"total": "12", "lines": [base, extra]},
+            "variance": "2",
+        }
+        rows.append((i, None, None, review))
+    db = AsyncMock()
+    db.execute.return_value = rows
+    result = asyncio.run(matches(db, vehicle + " " + work, for_draft=True, scope=work))
+    assert [s for row in result for s in row["unmatched"]] == expected

@@ -343,8 +343,8 @@ async def comparisons(body: evidence.Lookup, db: DB) -> list[dict[str, Any]]:
 
 
 @private.post("/checks")
-async def checks(body: evidence.Lookup, db: DB) -> list[dict[str, Any]]:
-    return await evidence.matches(db, body.query, for_draft=True)
+async def checks(body: evidence.DraftLookup, db: DB) -> list[dict[str, Any]]:
+    return await evidence.matches(db, body.query, for_draft=True, scope=body.scope)
 
 
 @private.get("/comparisons/{key}")
@@ -368,7 +368,7 @@ async def suggest(body: Brief, request: Request) -> dict[str, Any]:
             "items": await resolve(db, proposals),
             "questions": proposals.questions,
             "comparisons": await evidence.matches(
-                db, body.vehicle + " " + body.brief, for_draft=True
+                db, body.vehicle + " " + body.brief, for_draft=True, scope=body.brief
             ),
             "sources": sources,
         }
