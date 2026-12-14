@@ -1,0 +1,176 @@
+# AI Estimator · First Docker deployment
+
+This pilot runs a private, single-shop workspace on one Linux Docker host.
+The owner can build estimates, search inventory and job history, check
+technical references and download PDFs without an AI account. The optional
+research mode below enables external calls and incurs provider charges.
+
+Use Docker Engine 28 or newer with BuildKit, Docker Compose v2.30+,
+Git, OpenSSL and curl. Allow outbound access for pulling images and building
+locked dependencies. Use a trusted host with encrypted persistent storage,
+space for images, uploads and backups, and an HTTPS access gateway. Commands
+use **Docker Compose**, including its migration dependency and inline configs.
+Swarm's `docker stack deploy` and a Portainer web editor alone cannot build
+this checkout. Run the commands on the Docker host. Portainer can then
+show the running containers.
+
+## 1. Install
+
+Use a private directory. The pilot branch contains the full application.
+Record the Git revision with each backup. Use a clean shell without existing
+`PILOT_*` or `COMPOSE_PROJECT_NAME` overrides.
+
+```sh
+git clone --branch feat/docker-pilot https://github.com/happytree92/AIEstimater.git
+cd AIEstimater
+git rev-parse HEAD
+docker compose version
+sh scripts/pilot-init.sh
+```
+
+The initializer creates a mode-600, Git-ignored `.env.pilot` and refuses
+to replace it. Back it up separately in a password manager. Open it in a
+private editor. **PILOT_ADMIN** is the administrator password and
+**PILOT_WORKSPACE** is the owner's estimating password. The other generated
+values are service credentials. Do not paste them in issues, chat or logs.
+The PostgreSQL roles are created on an empty volume only. Changing database
+values in the file alone will break access to an existing database.
+
+## 2. Start and verify
+
+Define this shell function again in each new terminal from the repository root.
+Use the named file explicitly. Plain `docker compose up` selects the development stack.
+
+```sh
+pilot() { docker compose --env-file .env.pilot -f compose.pilot.yaml "$@"; }
+pilot config -q
+pilot pull postgres
+pilot build migrate
+pilot up -d --no-build --pull never --wait --wait-timeout 180
+pilot ps -a
+curl -fsS http://127.0.0.1:8010/readyz
+```
+
+Expect healthy **postgres** and **api**, **migrate** exited with code 0,
+and `"status":"ready"`. Migration installs the schema and grants access to
+the separate application role. The PostgreSQL 18 volume persists between
+starts. No database port is published. Keep one API replica because sessions
+are in memory. The workspace is at **/workspace/** including the trailing slash.
+
+## 3. Connect the private gateway
+
+Use a dedicated hostname with TLS and require Pangolin authentication for
+the whole resource. Allow only the owner and administrator. Preserve the path,
+allow uploads, disable response caching and avoid logging request bodies.
+The application adds its own role password. Production cookies require HTTPS.
+
+- **Host-based connector** — Route to `http://127.0.0.1:8010` on this host.
+  If that port is occupied set `PILOT_PORT` in the file and repeat step 2.
+- **Containerized Newt on this Docker host** — Join the connector to
+  `estimator-pilot_gateway` as an additional external network in its private
+  Compose configuration. Retain its existing networks. Use `http://api:8000`
+  on that network. Container loopback points to the connector itself. Keep
+  the database network private. For example, adapt this fragment to the
+  connector's existing service and network names.
+
+```yaml
+services:
+  newt:
+    networks: [default, estimating]
+networks:
+  estimating:
+    external: true
+    name: estimator-pilot_gateway
+```
+
+Visit the protected hostname with `/workspace/`. A fresh private window
+should encounter the gateway first. After gateway access, enter the
+administrator password in the workspace. There is no public registration.
+If using a remote gateway, keep the connector on the Docker host.
+Never expose port 8010 on the LAN or internet.
+
+## 4. Prove the workflow with invented data
+
+1. In Administration set a fictional PDF heading, hourly rate 80 and tax 5%.
+   Sign out and sign in with the workspace password.
+2. Start a test vehicle estimate. Add a taxable part priced at 90 and two
+   hours of taxable labor. Confirm hours and check the resulting 262.50
+   total. Save and export. Inspect the PDF before sending anything.
+3. Change the part to 100, save and export again. Reopen the first revision
+   and verify its total still reads 262.50. Run `pilot restart api`, wait
+   for readiness, sign back in and reopen the estimate.
+4. Practice backup and recovery below. Set the real rates privately and use
+   the [workspace guide](workspace.md) for the inventory CSV, paired quote
+   and invoice imports, technical PDFs and revision comparisons. Keep synthetic
+   trials on a separate project or host if the pilot will become permanent.
+   Confirmed history has no deletion UI.
+
+## 5. Optional external research
+
+The default displays **AI off · Local mode**. Checking history stays local.
+For a paid trial, set a provider spend limit, verify model access against
+the included profiles and add `PILOT_PROVIDER_KEY` privately to `.env.pilot`.
+Use a technical-only vehicle description, job brief and admin guidance.
+**Draft with AI** sends those fields to Anthropic and may use public search.
+Exclude names, VINs, contact details, private pricing and confidential text.
+Keep the default mode if those fields must stay on-site. Enabling the overlay
+also enables the bearer-authenticated chat API. Only route the workspace
+through the gateway. Check sources, applicability, hours and prices manually.
+
+```sh
+research() { docker compose --env-file .env.pilot -f compose.pilot.yaml -f compose.research.yaml "$@"; }
+research config -q
+research up -d --no-build --pull never --wait --wait-timeout 180
+```
+
+Sign in again and try a synthetic brief. Readiness does not test provider
+billing, availability or response quality. To switch back, run the base
+`pilot up` command in step 2 and confirm local mode. Remove the unused key
+from the private file. Use the same choice of files during upgrades.
+
+## Backup, restore and upgrades
+
+Back up before imports and upgrades and on a regular schedule. Keep the
+database dump, the matching private settings and Git revision encrypted
+outside the checkout. Confirm free space first. A dump contains sensitive
+records, documents and PDFs. Never commit it or send it for debugging.
+
+```sh
+umask 077
+backup_dir=$(mktemp -d ../estimator-backup.XXXXXXXX)
+git rev-parse HEAD > "$backup_dir/revision"
+pilot exec -T postgres pg_dump -U postgres -Fc estimator > "$backup_dir/estimator.dump" &&
+  pilot exec -T postgres pg_restore --list < "$backup_dir/estimator.dump" >/dev/null
+```
+
+Verify both commands succeeded. Rehearse on a separate trusted Docker host at
+the recorded revision with a **new empty volume**. Restore the private file
+with mode 600, define `pilot`, pull and build as above, then run the following
+instead of starting the whole stack. Point `backup_dir` at the recovered
+directory. Never run a restore over the active pilot.
+
+```sh
+pilot up -d --wait postgres
+pilot exec -T postgres pg_restore -U postgres --exit-on-error --single-transaction -d estimator < "$backup_dir/estimator.dump" &&
+  pilot up -d --no-build --pull never --wait --wait-timeout 180
+```
+
+Check readiness, inventory, confirmed jobs and an earlier PDF before changing
+gateway routing. Keep the original host intact until verification succeeds.
+
+For upgrades, finish edits, take a verified backup, run `pilot stop api`,
+check out the reviewed Git revision, and repeat step 2. Restarting signs
+users out. For rollback use the previous checkout and matching backup on a
+fresh host. Avoid mixing an older image with a newer schema. Use `pilot stop`
+for routine shutdown. **Never use down -v** on a valued installation.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Missing variables | Run from the checkout and use the saved file. Avoid printing expanded Compose configuration. |
+| Migration fails | Check `pilot ps -a`, then inspect `pilot logs --tail 50 migrate` privately. Verify original database credentials and disk space. Preserve the volume. |
+| Sign-in loops | Verify HTTPS, gateway path, cookies and a single API process. Restarting invalidates sessions. |
+| Gateway cannot connect | Test readiness on the host. Confirm Newt shares the gateway network and resolves the API service. |
+| Research unavailable | Verify the overlay, provider access and spend limit. Continue manual estimation while offline. |
+| PDF import looks wrong | Use a text PDF, compare the preview to the original and correct it before confirmation. Scanned pages need external OCR. |

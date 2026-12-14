@@ -1,6 +1,4 @@
-# Evals on the synthetic golden set (DEVELOPER_PLAN §9.1; ADR-0014). Runs by hand or when a
-# pull request gets the run-evals label. The harness arrives in M6, so for now this only
-# reserves the trigger, permissions and secret name (ANTHROPIC_API_KEY_EVALS).
+# Replay synthetic requests without provider credentials or private records.
 name: Evals
 
 on:
@@ -19,5 +17,14 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Not available yet
-        run: echo "::notice::The eval harness arrives in M6 (ADR-0014). Nothing to run yet."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+          python-version: "3.15"
+      - name: Replay synthetic estimates
+        run: uv run --locked python -m evals.run
+      - name: Check local retrieval and scoring
+        run: uv run --locked pytest --no-cov tests/unit/test_history.py tests/unit/test_automotive_terms.py tests/unit/test_evaluation.py

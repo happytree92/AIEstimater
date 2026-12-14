@@ -128,3 +128,63 @@ def test_synthetic_history_relevance(vehicle: str, work: str, expected: list[str
     db.execute.return_value = rows
     result = asyncio.run(matches(db, vehicle + " " + work, for_draft=True, scope=work))
     assert [s for row in result for s in row["unmatched"]] == expected
+
+
+@pytest.mark.parametrize(
+    ("quoted", "billed"),
+    [
+        ("Bolt M15", "Bolt M1.5"),
+        ("Fitting 12", "Fitting 1/2"),
+        ("Stud 10-32", "Stud 1032"),
+        ("Wheel offset +35", "Wheel offset -35"),
+        ("Wheel ET 35", "Wheel ET-35"),
+        ("Camber 2", "Camber-2"),
+        ("Spacer 1 25", "Spacer 125"),
+    ],
+)
+def test_distinct_dimensions_remain_visible(quoted: str, billed: str) -> None:
+    history = {
+        "estimate": {"lines": [{"description": quoted}]},
+        "invoice": {"lines": [{"description": billed}]},
+    }
+    assert unmatched(history) == [billed]
+
+
+def test_local_history_score_hides_sibling_exports_and_current_invoice() -> None:
+    from estimator.workspace.history import JobRow, measure
+
+    def job(key: int, estimate: int | None, ref: str, quoted: str, extras: list[str]) -> JobRow:
+        def line(value: str) -> dict[str, str]:
+            return {"description": value, "quantity": "1"}
+
+        return (
+            key,
+            estimate,
+            key,
+            {
+                "label": "Independent test",
+                "estimate": {"ref": ref, "lines": [line(quoted)], "total": "10"},
+                "invoice": {"lines": [line(quoted), *map(line, extras)], "total": "15"},
+                "variance": "5",
+            },
+        )
+
+    a = job(1, 1, "A", "Gearbox", ["Pan seal"])
+    b = job(2, None, "B", "Transmission", ["Pan seal", "Fluid"])
+    c = job(3, None, "C", "Unrelated", ["Gearbox"])
+    assert measure([a, b, c]) == {
+        "sample": 3,
+        "tested": 3,
+        "covered": 2,
+        "matched": 2,
+        "added": 4,
+        "suggested": 3,
+    }
+    assert measure([a, job(4, 1, "R2", "Gearbox", ["Pan seal"])])["tested"] == 0
+    assert measure([b, job(5, None, "b", "Transmission", [])])["tested"] == 0
+    assert measure([a])["matched"] == 0
+    assert measure([])["tested"] == 0
+    # A candidate target never supplies a missing item via the label or the result.
+    assert measure([a, c])["suggested"] == 0
+    repeated = job(6, None, "F", "Gearbox", ["Gearbox", "Gearbox"])
+    assert measure([a, repeated])["added"] == 1

@@ -640,3 +640,28 @@ Entry template:
 
 - Reject numeric research prose, separate identifiers and require explicit quantities on added suggestions. Preserve punctuation for automatic catalogue pricing.
 - Keep newly edited drafts open when an earlier load finishes. Bind revision links and invoice actions to the original estimate and ignore stale responses. Explain the test fixture executable lookup.
+
+## Automotive history terminology
+
+- Use a small vocabulary for job search and draft history checks only. Preserve the original wording for pricing, documents and quantity comparisons.
+- The earlier eight-query synthetic set now retrieves all six expected suggestions with no unrelated additions. Those cases informed the vocabulary, so this is a regression result. Broader descriptions can still miss a match. The browser check exercised related terms and unrelated work.
+
+## Historical dimension matching
+
+- Keep decimal points, fractions, thread pitch and signed offsets distinct in the server comparison and browser checklist. A different dimension should remain visible for owner review.
+
+## Estimate evaluation
+
+- Replayed three synthetic jobs with nine expected lines and exact totals. The GitHub evaluation workflow uses offline replay only.
+- Exercised the admin history check with an empty database and two synthetic confirmed pairs in a browser. Tested sibling exclusion and role restrictions. No live provider or private pilot data was used.
+
+## First deployment rehearsal
+
+- Built the Linux amd64 image through a temporary build-time CA mount. Started the pilot with an empty PostgreSQL volume, migrated and verified readiness. Recreated the stack with the final image and reopened stored history.
+- Exercised synthetic admin setup, catalogue import, pricing, two PDF revisions and retrieval of the original bytes. Reopened the aggregate history check after restart. Restored a custom-format dump into a separate empty database and compared revision checksums and pair counts.
+- No private imports, paid requests, external gateway changes or production deployment. ARM64 and the target gateway still need operator validation.
+
+## Pilot review follow-up
+
+- Preserve compact negative offsets in both history comparisons. Exercise the browser key with Node and the server key with pytest. Report attempted calls separately from scored jobs and compute recall only over scored jobs.
+- Verified recovery on an additional empty Compose volume using the documented restore order. The restored API became ready, revision checksums matched and the browser reopened the aggregate check.

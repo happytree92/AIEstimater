@@ -3,7 +3,7 @@
 Production builds them from settings; tests pass fakes to `create_app`.
 """
 
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from estimator.api.health import ReadinessCheck
 from estimator.db.session import Database
 from estimator.observability.llm_calls import LlmCallRecorder, SqlLlmCallRecorder
-from estimator.orchestrator.llm import AnthropicLlmClient, LlmClient
+from estimator.orchestrator.llm import AnthropicLlmClient, LlmClient, LlmEvent, LlmRequest
 from estimator.settings import Settings
 
 
@@ -24,11 +24,20 @@ class Services:
     sessions: async_sessionmaker[AsyncSession] | None = None
 
 
+class DisabledClient:
+    def stream(self, request: LlmRequest) -> AsyncIterator[LlmEvent]:
+        raise RuntimeError("Provider access is disabled")
+
+
 def build_services(settings: Settings) -> Services:
     database = Database(settings.database_url.get_secret_value())
     return Services(
         recorder=SqlLlmCallRecorder(database.sessionmaker),
-        llm=AnthropicLlmClient(settings.anthropic_api_key.get_secret_value()),
+        llm=(
+            DisabledClient()
+            if settings.local_only or settings.anthropic_api_key is None
+            else AnthropicLlmClient(settings.anthropic_api_key.get_secret_value())
+        ),
         readiness_checks={
             "database": database.check_reachable,
             "migrations": database.check_migrations,

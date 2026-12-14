@@ -1,5 +1,5 @@
 import { library } from "./references.js";
-import { jobHistory } from "./history.js";
+import { jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -69,6 +69,8 @@ function refreshUser() {
 }
 async function start() {
   user = await api("start");
+  $("assist").disabled = user.local_only;
+  $("assist").innerHTML = user.local_only ? "AI off · Local mode" : icon("spark") + "Draft with AI";
   refreshUser();
   $("login").hidden = true;
   $("app").hidden = false;
@@ -614,7 +616,7 @@ function settings() {
       "<h3>QuickBooks inventory · " +
       user.parts +
       " items</h3><p>Review a UTF-8 CSV before importing. Existing IDs are updated, missing ones are kept.</p>" +
-      '<input id="csv" type="file" accept=".csv,text/csv" aria-label="Inventory file"><p id="changes"></p><button class="plain" data-act="import">Check CSV</button><h3>Historical jobs</h3><button class="plain" data-act="pair">Import a QuickBooks pair</button><h3>Technical library</h3><button class="plain" data-act="manual">Add reference PDF</button>',
+      '<input id="csv" type="file" accept=".csv,text/csv" aria-label="Inventory file"><p id="changes"></p><button class="plain" data-act="import">Check CSV</button><h3>Historical jobs</h3><button class="plain" data-act="pair">Import a QuickBooks pair</button><button class="plain" data-act="benchmark">Test history suggestions</button><div id="historyScore" aria-live="polite"></div><h3>Technical library</h3><button class="plain" data-act="manual">Add reference PDF</button>',
   );
   $("csv").onchange = () => {
     $("changes").textContent = "";
@@ -640,7 +642,6 @@ async function inventory(button) {
     result.new + " new · " + result.updated + " updated · " + result.unchanged + " unchanged";
   button.textContent = "Confirm import";
 }
-const lineKey = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
 function missing(rows, doc, extra = []) {
   const seen = new Set([...doc.lines, ...extra].map((item) => lineKey(item.description)));
   return rows
@@ -918,6 +919,42 @@ async function perform(action, b) {
     case "actuals":
       await jobs.list(user.admin);
       return;
+    case "benchmark": {
+      const box = $("historyScore");
+      box.textContent = "Comparing confirmed jobs locally…";
+      try {
+        const r = await api("history-check", {});
+        if (!box.isConnected) return;
+        if (!r.tested) {
+          box.textContent =
+            "Confirm at least two different estimates with their final invoices to run this check.";
+          return;
+        }
+        const ratio = (count, total) =>
+          total
+            ? count + " of " + total + " (" + Math.round((count * 100) / total) + "%)"
+            : "No examples";
+        box.innerHTML =
+          '<p class="hint">Tested ' +
+          r.tested +
+          " of the latest " +
+          r.sample +
+          " confirmed pairs. Similar work found for " +
+          r.covered +
+          " jobs.</p>" +
+          "<p>Invoice additions anticipated · <b>" +
+          ratio(r.matched, r.added) +
+          "</b></p>" +
+          "<p>Suggestions that appeared on the invoice · <b>" +
+          ratio(r.matched, r.suggested) +
+          "</b></p>" +
+          "<p>Each test uses the original quoted lines and hides the job’s invoice and sibling revisions. Up to 50 pairs are sampled. Description differences can reflect changed scope. This check never contacts a model or changes estimates.</p>";
+      } catch (error) {
+        box.textContent = "";
+        throw error;
+      }
+      return;
+    }
     case "manual":
       manuals.upload();
       return;

@@ -64,6 +64,8 @@ jobs:
         env:
           SKIP: ruff-check,ruff-format,mypy,gitleaks
         run: uv run --locked pre-commit run --all-files --show-diff-on-failure
+      - name: Workspace history comparisons
+        run: node --test tests/unit/history.test.mjs
       - name: Tests (unit, integration and contract), 80 % overall coverage
         run: uv run --locked pytest
       - name: 95 % coverage on estimator.engine

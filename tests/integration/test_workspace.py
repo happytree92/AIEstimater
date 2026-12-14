@@ -293,7 +293,7 @@ def test_pair_local_review_and_duplicate_handling(app: TestClient) -> None:
         assert preview["invoice"]["total"] == "48.10"
         assert len(preview["estimate"]["lines"]) == 2
         assert client.post(API + "/comparisons", json={}).json() == []
-        review = preview | {"verified": True, "label": "Demo coupe"}
+        review = preview | {"verified": True, "label": "Demo coupe transmission"}
         invalid = review | {"invoice": review["invoice"] | {"subtotal": "10.00"}}
         assert client.post(path, json=pair | {"confirmation": invalid}).status_code == 422
         review["estimate"]["lines"][0]["description"] = "Synthetic hose assembly"
@@ -311,6 +311,10 @@ def test_pair_local_review_and_duplicate_handling(app: TestClient) -> None:
         assert results[0]["estimate_id"] is None
         checks = client.post(API + "/checks", json={"query": "Demo coupe"}).json()
         assert checks[0]["unmatched"] == ["Synthetic hose"]
+        scope = {"query": "Demo coupe gearbox service", "scope": "gearbox service"}
+        related = client.post(API + "/checks", json=scope).json()
+        assert related[0]["matched_terms"] == ["gearbox"]
+        assert related[0]["label"] == "Demo coupe transmission"
         assert client.post(API + "/checks", json={}).json() == []
         assert "note" not in results[0]
         assert client.get(API + "/comparisons/9999").status_code == 404
@@ -454,3 +458,48 @@ def test_decimal_dimensions_never_alias_catalogue_prices(fresh_db: str) -> None:
         wrong, exact = response.json()["items"]
         assert "unit_price" not in wrong
         assert exact["unit_price"] == "3.50"
+
+
+def test_admin_history_score_is_aggregate_only(app: TestClient) -> None:
+    with app as client:
+        path = API + "/history-check"
+        assert client.post(path).status_code == 401
+        login(client)
+        assert client.post(path).status_code == 403
+        login(client, ADMIN)
+        assert client.post(path).json()["sample"] == 0
+        for index in (1, 2):
+            pair = {
+                "original": sample_pdf("Estimate", f"TEST-Q-{index}", "45.00"),
+                "invoice": sample_pdf("Invoice", f"TEST-I-{index}", "46.00"),
+            }
+            preview = client.post(API + "/pairs", json=pair).json()
+            preview["invoice"]["lines"][1]["description"] = "New synthetic item"
+            review = preview | {"label": "Training job", "verified": True, "note": "Corrected text"}
+            assert (
+                client.post(API + "/pairs", json=pair | {"confirmation": review}).status_code == 200
+            )
+        response = client.post(path)
+        assert response.json() == {
+            "sample": 2,
+            "tested": 2,
+            "covered": 2,
+            "matched": 2,
+            "added": 2,
+            "suggested": 2,
+        }
+        assert response.headers["cache-control"] == "no-store"
+        assert client.post(path).json() == response.json()
+
+
+def test_local_pilot_without_provider(fresh_db: str) -> None:
+    settings = make_settings(
+        database_url=fresh_db, workspace_password=OWNER, ANTHROPIC_API_KEY=None, local_only=True
+    )
+    with TestClient(create_app(settings)) as client:
+        login(client)
+        assert client.get(API + "/start").json()["local_only"] is True
+        body = {"vehicle": "Example coupe", "brief": "Replace intake"}
+        assert client.post(API + "/suggest", json=body).status_code == 503
+        assert client.post("/v1/chat/completions", json={}).status_code == 404
+        assert client.get("/readyz").status_code == 200

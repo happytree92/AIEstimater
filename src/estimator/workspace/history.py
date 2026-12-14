@@ -19,8 +19,8 @@ from starlette.concurrency import run_in_threadpool
 
 from estimator.db.models import Export, Reconciliation
 from estimator.engine.preview import Money, Quantity, Record
-from estimator.workspace.catalogue import normalize
 from estimator.workspace.documents import Notes
+from estimator.workspace.terms import PHRASES, vocabulary
 
 type FileData = Annotated[str, Field(min_length=1, max_length=6_666_668)]
 type Label = Annotated[str, Field(min_length=1, max_length=160)]
@@ -194,13 +194,19 @@ def tokens(text: str) -> set[str]:
     }
 
 
+def description_key(text: str) -> str:
+    """Preserve dimensions, fractions, signs and thread pitches when comparing lines."""
+    # Normalize only the kit label. A compact minus can indicate a negative offset.
+    return re.sub(r"(?<!\S)kit-(?=[0-9])", "kit ", " ".join(text.lower().split()))
+
+
 def unmatched(review: dict[str, Any]) -> list[str]:
     """A wording difference is a review prompt, never proof of extra scope."""
-    seen = {normalize(row["description"]) for row in review["estimate"]["lines"]}
+    seen = {description_key(row["description"]) for row in review["estimate"]["lines"]}
     output = []
     for row in review["invoice"]["lines"]:
         label = row["description"]
-        key = normalize(label)
+        key = description_key(label)
         if key and key not in seen:
             seen.add(key)
             output.append(label)
@@ -250,7 +256,7 @@ def work_terms(text: str) -> set[str]:
         "upgrade",
         "fix",
     }
-    words = tokens(text) - common
+    words = tokens(vocabulary(text)) - common
     return {
         word[:-1]
         if len(word) > 4 and word.isalpha() and word.endswith("s") and not word.endswith("ss")
@@ -259,36 +265,56 @@ def work_terms(text: str) -> set[str]:
     }
 
 
-async def matches(
-    db: AsyncSession, query: str, *, for_draft: bool = False, scope: str = ""
-) -> list[dict[str, Any]]:
-    limit = 50
-    terms = tokens(query)
-    work = work_terms(scope) if for_draft else set()
-    if work and query.endswith(scope):
-        # The UI combines the vehicle and the brief. Repeating a vehicle in the
-        # brief must not count as evidence of similar work.
-        work -= work_terms(query.removesuffix(scope))
-    if for_draft and (not terms or (scope.strip() and not work)):
-        return []
+type JobRow = tuple[int, int | None, int | None, dict[str, Any]]
+SAMPLE = 50
+
+
+async def records(db: AsyncSession, limit: int | None = None) -> list[JobRow]:
     stmt = select(
         Reconciliation.id,
         Reconciliation.estimate_id,
         Reconciliation.revision,
         Reconciliation.review,
     ).order_by(Reconciliation.id.desc())
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return [
+        (key, estimate, revision, review)
+        for key, estimate, revision, review in await db.execute(stmt)
+    ]
+
+
+async def matches(
+    db: AsyncSession, query: str, *, for_draft: bool = False, scope: str = ""
+) -> list[dict[str, Any]]:
+    return rank(await records(db), query, for_draft=for_draft, scope=scope)
+
+
+def rank(rows: list[JobRow], query: str, *, for_draft: bool, scope: str) -> list[dict[str, Any]]:
+    limit = 50
+    terms = tokens(vocabulary(query)) | tokens(query)
+    work = work_terms(scope) if for_draft else set()
+    if work and query.endswith(" " + scope):
+        # The UI combines the vehicle and the brief. Repeating a vehicle in the
+        # brief must not count as evidence of similar work.
+        work -= work_terms(query.removesuffix(scope))
+    if for_draft and (not terms or (scope.strip() and not work)):
+        return []
     candidates = []
-    for key, estimate_id, revision, review in await db.execute(stmt):
+    for key, estimate_id, revision, review in rows:
         descriptions = [
             line["description"]
             for kind in ("estimate", "invoice")
             for line in review[kind]["lines"]
         ]
-        label = tokens(review["label"])
-        description = " ".join(descriptions)
+        label = tokens(vocabulary(review["label"])) | tokens(review["label"])
+        description = " ".join([*descriptions, *(vocabulary(item) for item in descriptions)])
         # An unquoted invoice addition cannot establish that the original job was similar.
-        original = " ".join(row["description"] for row in review["estimate"]["lines"])
-        overlap = work & work_terms(review["label"] + " " + original) if work else set()
+        overlap: set[str] = set()
+        if work:
+            overlap = work & work_terms(review["label"])
+            for row in review["estimate"]["lines"]:
+                overlap.update(work & work_terms(row["description"]))
         if work and not overlap:
             continue
         score = 2 * len(terms & label) + len(terms & tokens(description)) + 3 * len(overlap)
@@ -305,6 +331,7 @@ async def matches(
                     "estimate": review["estimate"]["total"],
                     "invoice": review["invoice"]["total"],
                     "variance": review["variance"],
+                    "matched_terms": sorted(overlap & PHRASES.keys()),
                     "unmatched": unmatched(review) if for_draft else [],
                     "increases": increases(review) if for_draft else [],
                 },
@@ -333,3 +360,50 @@ async def detail(db: AsyncSession, key: int) -> dict[str, Any]:
     if review is None:
         raise HTTPException(404, "Pair not found.")
     return dict(review)
+
+
+def measure(rows: list[JobRow]) -> dict[str, int]:
+    """Use only quoted text as a query. Separate revisions cannot predict each other."""
+    tested = covered = hits = added = suggested = 0
+    for key, estimate_id, _, review in rows:
+        original = review["estimate"]
+        others = [
+            row
+            for row in rows
+            if row[0] != key
+            and (
+                (row[1] != estimate_id)
+                if estimate_id is not None
+                else (
+                    row[1] is not None
+                    or row[3]["estimate"]["ref"].casefold() != original["ref"].casefold()
+                )
+            )
+        ]
+        if not others:
+            continue
+        tested += 1
+        scope = " ".join(line["description"] for line in original["lines"])
+        examples = rank(others, scope, for_draft=True, scope=scope)
+        covered += int(bool(examples))
+        quoted = {description_key(line["description"]) for line in original["lines"]}
+        prompts: dict[str, None] = {}
+        for example in examples:
+            for description in example["unmatched"]:
+                term = description_key(description)
+                if term not in quoted:
+                    prompts[term] = None
+        # Match the draft UI's twenty-prompt limit before looking at the held-out result.
+        predicted = set(list(prompts)[:20])
+        actual = {description_key(item) for item in unmatched(review)}
+        hits += len(predicted & actual)
+        added += len(actual)
+        suggested += len(predicted)
+    return {
+        "sample": len(rows),
+        "tested": tested,
+        "covered": covered,
+        "matched": hits,
+        "added": added,
+        "suggested": suggested,
+    }

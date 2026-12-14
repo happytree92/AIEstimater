@@ -79,3 +79,10 @@ def test_workspace_credentials_are_separate() -> None:
 
     with pytest.raises(ValidationError, match="independent"):
         make_settings(workspace_password="a" * 30, admin_password="a" * 30)
+
+
+def test_local_mode_requires_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ESTIMATOR_WORKSPACE_PASSWORD", raising=False)
+    monkeypatch.setenv("ESTIMATOR_LOCAL_ONLY", "true")
+    with pytest.raises(ValidationError, match="workspace access"):
+        Settings()

@@ -1,3 +1,11 @@
+// Keep dimensions distinct using the same comparison as history.description_key.
+export const lineKey = (text) =>
+  text
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/(^| )kit-(?=[0-9])/g, "$1kit ");
+
 // Keep unconfirmed PDFs confined to the open review. Do not use browser storage.
 export function jobHistory({ api, show, field, esc, money, message }) {
   const $ = (id) => document.getElementById(id);
@@ -125,7 +133,16 @@ export function jobHistory({ api, show, field, esc, money, message }) {
     return rows?.length
       ? "<h3>Similar jobs · private</h3><p>Matched locally by wording. Check fitment independently. These amounts do not set prices.</p>" +
           rows
-            .map((row) => '<div class="result">' + summary(row) + "</div>" + quantities(row))
+            .map(
+              (row) =>
+                '<div class="result">' +
+                summary(row) +
+                "</div>" +
+                (row.matched_terms?.length
+                  ? "<small>Related terms · " + esc(row.matched_terms.join(", ")) + "</small>"
+                  : "") +
+                quantities(row),
+            )
             .join("")
       : "";
   }

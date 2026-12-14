@@ -98,7 +98,10 @@ class Settings(DatabaseSettings):
 
     # Anthropic API key. Keeps the provider's standard variable name, without the
     # ESTIMATOR_ prefix (ADR-0019). Only estimator-api holds it; Open WebUI never does.
-    anthropic_api_key: SecretStr = Field(min_length=1, validation_alias="ANTHROPIC_API_KEY")
+    local_only: bool = False
+    anthropic_api_key: SecretStr | None = Field(
+        default=None, min_length=1, validation_alias="ANTHROPIC_API_KEY"
+    )
 
     # Directory holding `profiles/` and `prompts/`. In production the private deploy
     # repo's `config/` is mounted here read-only.
@@ -110,6 +113,10 @@ class Settings(DatabaseSettings):
 
     @model_validator(mode="after")
     def distinct_access(self) -> Settings:
+        if not self.local_only and self.anthropic_api_key is None:
+            raise ValueError("ANTHROPIC_API_KEY is required unless local-only mode is enabled")
+        if self.local_only and self.workspace_password is None:
+            raise ValueError("Local-only mode requires workspace access")
         credentials = [
             item.get_secret_value()
             for item in (
