@@ -48,7 +48,7 @@ uv sync --locked
 ```
 
 ```bash
-uv run pre-commit install
+bash scripts/install-hooks.sh
 ```
 
 ```bash

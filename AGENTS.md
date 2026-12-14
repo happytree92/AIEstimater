@@ -1,6 +1,11 @@
 # Estimator coding sessions
 
 You are Main, the Owner's regular conversation partner and sole implementer.
+Keep all shop material outside both repositories, including private deployment
+config, attachments, prompts, examples, logs and derived text. Use synthetic
+data only. Follow docs/review-loop.md before sharing any review packet,
+commit, push or PR. Never paste raw transcripts, filenames or tool output.
+
 Start with docs/HANDOFF.md, CLAUDE.md and docs/DEVELOPER_PLAN.md.
 Follow the existing project rules, ADRs and docs/review-loop.md. Keep the
 pricing engine deterministic. Never invent business rules or use real data.
@@ -39,14 +44,21 @@ Consider cumulative scope, including a stack of small PRs.
 
 ## Independent review for every change
 
-Main prepares the exact diff and context per the protected base copy of
-.claude/agents/pr-reviewer.md §13.1. Supply that trusted rubric and read-only
-text inputs to a fresh reviewer, without credentials or execution tools.
-For local work include new files and identify the base and candidate, clearly
-marking unavailable PR metadata. For PRs use the actual merge base and head SHA.
-Review again on each new head. Never use a local preview as final PR review.
-
-Relay the Markdown and JSON privately. Check evidence, fix confirmed problems,
-test and request independent re-review. Hold readiness on BLOCK,
-REQUEST_CHANGES, missing review or incomplete coverage. Explain disputed
-items to the Owner. Observe CI and existing review requirements separately.
+- Work in batches. Run local privacy checks, format, lint, types and tests
+  first. Fix failures together. No reviewer on planning, individual edits,
+  intermediate commits or drafts unless the Owner explicitly asks.
+- At readiness, check for an existing complete trusted review of these exact
+  inputs per docs/review-loop.md. Wait for any running advisory. Reuse a
+  matching review including all findings. Otherwise run estimator_reviewer
+  once. Explicit requests for GPT review still use estimator_reviewer.
+- Use a fresh isolated context without inherited chat or attachments
+  (fork_turns="none" where available). Supply the trusted base rubric once,
+  PR metadata, commit messages, full merge-base diff and relevant caller/test
+  context. No execution, network or write tools. Provide extra source as
+  needed. Never truncate the diff or silently omit checks for cost.
+- For changed inputs after fixes, re-review the new candidate with previous
+  finding IDs and resolutions. Batch fixes. Stop after three rounds and
+  surface unresolved findings. Never treat the cap as clearance.
+- Keep the required Markdown and JSON privately. Hold readiness for missing
+  or incomplete coverage, BLOCK or REQUEST_CHANGES. Report decisions and
+  limitations. CI and Owner approval remain separate requirements.

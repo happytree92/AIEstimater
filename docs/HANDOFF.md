@@ -23,16 +23,13 @@ You are picking up this project with no chat history. This file tells you where 
 | #12 | `feat/chat-completions` | merged `12ed1fd` | Anthropic SDK, `POST /v1/chat/completions` (SSE and JSON), refusals, deadline, recording, interim numbers guard |
 | #13 | `build/dev-compose` | merged `e678d82` | Dockerfile, `compose.yaml` with Open WebUI 0.14.0, contract fixtures and tests, `docs/architecture.md` |
 
-- **Review loop (D-032, D-033):** the reviewer session reviews every open PR with the `pr-reviewer` subagent (the Owner's instruction set) and messages this coder session; the coder fixes and replies. See `docs/review-loop.md`. **Round 3 closed every PR**; its four optional LOW findings were fixed afterwards (audit log part 8). The reviewer's pre-merge pass (round 4) found #12 F1 and F2, fixed in `fecc7e0` and re-reviewed clean (audit log part 11). Those rounds ran in the archive (archive PR numbers). On this repository the loop restarted in part 26; it reviewed every PR since, and checked the D-055 merges afterwards (audit log part 31).
-  - Reviewer session: the cloud session titled "Estimater:REVIEWER", started on this repository at `87a2064` (part 26). The first reviewer session, on the archive, is retitled "Estimater:REVIEWER (retired: archive repo)" and its check-in task is disabled. Find sessions, and their IDs, with `list_sessions`. Session and scheduled-task IDs stay out of the repository (D-042).
-  - Scheduled check-in: the reviewer's "Review loop: reviewer check-in" task, every 2 hours (`list_triggers`).
-  - Coder session: the session that opened #18 (the most recent coder PR); the reviewer has its ID.
-  - The reviewer rules, the review loop and these records came in with PR #14 (`a3caae9`).
+- **Independent review (D-058):** follow AGENTS.md and docs/review-loop.md.
+  No scheduled check-ins. Batch changes and check exact review inputs first.
 - What runs: `docker compose up --build`, then Open WebUI at `localhost:3000` → "Estimator" → streamed reply → a row in `llm_calls`. Verified with a stand-in for the Anthropic API. See `docs/architecture.md`.
 - **Numbers guard (D-037, D-040; Owner: "currency amounts"):** until M5, every number in a block (paragraph, list or table) that mentions money is replaced with `[number removed]`, and so is every number in the next block if the money block ends with a colon, and in a money heading's section (sub-headings included); other numbers are kept. "CAD" and "RUB" count only in upper case next to a number. Accepted gaps are listed in ADR-0022.
 - **Crash logs** carry the route, status, duration, exception type, profile and a traceback with no locals and **no exception messages** (D-036). A handler's `log_context` can't replace the report's own fields.
 - Tests: 295 pass, at 100 % coverage with PostgreSQL, on this repository's first commit (run before pushing). That covers unit tests (including the workflow guards in `tests/unit/test_workflows.py`), integration tests on PostgreSQL, and contract tests replaying recorded Open WebUI requests.
-- **No attribution in commits or PR descriptions** (D-035, `CLAUDE.md`): no `Co-Authored-By` with a non-noreply email, no `Claude-Session:` trailer, no session links. Two `commit-msg` hooks enforce part of it. **A clone set up before D-035 must run `uv run pre-commit install` again** to get them (`security.md` §2).
+- **No attribution in commits or PR descriptions** (D-035, `CLAUDE.md`): no `Co-Authored-By` with a non-noreply email, no `Claude-Session:` trailer, no session links. Two `commit-msg` hooks enforce part of it. **A clone set up before D-035 must run `bash scripts/install-hooks.sh` again** to get them (`security.md` §2).
 - The cloud session uses the personal environment `AIEstimater` (Default plus `pkg-containers.githubusercontent.com` for GHCR images, D-028).
 
 ## 2. Next action
@@ -125,7 +122,7 @@ uv sync --locked
 ```
 
 ```bash
-uv run pre-commit install && uv run pre-commit install-hooks
+bash scripts/install-hooks.sh
 ```
 
 ```bash

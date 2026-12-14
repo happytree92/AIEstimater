@@ -596,3 +596,7 @@ Entry template:
 ## 2026-12-14 — Coding workflow
 
 - Added Main and two read-only Codex roles. Reused the existing reviewer rubric. No runtime, deployment or CI changes. See D-057.
+
+## 2026-12-14 — Review and publication checks
+
+- D-058 keeps the independent review rubric and Owner-only merging. Check local Git contents before sending them and delay advisory calls during rapid updates. No production changes.

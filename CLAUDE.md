@@ -63,7 +63,7 @@ Give a recommendation, the options with trade-offs and your default if there's n
 
 ```bash
 uv sync --locked                    # install the pinned toolchain and dependencies
-uv run pre-commit install           # once per clone
+bash scripts/install-hooks.sh       # once per clone
 uv run pytest                       # tests + coverage (fails under 80 %)
 uv run ruff check                   # lint
 uv run ruff format                  # format
