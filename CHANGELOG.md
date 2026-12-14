@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/happytree92/AIEstimater/compare/v0.2.0...v0.3.0) (2026-12-14)
+
+
+### Features
+
+* add the private automotive estimating workspace ([#19](https://github.com/happytree92/AIEstimater/issues/19)) ([9b57b0e](https://github.com/happytree92/AIEstimater/commit/9b57b0ece1d6455fe10a1689f3e768953f65b2c1))
+* ship a private Docker pilot and local estimate evaluation ([#21](https://github.com/happytree92/AIEstimater/issues/21)) ([56f6a51](https://github.com/happytree92/AIEstimater/commit/56f6a518e80a7036a2b4cb4a7895173126604384))
+
 ## [0.2.0](https://github.com/happytree92/AIEstimater/compare/v0.1.0...v0.2.0) (2026-12-13)
 
 
