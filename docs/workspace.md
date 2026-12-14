@@ -218,3 +218,13 @@ documents belong together, check extracted lines, and confirm separately.
 After confirmation both files leave the queue. Closing discards pending
 selections and keeps all confirmed pairs. Each file has the same size and
 page limits as single imports. Use the revision history for app exports.
+
+### Synthetic retry check
+
+In a test stack enable research and set the monthly limit to zero. Start
+a fictional job and preview a question. Change the vehicle, rewrite the
+question and remove the previous context. Send and check that the limit
+message appears with all three edited fields intact. The transcript and
+quote must stay unchanged. With a simulated provider, repeat with a failed
+response followed by a success. Check that retry sends the edited fields
+and that reopening shows the sent question separately from the private note.

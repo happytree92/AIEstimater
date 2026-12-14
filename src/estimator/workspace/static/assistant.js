@@ -101,14 +101,14 @@ export function assistantTools({
       const payload = { generation, message: question(), public: shared };
       local.disabled = ask.disabled = true;
       if (preview) preview.disabled = true;
-      approval.replaceChildren();
-      results.inert = true;
+      approval.inert = results.inert = true;
       progress.textContent = shared
         ? "Researching and checking local records…"
         : "Checking local records…";
       try {
         const result = await api(path, payload);
         if (!visible()) return;
+        approval.replaceChildren();
         ask.value = "";
         turns.push(result.turn);
         chat.insertAdjacentHTML("beforeend", renderTurn(result.turn));
@@ -151,7 +151,7 @@ export function assistantTools({
             if (selected.length + doc.lines.length > 500)
               return message("Draft limit is 500 lines.");
             try {
-              results.inert = local.disabled = ask.disabled = true;
+              approval.inert = results.inert = local.disabled = ask.disabled = true;
               if (preview) preview.disabled = true;
               const saved = await api("estimates/" + state.id);
               if (!visible()) return;
@@ -170,14 +170,14 @@ export function assistantTools({
             } catch (err) {
               if (visible()) message(err.message);
             } finally {
-              results.inert = local.disabled = ask.disabled = false;
+              approval.inert = results.inert = local.disabled = ask.disabled = false;
               if (preview) preview.disabled = false;
             }
           };
       } catch (err) {
         if (visible()) progress.textContent = err.message;
       } finally {
-        local.disabled = ask.disabled = results.inert = false;
+        local.disabled = ask.disabled = approval.inert = results.inert = false;
         if (preview) preview.disabled = false;
       }
     }

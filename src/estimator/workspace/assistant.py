@@ -84,7 +84,7 @@ async def investigate(
             )
         guidance = "" if test else prefs.guidance
         if approved and (provider != approved.provider or guidance != approved.guidance):
-            raise HTTPException(409, "Research settings changed. Review the request again.")
+            raise HTTPException(409, "Settings changed. Reopen the assistant and review again.")
         context = approved.context if approved else ""
         if any(
             IDENTIFIER.search(value) for value in (brief.vehicle, brief.brief, context, guidance)
