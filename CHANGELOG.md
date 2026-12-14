@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/happytree92/AIEstimater/compare/v0.3.0...v0.4.0) (2026-12-14)
+
+
+### Features
+
+* assemble quotes from inventory and exported jobs ([#22](https://github.com/happytree92/AIEstimater/issues/22)) ([df5ae00](https://github.com/happytree92/AIEstimater/commit/df5ae007ebfffd08a7100c2d3c69d3d1f919738a))
+
 ## [0.3.0](https://github.com/happytree92/AIEstimater/compare/v0.2.0...v0.3.0) (2026-12-14)
 
 
