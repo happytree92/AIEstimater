@@ -6,6 +6,8 @@ Production builds them from settings; tests pass fakes to `create_app`.
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
 from estimator.api.health import ReadinessCheck
 from estimator.db.session import Database
 from estimator.observability.llm_calls import LlmCallRecorder, SqlLlmCallRecorder
@@ -19,6 +21,7 @@ class Services:
     llm: LlmClient
     readiness_checks: dict[str, ReadinessCheck] = field(default_factory=dict)
     close: Callable[[], Awaitable[None]] | None = None
+    sessions: async_sessionmaker[AsyncSession] | None = None
 
 
 def build_services(settings: Settings) -> Services:
@@ -31,4 +34,5 @@ def build_services(settings: Settings) -> Services:
             "migrations": database.check_migrations,
         },
         close=database.dispose,
+        sessions=database.sessionmaker,
     )

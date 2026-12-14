@@ -35,6 +35,8 @@ You are picking up this project with no chat history. This file tells you where 
 
 ## 2. Next action
 
+- D-060 introduces revision 0002 (additive). Use disposable local databases for development. Never downgrade populated production storage.
+
 - **M3 merged (D-055):** app #12 `bfb8c8a`, #13 `afcb85e`, #16 `6b57318`, #14 `f1cf556`, #15 `acecbd8`, release #17 `e813fe5` (`v0.2.0`); deploy #1 `b21189f`, #2 `fc6727d`, #3 `8dfc088`, #4 `f2595d9`, #5 `831e867` (pin `0.2.0`). The reviewer checked every merge afterwards (audit log part 31). **D-056 limits D-055 to exactly those PRs: #18 and every later PR fall under `CLAUDE.md` rule 5, so the Owner merges.**
 0. **Next: the Owner's first test on the ARM64 machine** (the deploy repository's `portainer/README.md`, and the first-use guide the Owner holds). Act on what it reports: fixes go to the deploy repository's template and are regenerated, never into a pasted stack. Then M3's Definition of Done: deploy with doco-cd by merging a bump, rehearse a rollback and a restore (`docs/runbooks/`), check the Open WebUI hardening list.
    - **Watch on the doco-cd targets:** a target whose database was initialised before `estimator_app` existed fails the grant step in `migrate` (fresh volume, or create the role as in the init script). The VPS target's `offsite` profile needs `secrets/offsite.enc.env`.

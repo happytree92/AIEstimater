@@ -7,7 +7,17 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import BigInteger, DateTime, Identity, Integer, MetaData, Numeric, Text, func
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Integer,
+    MetaData,
+    Numeric,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -64,3 +74,40 @@ class LlmCall(Base):
     response: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # Foreign key to `estimates` is added by an expand migration when that table exists.
     estimate_id: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class Estimate(Base):
+    """One editable draft. Generation changes on every write, including export."""
+
+    __tablename__ = "estimates"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    generation: Mapped[int]
+    revision: Mapped[int]
+    document: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    modified: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Export(Base):
+    """Append-only through the workspace. Old documents never require re-rendering."""
+
+    __tablename__ = "estimate_exports"
+    estimate_id: Mapped[int] = mapped_column(ForeignKey("estimates.id"), primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, primary_key=True)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    pdf: Mapped[bytes]
+    created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Shop(Base):
+    __tablename__ = "shop_settings"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    preferences: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+
+class Part(Base):
+    __tablename__ = "catalogue"
+    external_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    lookup: Mapped[str] = mapped_column(Text)

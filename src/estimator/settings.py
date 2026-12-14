@@ -103,3 +103,7 @@ class Settings(DatabaseSettings):
     # Directory holding `profiles/` and `prompts/`. In production the private deploy
     # repo's `config/` is mounted here read-only.
     config_dir: Path = Path()
+
+    # Workspace routes are opt-in and independent of the internal API credential.
+    workspace_password: SecretStr | None = Field(default=None, min_length=16)
+    admin_password: SecretStr | None = Field(default=None, min_length=16)

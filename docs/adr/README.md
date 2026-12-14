@@ -36,3 +36,4 @@ Every significant decision is recorded here as an ADR (ADR-0001). To add one, co
 | [0030](0030-production-deployment-layout.md) | Production deployment layout: two targets, doco-cd outside the stack, per-service secrets | Proposed |
 | [0031](0031-backups.md) | Backups: a pre-migrate dump, nightly dumps, and encrypted restic copies to an S3 bucket whose history the server's key cannot delete | Proposed |
 | [0032](0032-manual-preview.md) | Price a manual draft before automating research | Proposed |
+| [0033](0033-private-workspace.md) | Private drafts and frozen exports | Proposed |

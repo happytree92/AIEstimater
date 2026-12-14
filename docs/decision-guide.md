@@ -94,3 +94,4 @@ Append new rows. Don't rewrite old ones: if a decision changes, add a row that s
 | D-057 | 2026-12-14 | The Owner requested a main coding agent, independent reviewer and Ideas discussion before large revisions. Use project roles and keep Owner-only merging. |
 | D-058 | 2026-12-14 | Batch reviews at readiness, reuse verified identical results, isolate reviewer context, and screen outgoing data locally. No scheduled reviews. |
 | D-059 | 2026-12-14 | Build a manual automotive estimate first. The owner confirms proposed hours, sets prices, and resolves technical conflicts. Separate original evidence from exported revisions. Use synthetic tests only. See ADR-0032. |
+| D-060 | 2026-12-14 | Start editable drafts with an optimistic generation and append-only API exports. Keep private shop settings and imported inventory in PostgreSQL. See ADR-0033. |

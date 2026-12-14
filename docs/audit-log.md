@@ -605,3 +605,7 @@ Entry template:
 
 - Added an internal stateless calculator with explicit unit pricing, cost plus markup, a shared hourly rate, per-line taxability and structured missing decisions. No model calls, persistence or customer inputs needed.
 - Added synthetic API and property tests. Next are editable drafts and immutable exported revisions. Deployment validation remains separate.
+
+## 2026-12-14 — Draft storage
+
+- Add migration 0002 for drafts, revisions, preferences and catalogue. Exercise the empty-database migration round trip and verify model parity. No operations on live data.

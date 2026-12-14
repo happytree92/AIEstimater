@@ -2,7 +2,7 @@
 
 The schema lives in `src/estimator/db/models.py` and changes only through Alembic migrations in `src/estimator/db/migrations/versions/` (ADR-0021). This page grows with every migration (DEVELOPER_PLAN §12.1).
 
-**Current revision:** `0001` (creates `llm_calls`). The business tables from plan §7.6 (`source_documents`, `invoices`, `invoice_lines`, `items`, `estimates`, `estimate_lines`) arrive in M4/M5, as separate migrations after the manual preview.
+**Current revision:** `0002`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
 
 ```mermaid
 erDiagram
@@ -102,3 +102,39 @@ cost times (1 + markup / 100), then on each quantity times its unit price.
 Sum the rounded taxable lines and round the tax once. Total is subtotal
 plus tax. Reject amounts outside NUMERIC(12,2). Missing and zero differ.
 No provisional hours contribute to a total without confirmation.
+
+## Workspace (0002)
+
+```mermaid
+erDiagram
+    estimates ||--o{ estimate_exports : freezes
+    estimates {
+        bigint id PK
+        int generation
+        int revision
+        jsonb document
+        timestamptz modified
+    }
+    estimate_exports {
+        bigint estimate_id PK,FK
+        int revision PK
+        jsonb snapshot
+        bytea pdf
+        timestamptz created
+    }
+    shop_settings {
+        int id PK
+        jsonb preferences
+    }
+    catalogue {
+        text external_id PK
+        jsonb details
+        text lookup
+    }
+```
+
+Decimal strings preserve exact unit rates and quantities inside JSON.
+Each successful write advances the generation after locking the draft row.
+Exports advance both generation and revision and freeze the document,
+engine output, date, customer PDF and business header in one transaction.
+Changing the catalogue or settings never updates those records.
