@@ -40,5 +40,29 @@ fields or the catalogue. Model suggestions cannot supply numeric pricing inputs.
 Check evidence yourself. Search results may be missing or incomplete.
 
 Private drafts, inventory, settings and exports live in the application database.
-Keep them and all backups outside Git. Historical PDF imports, actuals and
-customer sharing links are unavailable in this preview.
+Keep them and all backups outside Git. Customer share links are unavailable.
+
+## Compare a quote with an invoice
+
+1. Sign in as admin. In **Job history**, choose **Import a QuickBooks pair**.
+   To record actuals for a workspace estimate, open its **Revisions** and
+   select the exact sent revision. Supply only the final invoice in this case.
+2. Use numbered QuickBooks text PDFs, each up to 5 MB and 20 pages. Check
+   vehicle and customer against the originals, then label the job by vehicle
+   and work. Confirm descriptions, quantities, line amounts, subtotals and
+   totals. Use the invoice total before payments. Correct extraction errors
+   and explain changes. An exported estimate stays frozen.
+3. Confirm once. This saves original evidence and reviewed fields in the
+   private database. Preview alone does not save anything. Duplicate invoices
+   and repeated use of one revision are blocked.
+4. Search **Job history** by job label or description. The difference is
+   billed total minus quoted total. **Check history** in a draft searches
+   locally, even without a provider call. It flags invoice descriptions
+   missing from similar estimates. Decide whether any apply. Adding a line
+   requires choosing a type. Check the description for private text and
+   enter fresh quantities and prices before export.
+
+This preview targets Linux and standard, text-based QuickBooks layouts.
+Review line wrapping manually. Multiple final invoices, credits, OCR and
+changes to confirmed pairs are unsupported. For extraction limits and data
+separation, see [ADR-0034](adr/0034-confirmed-job-history.md).

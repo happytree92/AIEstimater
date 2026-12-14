@@ -1,0 +1,245 @@
+"""Pair original documents locally. Only confirmed comparisons inform other jobs."""
+
+import base64
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from fastapi import HTTPException
+from pydantic import Field, model_validator
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
+
+from estimator.db.models import Export, Reconciliation
+from estimator.engine.preview import Money, Quantity, Record
+from estimator.workspace.catalogue import normalize
+from estimator.workspace.documents import Notes
+
+type FileData = Annotated[str, Field(min_length=1, max_length=6_666_668)]
+type Label = Annotated[str, Field(min_length=1, max_length=160)]
+
+
+class HistoricalLine(Record):
+    description: str = Field(min_length=1, max_length=500)
+    quantity: Quantity
+    amount: Money
+
+
+class Reviewed(Record):
+    ref: Label
+    total: Money
+    subtotal: Money
+    lines: list[HistoricalLine] = Field(min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def check_sum(self) -> Reviewed:
+        if sum(line.amount for line in self.lines) != self.subtotal:
+            raise ValueError("Line amounts must match subtotal")
+        return self
+
+
+class Confirmation(Record):
+    verified: Literal[True]
+    label: Label
+    estimate: Reviewed
+    invoice: Reviewed
+    note: Notes = ""
+
+
+class Pair(Record):
+    original: FileData | None = None
+    estimate_id: int | None = Field(default=None, gt=0, le=2**63 - 1)
+    revision: int | None = Field(default=None, gt=0, le=2**31 - 1)
+    invoice: FileData
+    confirmation: Confirmation | None = None
+
+    @model_validator(mode="after")
+    def check_source(self) -> Pair:
+        if (self.original is None) != (self.estimate_id is not None) or (
+            self.estimate_id is None
+        ) != (self.revision is None):
+            raise ValueError("Choose one estimate source")
+        return self
+
+
+def read(encoded: str, kind: str) -> tuple[bytes, dict[str, Any]]:
+    try:
+        source = base64.b64decode(encoded, validate=True)
+        if len(source) > 5_000_000:
+            raise ValueError
+        # Fixed interpreter and module path. Only PDF bytes cross stdin, no inherited credentials.
+        result = subprocess.run(  # noqa: S603
+            [sys.executable, "-I", str(Path(__file__).with_name("extract.py"))],
+            input=source,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env={},
+            timeout=10,
+            check=True,
+        )
+        values: dict[str, Any] = json.loads(result.stdout)
+        if values.pop("kind") != kind or len(values["lines"]) > 500:
+            raise ValueError
+        return source, values
+    except ValueError, subprocess.SubprocessError:
+        raise HTTPException(
+            400,
+            f"Check the {kind} PDF. Use a numbered QuickBooks text PDF up to 20 pages and 5 MB.",
+        ) from None
+
+
+def exported(row: Export) -> dict[str, Any]:
+    snapshot = row.snapshot
+    pricing = snapshot["pricing"]
+    return {
+        "ref": f"#{row.estimate_id} R{row.revision}",
+        "subtotal": pricing["totals"]["subtotal"],
+        "total": pricing["totals"]["total"],
+        "lines": [
+            {
+                "quantity": line["quantity"],
+                "description": line["description"],
+                "amount": price["amount"],
+            }
+            for line, price in zip(snapshot["document"]["lines"], pricing["lines"], strict=True)
+        ],
+    }
+
+
+def comparison(review: Confirmation) -> dict[str, Any]:
+    return {
+        **review.model_dump(mode="json", exclude={"verified"}),
+        "variance": f"{review.invoice.total - review.estimate.total:.2f}",
+    }
+
+
+async def reconcile(pair: Pair, db: AsyncSession) -> dict[str, Any]:
+    invoice, actual = await run_in_threadpool(read, pair.invoice, "invoice")
+    if pair.original is not None:
+        original, quoted = await run_in_threadpool(read, pair.original, "estimate")
+        estimate_data = original
+    else:
+        row = await db.get(Export, (pair.estimate_id, pair.revision))
+        if not row:
+            raise HTTPException(404, "Exported revision not found.")
+        quoted = exported(row)
+        estimate_data = row.pdf
+        original = None
+    ih = hashlib.sha256(invoice).hexdigest()
+    eh = hashlib.sha256(estimate_data).hexdigest()
+    review = pair.confirmation
+    if not review:
+        exists = await db.scalar(
+            select(Reconciliation.id).where(
+                (Reconciliation.estimate_hash == eh) | (Reconciliation.invoice_hash == ih)
+            )
+        )
+        if exists:
+            raise HTTPException(409, "An estimate or invoice is already paired.")
+        return {"estimate": quoted, "invoice": actual}
+    if original is None and review.estimate != Reviewed.model_validate(quoted):
+        raise HTTPException(409, "A frozen export cannot be changed.")
+    if not review.note and (
+        review.invoice.model_dump(mode="json") != actual
+        or review.estimate.model_dump(mode="json") != quoted
+    ):
+        raise HTTPException(409, "Explain the correction before confirming this pair.")
+    result = comparison(review)
+    # ON CONFLICT also handles two admins confirming concurrently.
+    key = await db.scalar(
+        insert(Reconciliation)
+        .values(
+            estimate_id=pair.estimate_id,
+            revision=pair.revision,
+            original=original,
+            invoice=invoice,
+            invoice_hash=ih,
+            estimate_hash=eh,
+            invoice_ref=review.invoice.ref.casefold(),
+            review=result,
+        )
+        .on_conflict_do_nothing()
+        .returning(Reconciliation.id)
+    )
+    if key is None:
+        raise HTTPException(409, "Document, invoice number or revision already paired.")
+    return {"id": key, **result}
+
+
+class Lookup(Record):
+    query: str = Field(default="", max_length=1400)
+
+
+def tokens(text: str) -> set[str]:
+    return {
+        word
+        for word in re.findall(r"[a-z0-9]+", text.casefold())
+        if len(word) >= 3
+        and word not in {"and", "the", "for", "with", "from", "this", "that", "fit", "add"}
+    }
+
+
+def unmatched(review: dict[str, Any]) -> list[str]:
+    """A wording difference is a review prompt, never proof of extra scope."""
+    seen = {normalize(row["description"]) for row in review["estimate"]["lines"]}
+    output = []
+    for row in review["invoice"]["lines"]:
+        label = row["description"]
+        key = normalize(label)
+        if key and key not in seen:
+            seen.add(key)
+            output.append(label)
+    return output
+
+
+async def matches(db: AsyncSession, query: str, *, for_draft: bool = False) -> list[dict[str, Any]]:
+    limit = 3 if for_draft else 50
+    terms = tokens(query)
+    if for_draft and not terms:
+        return []
+    stmt = select(
+        Reconciliation.id,
+        Reconciliation.estimate_id,
+        Reconciliation.revision,
+        Reconciliation.review,
+    ).order_by(Reconciliation.id.desc())
+    candidates = []
+    for key, estimate_id, revision, review in await db.execute(stmt):
+        descriptions = [
+            line["description"]
+            for kind in ("estimate", "invoice")
+            for line in review[kind]["lines"]
+        ]
+        label = tokens(review["label"])
+        score = 2 * len(terms & label) + len(terms & tokens(" ".join(descriptions)))
+        if query.strip() and not score:
+            continue
+        candidates.append(
+            (
+                score,
+                {
+                    "id": key,
+                    "label": review["label"],
+                    "estimate_id": estimate_id,
+                    "revision": revision,
+                    "estimate": review["estimate"]["total"],
+                    "invoice": review["invoice"]["total"],
+                    "variance": review["variance"],
+                    "unmatched": unmatched(review) if for_draft else [],
+                },
+            )
+        )
+    return [r for _, r in sorted(candidates, key=lambda item: item[0], reverse=True)[:limit]]
+
+
+async def detail(db: AsyncSession, key: int) -> dict[str, Any]:
+    review = await db.scalar(select(Reconciliation.review).where(Reconciliation.id == key))
+    if review is None:
+        raise HTTPException(404, "Pair not found.")
+    return dict(review)

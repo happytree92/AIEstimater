@@ -138,3 +138,14 @@ Each successful write advances the generation after locking the draft row.
 Exports advance both generation and revision and freeze the document,
 engine output, date, customer PDF and business header in one transaction.
 Changing the catalogue or settings never updates those records.
+
+## Reconciliations (migration 0003)
+
+A confirmed pair includes an original estimate PDF or a composite reference
+to an exported revision, the invoice PDF, SHA-256 fingerprints, a normalized
+invoice number, confirmation timestamp and reviewed JSON. The JSON records
+the searchable job label, correction note, both sets of lines and totals,
+and signed difference (invoice minus estimate). Unique constraints prevent
+reuse of identical documents, invoice numbers and exported revisions.
+Unconfirmed previews do not create rows. A downgrade below 0003 removes
+this evidence. Back up the database before any downgrade.

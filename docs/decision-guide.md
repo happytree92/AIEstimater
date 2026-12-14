@@ -96,3 +96,4 @@ Append new rows. Don't rewrite old ones: if a decision changes, add a row that s
 | D-059 | 2026-12-14 | Build a manual automotive estimate first. The owner confirms proposed hours, sets prices, and resolves technical conflicts. Separate original evidence from exported revisions. Use synthetic tests only. See ADR-0032. |
 | D-060 | 2026-12-14 | Start editable drafts with an optimistic generation and append-only API exports. Keep private shop settings and imported inventory in PostgreSQL. See ADR-0033. |
 | D-061 | 2026-12-14 | Offer research only on request. Keep proposed alternatives transient until selected. Resolve catalogue matches and calculate prices locally. Preserve the existing chat UI alongside the opt-in workspace. |
+| D-062 | 2026-12-14 | Pair each confirmed invoice with a historical quote or exact export. Compare pre-payment totals. Use local historical differences only as suggestions. See ADR-0034. |

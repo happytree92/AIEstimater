@@ -614,3 +614,8 @@ Entry template:
 
 - Added separate owner and administrator access, inventory preview and import, editable quotes, research suggestions, calculation and revision downloads. The existing chat remains available.
 - Tested synthetic jobs in a browser and PostgreSQL, including an unchanged earlier PDF after revision. Provider tests used simulated responses. Live research and deployment validation are pending.
+
+## 2026-12-14 — Confirmed job history
+
+- Added local QuickBooks PDF extraction, admin review and correction, immutable revision references, duplicate checks, signed variance and wording-based suggestions. The application stores confirmed evidence separately from drafts in the same private database.
+- Tested with generated PDFs, temporary PostgreSQL and browser scenarios. No production changes or live research.

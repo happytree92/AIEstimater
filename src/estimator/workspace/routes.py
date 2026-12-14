@@ -23,6 +23,7 @@ from estimator.db.models import Estimate, Export, Part, Shop
 from estimator.engine.preview import Preview, Record
 from estimator.orchestrator.profiles import ProfileRegistry
 from estimator.settings import Environment, Settings
+from estimator.workspace import history as evidence
 from estimator.workspace.catalogue import normalize, read_catalogue
 from estimator.workspace.documents import Document, Preferences
 from estimator.workspace.pdf import render
@@ -302,6 +303,26 @@ async def revision_pdf(number: int, revision: int, db: DB) -> Response:
     return download(number, revision, row.pdf)
 
 
+@private.post("/pairs", dependencies=[Depends(admin)])
+async def pair_documents(body: evidence.Pair, db: DB) -> dict[str, Any]:
+    return await evidence.reconcile(body, db)
+
+
+@private.post("/comparisons")
+async def comparisons(body: evidence.Lookup, db: DB) -> list[dict[str, Any]]:
+    return await evidence.matches(db, body.query)
+
+
+@private.post("/checks")
+async def checks(body: evidence.Lookup, db: DB) -> list[dict[str, Any]]:
+    return await evidence.matches(db, body.query, for_draft=True)
+
+
+@private.get("/comparisons/{key}")
+async def comparison(key: int, db: DB) -> dict[str, Any]:
+    return await evidence.detail(db, key)
+
+
 @private.post("/suggest")
 async def suggest(body: Brief, request: Request) -> dict[str, Any]:
     services: Services = request.app.state.services
@@ -317,6 +338,9 @@ async def suggest(body: Brief, request: Request) -> dict[str, Any]:
         return {
             "items": await resolve(db, proposals),
             "questions": proposals.questions,
+            "comparisons": await evidence.matches(
+                db, body.vehicle + " " + body.brief, for_draft=True
+            ),
             "sources": sources,
         }
 

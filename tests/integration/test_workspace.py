@@ -240,3 +240,94 @@ def test_workspace_pages_and_multipage_export(app: TestClient) -> None:
         assert "Internal only" not in text
         assert "Synthetic row 74" in text
         assert "$7,875.00" in text
+
+
+def sample_pdf(kind: str, ref: str, total: str) -> str:
+    import base64
+
+    from reportlab.pdfgen.canvas import Canvas
+
+    buffer = BytesIO()
+    pdf = Canvas(buffer)
+    for n, line in enumerate(
+        [
+            f"{kind} no.: {ref}",
+            "1. Synthetic hose 2 $20.00 $40.00",
+            "2. Test fitting 1 $5.00 $5.00",
+            "Subtotal $45.00",
+            f"Total ${total}",
+            "Balance due $0.00",
+        ]
+    ):
+        pdf.drawString(55, 760 - n * 25, line)
+    pdf.save()
+    return base64.b64encode(buffer.getvalue()).decode()
+
+
+def test_pair_local_review_and_duplicate_handling(app: TestClient) -> None:
+    pair = {
+        "original": sample_pdf("Estimate", "Q-TEST", "47.25"),
+        "invoice": sample_pdf("Invoice", "I-TEST", "48.10"),
+    }
+    path = API + "/pairs"
+    with app as client:
+        login(client)
+        assert client.post(path, json=pair).status_code == 403
+        login(client, ADMIN)
+        assert client.post(path, json=pair | {"invoice": "broken"}).status_code == 400
+        assert client.post(path, json=pair | {"invoice": pair["original"]}).status_code == 400
+        assert client.post(path, json=pair | {"revision": 1}).status_code == 422
+        preview = client.post(path, json=pair).json()
+        assert preview["invoice"]["total"] == "48.10"
+        assert len(preview["estimate"]["lines"]) == 2
+        assert client.post(API + "/comparisons", json={}).json() == []
+        review = preview | {"verified": True, "label": "Demo coupe"}
+        invalid = review | {"invoice": review["invoice"] | {"subtotal": "10.00"}}
+        assert client.post(path, json=pair | {"confirmation": invalid}).status_code == 422
+        review["estimate"]["lines"][0]["description"] = "Synthetic hose assembly"
+        assert client.post(path, json=pair | {"confirmation": review}).status_code == 409
+        review["note"] = "Restored wrapped description"
+        payload = pair | {"confirmation": review}
+        saved = client.post(path, json=payload).json()
+        assert saved["variance"] == "0.85"
+        assert client.post(path, json=payload).status_code == 409
+        assert client.post(path, json=pair).status_code == 409
+        login(client)
+        assert client.post(API + "/comparisons", json={"query": "unrelated"}).json() == []
+        results = client.post(API + "/comparisons", json={"query": "Hose"}).json()
+        assert len(results) == 1
+        assert results[0]["estimate_id"] is None
+        checks = client.post(API + "/checks", json={"query": "Demo coupe"}).json()
+        assert checks[0]["unmatched"] == ["Synthetic hose"]
+        assert client.post(API + "/checks", json={}).json() == []
+        assert "note" not in results[0]
+        assert client.get(API + "/comparisons/9999").status_code == 404
+        record = client.get(API + f"/comparisons/{saved['id']}").json()
+        assert record["note"] == review["note"]
+        assert "original" not in record
+
+
+def test_pair_against_frozen_revision(app: TestClient) -> None:
+    with app as client:
+        login(client, ADMIN)
+        doc = client.post(API + "/estimates", json=DOC).json()
+        path = API + f"/estimates/{doc['id']}"
+        pair = {
+            "estimate_id": doc["id"],
+            "revision": 1,
+            "invoice": sample_pdf("Invoice", "ABC", "45.00"),
+        }
+        assert client.post(API + "/pairs", json=pair).status_code == 404
+        original = client.post(path + "/export", json={"generation": 1}).content
+        changed = DOC | {"tax_percent": "10"}
+        client.put(path, json={"generation": 2, "document": changed})
+        preview = client.post(API + "/pairs", json=pair).json()
+        assert preview["estimate"]["total"] == "105.00"
+        review = preview | {"verified": True, "label": "Test job"}
+        fake = review | {"estimate": review["estimate"] | {"total": "90.00"}, "note": "Override"}
+        assert client.post(API + "/pairs", json=pair | {"confirmation": fake}).status_code == 409
+        saved = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
+        assert saved["variance"] == "-60.00"
+        assert client.get(path + "/revisions/1").content == original
+        assert client.get(path).json()["document"]["tax_percent"] == "10"
+        assert client.post(API + "/comparisons", json={}).json()[0]["revision"] == 1

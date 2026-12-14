@@ -2,7 +2,7 @@
 
 A self-hosted automotive estimating assistant. The [estimate workspace](docs/workspace.md) lets an estimator look up parts, review suggested work, price a job and export a customer PDF. The owner supplies or confirms quantities and prices. A deterministic engine calculates totals.
 
-> **Status** — Development preview. Open WebUI chat is still available. Historical PDF grounding and invoice reconciliation are next. See [the plan](docs/DEVELOPER_PLAN.md#10-milestones) and [architecture](docs/architecture.md).
+> **Status** — Development preview. Open WebUI chat is still available. Local job history compares confirmed QuickBooks invoices with original quotes or exported revisions. See [the plan](docs/DEVELOPER_PLAN.md#10-milestones) and [architecture](docs/architecture.md).
 
 ## Principles
 

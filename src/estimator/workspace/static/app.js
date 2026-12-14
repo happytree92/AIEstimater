@@ -1,3 +1,4 @@
+import { jobHistory } from "./history.js";
 import { icon } from "./icons.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -6,7 +7,8 @@ const esc = (value) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
-const money = (value) => (value == null ? "—" : "$" + String(value).replace(/\B(?=(\d{3})+\.)/g, ","));
+const money = (value) =>
+  value == null ? "—" : "$" + String(value).replace(/\B(?=(\d{3})+\.)/g, ",");
 const num = (id) => "#" + String(id).padStart(4, "0");
 const types = {
   part: "Part",
@@ -105,7 +107,15 @@ function openDraft(saved = {}) {
   clearTimeout(timer);
   ++requestSeq;
   modal.close();
-  current = { id: 0, generation: 0, revision: 0, document: blank(), edits: 0, dirty: false, ...saved };
+  current = {
+    id: 0,
+    generation: 0,
+    revision: 0,
+    document: blank(),
+    edits: 0,
+    dirty: false,
+    ...saved,
+  };
   document
     .querySelectorAll("[data-field]")
     .forEach((el) => (el.value = current.document[el.dataset.field] ?? ""));
@@ -251,7 +261,8 @@ function draw() {
     .map((l, i) => {
       const work = l.kind === "labour",
         free = l.kind === "customer_supplied";
-      const attr = (name, key) => ' aria-label="' + name + " " + (i + 1) + '" data-key="' + key + '"';
+      const attr = (name, key) =>
+        ' aria-label="' + name + " " + (i + 1) + '" data-key="' + key + '"';
       const field = (key, label) =>
         "<input " +
         attr(label, key) +
@@ -269,7 +280,13 @@ function draw() {
         Object.entries(types)
           .map(
             ([k, v]) =>
-              '<option value="' + k + '" ' + (l.kind === k ? "selected" : "") + ">" + v + "</option>",
+              '<option value="' +
+              k +
+              '" ' +
+              (l.kind === k ? "selected" : "") +
+              ">" +
+              v +
+              "</option>",
           )
           .join("") +
         '</select><button class="text edit" data-act="line">' +
@@ -331,7 +348,8 @@ $("app").addEventListener("input", (e) => {
       l.kind = el.value;
       draw();
     } else {
-      l[key] = el.type === "checkbox" ? el.checked : key === "description" ? el.value : el.value || null;
+      l[key] =
+        el.type === "checkbox" ? el.checked : key === "description" ? el.value : el.value || null;
       if (key === "unit_price") {
         l.markup_percent = null;
         el.placeholder = "Rate";
@@ -500,6 +518,7 @@ function catalogue() {
   input.focus();
   search();
 }
+const jobs = jobHistory({ api, show, field, esc, money, message });
 function settings() {
   if (!user.admin) {
     show(
@@ -527,7 +546,7 @@ function settings() {
       "<h3>QuickBooks inventory · " +
       user.parts +
       " items</h3><p>Review a UTF-8 CSV before importing. Existing IDs are updated, missing ones are kept.</p>" +
-      '<input id="csv" type="file" accept=".csv,text/csv" aria-label="Inventory file"><p id="changes"></p><button class="plain" data-act="import">Check CSV</button>',
+      '<input id="csv" type="file" accept=".csv,text/csv" aria-label="Inventory file"><p id="changes"></p><button class="plain" data-act="import">Check CSV</button><h3>Historical jobs</h3><button class="plain" data-act="pair">Import a QuickBooks pair</button>',
   );
   $("csv").onchange = () => {
     $("changes").textContent = "";
@@ -553,6 +572,74 @@ async function inventory(button) {
     result.new + " new · " + result.updated + " updated · " + result.unchanged + " unchanged";
   button.textContent = "Confirm import";
 }
+const lineKey = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+function missing(rows, doc, extra = []) {
+  const seen = new Set([...doc.lines, ...extra].map((item) => lineKey(item.description)));
+  return rows
+    .flatMap((row) =>
+      row.unmatched.flatMap((description) => {
+        const key = lineKey(description);
+        if (seen.has(key)) return [];
+        seen.add(key);
+        return [{ description, label: row.label }];
+      }),
+    )
+    .slice(0, 20);
+}
+function prompts(items) {
+  if (!items.length) return "";
+  return (
+    "<h3>Check for missing work</h3><p>These descriptions appeared on invoices without an exact match on the quote. Wording or job scope may have changed. Choose a type to add a line, then verify its description, tax, quantity and price.</p>" +
+    items
+      .map(
+        (item, i) =>
+          "<label>" +
+          esc(item.description) +
+          " · " +
+          esc(item.label) +
+          '<select data-past="' +
+          i +
+          '"><option value="">Skip</option>' +
+          Object.entries(types)
+            .map(([k, v]) => '<option value="' + k + '">Add as ' + v + "</option>")
+            .join("") +
+          "</select></label>",
+      )
+      .join("")
+  );
+}
+function usePast(items) {
+  for (const el of body.querySelectorAll("[data-past]")) {
+    if (el.value)
+      add(el.value, { description: items[el.dataset.past].description, quantity: null });
+  }
+}
+async function checkHistory() {
+  const original = current,
+    doc = original.document,
+    query = (doc.vehicle + " " + doc.brief).trim();
+  if (!query) throw Error("Enter a vehicle or job brief to search history.");
+  const rows = await api("checks", { query });
+  if (original !== current || query !== (doc.vehicle + " " + doc.brief).trim())
+    throw Error("The job changed. Check history again.");
+  const items = missing(rows, doc);
+  show(
+    "Check history",
+    jobs.references(rows) +
+      (items.length
+        ? prompts(items) + '<button class="primary" id="applyPast">Add selected items</button>'
+        : rows.length
+          ? "<p>No additional invoice descriptions to check.</p>"
+          : "<p>No matching confirmed jobs. Try more specific vehicle or work details.</p>"),
+  );
+  if (items.length)
+    $("applyPast").onclick = () => {
+      usePast(items);
+      draw();
+      changed();
+      modal.close();
+    };
+}
 async function assist() {
   const doc = current.document;
   if (!doc.brief.trim() || !doc.vehicle.trim())
@@ -563,6 +650,7 @@ async function assist() {
   const result = await api("suggest", { vehicle, brief });
   if (current !== original || brief !== doc.brief || vehicle !== doc.vehicle)
     throw Error("The job changed. Request fresh suggestions.");
+  const past = missing(result.comparisons, doc, result.items);
   const used = new Set(doc.lines.map((l) => (l.code || l.description).toLowerCase()));
   show(
     "Review suggested items",
@@ -591,6 +679,8 @@ async function assist() {
         )
         .join("") +
       result.questions.map((q) => "<p>" + esc(q) + "</p>").join("") +
+      jobs.references(result.comparisons) +
+      prompts(past) +
       "<h3>Research sources</h3>" +
       (result.sources
         .map((s) => '<a target="_blank" rel="noreferrer" href="' + esc(s) + '">' + esc(s) + "</a>")
@@ -598,6 +688,7 @@ async function assist() {
       '<button class="primary" id="applyAI">Add selected items</button>',
   );
   $("applyAI").onclick = () => {
+    usePast(past);
     for (const el of body.querySelectorAll("[data-choice]:checked")) {
       const { optional, ...line } = result.items[el.dataset.choice];
       add(line.kind, line);
@@ -623,7 +714,9 @@ async function exportPdf() {
   $("app").inert = true;
   try {
     await flush();
-    const blob = await api("estimates/" + current.id + "/export", { generation: current.generation });
+    const blob = await api("estimates/" + current.id + "/export", {
+      generation: current.generation,
+    });
     current.revision++;
     current.generation++;
     const a = document.createElement("a");
@@ -656,7 +749,14 @@ async function revisions() {
                 new Date(r.created).toLocaleString() +
                 "</small></span><strong>" +
                 money(r.total) +
-                " ↓</strong></a>",
+                " ↓</strong></a>" +
+                (user.admin
+                  ? '<button class="text" data-act="linkInvoice" data-revision="' +
+                    r.revision +
+                    '">Record invoice for R' +
+                    r.revision +
+                    "</button>"
+                  : ""),
             )
             .join("") +
           "</div>"
@@ -730,6 +830,18 @@ async function perform(action, b) {
       return;
     case "export":
       await exportPdf();
+      return;
+    case "checks":
+      await checkHistory();
+      return;
+    case "actuals":
+      await jobs.list(user.admin);
+      return;
+    case "pair":
+      jobs.start();
+      return;
+    case "linkInvoice":
+      jobs.start({ estimate_id: current.id, revision: Number(b.dataset.revision) });
       return;
     case "settings":
       settings();

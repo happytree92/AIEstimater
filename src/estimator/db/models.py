@@ -11,11 +11,13 @@ from sqlalchemy import (
     BigInteger,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Identity,
     Integer,
     MetaData,
     Numeric,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -111,3 +113,26 @@ class Part(Base):
     external_id: Mapped[str] = mapped_column(Text, primary_key=True)
     details: Mapped[dict[str, Any]] = mapped_column(JSONB)
     lookup: Mapped[str] = mapped_column(Text)
+
+
+class Reconciliation(Base):
+    """A confirmed invoice paired with either an original PDF or a specific export."""
+
+    __tablename__ = "reconciliations"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["estimate_id", "revision"],
+            ["estimate_exports.estimate_id", "estimate_exports.revision"],
+        ),
+        UniqueConstraint("estimate_id", "revision"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    estimate_id: Mapped[int | None] = mapped_column(BigInteger)
+    revision: Mapped[int | None] = mapped_column(Integer)
+    original: Mapped[bytes | None]
+    estimate_hash: Mapped[str] = mapped_column(Text, unique=True)
+    invoice: Mapped[bytes]
+    invoice_hash: Mapped[str] = mapped_column(Text, unique=True)
+    invoice_ref: Mapped[str] = mapped_column(Text, unique=True)
+    review: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

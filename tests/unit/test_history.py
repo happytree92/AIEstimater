@@ -1,0 +1,46 @@
+"""Synthetic text documents only. Never embed private PDF contents."""
+
+from io import BytesIO
+
+import pytest
+from reportlab.pdfgen.canvas import Canvas
+
+from estimator.workspace.extract import extract, parse
+from estimator.workspace.history import unmatched
+
+
+def test_total_before_payment_and_page_break() -> None:
+    output = BytesIO()
+    pdf = Canvas(output)
+    pdf.drawString(50, 750, "Invoice no.: TEST-ONLY")
+    pdf.drawString(50, 700, "1. Mock pulley 2 $500.00 $1,000.00")
+    pdf.showPage()
+    pdf.drawString(50, 750, "2. Test sleeve 0.5 $5.00 $2.50")
+    pdf.drawString(50, 700, "Subtotal $1,002.50")
+    pdf.drawString(50, 650, "Total $1,010.00")
+    pdf.drawString(50, 620, "Balance due $0.00")
+    pdf.save()
+    data = extract(output.getvalue())
+    assert data["kind"] == "invoice"
+    assert data["total"] == "1010.00"
+    assert data["subtotal"] == "1002.50"
+    assert data["lines"][1] == {"description": "Test sleeve", "quantity": "0.5", "amount": "2.50"}
+
+
+def test_ambiguity_needs_manual_review() -> None:
+    assert parse("Estimate no. T\nTotal $1.00\nTotal $2.00")["total"] == ""
+    with pytest.raises(ValueError, match="single document"):
+        parse("Invoice # A\nEstimate # B")
+    with pytest.raises(ValueError, match="single document"):
+        parse("no readable reference")
+
+
+def test_wording_check_normalizes_and_deduplicates() -> None:
+    assert unmatched(
+        {
+            "estimate": {"lines": [{"description": "KIT-123"}]},
+            "invoice": {
+                "lines": [{"description": s} for s in ("kit 123", "Shop supplies", "SHOP SUPPLIES")]
+            },
+        }
+    ) == ["Shop supplies"]
