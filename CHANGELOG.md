@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/happytree92/AIEstimater/compare/v0.5.0...v0.6.0) (2026-12-14)
+
+
+### Features
+
+* preview conversational estimate revisions and historical hours ([#26](https://github.com/happytree92/AIEstimater/issues/26)) ([a4ad6da](https://github.com/happytree92/AIEstimater/commit/a4ad6da5ea7d64cb23d41957eefc7a9634ec225b))
+
 ## [0.5.0](https://github.com/happytree92/AIEstimater/compare/v0.4.0...v0.5.0) (2026-12-14)
 
 

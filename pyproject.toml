@@ -1,6 +1,6 @@
 [project]
 name = "estimator"
-version = "0.5.0"  # managed by release-please from M2; do not edit by hand
+version = "0.6.0"  # managed by release-please from M2; do not edit by hand
 description = "Self-hosted AI estimating assistant: a deterministic pricing engine behind a chat UI."
 readme = "README.md"
 requires-python = ">=3.15,<3.16"
