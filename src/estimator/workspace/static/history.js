@@ -156,6 +156,79 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       reader.readAsDataURL(file);
     });
   }
+  function batch() {
+    show(
+      "Import multiple pairs",
+      "<p>Select up to 50 text PDFs in one batch. Pair each quote with its final invoice below. Only individually confirmed pairs are saved. Closing discards the remaining queue.</p>" +
+        '<input type="file" id="batchFiles" accept=".pdf" multiple><div id="queue"></div>',
+    );
+    const input = $("batchFiles");
+    input.onchange = () => {
+      const files = [...input.files];
+      if (files.length < 2 || files.length > 50) {
+        input.value = "";
+        return message("Select between 2 and 50 documents.");
+      }
+      const pending = new Map(files.map((file, i) => [String(i), file]));
+      let saved = 0;
+      function queue() {
+        const options =
+          '<option value="">Choose file</option>' +
+          [...pending]
+            .map(
+              ([i, file]) =>
+                '<option value="' +
+                i +
+                '">' +
+                (Number(i) + 1) +
+                " · " +
+                esc(file.name) +
+                "</option>",
+            )
+            .join("");
+        show(
+          "Import multiple pairs",
+          "<p>" +
+            saved +
+            " saved · " +
+            pending.size +
+            " files remaining. Closing discards unconfirmed files.</p>" +
+            (pending.size < 2
+              ? "<p>No more complete pairs.</p>"
+              : '<label>Estimate<select id="batchEstimate">' +
+                options +
+                '</select></label><label>Invoice<select id="batchInvoice">' +
+                options +
+                '</select></label><button class="primary" id="batchReview">Review pair</button>'),
+        );
+        const button = $("batchReview");
+        if (!button) return;
+        const quote = $("batchEstimate"),
+          invoice = $("batchInvoice");
+        withErrors(button, async () => {
+          const a = quote.value,
+            b = invoice.value;
+          if (!a || !b || a === b) throw Error("Select two different files.");
+          const pair = {
+            original: await read(pending.get(a)),
+            invoice: await read(pending.get(b)),
+          };
+          const parsed = await api("pairs", pair);
+          if (!button.isConnected || !$("modal").open || a !== quote.value || b !== invoice.value)
+            return;
+          review(pair, parsed, (confirmed) => {
+            if (confirmed) {
+              pending.delete(a);
+              pending.delete(b);
+              saved++;
+            }
+            queue();
+          });
+        });
+      }
+      queue();
+    };
+  }
   function start(link) {
     show(
       "Record actuals",
@@ -223,7 +296,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       throw Error("The " + kind + " rows must add up to the printed subtotal.");
     return { ref, subtotal, total, lines };
   }
-  function review(pair, parsed) {
+  function review(pair, parsed, next) {
     const locked = (k) => k === "estimate" && !pair.original;
     show(
       "Check extracted work",
@@ -268,6 +341,15 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       };
     }
     const save = $("commitPair");
+    if (next) {
+      save.insertAdjacentHTML(
+        "afterend",
+        '<button class="plain" id="skipPair">Back to queue</button>',
+      );
+      $("skipPair").onclick = () => {
+        if (!save.disabled) next(false);
+      };
+    }
     withErrors(save, async () => {
       const label = $("jobLabel").value.trim();
       if (!label || !$("verified").checked)
@@ -281,9 +363,10 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       };
       const saved = await api("pairs", { ...pair, confirmation });
       if (!save.isConnected || !$("modal").open) return;
-      await list(true);
+      if (next) next(true);
+      else await list(true);
       message("Confirmed · Difference " + money(saved.variance));
     });
   }
-  return { start, list, references, read };
+  return { batch, start, list, references, read };
 }

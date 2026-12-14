@@ -73,3 +73,4 @@ customer-data/
 *.heic
 *.p8
 *.sops.*
+/compose.prebuilt.yaml

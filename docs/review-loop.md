@@ -1,5 +1,7 @@
 # Review loop: a reviewer agent and a coder agent
 
+**Version updates (D-069)** require two complete reviews before publishing the candidate, including verification after fixes. The single-report reuse rule below applies within a pass and to routine changes. Confirm the final GitHub diff and metadata separately.
+
 ## Current routing (D-058)
 
 Main reviews a settled change at readiness or on explicit request. No

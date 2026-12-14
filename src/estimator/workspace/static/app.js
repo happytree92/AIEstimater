@@ -1,3 +1,4 @@
+import { assemblyTools } from "./assembly.js";
 import { library } from "./references.js";
 import { jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
@@ -215,7 +216,7 @@ function recalculate() {
   renderTotals(null);
   calculation = setTimeout(async () => {
     try {
-      const pricing = await api("calculate", current.document);
+      const pricing = await api("progress", current.document);
       if (seq === requestSeq) renderTotals(pricing);
     } catch (err) {
       if (seq === requestSeq) renderTotals(null, err.message);
@@ -239,6 +240,16 @@ function renderTotals(pricing, error) {
   if (!d.customer.trim()) issues.push("Enter the customer name");
   if (!d.vehicle.trim()) issues.push("Add vehicle details");
   if (!d.lines.length) issues.push("Add at least one line item");
+  if (pricing?.partial)
+    issues.push(
+      "Priced lines only · " +
+        pricing.count +
+        " of " +
+        d.lines.length +
+        " · " +
+        money(pricing.partial) +
+        " before tax",
+    );
   if (error) issues.push(error);
   const seen = new Set();
   d.lines.forEach((line, i) => {
@@ -524,69 +535,22 @@ function searchList() {
   search();
   $("filter").focus();
 }
-function catalogue() {
-  show(
-    "Parts catalogue",
-    '<input type="search" id="search" aria-label="Search parts" placeholder="Search item name, SKU or description"><div id="results"></div>',
-  );
-  const input = $("search");
-  let seq = 0,
-    timeout;
-  async function search() {
-    const id = ++seq;
-    try {
-      const parts = await api("parts", { query: input.value });
-      if (id !== seq || !input.isConnected) return;
-      $("results").innerHTML =
-        parts
-          .map(
-            (p, i) =>
-              '<button class="result" data-item="' +
-              i +
-              '"><span>' +
-              esc(p.name) +
-              "<small>" +
-              esc(p.description || p.sku) +
-              "</small></span><strong>" +
-              money(p.price) +
-              " / " +
-              esc(p.unit) +
-              " ＋</strong></button>",
-          )
-          .join("") ||
-        '<p class="blank">' +
-          (user.parts
-            ? "No matches. Try a shorter part number."
-            : "Import inventory through Administration to get started.") +
-          "</p>";
-      $("results").onclick = (e) => {
-        const b = e.target.closest("[data-item]");
-        if (!b) return;
-        const p = parts[b.dataset.item];
-        add("part", {
-          code: p.sku || p.name,
-          description: p.description || p.name,
-          unit_price: p.price,
-          unit_cost: p.cost,
-          taxable: p.taxable,
-          unit: p.unit,
-          catalogue_id: p.external_id,
-        });
-        modal.close();
-        draw();
-        changed();
-      };
-    } catch (err) {
-      message(err.message);
-    }
-  }
-  input.oninput = () => {
-    clearTimeout(timeout);
-    timeout = setTimeout(search, 150);
-  };
-  input.focus();
-  search();
-}
+const assemble = assemblyTools({
+  api,
+  show,
+  esc,
+  money,
+  message,
+  types,
+  add,
+  missing,
+  prompts,
+  finish() {
+    modal.close();
+    draw();
+    changed();
+  },
+});
 const jobs = jobHistory({ api, show, field, esc, money, message });
 const manuals = library({ api, show, esc, field, message, read: jobs.read });
 function settings() {
@@ -616,7 +580,7 @@ function settings() {
       "<h3>QuickBooks inventory · " +
       user.parts +
       " items</h3><p>Review a UTF-8 CSV before importing. Existing IDs are updated, missing ones are kept.</p>" +
-      '<input id="csv" type="file" accept=".csv,text/csv" aria-label="Inventory file"><p id="changes"></p><button class="plain" data-act="import">Check CSV</button><h3>Historical jobs</h3><button class="plain" data-act="pair">Import a QuickBooks pair</button><button class="plain" data-act="benchmark">Test history suggestions</button><div id="historyScore" aria-live="polite"></div><h3>Technical library</h3><button class="plain" data-act="manual">Add reference PDF</button>',
+      '<input id="csv" type="file" accept=".csv,text/csv" aria-label="Inventory file"><p id="changes"></p><button class="plain" data-act="import">Check CSV</button><h3>Historical jobs</h3><button class="plain" data-act="pair">Import a QuickBooks pair</button><button class="plain" data-act="batch">Import multiple pairs</button><button class="plain" data-act="benchmark">Test history suggestions</button><div id="historyScore" aria-live="polite"></div><h3>Technical library</h3><button class="plain" data-act="manual">Add reference PDF</button>',
   );
   $("csv").onchange = () => {
     $("changes").textContent = "";
@@ -639,7 +603,14 @@ async function inventory(button) {
   if (!changes.isConnected || $("csv").files[0] !== file) return;
   changes.file = file;
   changes.textContent =
-    result.new + " new · " + result.updated + " updated · " + result.unchanged + " unchanged";
+    result.new +
+    " new · " +
+    result.updated +
+    " updated · " +
+    result.unchanged +
+    " unchanged · " +
+    result.omitted +
+    " omitted from this CSV and retained. Check for outdated items.";
   button.textContent = "Confirm import";
 }
 function missing(rows, doc, extra = []) {
@@ -890,7 +861,8 @@ async function perform(action, b) {
       b.setAttribute("aria-expanded", String(!$("more").hidden));
       return;
     case "catalogue":
-      catalogue();
+    case "templates":
+      assemble(d, action === "templates");
       return;
     case "line":
       editLine(d.lines[row]);
@@ -957,6 +929,9 @@ async function perform(action, b) {
     }
     case "manual":
       manuals.upload();
+      return;
+    case "batch":
+      jobs.batch();
       return;
     case "pair":
       jobs.start();
