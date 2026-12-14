@@ -293,7 +293,7 @@ def test_pair_local_review_and_duplicate_handling(app: TestClient) -> None:
         assert preview["invoice"]["total"] == "48.10"
         assert len(preview["estimate"]["lines"]) == 2
         assert client.post(API + "/comparisons", json={}).json() == []
-        review = preview | {"verified": True, "label": "Demo coupe"}
+        review = preview | {"verified": True, "label": "Demo coupe transmission"}
         invalid = review | {"invoice": review["invoice"] | {"subtotal": "10.00"}}
         assert client.post(path, json=pair | {"confirmation": invalid}).status_code == 422
         review["estimate"]["lines"][0]["description"] = "Synthetic hose assembly"
@@ -311,6 +311,10 @@ def test_pair_local_review_and_duplicate_handling(app: TestClient) -> None:
         assert results[0]["estimate_id"] is None
         checks = client.post(API + "/checks", json={"query": "Demo coupe"}).json()
         assert checks[0]["unmatched"] == ["Synthetic hose"]
+        scope = {"query": "Demo coupe gearbox service", "scope": "gearbox service"}
+        related = client.post(API + "/checks", json=scope).json()
+        assert related[0]["matched_terms"] == ["gearbox"]
+        assert related[0]["label"] == "Demo coupe transmission"
         assert client.post(API + "/checks", json={}).json() == []
         assert "note" not in results[0]
         assert client.get(API + "/comparisons/9999").status_code == 404

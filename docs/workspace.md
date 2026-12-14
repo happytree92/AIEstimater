@@ -115,3 +115,11 @@ in descriptions or questions are rejected. Enter quantities and hours after
 selecting items. Automatic price lookup requires one catalogue item with a
 matching name or SKU, preserving punctuation and ignoring case. Verify
 unmatched codes manually.
+
+### Automotive terminology
+
+Job history recognizes common performance terms such as gearbox and
+transmission, turbo and turbocharger, and FMIC and front-mount intercooler.
+Related terms appear with the matching job. Always check the application
+and original documentation. A search match never substitutes a part number,
+rewrites invoice descriptions or supplies a price.

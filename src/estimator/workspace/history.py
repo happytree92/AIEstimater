@@ -21,6 +21,7 @@ from estimator.db.models import Export, Reconciliation
 from estimator.engine.preview import Money, Quantity, Record
 from estimator.workspace.catalogue import normalize
 from estimator.workspace.documents import Notes
+from estimator.workspace.terms import PHRASES, vocabulary
 
 type FileData = Annotated[str, Field(min_length=1, max_length=6_666_668)]
 type Label = Annotated[str, Field(min_length=1, max_length=160)]
@@ -250,7 +251,7 @@ def work_terms(text: str) -> set[str]:
         "upgrade",
         "fix",
     }
-    words = tokens(text) - common
+    words = tokens(vocabulary(text)) - common
     return {
         word[:-1]
         if len(word) > 4 and word.isalpha() and word.endswith("s") and not word.endswith("ss")
@@ -263,9 +264,9 @@ async def matches(
     db: AsyncSession, query: str, *, for_draft: bool = False, scope: str = ""
 ) -> list[dict[str, Any]]:
     limit = 50
-    terms = tokens(query)
+    terms = tokens(vocabulary(query)) | tokens(query)
     work = work_terms(scope) if for_draft else set()
-    if work and query.endswith(scope):
+    if work and query.endswith(" " + scope):
         # The UI combines the vehicle and the brief. Repeating a vehicle in the
         # brief must not count as evidence of similar work.
         work -= work_terms(query.removesuffix(scope))
@@ -284,11 +285,14 @@ async def matches(
             for kind in ("estimate", "invoice")
             for line in review[kind]["lines"]
         ]
-        label = tokens(review["label"])
-        description = " ".join(descriptions)
+        label = tokens(vocabulary(review["label"])) | tokens(review["label"])
+        description = " ".join([*descriptions, *(vocabulary(item) for item in descriptions)])
         # An unquoted invoice addition cannot establish that the original job was similar.
-        original = " ".join(row["description"] for row in review["estimate"]["lines"])
-        overlap = work & work_terms(review["label"] + " " + original) if work else set()
+        overlap: set[str] = set()
+        if work:
+            overlap = work & work_terms(review["label"])
+            for row in review["estimate"]["lines"]:
+                overlap.update(work & work_terms(row["description"]))
         if work and not overlap:
             continue
         score = 2 * len(terms & label) + len(terms & tokens(description)) + 3 * len(overlap)
@@ -305,6 +309,7 @@ async def matches(
                     "estimate": review["estimate"]["total"],
                     "invoice": review["invoice"]["total"],
                     "variance": review["variance"],
+                    "matched_terms": sorted(overlap & PHRASES.keys()),
                     "unmatched": unmatched(review) if for_draft else [],
                     "increases": increases(review) if for_draft else [],
                 },

@@ -640,3 +640,8 @@ Entry template:
 
 - Reject numeric research prose, separate identifiers and require explicit quantities on added suggestions. Preserve punctuation for automatic catalogue pricing.
 - Keep newly edited drafts open when an earlier load finishes. Bind revision links and invoice actions to the original estimate and ignore stale responses. Explain the test fixture executable lookup.
+
+## Automotive history terminology
+
+- Use a small vocabulary for job search and draft history checks only. Preserve the original wording for pricing, documents and quantity comparisons.
+- The earlier eight-query synthetic set now retrieves all six expected suggestions with no unrelated additions. Those cases informed the vocabulary, so this is a regression result. Broader descriptions can still miss a match. The browser check exercised related terms and unrelated work.

@@ -125,7 +125,16 @@ export function jobHistory({ api, show, field, esc, money, message }) {
     return rows?.length
       ? "<h3>Similar jobs · private</h3><p>Matched locally by wording. Check fitment independently. These amounts do not set prices.</p>" +
           rows
-            .map((row) => '<div class="result">' + summary(row) + "</div>" + quantities(row))
+            .map(
+              (row) =>
+                '<div class="result">' +
+                summary(row) +
+                "</div>" +
+                (row.matched_terms?.length
+                  ? "<small>Related terms · " + esc(row.matched_terms.join(", ")) + "</small>"
+                  : "") +
+                quantities(row),
+            )
             .join("")
       : "";
   }
