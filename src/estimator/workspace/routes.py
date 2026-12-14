@@ -29,6 +29,7 @@ from estimator.db.models import (
     Shop,
     TechnicalReference,
 )
+from estimator.engine.comparison import delivered
 from estimator.engine.preview import Preview, Record
 from estimator.settings import Environment, Settings
 from estimator.workspace import assistant, build, references
@@ -523,7 +524,7 @@ async def offers(body: build.Comparison) -> list[dict[str, Any]]:
         {
             "supplier": offer.supplier,
             "availability": offer.availability,
-            "delivered": str(offer.price + offer.shipping) if offer.shipping is not None else None,
+            "delivered": delivered(offer.price, offer.shipping),
         }
         for offer in body.offers
     ]

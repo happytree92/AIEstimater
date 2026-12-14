@@ -3,7 +3,6 @@
 import re
 from collections import defaultdict
 from decimal import Decimal
-from statistics import median
 from typing import Any, Literal
 
 from fastapi import HTTPException
@@ -12,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from estimator.db.models import Customer, Estimate, Reconciliation, Vehicle
+from estimator.engine.comparison import historical_hours
 from estimator.engine.preview import Money, Record
 from estimator.workspace.documents import Document, Notes, Short
 from estimator.workspace.history import description_key, work_terms
@@ -86,7 +86,7 @@ async def labour(
     for i, line in enumerate(doc.lines):
         if line.kind == "labour":
             draft[description_key(line.description)].append(i)
-    groups: dict[str, list[tuple[str, Decimal]]] = defaultdict(list)
+    groups: dict[str, list[tuple[str, list[Decimal]]]] = defaultdict(list)
     labels = {}
     seen = set()
     stmt = (
@@ -106,30 +106,30 @@ async def labour(
             if job == number or job in seen:
                 continue
             seen.add(job)
-        totals: dict[str, Decimal] = defaultdict(Decimal)
+        rows: dict[str, list[Decimal]] = defaultdict(list)
         for i in indices or []:
             line = review["invoice"]["lines"][i]
             task = description_key(line["description"])
             labels[task] = line["description"]
-            totals[task] += Decimal(line["quantity"])
-        for task, total in totals.items():
-            groups[task].append((f"{review['label']} · #{key}", total))
+            rows[task].append(Decimal(line["quantity"]))
+        for task, parts in rows.items():
+            groups[task].append((f"{review['label']} · #{key}", parts))
     results = []
     for task, samples in groups.items():
-        if len(samples) < 2:
-            continue
-        values = [v for _, v in samples]
-        value = median(values)
-        if value >= Decimal("100000000") or value != value.quantize(Decimal("0.0001")):
+        stats = historical_hours([parts for _, parts in samples])
+        if stats is None:
             continue
         results.append(
             {
                 "description": labels[task],
-                "hours": str(value),
+                "hours": str(stats.hours),
                 "indices": draft[task],
-                "low": str(min(values)),
-                "high": str(max(values)),
-                "sources": [f"{label} · {v} h" for label, v in samples],
+                "low": str(stats.low),
+                "high": str(stats.high),
+                "sources": [
+                    f"{label} · {v} h"
+                    for (label, _), v in zip(samples, stats.observations, strict=True)
+                ],
             }
         )
     return results[:20]
