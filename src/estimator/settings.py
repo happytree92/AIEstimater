@@ -9,7 +9,7 @@ import re
 from enum import StrEnum
 from pathlib import Path
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -107,3 +107,19 @@ class Settings(DatabaseSettings):
     # Workspace routes are opt-in and independent of the internal API credential.
     workspace_password: SecretStr | None = Field(default=None, min_length=16)
     admin_password: SecretStr | None = Field(default=None, min_length=16)
+
+    @model_validator(mode="after")
+    def distinct_access(self) -> Settings:
+        credentials = [
+            item.get_secret_value()
+            for item in (
+                self.api_key,
+                self.anthropic_api_key,
+                self.workspace_password,
+                self.admin_password,
+            )
+            if item is not None
+        ]
+        if self.workspace_password is not None and len(credentials) != len(set(credentials)):
+            raise ValueError("Use independent workspace, administrator and service credentials")
+        return self

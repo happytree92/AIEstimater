@@ -1,14 +1,14 @@
 # Estimator
 
-A self-hosted AI estimating assistant. Users chat with it in a web UI (Open WebUI). It produces estimates grounded in the organization's own historical invoices. A deterministic pricing engine computes every number; the language model only interprets requests, calls tools and explains results.
+A self-hosted automotive estimating assistant. The [estimate workspace](docs/workspace.md) lets an estimator look up parts, review suggested work, price a job and export a customer PDF. The owner supplies or confirms quantities and prices. A deterministic engine calculates totals.
 
-> **Status:** pre-alpha, milestone M1 (walking skeleton). You can chat with the Estimator in Open WebUI. It has no pricing data or tools yet, so it won't give numbers. See [the developer plan](docs/DEVELOPER_PLAN.md#10-milestones) for the roadmap and [docs/architecture.md](docs/architecture.md) for what exists.
+> **Status** — Development preview. Open WebUI chat is still available. Historical PDF grounding and invoice reconciliation are next. See [the plan](docs/DEVELOPER_PLAN.md#10-milestones) and [architecture](docs/architecture.md).
 
 ## Principles
 
 - **The model never produces a number the user acts on.** Prices, quantities and totals come from `estimator.engine` and are traceable to source data ([ADR-0005](docs/adr/0005-deterministic-pricing-engine.md)).
 - **Self-hosted and single-tenant.** One instance serves one organization. To share it, others run their own copy.
-- **Configuration through environment variables only.** Every variable is documented in [`.env.example`](.env.example).
+- **Private settings.** Store shop preferences in the database. Deployment variables are documented in [`.env.example`](.env.example).
 - **No real data in the repository.** Tests and demos use synthetic data.
 
 ## Quickstart
@@ -23,13 +23,15 @@ Needs Docker with Compose, and an Anthropic API key with a spend limit.
 
 2. In `.env`, set every value in the **Docker Compose** section and set `ANTHROPIC_API_KEY`. Generate each password and key with `openssl rand -hex 32`.
 
+   For the estimate workspace, also set two distinct passwords per [workspace setup](docs/workspace.md).
+
 3. Start the stack:
 
    ```bash
    docker compose up --build
    ```
 
-4. Open <http://localhost:3000> and create an account. The first account becomes the admin.
+4. For estimates, open <http://127.0.0.1:8000/workspace/>. For chat, open <http://localhost:3000> and create an account. The first account becomes the admin.
 
 5. Choose **Estimator** and send a message. Each answer is recorded in the `llm_calls` table:
 
@@ -37,7 +39,7 @@ Needs Docker with Compose, and an Anthropic API key with a spend limit.
    docker compose exec postgres psql -U postgres -d estimator -c "select ts, profile_id, status, output_tokens from llm_calls order by id desc limit 5"
    ```
 
-Synthetic demo data arrives with ingestion in M4. This stack is for development only; production runs from the private deploy repo (M3).
+Use synthetic data in development. Manage production separately through the private deployment repository.
 
 ## Development
 

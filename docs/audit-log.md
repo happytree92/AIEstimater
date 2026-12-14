@@ -609,3 +609,8 @@ Entry template:
 ## 2026-12-14 — Draft storage
 
 - Add migration 0002 for drafts, revisions, preferences and catalogue. Exercise the empty-database migration round trip and verify model parity. No operations on live data.
+
+## 2026-12-14 — Opt-in estimate workspace
+
+- Added separate owner and administrator access, inventory preview and import, editable quotes, research suggestions, calculation and revision downloads. The existing chat remains available.
+- Tested synthetic jobs in a browser and PostgreSQL, including an unchanged earlier PDF after revision. Provider tests used simulated responses. Live research and deployment validation are pending.

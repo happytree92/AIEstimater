@@ -27,6 +27,7 @@ class LlmRequest:
     effort: str
     refusal_fallback: bool
     timeout_s: float
+    research: bool = False
 
     def provider_params(self) -> dict[str, Any]:
         """Keyword arguments for `messages.stream`, also stored in `llm_calls`."""
@@ -37,6 +38,8 @@ class LlmRequest:
             "messages": self.messages,
             "output_config": {"effort": self.effort},
         }
+        if self.research:
+            params["tools"] = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 3}]
         if self.refusal_fallback:
             params["betas"] = [REFUSAL_FALLBACK_BETA]
             params["fallbacks"] = "default"
@@ -57,6 +60,7 @@ class LlmResult:
     served_model: str | None
     provider_request_id: str | None
     usage: Usage = field(default_factory=Usage)
+    sources: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -141,9 +145,17 @@ class AnthropicLlmClient:
         except anthropic.AnthropicError as exc:
             raise _classify(exc) from exc
         usage = message.usage
+        sources: dict[str, None] = {}
+        if request.research:
+            for block in message.content:
+                if block.type == "web_search_tool_result" and isinstance(block.content, list):
+                    for result in block.content:
+                        if result.url.startswith("https://"):
+                            sources[result.url] = None
         yield Final(
             LlmResult(
                 stop_reason=message.stop_reason,
+                sources=tuple(sources),
                 served_model=message.model,
                 provider_request_id=request_id,
                 usage=Usage(

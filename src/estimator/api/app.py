@@ -62,6 +62,10 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     app.include_router(openai_compat.router)
     app.include_router(chat_completions.router)
     app.include_router(estimates.router)
+    if settings.workspace_password is not None:
+        from estimator.workspace.routes import install
+
+        install(app)
 
     for profile in profiles.profiles.values():
         log.info(

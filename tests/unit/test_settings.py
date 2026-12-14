@@ -72,3 +72,10 @@ def test_provider_key_uses_the_standard_unprefixed_name(monkeypatch: pytest.Monk
     monkeypatch.setenv("ESTIMATOR_ANTHROPIC_API_KEY", "prefixed-is-not-read")
     with pytest.raises(ValidationError, match="ANTHROPIC_API_KEY"):
         Settings()
+
+
+def test_workspace_credentials_are_separate() -> None:
+    from tests.conftest import make_settings
+
+    with pytest.raises(ValidationError, match="independent"):
+        make_settings(workspace_password="a" * 30, admin_password="a" * 30)

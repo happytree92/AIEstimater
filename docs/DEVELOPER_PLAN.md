@@ -537,8 +537,9 @@ available. The milestone numbers below remain historical references.
 4. Time a real private pilot against the manual baseline, evaluate using
    held-out jobs and validate recovery before a production rollout.
 
-The custom workspace, admin settings and research require follow-up
-architecture decisions before replacing the original UI and profile rules.
+ADR-0033 introduces the optional workspace alongside the existing chat UI.
+See [workspace setup and limits](workspace.md) for the current development
+preview. Production rollout and live provider evaluation are still pending.
 
 
 Track each milestone as a GitHub milestone with issues. A milestone is done only when its Definition of Done is met.

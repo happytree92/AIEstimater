@@ -1,0 +1,332 @@
+"""Owner-only workspace behind the private gateway. Never exposes the internal API key."""
+
+import csv
+import hmac
+import secrets
+import time
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import Field, SecretStr
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
+
+from estimator.api.services import Services
+from estimator.db.models import Estimate, Export, Part, Shop
+from estimator.engine.preview import Preview, Record
+from estimator.orchestrator.profiles import ProfileRegistry
+from estimator.settings import Environment, Settings
+from estimator.workspace.catalogue import normalize, read_catalogue
+from estimator.workspace.documents import Document, Preferences
+from estimator.workspace.pdf import render
+from estimator.workspace.suggest import Brief, research, resolve
+
+ROOT = "/workspace"
+STATIC = Path(__file__).parent / "static"
+SESSION = "estimator_workspace"
+TTL = 8 * 3600
+router = APIRouter(prefix=ROOT + "/api")
+
+
+class Login(Record):
+    password: SecretStr = Field(max_length=512)
+
+
+def session(request: Request, response: Response) -> bool:
+    response.headers["Cache-Control"] = "no-store"
+    token = request.cookies.get(SESSION, "")
+    expiry, admin = request.app.state.workspace_sessions.get(token, (0, False))
+    if expiry <= time.monotonic():
+        raise HTTPException(401, "Sign in to the workspace.")
+    return bool(admin)
+
+
+def admin(allowed: Annotated[bool, Depends(session)]) -> None:
+    if not allowed:
+        raise HTTPException(403, "Administrator sign-in required.")
+
+
+async def connection(request: Request) -> AsyncIterator[AsyncSession]:
+    services: Services = request.app.state.services
+    if services.sessions is None:
+        raise HTTPException(503, "Storage unavailable.")
+    async with services.sessions.begin() as db:
+        yield db
+
+
+DB = Annotated[AsyncSession, Depends(connection, scope="function")]
+private = APIRouter(dependencies=[Depends(session)])
+
+
+@router.post("/login")
+async def login(body: Login, request: Request, response: Response) -> dict[str, bool]:
+    settings: Settings = request.app.state.settings
+    supplied = body.password.get_secret_value().encode()
+
+    def matches(value: SecretStr | None) -> bool:
+        return value is not None and hmac.compare_digest(
+            value.get_secret_value().encode(), supplied
+        )
+
+    elevated = matches(settings.admin_password)
+    if not (matches(settings.workspace_password) or elevated):
+        raise HTTPException(401, "Check your workspace password.")
+    tokens: dict[str, tuple[float, bool]] = request.app.state.workspace_sessions
+    now = time.monotonic()
+    for key, (expiry, _) in list(tokens.items()):
+        if expiry <= now or key == request.cookies.get(SESSION):
+            del tokens[key]
+    token = secrets.token_urlsafe(32)
+    tokens[token] = (now + TTL, elevated)
+    response.set_cookie(
+        SESSION,
+        token,
+        max_age=TTL,
+        path=ROOT,
+        httponly=True,
+        samesite="strict",
+        secure=settings.env == Environment.PROD,
+    )
+    return {"admin": elevated}
+
+
+@router.post("/logout")
+async def logout(request: Request, response: Response) -> None:
+    request.app.state.workspace_sessions.pop(request.cookies.get(SESSION, ""), None)
+    response.delete_cookie(SESSION, path=ROOT)
+
+
+async def preferences(db: AsyncSession) -> Preferences:
+    row = await db.get(Shop, 1)
+    return Preferences.model_validate(row.preferences) if row else Preferences()
+
+
+@private.get("/start")
+async def start(db: DB, elevated: Annotated[bool, Depends(session)]) -> dict[str, Any]:
+    prefs = await preferences(db)
+    return {
+        "admin": elevated,
+        "settings": prefs.model_dump(mode="json", exclude=set() if elevated else {"guidance"}),
+        "parts": await db.scalar(select(func.count()).select_from(Part)),
+    }
+
+
+@private.put("/settings", dependencies=[Depends(admin)])
+async def update_settings(body: Preferences, db: DB) -> Preferences:
+    await db.merge(Shop(id=1, preferences=body.model_dump(mode="json")))
+    return body
+
+
+class Inventory(Record):
+    content: str = Field(min_length=1, max_length=5_000_000)
+    confirm: bool = False
+
+
+@private.post("/inventory", dependencies=[Depends(admin)])
+async def inventory(body: Inventory, db: DB) -> dict[str, int]:
+    try:
+        values = await run_in_threadpool(read_catalogue, body.content)
+    except (ValueError, csv.Error) as exc:
+        raise HTTPException(
+            400, str(exc) if isinstance(exc, ValueError) else "Invalid CSV."
+        ) from None
+    previous = {item.external_id: item.details for item in (await db.scalars(select(Part))).all()}
+    new = sum(v["external_id"] not in previous for v in values)
+    changed = [v for v in values if previous.get(v["external_id"]) != v["details"]]
+    if body.confirm:
+        for i in range(0, len(changed), 500):
+            stmt = insert(Part).values(changed[i : i + 500])
+            await db.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=[Part.external_id],
+                    set_={"details": stmt.excluded.details, "lookup": stmt.excluded.lookup},
+                )
+            )
+    return {"new": new, "updated": len(changed) - new, "unchanged": len(values) - len(changed)}
+
+
+@private.post("/parts")
+async def parts(body: dict[str, str], db: DB) -> list[dict[str, Any]]:
+    words = [word for word in map(normalize, body.get("query", "")[:160].split()) if word]
+    stmt = select(Part.details)
+    for word in words:
+        stmt = stmt.where(Part.lookup.contains(word))
+    return list(await db.scalars(stmt.order_by(Part.lookup).limit(40)))
+
+
+class Save(Record):
+    generation: int = Field(ge=0)
+    document: Document
+
+
+def calculate(document: Document) -> Preview | None:
+    try:
+        return document.calculate()
+    except ValueError:
+        raise HTTPException(400, "Check pricing inputs, duplicate IDs and amount limits.") from None
+
+
+@private.post("/calculate")
+async def calculate_draft(body: Document) -> Preview | None:
+    return calculate(body)
+
+
+def detail(record: Estimate) -> dict[str, Any]:
+    return {
+        "id": record.id,
+        "generation": record.generation,
+        "revision": record.revision,
+        "modified": record.modified,
+        "document": record.document,
+    }
+
+
+@private.get("/estimates")
+async def recent(db: DB) -> list[dict[str, Any]]:
+    stmt = select(
+        Estimate.id,
+        Estimate.revision,
+        Estimate.modified,
+        Estimate.document["customer"].astext.label("customer"),
+        Estimate.document["vehicle"].astext.label("vehicle"),
+    ).order_by(Estimate.modified.desc())
+    return [dict(row) for row in (await db.execute(stmt)).mappings()]
+
+
+async def find(db: AsyncSession, number: int, generation: int | None = None) -> Estimate:
+    record = await db.get(Estimate, number, with_for_update=generation is not None)
+    if record is None:
+        raise HTTPException(404, "Estimate not found.")
+    if generation is not None and generation != record.generation:
+        raise HTTPException(409, "Another tab changed this estimate. Reload or save a copy.")
+    return record
+
+
+@private.get("/estimates/{number}")
+async def load(number: int, db: DB) -> dict[str, Any]:
+    record = await find(db, number)
+    return detail(record)
+
+
+@private.post("/estimates")
+async def create(body: Document, db: DB) -> dict[str, Any]:
+    calculate(body)
+    record = Estimate(generation=1, revision=0, document=body.model_dump(mode="json"))
+    db.add(record)
+    await db.flush()
+    return detail(record)
+
+
+@private.put("/estimates/{number}")
+async def save(number: int, body: Save, db: DB) -> dict[str, Any]:
+    calculate(body.document)
+    record = await find(db, number, body.generation)
+    record.document = body.document.model_dump(mode="json")
+    record.generation += 1
+    await db.flush()
+    await db.refresh(record)
+    return detail(record)
+
+
+class Version(Record):
+    generation: int
+
+
+def download(number: int, revision: int, data: bytes) -> Response:
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="estimate-{number:04d}-r{revision}.pdf"',
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+@private.post("/estimates/{number}/export")
+async def export(number: int, body: Version, db: DB) -> Response:
+    record = await find(db, number, body.generation)
+    doc = Document.model_validate(record.document)
+    result = calculate(doc)
+    if not doc.ready() or result is None or result.totals is None:
+        raise HTTPException(409, "Complete the customer, vehicle, descriptions, pricing and hours.")
+    shop = await preferences(db)
+    revision = record.revision + 1
+    day = datetime.now(UTC).date()
+    pdf = await run_in_threadpool(render, number, revision, day, doc, result, shop)
+    db.add(
+        Export(
+            estimate_id=number,
+            revision=revision,
+            pdf=pdf,
+            snapshot={
+                "document": record.document,
+                "pricing": result.model_dump(mode="json"),
+                "business": shop.business,
+                "contact": shop.contact,
+                "date": day.isoformat(),
+            },
+        )
+    )
+    record.revision = revision
+    record.generation += 1
+    return download(number, revision, pdf)
+
+
+@private.get("/estimates/{number}/revisions")
+async def history(number: int, db: DB) -> list[dict[str, Any]]:
+    stmt = (
+        select(
+            Export.revision,
+            Export.created,
+            Export.snapshot["pricing"]["totals"]["total"].astext.label("total"),
+        )
+        .where(Export.estimate_id == number)
+        .order_by(Export.revision.desc())
+    )
+    return [dict(row) for row in (await db.execute(stmt)).mappings()]
+
+
+@private.get("/estimates/{number}/revisions/{revision}")
+async def revision_pdf(number: int, revision: int, db: DB) -> Response:
+    row = await db.get(Export, (number, revision))
+    if not row:
+        raise HTTPException(404, "Revision not found.")
+    return download(number, revision, row.pdf)
+
+
+@private.post("/suggest")
+async def suggest(body: Brief, request: Request) -> dict[str, Any]:
+    services: Services = request.app.state.services
+    profiles: ProfileRegistry = request.app.state.profiles
+    profile = profiles.profiles.get("estimator")
+    if services.sessions is None or not profile or not profile.spec.enabled:
+        raise HTTPException(503, "Research is unavailable.")
+    async with services.sessions() as db:
+        prefs = await preferences(db)
+    # Release the connection during the potentially slow network call.
+    proposals, sources = await research(services, profile, body, prefs.guidance)
+    async with services.sessions() as db:
+        return {
+            "items": await resolve(db, proposals),
+            "questions": proposals.questions,
+            "sources": sources,
+        }
+
+
+def install(app: FastAPI) -> None:
+    app.state.workspace_sessions = {}
+    app.include_router(router)
+    app.include_router(private, prefix=ROOT + "/api")
+    app.mount(ROOT + "/static", StaticFiles(directory=STATIC), name="workspace_assets")
+
+    @app.get(ROOT + "/", include_in_schema=False)
+    async def page() -> FileResponse:
+        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})

@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Estimator · Workshop</title>
+    <link rel="stylesheet" href="static/style.css" />
+    <script type="module" src="static/app.js"></script>
+  </head>
+  <body>
+    <section id="login" hidden>
+      <div class="cover">
+        <div class="brand"><span class="mark"></span>Estimator</div>
+        <div class="headline">
+          <span class="kicker">WORKSHOP EDITION</span>
+          <h1>From job brief<br />to <em>estimate.</em></h1>
+        </div>
+        <img src="static/coupe.svg" alt="" />
+        <div class="legend">FIG. 01 &nbsp; / &nbsp; PERFORMANCE COUPE</div>
+      </div>
+      <div class="signin">
+        <form id="signIn">
+          <div class="brand"><span class="mark"></span>Estimator</div>
+          <h2>Sign in</h2>
+          <p>Access your private workspace.</p>
+          <label
+            >Password<input
+              id="password"
+              type="password"
+              autocomplete="current-password"
+              placeholder="Enter your password"
+              required
+          /></label>
+          <p role="alert" id="loginError"></p>
+          <button class="primary" type="submit">Open workspace <i data-icon="arrow"></i></button>
+        </form>
+      </div>
+    </section>
+    <div id="app" hidden>
+      <aside>
+        <div class="brand"><span class="mark"></span>Estimator</div>
+        <button class="new" data-act="new"><i data-icon="plus"></i>New estimate</button>
+        <nav>
+          <button data-act="edit" class="active"><i data-icon="pen"></i>Workspace</button>
+          <button data-act="list"><i data-icon="list"></i>Estimates</button>
+          <button data-act="catalogue"><i data-icon="box"></i>Parts catalogue</button>
+        </nav>
+        <div class="navlabel">Recent estimates</div>
+        <div id="recent"></div>
+        <div class="bottom">
+          <button data-act="settings" id="admin" hidden>
+            <i data-icon="settings"></i>Administration
+          </button>
+          <div class="account">
+            <span id="avatar">O</span><span id="role">Owner</span
+            ><button class="icon" data-act="logout" title="Sign out" aria-label="Sign out">
+              <i data-icon="logout"></i>
+            </button>
+          </div>
+        </div>
+      </aside>
+      <main>
+        <div id="bar">
+          <button class="icon" data-act="menu" aria-label="Menu"><i data-icon="menu"></i></button>
+          <span>Estimates</span><span class="slash">/</span><b id="crumb">New estimate</b>
+          <span class="spacer"></span><span id="saved" role="status"></span>
+          <button class="plain" data-act="history"><i data-icon="history"></i>Revisions</button>
+          <button class="primary" id="export" data-act="export">
+            <i data-icon="download"></i>Export PDF
+          </button>
+        </div>
+        <div class="content">
+          <div class="title">
+            <h1 id="heading">New estimate</h1>
+            <span class="pill">Draft</span> <span class="spacer"></span
+            ><button data-act="duplicate" class="text"><i data-icon="copy"></i>Save a copy</button>
+          </div>
+          <div class="layout">
+            <div class="left">
+              <section class="panel info">
+                <div class="section-title">
+                  <i data-icon="car"></i>
+                  <h2>Job details</h2>
+                  <span class="spacer"></span
+                  ><button class="text" data-act="details" aria-expanded="false">
+                    More details <i data-icon="chev"></i>
+                  </button>
+                </div>
+                <div class="pair">
+                  <label
+                    >Customer<input
+                      autocomplete="off"
+                      placeholder="Customer name"
+                      data-field="customer"
+                      maxlength="160"
+                  /></label>
+                  <label
+                    >Vehicle<input
+                      placeholder="Year, make, model, engine"
+                      data-field="vehicle"
+                      maxlength="160"
+                  /></label>
+                </div>
+                <div id="more" class="pair" hidden>
+                  <label
+                    >Billing address<textarea
+                      data-field="address"
+                      maxlength="1200"
+                      rows="3"
+                    ></textarea></label
+                  ><label
+                    >Notes on PDF<textarea data-field="notes" rows="3" maxlength="1200"></textarea>
+                  </label>
+                </div>
+                <section class="brief">
+                  <div class="section-title">
+                    <i data-icon="spark"></i>
+                    <h3>Job brief</h3>
+                    <span class="spacer"></span><span class="tiny">Private · omitted from PDF</span>
+                  </div>
+                  <textarea
+                    id="brief"
+                    data-field="brief"
+                    rows="2"
+                    maxlength="1200"
+                    placeholder="Describe the work, modifications and parts supplied by the customer…"
+                  ></textarea>
+                  <div class="briefrow">
+                    <span class="tiny"
+                      >Use technical details only. Research uses an external provider.</span
+                    ><button class="accent" data-act="assist" id="assist">
+                      <i data-icon="spark"></i>Draft with AI
+                    </button>
+                  </div>
+                </section>
+              </section>
+              <section class="panel table">
+                <div class="section-title">
+                  <i data-icon="list"></i>
+                  <h2>Line items</h2>
+                  <span id="count" class="badge">0</span><span class="spacer"></span
+                  ><button class="plain" data-act="catalogue">
+                    <i data-icon="search"></i>Find parts
+                  </button>
+                </div>
+                <div class="row labels">
+                  <span>Item / Description</span><span>Qty</span><span>Rate ($)</span><span>Tax</span
+                  ><span>Amount</span><span></span>
+                </div>
+                <div id="lines"></div>
+                <div id="empty">
+                  <i data-icon="box"></i>
+                  <h3>Add your first line item</h3>
+                  <p>Search the catalogue or enter a part or service below.</p>
+                </div>
+                <div class="actions">
+                  <button class="text" data-act="add"><i data-icon="plus"></i>Add item</button
+                  ><button class="text" data-act="labour"><i data-icon="clock"></i>Add labour</button>
+                </div>
+              </section>
+            </div>
+            <div class="right">
+              <section class="summary">
+                <div class="kicker">Estimate total</div>
+                <strong id="grand">—</strong>
+                <div><span>Subtotal</span><b id="sub">—</b></div>
+                <div><span id="taxlabel">Sales tax</span><b id="tax">—</b></div>
+              </section>
+              <section class="panel rates">
+                <div class="section-title">
+                  <i data-icon="sliders"></i>
+                  <h2>Pricing</h2>
+                </div>
+                <label
+                  >Labour rate ($/hr)<input
+                    data-field="hourly_rate"
+                    inputmode="decimal"
+                    placeholder="Set rate"
+                /></label>
+                <label
+                  >Sales tax (%)<input
+                    data-field="tax_percent"
+                    inputmode="decimal"
+                    placeholder="Required"
+                /></label>
+              </section>
+              <section class="panel check">
+                <div class="section-title">
+                  <i data-icon="check"></i>
+                  <h2>Before export</h2>
+                </div>
+                <div id="issues" aria-live="polite"></div>
+              </section>
+              <button class="plain" data-act="save"><i data-icon="save"></i>Save draft</button>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+    <dialog id="modal">
+      <div class="section-title">
+        <h2 id="modalTitle"></h2>
+        <span class="spacer"></span
+        ><button data-act="close" class="icon" title="Close" aria-label="Close">
+          <i data-icon="close"></i>
+        </button>
+      </div>
+      <div id="body"></div>
+    </dialog>
+    <div id="toast" role="alert" hidden></div>
+  </body>
+</html>
