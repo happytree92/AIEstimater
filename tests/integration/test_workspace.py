@@ -503,3 +503,71 @@ def test_local_pilot_without_provider(fresh_db: str) -> None:
         assert client.post(API + "/suggest", json=body).status_code == 503
         assert client.post("/v1/chat/completions", json={}).status_code == 404
         assert client.get("/readyz").status_code == 200
+
+
+def test_progress_keeps_priced_lines_separate(app: TestClient) -> None:
+    with app as client:
+        login(client)
+        missing = LINE | {"line_id": "two", "quantity": None}
+        unpriced = LINE | {"line_id": "three", "unit_price": None}
+        job = DOC | {"lines": [missing, LINE, unpriced]}
+        result = client.post(API + "/progress", json=job).json()
+        assert result["totals"] is None
+        assert result["partial"] == "100.00"
+        assert result["count"] == 1
+        assert result["lines"][0] is None
+        assert result["lines"][1]["amount"] == "100.00"
+        assert result["lines"][2]["issues"] == ["enter_markup"]
+        assert (
+            client.post(API + "/progress", json=DOC).json()
+            == client.post(API + "/calculate", json=DOC).json()
+        )
+        assert client.post(API + "/calculate", json=job).json() is None
+
+
+def test_parts_rank_and_page_without_changing_skus(app: TestClient) -> None:
+    with app as client:
+        login(client, ADMIN)
+        extra = "".join(f"{n},Other,5,2,Yes,AB-{n},AB10,Testing\n" for n in range(100, 145))
+        target = "999,Widget,5,2,Yes,AB-10,Test,Testing\n"
+        client.post(API + "/inventory", json={"content": CSV + extra + target, "confirm": True})
+        first = client.post(API + "/parts", json={"query": "ab10"}).json()
+        second = client.post(API + "/parts", json={"query": "ab10", "offset": 40}).json()
+        assert first[0]["sku"] == "AB-10"
+        assert len(first) == 40
+        assert len({p["external_id"] for p in first + second}) == 46
+        assert (
+            client.post(API + "/inventory", json={"content": CSV + target}).json()["omitted"] == 45
+        )
+
+
+def test_templates_reuse_work_without_customer_or_stale_prices(app: TestClient) -> None:
+    path = API + "/templates"
+    with app as client:
+        assert client.post(path, json={}).status_code == 401
+        login(client, ADMIN)
+        catalogue = {"content": CSV + ROW, "confirm": True}
+        client.post(API + "/inventory", json=catalogue)
+        part = LINE | {"catalogue_id": "001", "code": "SIM-103", "unit": "ft"}
+        doc = DOC | {"brief": "Fit intake", "lines": [part]}
+        number = client.post(API + "/estimates", json=doc).json()["id"]
+        assert client.post(path, json={}).json() == []
+        export = f"{API}/estimates/{number}/export"
+        assert client.post(export, json={"generation": 1}).status_code == 200
+        catalogue["content"] = CSV + ROW.replace("3.50", "5.00")
+        client.post(API + "/inventory", json=catalogue)
+        result = client.post(path, json={"query": "coupe intake"})
+        assert result.json()[0]["estimate_id"] == number
+        assert DOC["customer"] not in result.text
+        template = f"{path}/{number}/1"
+        line = client.get(template).json()[0]
+        assert line["product"]["price"] == "5.00"
+        assert "unit_price" not in line
+        assert "decision" not in line
+        assert line["review"]
+        catalogue["content"] = CSV + ROW.replace("SIM-103", "OTHER")
+        client.post(API + "/inventory", json=catalogue)
+        changed = client.get(template).json()[0]
+        assert changed["product"] is None
+        assert changed["unresolved"]
+        assert client.get(f"{path}/{number}/2").status_code == 404

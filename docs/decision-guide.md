@@ -103,3 +103,5 @@ Append new rows. Don't rewrite old ones: if a decision changes, add a row that s
 | D-066 | 2026-12-14 | Restrict automotive aliases to historical search. Keep catalogue pricing tied to precise identifiers and never infer fitment from a wording match. |
 | D-067 | 2026-12-14 | Keep scripted regression checks separate from paid synthetic evaluation. Check confirmed invoices locally by withholding each job and its sibling revisions. Report aggregate counts only. |
 | D-068 | 2026-12-14 | Provide a standalone Compose pilot with a local workspace by default. Use separate migration and runtime roles, PostgreSQL 18 and an explicit overlay for optional paid research. Keep the development chat stack separate. |
+| D-069 | 2026-12-14 | Require two full reviews per version before publication, then verify main, the GitHub release and both Linux image architectures. Keep routine reviews concise. |
+| D-070 | 2026-12-14 | Reuse immutable exported revisions as job templates. Recheck inventory and fitment, clear manual prices, and reconfirm hours. Keep incomplete subtotals out of exports. |

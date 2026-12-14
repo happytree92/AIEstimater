@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Respons
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, SecretStr
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -154,16 +154,106 @@ async def inventory(body: Inventory, db: DB) -> dict[str, int]:
                     set_={"details": stmt.excluded.details, "lookup": stmt.excluded.lookup},
                 )
             )
-    return {"new": new, "updated": len(changed) - new, "unchanged": len(values) - len(changed)}
+    return {
+        "new": new,
+        "updated": len(changed) - new,
+        "unchanged": len(values) - len(changed),
+        "omitted": len(previous.keys() - {v["external_id"] for v in values}),
+    }
+
+
+class Search(Record):
+    query: str = Field(default="", max_length=160)
+    offset: int = Field(default=0, ge=0, le=10000000)
 
 
 @private.post("/parts")
-async def parts(body: dict[str, str], db: DB) -> list[dict[str, Any]]:
-    words = [word for word in map(normalize, body.get("query", "")[:160].split()) if word]
+async def parts(body: Search, db: DB) -> list[dict[str, Any]]:
+    query = body.query.strip().lower()
+    words = [word for word in map(normalize, query.split()) if word]
     stmt = select(Part.details)
+    if query and not words:
+        return []
     for word in words:
         stmt = stmt.where(Part.lookup.contains(word))
-    return list(await db.scalars(stmt.order_by(Part.lookup).limit(40)))
+    if words:
+        sku = func.lower(Part.details["sku"].astext)
+        name = func.lower(Part.details["name"].astext)
+        exact = normalize(query)
+        stmt = stmt.order_by(
+            case(
+                (sku == query, 0),
+                (name == query, 1),
+                (func.regexp_replace(sku, "[^a-z0-9]", "", "g") == exact, 2),
+                (func.regexp_replace(name, "[^a-z0-9]", "", "g") == exact, 3),
+                else_=4,
+            )
+        )
+    return list(
+        await db.scalars(stmt.order_by(Part.lookup, Part.external_id).offset(body.offset).limit(40))
+    )
+
+
+@private.post("/templates")
+async def templates(body: Search, db: DB) -> list[dict[str, Any]]:
+    doc = Export.snapshot["document"]
+    stmt = select(
+        Export.estimate_id,
+        Export.revision,
+        doc["vehicle"].astext.label("vehicle"),
+        doc["brief"].astext.label("brief"),
+    )
+    for term in body.query.lower().split():
+        stmt = stmt.where(
+            func.lower(
+                func.concat_ws(" ", doc["vehicle"].astext, doc["brief"].astext, Export.estimate_id)
+            ).contains(term, autoescape=True)
+        )
+    rows = await db.execute(
+        stmt.order_by(Export.created.desc(), Export.estimate_id.desc(), Export.revision.desc())
+        .offset(body.offset)
+        .limit(40)
+    )
+    return [dict(row) for row in rows.mappings()]
+
+
+@private.get("/templates/{number}/{revision}")
+async def assembly(number: int, revision: int, db: DB) -> list[dict[str, Any]]:
+    snapshot = await db.scalar(
+        select(Export.snapshot).where(Export.estimate_id == number, Export.revision == revision)
+    )
+    if not snapshot:
+        raise HTTPException(404, "Revision not found.")
+    lines = Document.model_validate(snapshot["document"]).lines
+    ids = {line.catalogue_id for line in lines if line.catalogue_id}
+    products = {
+        item.external_id: item.details
+        for item in await db.scalars(select(Part).where(Part.external_id.in_(ids)))
+    }
+    result = []
+    for line in lines:
+        item = products.get(line.catalogue_id)
+        if item and (
+            line.kind != "part"
+            or (item["sku"] or item["name"]) != line.code
+            or item["unit"] != line.unit
+        ):
+            item = None
+        # Copy only the reusable work. Never carry pricing decisions or fitment approval.
+        result.append(
+            {
+                "kind": line.kind,
+                "description": line.description,
+                "code": line.code,
+                "quantity": str(line.quantity),
+                "unit": line.unit,
+                "taxable": line.taxable,
+                "product": item,
+                "unresolved": bool(line.catalogue_id and not item),
+                "review": bool(line.reference or line.expected_code or line.concern or line.code),
+            }
+        )
+    return result
 
 
 class Save(Record):
@@ -176,6 +266,32 @@ def calculate(document: Document) -> Preview | None:
         return document.calculate()
     except ValueError:
         raise HTTPException(400, "Check pricing inputs, duplicate IDs and amount limits.") from None
+
+
+@private.post("/progress")
+async def progress(body: Document) -> dict[str, Any]:
+    """Show a priced subtotal while keeping final totals behind the export checks."""
+    complete = tuple(row for row in body.lines if row.quantity is not None)
+    priced = calculate(body.model_copy(update={"lines": complete}))
+    if not priced:
+        return {"lines": [None] * len(body.lines), "totals": None}
+    valid = {line.line_id: line for line in priced.lines if line.amount is not None}
+    lines = iter(priced.lines)
+    output = [
+        next(lines).model_dump(mode="json") if row.quantity is not None else None
+        for row in body.lines
+    ]
+    if len(valid) == len(body.lines):
+        return priced.model_dump(mode="json")
+    subset = calculate(
+        body.model_copy(update={"lines": tuple(row for row in complete if row.line_id in valid)})
+    )
+    return {
+        "lines": output,
+        "totals": None,
+        "count": len(valid),
+        "partial": str(subset.totals.subtotal) if subset and subset.totals else None,
+    }
 
 
 @private.post("/calculate")

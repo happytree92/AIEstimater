@@ -62,3 +62,20 @@ Consider cumulative scope, including a stack of small PRs.
 - Keep the required Markdown and JSON privately. Hold readiness for missing
   or incomplete coverage, BLOCK or REQUEST_CHANGES. Report decisions and
   limitations. CI and Owner approval remain separate requirements.
+
+## Version updates (D-069)
+
+For a version update, the Owner requires two full independent reviews
+using the same protected rubric before the candidate is published.
+Review the complete local release diff after tests and privacy checks.
+Batch fixes and repeat the full review on the final candidate, including
+the original findings and resolutions. Run the second pass even if the
+first found nothing. Do not push a version candidate with unresolved
+findings. Compare the resulting PR to the reviewed local tree and verify
+actual PR metadata, checks and any new commits before merging. Review
+generated release metadata separately. Keep routine work concise, with
+focused tests during development and short reports at batch readiness.
+
+For Owner-authorized version updates, merge verified changes to main,
+publish the GitHub release and verify its signed linux/amd64 and
+linux/arm64 image index. A release does not authorize a deployment.

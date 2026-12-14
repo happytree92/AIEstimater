@@ -1012,3 +1012,22 @@ dialog h2 {
   border: 1px solid var(--line);
   border-radius: 8px;
 }
+
+.selection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem auto;
+  gap: 8px;
+  align-items: center;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.table .section-title {
+  flex-wrap: wrap;
+}
+#basket {
+  max-height: 12rem;
+  overflow: auto;
+}
+#addParts {
+  margin: 10px 0;
+}

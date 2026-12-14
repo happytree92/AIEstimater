@@ -665,3 +665,8 @@ Entry template:
 
 - Preserve compact negative offsets in both history comparisons. Exercise the browser key with Node and the server key with pytest. Report attempted calls separately from scored jobs and compute recall only over scored jobs.
 - Verified recovery on an additional empty Compose volume using the documented restore order. The restored API became ready, revision checksums matched and the browser reopened the aggregate check.
+
+## Quote assembly
+
+- Tested basket selections across searches, quantities, an incomplete subtotal, two exports and reuse of the later revision at current inventory prices. Confirmed two synthetic historical pairs from one queue in Chromium.
+- Verified the prebuilt generator on the previous release checkout against both Linux platforms. The application schema and final pricing rules are unchanged.

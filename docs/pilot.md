@@ -16,12 +16,12 @@ show the running containers.
 
 ## 1. Install
 
-Use a private directory. The pilot branch contains the full application.
+Use a private directory. Use a published release tag for a repeatable install.
 Record the Git revision with each backup. Use a clean shell without existing
 `PILOT_*` or `COMPOSE_PROJECT_NAME` overrides.
 
 ```sh
-git clone --branch feat/docker-pilot https://github.com/happytree92/AIEstimater.git
+git clone --branch v0.4.0 https://github.com/happytree92/AIEstimater.git
 cd AIEstimater
 git rev-parse HEAD
 docker compose version
@@ -37,6 +37,25 @@ The PostgreSQL roles are created on an empty volume only. Changing database
 values in the file alone will break access to an existing database.
 
 ## 2. Start and verify
+
+For prebuilt images on a tagged checkout, use Docker Buildx to resolve the
+release digest and verify both architectures. Run these commands instead of
+the source build below. Keep the generated file local. It contains the same
+services with a pinned registry image. Use this function for later steps and
+substitute `compose.prebuilt.yaml` in the research override. Regenerate
+after switching tags and use `pilot pull` for updates.
+
+```sh
+sh scripts/prebuilt.sh
+pilot() { docker compose --env-file .env.pilot -f compose.prebuilt.yaml "$@"; }
+pilot config -q
+pilot pull
+pilot up -d --no-build --pull never --wait --wait-timeout 180
+pilot ps -a
+curl -fsS http://127.0.0.1:8010/readyz
+```
+
+### Build from source
 
 Define this shell function again in each new terminal from the repository root.
 Use the named file explicitly. Plain `docker compose up` selects the development stack.

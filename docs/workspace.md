@@ -146,3 +146,35 @@ Jobs without a similar match still count toward missed additions. Differences
 in wording or later scope changes can affect scores. Other jobs may be newer
 than the job being checked, so this measures similarity across the sample.
 It cannot tell you how often a future quote will be right.
+
+## Assemble a repeat job
+
+- **Find parts** ranks exact SKU and name matches first. Search by code,
+  name or description, then use **Show more** beyond 40 matches. Select a
+  row to stage it. Change its quantity, search again and add the selection
+  together. The draft opens a warning for repeated part numbers. Confirm
+  current availability with the supplier. Inventory import previews count
+  omitted IDs so you can check old inventory. Omitted items remain usable.
+- **Job templates** searches exported revisions by vehicle, job brief or
+  estimate number. Export a representative job once to reuse its work.
+  Choose a revision, then check just the lines needed. Current inventory
+  supplies prices for matching IDs, codes and units. Check all copied text,
+  quantities, applicability and tax flags. Unmatched items require review.
+  Re-enter manual prices. The current draft retains its customer, vehicle,
+  hourly rate and tax rate. Previous hours require fresh confirmation.
+- In the template dialog, additional work from similar confirmed invoices
+  is optional. Matching uses the current brief or the source brief when
+  blank. Select a type for each addition and supply its quantity and price.
+  The source revision and original invoice evidence remain unchanged.
+- While inputs are incomplete the checklist shows the subtotal of priced
+  lines before tax. Complete all checks for final totals and PDF export.
+
+## Import a batch of historical jobs
+
+In **Administration → Import multiple pairs**, select 2–50 PDF files.
+Choose an estimate and invoice by filename for each job. Verify the
+documents belong together, check extracted lines, and confirm separately.
+**Back to queue** preserves pending files and discards the current edits.
+After confirmation both files leave the queue. Closing discards pending
+selections and keeps all confirmed pairs. Each file has the same size and
+page limits as single imports. Use the revision history for app exports.
