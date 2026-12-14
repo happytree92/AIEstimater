@@ -109,3 +109,9 @@ in the job label or original quoted lines. A vehicle match or a word
 that appears only in the final invoice is insufficient. Matching uses
 words and simple plurals. Different names for the same component can
 miss. Try another term in **Job history** for a broader search.
+
+Research accepts part identifiers separately from prose. Numeric suggestions
+in descriptions or questions are rejected. Enter quantities and hours after
+selecting items. Automatic price lookup requires one catalogue item with a
+matching name or SKU, preserving punctuation and ignoring case. Verify
+unmatched codes manually.

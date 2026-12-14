@@ -635,3 +635,8 @@ Entry template:
 - Require a work match for brief-based suggestions. Vehicle-only browsing remains available. Added synthetic regression cases for unrelated jobs, repeated vehicle wording and invoice-only matches.
 - A separate eight-query synthetic check recovered five of six expected suggestions with zero unrelated additions. One synonym was missed. This measures local retrieval only. Real-world fitment and quote accuracy remain unmeasured.
 - A temporary local build of the technical references branch used the runner CA during dependency installation. Offline container checks covered the packaged assets, migration head and PDF reading and writing. A disposable PostgreSQL dump and restore matched all eight tables on generated data. These checks do not validate the production deployment.
+
+## Independent review corrections
+
+- Reject numeric research prose, separate identifiers and require explicit quantities on added suggestions. Preserve punctuation for automatic catalogue pricing.
+- Keep newly edited drafts open when an earlier load finishes. Bind revision links and invoice actions to the original estimate and ignore stale responses. Explain the test fixture executable lookup.

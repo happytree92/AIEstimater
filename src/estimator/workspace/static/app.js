@@ -722,7 +722,7 @@ async function assist() {
   const used = new Set(doc.lines.map((l) => (l.code || l.description).toLowerCase()));
   show(
     "Review suggested items",
-    '<p class="hint">Check fitment and quantities. Only selected items are added. Owner edits stay intact.</p>' +
+    '<p class="hint">Verify part numbers and enter quantities after selection. Only selected items are added. Owner edits stay intact.</p>' +
       result.items
         .map(
           (l, i) =>
@@ -760,7 +760,7 @@ async function assist() {
     usePast(past);
     for (const el of body.querySelectorAll("[data-choice]:checked")) {
       const { optional, ...line } = result.items[el.dataset.choice];
-      add(line.kind, line);
+      add(line.kind, { ...line, quantity: null });
     }
     draw();
     changed();
@@ -800,7 +800,10 @@ async function exportPdf() {
   }
 }
 async function revisions() {
-  const rows = current.id ? await api("estimates/" + current.id + "/revisions") : [];
+  const original = current,
+    id = original.id;
+  const rows = id ? await api("estimates/" + id + "/revisions") : [];
+  if (original !== current || id !== current.id || modal.open) return;
   show(
     "Exported revisions",
     rows.length
@@ -809,7 +812,7 @@ async function revisions() {
             .map(
               (r) =>
                 '<a class="result" href="api/estimates/' +
-                current.id +
+                id +
                 "/revisions/" +
                 r.revision +
                 '"><span>Revision ' +
@@ -820,7 +823,9 @@ async function revisions() {
                 money(r.total) +
                 " ↓</strong></a>" +
                 (user.admin
-                  ? '<button class="text" data-act="linkInvoice" data-revision="' +
+                  ? '<button class="text" data-act="linkInvoice" data-id="' +
+                    id +
+                    '" data-revision="' +
                     r.revision +
                     '">Record invoice for R' +
                     r.revision +
@@ -853,8 +858,14 @@ async function perform(action, b) {
       searchList();
       return;
     case "open": {
+      const previous = current;
       await flush();
+      if (current !== previous) return;
+      const edits = previous.edits;
       const result = await api("estimates/" + b.dataset.id);
+      if (previous !== current) return;
+      if (edits !== previous.edits)
+        throw Error("Draft changed while opening. Your edits are preserved. Try opening again.");
       openDraft(result);
       return;
     }
@@ -914,7 +925,7 @@ async function perform(action, b) {
       jobs.start();
       return;
     case "linkInvoice":
-      jobs.start({ estimate_id: current.id, revision: Number(b.dataset.revision) });
+      jobs.start({ estimate_id: Number(b.dataset.id), revision: Number(b.dataset.revision) });
       return;
     case "settings":
       settings();

@@ -181,7 +181,7 @@ def test_draft_suggestions_are_private_and_unpriced_by_model(fresh_db: str) -> N
     services = build_services(settings)
     llm = FakeLlm(
         [
-            '{"items":[{"kind":"part","description":"Hose","code":"SIM103"},'
+            '{"items":[{"kind":"part","description":"Hose","code":"SIM-103"},'
             '{"kind":"labour","description":"Fit hose"}]}',
             final(),
         ]
@@ -222,6 +222,11 @@ def test_draft_suggestions_are_private_and_unpriced_by_model(fresh_db: str) -> N
         for output in (
             '{"items":[{"kind":"part","description":"test","unit_price":"500"}]}',
             '{"items":[{"kind":"part","description":"test $125"}]}',
+            '{"items":[{"kind":"part","description":"Install 4 clamps"}]}',
+            '{"items":[{"kind":"labour","description":"Allow two hours"}]}',
+            '{"items":[{"kind":"part","description":"Hose","code":"4"}]}',
+            '{"items":[{"kind":"part","description":"Hose"}],"questions":["Allow ½ hour?"]}',
+            '{"items":[{"kind":"part","description":"Test","code":"4hrs"}]}',
             "not JSON",
         ):
             llm.script = [output, final()]
@@ -426,3 +431,26 @@ def test_private_technical_pages(app: TestClient) -> None:
         assert "no-store" in result.headers["cache-control"]
         client.post(API + "/logout")
         assert client.get(path + f"/{key}").status_code == 401
+
+
+def test_decimal_dimensions_never_alias_catalogue_prices(fresh_db: str) -> None:
+    from estimator.api.services import build_services
+    from tests.conftest import FakeLlm, final
+
+    settings = make_settings(database_url=fresh_db, workspace_password=OWNER, admin_password=ADMIN)
+    services = build_services(settings)
+    services.llm = FakeLlm(
+        [
+            '{"items":[{"kind":"part","description":"Bolt","code":"M15"},'
+            '{"kind":"part","description":"Bolt","code":"m1.5"}]}',
+            final(),
+        ]
+    )
+    with TestClient(create_app(settings, services)) as client:
+        login(client, ADMIN)
+        csv = CSV + ROW.replace("SIM-103", "M1.5")
+        client.post(API + "/inventory", json={"content": csv, "confirm": True})
+        response = client.post(API + "/suggest", json={"vehicle": "Synthetic", "brief": "Bolt"})
+        wrong, exact = response.json()["items"]
+        assert "unit_price" not in wrong
+        assert exact["unit_price"] == "3.50"

@@ -10,6 +10,7 @@ SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "privacy.py"
 
 
 def git(root: Path, *args: str) -> str:
+    # Git comes from the test environment PATH. All arguments are synthetic test inputs.
     return subprocess.check_output(("git", *args), cwd=root, text=True).strip()  # noqa: S607
 
 
