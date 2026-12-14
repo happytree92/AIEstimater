@@ -9,6 +9,7 @@ down_revision = "0004"
 
 
 def upgrade() -> None:
+    op.add_column("shop_settings", sa.Column("assistant", JSONB, nullable=True))
     op.create_table(
         "assistant_events",
         sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),
@@ -24,3 +25,4 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("assistant_events")
+    op.drop_column("shop_settings", "assistant")

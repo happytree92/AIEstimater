@@ -107,6 +107,7 @@ class Shop(Base):
     __tablename__ = "shop_settings"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     preferences: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    assistant: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class Part(Base):

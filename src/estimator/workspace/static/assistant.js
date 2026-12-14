@@ -23,7 +23,7 @@ export function assistantTools({
     ${info.history.length ? `<label>Load previous instructions · save to restore<select id="restore"><option value="">Choose previous version</option>${info.history.map((h, i) => `<option value="${i}">Before ${new Date(h.saved).toLocaleString()}</option>`).join("")}</select></label>` : ""}`;
   }
   function renderTurn(t) {
-    return `<article><b>You</b> · ${esc(t.message)}<p><b>${esc(t.provider)}</b> · ${esc(t.answer)}</p>
+    return `<article>${t.shared ? `<b>Private note</b> · ${esc(t.message)}<p><b>Sent question</b> · ${esc(t.shared)}</p>` : `<b>You</b> · ${esc(t.message)}`}<p><b>${esc(t.provider)}</b> · ${esc(t.answer)}</p>
     ${t.questions.map((q) => `<p>${esc(q)}</p>`).join("")}
     ${t.sources.map((s) => `<a target="_blank" rel="noreferrer" href="${esc(s)}">${esc(s)}</a>`).join(" ") || (t.provider === "local" ? "" : "<p>No web citations returned. Verify fitment independently.</p>")}</article>`;
   }

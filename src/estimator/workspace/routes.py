@@ -121,7 +121,10 @@ async def start(
 
 @private.put("/settings", dependencies=[Depends(admin)])
 async def update_settings(body: Preferences, db: DB) -> Preferences:
+    # Keep the legacy JSON readable on rollback, including after an admin edit.
+    separate = {"knowledge", "provider", "monthly_calls"}
     previous = await preferences(db)
+    body = body.model_copy(update=previous.model_dump(include=separate - body.model_fields_set))
     if (previous.guidance, previous.knowledge) != (body.guidance, body.knowledge):
         db.add(
             Event(
@@ -129,7 +132,13 @@ async def update_settings(body: Preferences, db: DB) -> Preferences:
                 data={"guidance": previous.guidance, "knowledge": previous.knowledge},
             )
         )
-    await db.merge(Shop(id=1, preferences=body.model_dump(mode="json")))
+    await db.merge(
+        Shop(
+            id=1,
+            preferences=body.model_dump(mode="json", exclude=separate),
+            assistant=body.model_dump(mode="json", include=separate),
+        )
+    )
     return body
 
 

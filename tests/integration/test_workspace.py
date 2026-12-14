@@ -9,7 +9,7 @@ from pypdf import PdfReader
 from sqlalchemy import create_engine, select
 
 from estimator.api.app import create_app
-from estimator.db.models import Export
+from estimator.db.models import Export, Shop
 from tests.conftest import make_app, make_settings
 
 ADMIN = "test-admin-" + "z" * 20
@@ -637,7 +637,10 @@ def test_private_assistant_history_and_budget(fresh_db: str) -> None:
             "Test kit",
         ]:
             assert private not in params
-        assert len(client.get(path).json()) == 2
+        reopened = client.get(path).json()
+        assert len(reopened) == 2
+        assert reopened[-1]["message"] == question["message"]
+        assert reopened[-1]["shared"] == public["brief"]
         assert client.get(path.removesuffix("/conversation")).json() == doc
         assert client.post(path, json=post).status_code == 429
         assert (
@@ -698,3 +701,25 @@ def test_openai_workspace_and_failed_attempt(
         info = client.get(API + "/assistant").json()
         assert info["used"] == 3
         assert info["tokens"] == 36
+
+
+def test_previous_settings_contract_after_save(app: TestClient, fresh_db: str) -> None:
+    with app as client:
+        login(client, ADMIN)
+        client.put(
+            API + "/settings",
+            json={"provider": "local", "monthly_calls": 0, "knowledge": "Reminder"},
+        ).raise_for_status()
+        # An older client may only know the original settings form.
+        saved = client.put(API + "/settings", json={"business": "Demo"}).json()
+        assert saved["provider"] == "local"
+        assert saved["monthly_calls"] == 0
+    engine = create_engine(fresh_db)
+    try:
+        with engine.connect() as db:
+            old = db.scalar(select(Shop.preferences))
+            assert old is not None
+            assert set(old) == {"business", "contact", "tax_percent", "hourly_rate", "guidance"}
+            assert old["business"] == "Demo"
+    finally:
+        engine.dispose()
