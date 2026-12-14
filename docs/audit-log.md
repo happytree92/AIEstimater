@@ -645,3 +645,7 @@ Entry template:
 
 - Use a small vocabulary for job search and draft history checks only. Preserve the original wording for pricing, documents and quantity comparisons.
 - The earlier eight-query synthetic set now retrieves all six expected suggestions with no unrelated additions. Those cases informed the vocabulary, so this is a regression result. Broader descriptions can still miss a match. The browser check exercised related terms and unrelated work.
+
+## Historical dimension matching
+
+- Keep decimal points, fractions, thread pitch and signed offsets distinct in the server comparison and browser checklist. A different dimension should remain visible for owner review.

@@ -128,3 +128,21 @@ def test_synthetic_history_relevance(vehicle: str, work: str, expected: list[str
     db.execute.return_value = rows
     result = asyncio.run(matches(db, vehicle + " " + work, for_draft=True, scope=work))
     assert [s for row in result for s in row["unmatched"]] == expected
+
+
+@pytest.mark.parametrize(
+    ("quoted", "billed"),
+    [
+        ("Bolt M15", "Bolt M1.5"),
+        ("Fitting 12", "Fitting 1/2"),
+        ("Stud 10-32", "Stud 1032"),
+        ("Wheel offset +35", "Wheel offset -35"),
+        ("Spacer 1 25", "Spacer 125"),
+    ],
+)
+def test_distinct_dimensions_remain_visible(quoted: str, billed: str) -> None:
+    history = {
+        "estimate": {"lines": [{"description": quoted}]},
+        "invoice": {"lines": [{"description": billed}]},
+    }
+    assert unmatched(history) == [billed]

@@ -640,7 +640,13 @@ async function inventory(button) {
     result.new + " new · " + result.updated + " updated · " + result.unchanged + " unchanged";
   button.textContent = "Confirm import";
 }
-const lineKey = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+// Keep dimensions distinct using the same comparison as history.description_key.
+const lineKey = (text) =>
+  text
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/([a-z])-(?=[0-9])/g, "$1 ");
 function missing(rows, doc, extra = []) {
   const seen = new Set([...doc.lines, ...extra].map((item) => lineKey(item.description)));
   return rows

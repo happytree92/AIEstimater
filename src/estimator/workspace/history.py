@@ -19,7 +19,6 @@ from starlette.concurrency import run_in_threadpool
 
 from estimator.db.models import Export, Reconciliation
 from estimator.engine.preview import Money, Quantity, Record
-from estimator.workspace.catalogue import normalize
 from estimator.workspace.documents import Notes
 from estimator.workspace.terms import PHRASES, vocabulary
 
@@ -195,13 +194,18 @@ def tokens(text: str) -> set[str]:
     }
 
 
+def description_key(text: str) -> str:
+    """Preserve dimensions, fractions, signs and thread pitches when comparing lines."""
+    return re.sub(r"(?<=[a-z])-(?=[0-9])", " ", " ".join(text.lower().split()))
+
+
 def unmatched(review: dict[str, Any]) -> list[str]:
     """A wording difference is a review prompt, never proof of extra scope."""
-    seen = {normalize(row["description"]) for row in review["estimate"]["lines"]}
+    seen = {description_key(row["description"]) for row in review["estimate"]["lines"]}
     output = []
     for row in review["invoice"]["lines"]:
         label = row["description"]
-        key = normalize(label)
+        key = description_key(label)
         if key and key not in seen:
             seen.add(key)
             output.append(label)
