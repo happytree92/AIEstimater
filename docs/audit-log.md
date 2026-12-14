@@ -592,3 +592,7 @@ Entry template:
 - **The Owner asked how to use the system** (documents for grounding, back-end instructions, parts lists). Answered in chat; the open questions are in HANDOFF §2.
 - **Review round 1 on this PR (reviewer):** F1 MEDIUM, D-055 was rewritten in place in an append-only register: **fixed**, D-055 restored as merged and D-056 added. F2 MEDIUM, the correction left out #15's merge commit and kept a date-based scope that would cover #18: **fixed** in D-056 and in the deviation bullet. F3 LOW, the `v0.2.0` row used `v0.1.0`'s digest: **fixed**, the commands are written out with `0974c337…` in their own row. Pre-existing: stale HANDOFF lines about the loop and the coder session: **fixed**.
 - **External actions (2026-12-13):** merged the PRs above; created and merged deploy #5; ran the stack locally; sent the guide; pushed `docs/m3-merged-0.2.0` and opened its PR (#18).
+
+## 2026-12-14 — Coding workflow
+
+- Added Main and two read-only Codex roles. Reused the existing reviewer rubric. No runtime, deployment or CI changes. See D-057.

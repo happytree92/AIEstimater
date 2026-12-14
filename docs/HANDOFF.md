@@ -1,5 +1,7 @@
 # Handoff: start here
 
+For Codex sessions, follow [the Main, Ideas and Reviewer workflow](../AGENTS.md). The existing GitHub review action remains separate.
+
 You are picking up this project with no chat history. This file tells you where things stand and what to do next. It is rewritten at the end of every session (ADR-0018). For what happened and why, read [`audit-log.md`](audit-log.md) (append-only history) and [`decision-guide.md`](decision-guide.md) (how to decide, plus small decisions). The rules are in [`../CLAUDE.md`](../CLAUDE.md), and the source of truth is [`DEVELOPER_PLAN.md`](DEVELOPER_PLAN.md).
 
 - **Last updated:** 2026-12-13, session 1 part 31 (agent): **M3's code is merged and `v0.2.0` is released.** The coder merged every open PR at the Owner's words (D-055): app #12 to #16 and the release PR #17, deploy #1 to #5. `v0.2.0` (index `sha256:0974c337…`) holds `linux/amd64` and `linux/arm64` images and the runtime-role grants; the deploy repository pins it, and its Portainer stacks are regenerated. The local Portainer stack was run end to end on `0.2.0` with stand-in values (amd64). The Owner has a first-use guide for the agent on the ARM64 test machine (kept outside the repositories; it inlines the deploy repository's `portainer/stack.local.yml`). M3's Definition of Done (a deploy by merging a bump, rehearsed rollback and restore, the Open WebUI checklist) is still to do.
