@@ -106,9 +106,13 @@ async def investigate(
 
 
 async def local(
-    db: AsyncSession, doc: Document, message: str, proposals: Suggestions | None = None
+    db: AsyncSession,
+    doc: Document,
+    message: str,
+    proposals: Suggestions | None = None,
+    include: str = "",
 ) -> dict[str, Any]:
-    scope = doc.brief + " " + message
+    scope = doc.brief + " " + include + " " + message
     # Use suggestions as extra search hints only, never as evidence of completed work.
     hints = " ".join(p.description for p in proposals.items[:12]) if proposals else ""
     words = history.work_terms(scope + " " + hints) - {

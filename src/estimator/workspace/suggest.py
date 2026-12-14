@@ -7,7 +7,7 @@ import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException
@@ -34,7 +34,11 @@ Make alternatives optional and flag uncertainties in questions. Never claim fitm
 Respond only with a JSON object of this form:
 {"answer":"Short technical reply","items":[
 {"kind":"part","description":"item description","code":"","optional":false}],
-"questions":["What needs to be confirmed?"]}
+"questions":["What needs to be confirmed?"],"edits":[]}
+When explicitly asked to revise existing work, put each change in edits instead of items.
+Use {"action":"replace","target":"outgoing part","replacement":"incoming part"} or
+action remove or supply (customer supplied) with an empty replacement. No numbers in edits.
+Use the owner's wording. Never invent an edit from research or from prior context.
 An empty items list is allowed for clarifications.
 Keep answer and questions free of numbers and links.
 Allowed kinds are part, material, labour, service, fee, customer_supplied.
@@ -64,7 +68,14 @@ class Proposal(Record):
     optional: StrictBool = False
 
 
+class Edit(Record):
+    action: Literal["remove", "supply", "replace"]
+    target: str = Field(min_length=1, max_length=160)
+    replacement: Short = ""
+
+
 class Suggestions(Record):
+    edits: list[Edit] = Field(default_factory=list, max_length=20)
     answer: str = Field(default="", max_length=1600)
     items: list[Proposal] = Field(max_length=60)
     questions: list[Short] = Field(default_factory=list, max_length=12)
@@ -120,9 +131,16 @@ async def research(
             raise ValueError
         payload = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
         parsed = Suggestions.model_validate(json.loads(payload))
-        if not (parsed.items or parsed.answer or any(parsed.questions)):
+        if any((e.action == "replace") != bool(e.replacement) for e in parsed.edits):
             raise ValueError
-        for value in [parsed.answer, *parsed.questions, *(p.description for p in parsed.items)]:
+        if not (parsed.edits or parsed.items or parsed.answer or any(parsed.questions)):
+            raise ValueError
+        for value in [
+            *(v for e in parsed.edits for v in (e.target, e.replacement)),
+            parsed.answer,
+            *parsed.questions,
+            *(p.description for p in parsed.items),
+        ]:
             if (
                 any(char.isnumeric() for char in value)
                 or NUMBER_WORD.search(value)

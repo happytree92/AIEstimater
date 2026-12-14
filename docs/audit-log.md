@@ -675,3 +675,8 @@ Entry template:
 
 - Added a per-estimate conversation, public request preview, provider choice, local checks, instruction revisions and monthly attempt reservations.
 - Exercised both provider paths with synthetic responses. Checked local selection and reopening chat in Chromium. Live provider quality and shop time savings remain unmeasured.
+
+## Conversational revisions
+
+- Added side-by-side revision review, private build decisions, shop reminders, supplier comparisons, separate identities and confirmed invoice hour labels.
+- Synthetic browser checks covered selection, an edited existing line, private decisions, shipping arithmetic and a rejected stale change. Simulated provider replies exercised follow-ups. No live provider or accounting integration was used.

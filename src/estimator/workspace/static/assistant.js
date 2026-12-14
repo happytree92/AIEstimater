@@ -1,8 +1,12 @@
+import { lineKey } from "./history.js";
+import { revisionTools } from "./revisions.js";
+import { notebook, wireNotes } from "./notebook.js";
 export function assistantTools({
   $,
   esc,
   api,
-  show,
+  flush,
+  remembered,
   message,
   money,
   types,
@@ -12,6 +16,7 @@ export function assistantTools({
   apply,
   active,
 }) {
+  const revisions = revisionTools({ api, esc, money, types, message });
   function settings(p, info) {
     return `<h3>Estimating assistant</h3><div class="pair">
     <label>Research provider<select id="provider">${["auto", "local", "anthropic", "openai"].map((v) => `<option ${v === p.provider ? "selected" : ""}>${v}</option>`).join("")}</select></label>
@@ -29,43 +34,56 @@ export function assistantTools({
   }
   async function open(state) {
     const doc = state.document,
-      path = "estimates/" + state.id + "/conversation",
-      edits = state.edits,
+      path = "estimates/" + state.id + "/conversation";
+    let edits = state.edits,
       generation = state.generation;
     const [info, turns] = await Promise.all([api("assistant"), api(path)]);
     const valid = () => active(state) && state.edits === edits && state.generation === generation;
     if (!valid()) throw Error("Draft changed. Reopen the assistant.");
-    show(
-      "Estimating assistant",
-      `<div id="chat">${turns.map(renderTurn).join("")}</div>
-    <label>What are we building or checking?<textarea maxlength="1200" id="ask" rows="3" placeholder="Describe the build, correct an assumption or ask what is missing…"></textarea></label>
+    const panel = $("copilot");
+    panel.hidden = false;
+    $("app").classList.add("working");
+    panel.innerHTML = `<div class="section-title"><h2>Assistant</h2><button data-act="hideAI">Close</button></div>
+    <div id="chat">${turns.map(renderTurn).join("")}</div>
+    <label>What are we building or checking?<textarea maxlength="1200" id="ask" rows="3" placeholder="Describe work or try “Replace clutch with street clutch; remove line 3”"></textarea></label>
     <p>Conversation stays with this estimate. Only selected lines go into the draft.</p>
     <button id="local">Check draft &amp; shop records</button>
-    ${info.provider === "local" ? "<p>Local lookup only. Enable a provider for AI chat and web research.</p>" : `<button class="primary" id="previewAI">Ask ${esc(info.provider)} · preview</button>`}
+    ${info.provider === "local" ? "<p>Local lookup only. Enable a provider for AI chat and web research.</p>" : `<button id="sourceParts">Find supplier options</button><button class="primary" id="previewAI">Ask ${esc(info.provider)} · preview</button>`}
     <div id="approval"></div><p id="progress" role="status"></p>
-    ${info.knowledge ? `<h3>Shop checklist</h3><p class="internal">${esc(info.knowledge)}</p>` : ""}
-    <div id="results"></div>`,
-    );
+    <div id="reviewLines"></div>
+    ${notebook(state, info, esc)}`;
+    wireNotes({ $, api, message, remembered });
     const chat = $("chat"),
       ask = $("ask"),
       approval = $("approval"),
-      results = $("results"),
+      results = $("reviewLines"),
       progress = $("progress"),
       local = $("local"),
       preview = $("previewAI");
     chat.scrollTop = chat.scrollHeight;
-    ask.focus();
-    const visible = () => chat.isConnected && $("modal").open && valid();
+    panel.scrollTop = 0;
+    ask.focus({ preventScroll: true });
+    let proposed = "";
+    const visible = () => chat.isConnected && !panel.hidden && valid();
     const question = () => ask.value.trim() || "Review the planned work and suggest missing items.";
     ask.oninput = () => approval.replaceChildren();
+    state.invalidate = () => {
+      if (!chat.isConnected) return;
+      approval.replaceChildren();
+      results.replaceChildren();
+      progress.textContent = "Draft changed. Ask again to refresh suggestions.";
+    };
     if (preview)
       preview.onclick = () => {
-        const context = turns
-          .filter((t) => t.provider === info.provider)
-          .slice(-3)
-          .map((t) => [t.shared, t.answer, ...t.questions].join("\n"))
-          .join("\n")
-          .slice(-3000);
+        const context = (
+          turns
+            .filter((t) => t.provider === info.provider)
+            .slice(-3)
+            .map((t) => [t.shared, t.answer, ...t.questions].join("\n"))
+            .join("\n") +
+          "\n" +
+          proposed
+        ).slice(-3000);
         approval.innerHTML = `<h3>Public technical request</h3><p>Check every field. Remove private details, VINs and shop data. The provider may use web search. Standard automotive instructions also apply.</p>
       <label>Vehicle<input id="sendVehicle" maxlength="160" value="${esc(doc.vehicle)}"></label>
       <label>Technical question<textarea rows="4" id="sendBrief" maxlength="1200">${esc([doc.brief, question()].filter(Boolean).join("\n"))}</textarea></label>
@@ -88,12 +106,38 @@ export function assistantTools({
           });
         };
       };
+    if (preview)
+      $("sourceParts").onclick = () => {
+        if (preview.disabled) return;
+        preview.click();
+        const question = $("sendBrief");
+        question.value =
+          [doc.brief, ask.value.trim()].filter(Boolean).join("\n") +
+          "\nSearch preferred suppliers first. Compare exact product listings, availability and shipping terms. Cite pages for current prices.";
+        question.focus();
+      };
     local.onclick = () => send(null);
     async function send(shared) {
-      if (!visible()) return message("Reopen the assistant for this draft.");
+      if (!chat.isConnected || !active(state)) return;
+      const start = state.edits;
+      local.disabled = ask.disabled = true;
+      if (preview) preview.disabled = true;
+      approval.inert = results.inert = true;
+      try {
+        await flush();
+      } catch (err) {
+        message(err.message);
+        return;
+      } finally {
+        local.disabled = ask.disabled = approval.inert = results.inert = false;
+        if (preview) preview.disabled = false;
+      }
+      if (!chat.isConnected || start !== state.edits || !active(state)) return;
+      edits = start;
+      generation = state.generation;
       if (
         results.querySelector("[data-choice]:checked") ||
-        Array.from(results.querySelectorAll("[data-past]")).some((el) => el.value)
+        Array.from(results.querySelectorAll("select")).some((el) => el.value)
       ) {
         if (!confirm("A new reply replaces these selections. Continue without adding them?"))
           return;
@@ -114,9 +158,14 @@ export function assistantTools({
         chat.insertAdjacentHTML("beforeend", renderTurn(result.turn));
         chat.scrollTop = chat.scrollHeight;
         progress.textContent = "";
+        if (shared)
+          proposed = result.items.length
+            ? "Previous public suggestions · " + result.items.map((l) => l.description).join(", ")
+            : "";
         const past = missing(result.comparisons, doc, result.items);
         const lines = [...result.items, ...result.catalogue];
         results.innerHTML =
+          revisions.render(doc, result) +
           result.checks.map((c) => `<p class="hint">${esc(c)}</p>`).join("") +
           result.pages
             .map(
@@ -128,6 +177,9 @@ export function assistantTools({
           (lines.length
             ? "<h3>Suggested additions</h3><p>Confirm fitment, quantities, current prices and tax. Select only what applies.</p>"
             : "") +
+          (result.items.length
+            ? '<button id="requiredLines">Select required research items</button>'
+            : "") +
           lines
             .map(
               (l, i) =>
@@ -135,42 +187,45 @@ export function assistantTools({
             )
             .join("") +
           prompts(past) +
-          (lines.length || past.length
-            ? '<button class="primary" id="applyAI">Add selected to draft</button>'
+          (lines.length || past.length || result.changes.length || result.labour.length
+            ? '<button class="primary" id="applyAI">Preview selected changes</button><div data-summary></div>'
             : "");
+        results.onchange = (event) =>
+          !event.target.closest("[data-summary]") &&
+          results.querySelector("[data-summary]")?.replaceChildren();
+        if ($("requiredLines"))
+          $("requiredLines").onclick = () => {
+            const seen = new Set(
+              doc.lines.map((line) =>
+                line.kind === "labour"
+                  ? lineKey(line.description)
+                  : lineKey(line.code || line.description),
+              ),
+            );
+            result.items.forEach((line, index) => {
+              const key =
+                line.kind === "labour"
+                  ? lineKey(line.description)
+                  : lineKey(line.code || line.description);
+              if (!line.optional && !line.concern && !seen.has(key)) {
+                results.querySelector('[data-choice="' + index + '"]').checked = true;
+                seen.add(key);
+              }
+            });
+            results.querySelector("[data-summary]").replaceChildren();
+          };
         if ($("applyAI"))
           $("applyAI").onclick = async () => {
-            const selected = Array.from(
-              results.querySelectorAll("[data-choice]:checked"),
-              (el) => lines[el.dataset.choice],
-            );
-            for (const el of results.querySelectorAll("[data-past]"))
-              if (el.value)
-                selected.push({ kind: el.value, description: past[el.dataset.past].description });
-            if (!selected.length) return message("Select items to add.");
-            if (selected.length + doc.lines.length > 500)
-              return message("Draft limit is 500 lines.");
+            results.inert = approval.inert = local.disabled = ask.disabled = true;
+            if (preview) preview.disabled = true;
             try {
-              approval.inert = results.inert = local.disabled = ask.disabled = true;
-              if (preview) preview.disabled = true;
-              const saved = await api("estimates/" + state.id);
-              if (!visible()) return;
-              if (saved.generation !== generation)
-                return message("Draft changed elsewhere. Reload before applying.");
-              const used = new Set(doc.lines.map(key));
-              for (const l of selected) {
-                if (
-                  used.has(key(l)) &&
-                  !confirm("Possible duplicate · " + l.description + ". Add anyway?")
-                )
-                  return;
-                used.add(key(l));
-              }
-              apply(selected);
+              await revisions.review(results, doc, result, lines, past, visible, (after) =>
+                apply(state, after, generation),
+              );
             } catch (err) {
-              if (visible()) message(err.message);
+              message(err.message);
             } finally {
-              approval.inert = results.inert = local.disabled = ask.disabled = false;
+              results.inert = approval.inert = local.disabled = ask.disabled = false;
               if (preview) preview.disabled = false;
             }
           };
@@ -181,9 +236,6 @@ export function assistantTools({
         if (preview) preview.disabled = false;
       }
     }
-  }
-  function key(line) {
-    return (line.code || line.description).trim().toLowerCase();
   }
   return { open, settings };
 }

@@ -56,6 +56,7 @@ async function api(path, data, method = data === undefined ? "GET" : "POST") {
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     if (res.status === 401 && path !== "login") {
+      hideAI();
       modal.close();
       $("app").hidden = true;
       $("login").hidden = false;
@@ -106,7 +107,13 @@ function headings() {
     ? "Estimate " + num(current.id)
     : "New estimate";
 }
+function hideAI() {
+  $("copilot").hidden = true;
+  $("copilot").replaceChildren();
+  $("app").classList.remove("working");
+}
 function openDraft(saved = {}) {
+  hideAI();
   clearTimeout(timer);
   ++requestSeq;
   modal.close();
@@ -115,6 +122,7 @@ function openDraft(saved = {}) {
     generation: 0,
     revision: 0,
     document: blank(),
+    decisions: {},
     edits: 0,
     dirty: false,
     ...saved,
@@ -157,7 +165,11 @@ async function persist() {
   state.saving = (async () => {
     try {
       const result = state.id
-        ? await api("estimates/" + state.id, { generation: state.generation, document: doc }, "PUT")
+        ? await api(
+            "estimates/" + state.id,
+            { generation: state.generation, document: doc, decisions: state.decisions },
+            "PUT",
+          )
         : await api("estimates", doc);
       state.id = result.id;
       state.generation = result.generation;
@@ -202,6 +214,7 @@ function changed() {
     if (line.decision && Object.entries(context(line)).some(([k, v]) => line.decision[k] !== v))
       line.decision = null;
   }
+  current.invalidate?.();
   current.edits++;
   current.dirty = true;
   $("saved").textContent = "Unsaved";
@@ -364,7 +377,9 @@ $("app").addEventListener("input", (e) => {
   const el = e.target,
     field = el.dataset.field,
     key = el.dataset.key;
-  if (field) {
+  if (el.dataset.build) {
+    current.decisions[el.dataset.build] = el.value;
+  } else if (field) {
     current.document[field] = field === "hourly_rate" ? el.value || null : el.value;
     if (field === "hourly_rate") draw();
   } else if (key) {
@@ -691,7 +706,10 @@ const assistant = assistantTools({
   $,
   esc,
   api,
-  show,
+  flush,
+  remembered(text) {
+    user.settings.knowledge = text;
+  },
   message,
   money,
   types,
@@ -699,11 +717,23 @@ const assistant = assistantTools({
   prompts,
   jobs,
   active: (state) => current === state,
-  apply(lines) {
-    for (const { optional, ...line } of lines) add(line.kind, { ...line, quantity: null });
-    draw();
-    changed();
-    modal.close();
+  async apply(state, after, generation) {
+    if (current !== state || state.dirty || state.saving || state.generation !== generation)
+      throw Error("Draft changed. Refresh suggestions.");
+    $("app").inert = true;
+    try {
+      const saved = await api(
+        "estimates/" + state.id,
+        { generation, document: after, decisions: state.decisions },
+        "PUT",
+      );
+      if (current !== state) return;
+      openDraft(saved);
+      message("Reviewed changes saved.");
+      await assistant.open(current);
+    } finally {
+      $("app").inert = false;
+    }
   },
 });
 async function exportPdf() {
@@ -722,9 +752,16 @@ async function exportPdf() {
   $("app").inert = true;
   try {
     await flush();
+    const checks = await api("estimates/" + current.id + "/scope");
+    if (
+      checks.length &&
+      !confirm("Check before export\n\n" + checks.join("\n") + "\n\nReviewed and ready to export?")
+    )
+      return;
     const blob = await api("estimates/" + current.id + "/export", {
       generation: current.generation,
     });
+    current.invalidate?.();
     current.revision++;
     current.generation++;
     const a = document.createElement("a");
@@ -930,12 +967,16 @@ async function perform(action, b) {
         },
         "PUT",
       );
+      hideAI();
       if (!current.id && !current.dirty) openDraft();
       modal.close();
       message("Settings saved.");
       return;
     case "import":
       await inventory(b);
+      return;
+    case "hideAI":
+      hideAI();
       return;
     case "assist":
       if (!current.id) changed();

@@ -73,6 +73,8 @@ export function jobHistory({ api, show, field, esc, money, message }) {
         if (!rows[i]) return;
         withErrors(button, async () => {
           const item = await api("comparisons/" + rows[i].id);
+          const hoursPath = "comparisons/" + rows[i].id + "/hours";
+          const units = admin ? await api(hoursPath) : null;
           if (!button.isConnected || !$("modal").open) return;
           show(
             "Quoted vs. billed",
@@ -95,8 +97,21 @@ export function jobHistory({ api, show, field, esc, money, message }) {
                     table(item[k]),
                 )
                 .join("") +
-              (item.note ? "<p>Review note · " + esc(item.note) + "</p>" : ""),
+              (item.note ? "<p>Review note · " + esc(item.note) + "</p>" : "") +
+              (units
+                ? `<details><summary>Confirm invoice labour hours</summary><p>Mark only quantities billed in hours. Parts and fixed fees must stay unchecked.</p>
+              ${item.invoice.lines.map((line, j) => `<label class="choice"><input type="checkbox" data-hour="${j}" ${units.rows.includes(j) ? "checked" : ""}>${esc(line.description)} · ${esc(line.quantity)} h</label>`).join("")}
+              <button id="saveHours">Save confirmed units</button></details>`
+                : ""),
           );
+          if (units)
+            withErrors($("saveHours"), async () => {
+              const marked = Array.from(document.querySelectorAll("[data-hour]:checked"), (el) =>
+                Number(el.dataset.hour),
+              );
+              await api(hoursPath, { rows: marked }, "PUT");
+              message("Hour units saved.");
+            });
           withErrors($("backPairs"), () => list(admin, input.value));
         });
       });
