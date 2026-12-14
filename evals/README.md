@@ -25,8 +25,9 @@ Set the dedicated `ANTHROPIC_API_KEY_EVALS` in a private local environment
 and run `uv run --locked python -m evals.run --live`. This sends only built-in
 synthetic scenarios with the repository profile. Provider searches can incur
 charges. The batch makes up to three requests with SDK retries disabled
-and stops on a rejected or unavailable request. Check the completed count
-before interpreting a partial run. Token counts and source counts do not
+and stops on a rejected or unavailable request. Check the scored and attempted counts
+before interpreting a partial run. Precision and recall use only scored jobs.
+Rejections count toward failures and attempts. Token counts and source counts do not
 measure spend or verify source quality. Private job files and custom profiles
 are outside this runner's scope. Never copy private examples into fixtures.
 

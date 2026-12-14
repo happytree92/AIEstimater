@@ -16,6 +16,7 @@ def test_offline_default(
     assert main([]) == 0
     output = capsys.readouterr().out
     assert "offline replay" in output
+    assert f"Scored {len(JOBS)}/{len(JOBS)} jobs" in output
     assert output.count("total error 0.00%") == len(JOBS)
     assert main(["--live"]) == 2
 
@@ -24,7 +25,10 @@ def test_rejected_output_stops_the_batch(capsys: pytest.CaptureFixture[str]) -> 
     client = FakeLlm(['{"items":[{"kind":"part","description":"Example 4 units"}]}', final()])
     assert asyncio.run(evaluate(client)) == 1
     assert len(client.requests) == 1
-    assert "Example 4 units" not in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "Example 4 units" not in output
+    assert f"Scored 0/{len(JOBS)} jobs | Attempted 1" in output
+    assert "Recall n/a" in output
 
 
 def test_unknown_items_and_duplicates_are_never_priced() -> None:

@@ -169,12 +169,11 @@ async def evaluate(client: LlmClient | None = None) -> int:
         print("Estimator profile is disabled.")
         return 2
     recorder = Recorder()
-    total_hits = total_expected = total_proposed = failures = 0
+    total_hits = total_expected = total_proposed = failures = scored = 0
     print("Synthetic jobs | " + ("live provider" if client else "offline replay"))
     for job in JOBS:
         services = Services(recorder=recorder, llm=client or Replay(job))
         brief = Brief(vehicle="Example performance coupe", brief=job.brief)
-        total_expected += len(job.expected)
         try:
             suggestions, sources = await research(services, profile, brief, "")
         except HTTPException as error:
@@ -185,6 +184,8 @@ async def evaluate(client: LlmClient | None = None) -> int:
                 break
             continue
         result = score(job, suggestions)
+        scored += 1
+        total_expected += result.expected
         total_hits += result.hits
         total_proposed += result.proposed
         failures += int(not result.passed)
@@ -197,11 +198,10 @@ async def evaluate(client: LlmClient | None = None) -> int:
             f"sources {len(sources)}",
             f"{recorder.calls[-1].latency_ms} ms",
         )
-    print(f"Evaluated {len(recorder.calls)}/{len(JOBS)} jobs")
-    precision = total_hits / total_proposed if total_proposed else 0
-    print(
-        f"Precision {precision:.1%} | Recall {total_hits / total_expected:.1%} | Failed {failures}"
-    )
+    print(f"Scored {scored}/{len(JOBS)} jobs | Attempted {len(recorder.calls)}")
+    precision = f"{total_hits / total_proposed:.1%}" if total_proposed else "n/a"
+    recall = f"{total_hits / total_expected:.1%}" if total_expected else "n/a"
+    print(f"Scored jobs only | Precision {precision} | Recall {recall} | Failed {failures}")
     if client:
         print(
             f"Calls {len(recorder.calls)}"

@@ -660,3 +660,8 @@ Entry template:
 - Built the Linux amd64 image through a temporary build-time CA mount. Started the pilot with an empty PostgreSQL volume, migrated and verified readiness. Recreated the stack with the final image and reopened stored history.
 - Exercised synthetic admin setup, catalogue import, pricing, two PDF revisions and retrieval of the original bytes. Reopened the aggregate history check after restart. Restored a custom-format dump into a separate empty database and compared revision checksums and pair counts.
 - No private imports, paid requests, external gateway changes or production deployment. ARM64 and the target gateway still need operator validation.
+
+## Pilot review follow-up
+
+- Preserve compact negative offsets in both history comparisons. Exercise the browser key with Node and the server key with pytest. Report attempted calls separately from scored jobs and compute recall only over scored jobs.
+- Verified recovery on an additional empty Compose volume using the documented restore order. The restored API became ready, revision checksums matched and the browser reopened the aggregate check.

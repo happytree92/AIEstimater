@@ -137,6 +137,8 @@ def test_synthetic_history_relevance(vehicle: str, work: str, expected: list[str
         ("Fitting 12", "Fitting 1/2"),
         ("Stud 10-32", "Stud 1032"),
         ("Wheel offset +35", "Wheel offset -35"),
+        ("Wheel ET 35", "Wheel ET-35"),
+        ("Camber 2", "Camber-2"),
         ("Spacer 1 25", "Spacer 125"),
     ],
 )

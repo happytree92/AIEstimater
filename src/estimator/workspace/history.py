@@ -196,7 +196,8 @@ def tokens(text: str) -> set[str]:
 
 def description_key(text: str) -> str:
     """Preserve dimensions, fractions, signs and thread pitches when comparing lines."""
-    return re.sub(r"(?<=[a-z])-(?=[0-9])", " ", " ".join(text.lower().split()))
+    # Normalize only the kit label. A compact minus can indicate a negative offset.
+    return re.sub(r"(?<!\S)kit-(?=[0-9])", "kit ", " ".join(text.lower().split()))
 
 
 def unmatched(review: dict[str, Any]) -> list[str]:
