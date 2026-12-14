@@ -1031,3 +1031,24 @@ dialog h2 {
 #addParts {
   margin: 10px 0;
 }
+#chat {
+  max-height: 16rem;
+  overflow: auto;
+}
+#chat article {
+  border-bottom: 1px solid currentColor;
+  padding: 12px 0;
+}
+#chat,
+#results,
+.internal {
+  overflow-wrap: anywhere;
+}
+.internal,
+#chat article {
+  white-space: pre-line;
+}
+#approval:empty,
+#chat:empty {
+  display: none;
+}

@@ -105,3 +105,4 @@ Append new rows. Don't rewrite old ones: if a decision changes, add a row that s
 | D-068 | 2026-12-14 | Provide a standalone Compose pilot with a local workspace by default. Use separate migration and runtime roles, PostgreSQL 18 and an explicit overlay for optional paid research. Keep the development chat stack separate. |
 | D-069 | 2026-12-14 | Require two full reviews per version before publication, then verify main, the GitHub release and both Linux image architectures. Keep routine reviews concise. |
 | D-070 | 2026-12-14 | Reuse immutable exported revisions as job templates. Recheck inventory and fitment, clear manual prices, and reconfirm hours. Keep incomplete subtotals out of exports. |
+| D-071 | 2026-12-14 | Prioritize an estimate-specific assistant. Combine optional public technical research with local inventory, reference pages and confirmed historical differences. The owner selects additions. Keep accounting in the external accounting system. |

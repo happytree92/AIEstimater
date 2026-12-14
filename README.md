@@ -12,6 +12,7 @@ synthetic job and verify a backup before importing any private records.
 | Task | Guide |
 | --- | --- |
 | Install, connect Pangolin, update or recover | [Pilot operations](docs/pilot.md) |
+| Chat about a job and review proposed lines | [Estimating assistant](docs/workspace.md#estimating-assistant) |
 | Set rates, import inventory, check work and export | [Workspace guide](docs/workspace.md) |
 | Check suggestions against confirmed invoices | [History evaluation](docs/workspace.md#testing-history-suggestions) |
 | Run synthetic checks | [Evaluation guide](evals/README.md) |

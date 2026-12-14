@@ -22,6 +22,7 @@ class Services:
     readiness_checks: dict[str, ReadinessCheck] = field(default_factory=dict)
     close: Callable[[], Awaitable[None]] | None = None
     sessions: async_sessionmaker[AsyncSession] | None = None
+    openai: LlmClient | None = None
 
 
 class DisabledClient:
@@ -30,8 +31,13 @@ class DisabledClient:
 
 
 def build_services(settings: Settings) -> Services:
+    from estimator.workspace.openai_client import OpenAIClient
+
     database = Database(settings.database_url.get_secret_value())
     return Services(
+        openai=OpenAIClient(settings.openai_key.get_secret_value())
+        if settings.openai_key and not settings.local_only
+        else None,
         recorder=SqlLlmCallRecorder(database.sessionmaker),
         llm=(
             DisabledClient()

@@ -1,7 +1,7 @@
 """Persist incomplete drafts, but only export fully priced documents."""
 
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, StrictBool
 
@@ -28,6 +28,9 @@ class Preferences(Record):
     tax_percent: Tax = Decimal("6")
     hourly_rate: Money | None = None
     guidance: Notes = ""
+    knowledge: Notes = ""
+    provider: Literal["auto", "anthropic", "openai", "local"] = "auto"
+    monthly_calls: int = Field(default=100, ge=0, le=10000)
 
 
 class FitmentDecision(Record):

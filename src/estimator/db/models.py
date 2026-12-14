@@ -13,6 +13,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
+    Index,
     Integer,
     MetaData,
     Numeric,
@@ -106,6 +107,7 @@ class Shop(Base):
     __tablename__ = "shop_settings"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     preferences: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    assistant: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class Part(Base):
@@ -147,3 +149,13 @@ class TechnicalReference(Base):
     digest: Mapped[str] = mapped_column(Text, unique=True)
     pages: Mapped[list[str]] = mapped_column(JSONB)
     pdf: Mapped[bytes]
+
+
+class AssistantEvent(Base):
+    __tablename__ = "assistant_events"
+    __table_args__ = (Index("ix_assistant_job", "estimate_id", "kind", "id"),)
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    estimate_id: Mapped[int | None] = mapped_column(ForeignKey("estimates.id"))
+    kind: Mapped[str] = mapped_column(Text)
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

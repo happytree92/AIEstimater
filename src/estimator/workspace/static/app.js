@@ -1,3 +1,4 @@
+import { assistantTools } from "./assistant.js";
 import { assemblyTools } from "./assembly.js";
 import { library } from "./references.js";
 import { jobHistory, lineKey } from "./history.js";
@@ -70,8 +71,6 @@ function refreshUser() {
 }
 async function start() {
   user = await api("start");
-  $("assist").disabled = user.local_only;
-  $("assist").innerHTML = user.local_only ? "AI off · Local mode" : icon("spark") + "Draft with AI";
   refreshUser();
   $("login").hidden = true;
   $("app").hidden = false;
@@ -553,7 +552,7 @@ const assemble = assemblyTools({
 });
 const jobs = jobHistory({ api, show, field, esc, money, message });
 const manuals = library({ api, show, esc, field, message, read: jobs.read });
-function settings() {
+async function settings() {
   if (!user.admin) {
     show(
       "Administrator sign-in",
@@ -561,6 +560,7 @@ function settings() {
     );
     return;
   }
+  const info = await api("assistant");
   const p = user.settings;
   show(
     "Administration",
@@ -574,9 +574,8 @@ function settings() {
       field("taxRate", "Default tax (%)", p.tax_percent) +
       "</div>" +
       "<p>Defaults apply to new estimates. Current drafts and exports keep their rates.</p>" +
-      '<label>AI instructions · no private details<textarea id="guidance" maxlength="1200" rows="3" placeholder="Supplier preferences and estimating guidance">' +
-      esc(p.guidance) +
-      '</textarea></label><button class="primary" data-act="preferences">Save settings</button>' +
+      assistant.settings(p, info) +
+      '<button class="primary" data-act="preferences">Save settings</button>' +
       "<h3>QuickBooks inventory · " +
       user.parts +
       " items</h3><p>Review a UTF-8 CSV before importing. Existing IDs are updated, missing ones are kept.</p>" +
@@ -587,6 +586,14 @@ function settings() {
     $("changes").file = null;
     document.querySelector("[data-act=import]").textContent = "Check CSV";
   };
+  if ($("restore"))
+    $("restore").onchange = () => {
+      const h = info.history[$("restore").value];
+      if (h) {
+        $("guidance").value = h.guidance;
+        $("knowledge").value = h.knowledge;
+      }
+    };
 }
 async function inventory(button) {
   const file = $("csv").files[0],
@@ -596,7 +603,7 @@ async function inventory(button) {
   const result = await api("inventory", { content: await file.text(), confirm });
   if (confirm) {
     user = await api("start");
-    settings();
+    await settings();
     message("Inventory saved. " + user.parts + " items available.");
     return;
   }
@@ -680,65 +687,25 @@ async function checkHistory() {
       modal.close();
     };
 }
-async function assist() {
-  const doc = current.document;
-  if (!doc.brief.trim() || !doc.vehicle.trim())
-    throw Error("Enter the vehicle and a technical job brief first.");
-  const vehicle = doc.vehicle,
-    brief = doc.brief,
-    original = current;
-  const result = await api("suggest", { vehicle, brief });
-  if (current !== original || brief !== doc.brief || vehicle !== doc.vehicle)
-    throw Error("The job changed. Request fresh suggestions.");
-  const past = missing(result.comparisons, doc, result.items);
-  const used = new Set(doc.lines.map((l) => (l.code || l.description).toLowerCase()));
-  show(
-    "Review suggested items",
-    '<p class="hint">Verify part numbers and enter quantities after selection. Only selected items are added. Owner edits stay intact.</p>' +
-      result.items
-        .map(
-          (l, i) =>
-            '<label class="choice"><input type="checkbox" data-choice="' +
-            i +
-            '" ' +
-            (!used.has((l.code || l.description).toLowerCase()) && !l.optional ? "checked" : "") +
-            "><span><b>" +
-            esc(l.description) +
-            "</b>" +
-            esc(
-              [
-                types[l.kind],
-                l.code,
-                l.optional ? "Optional" : "",
-                l.concern,
-                l.catalogue_id ? "Catalogue match" : "Review required",
-              ]
-                .filter(Boolean)
-                .join(" · "),
-            ) +
-            "</span></label>",
-        )
-        .join("") +
-      result.questions.map((q) => "<p>" + esc(q) + "</p>").join("") +
-      jobs.references(result.comparisons, doc.lines) +
-      prompts(past) +
-      "<h3>Research sources</h3>" +
-      (result.sources
-        .map((s) => '<a target="_blank" rel="noreferrer" href="' + esc(s) + '">' + esc(s) + "</a>")
-        .join("") || "<p>No verified web results returned. Check fitment manually.</p>") +
-      '<button class="primary" id="applyAI">Add selected items</button>',
-  );
-  $("applyAI").onclick = () => {
-    usePast(past);
-    for (const el of body.querySelectorAll("[data-choice]:checked")) {
-      const { optional, ...line } = result.items[el.dataset.choice];
-      add(line.kind, { ...line, quantity: null });
-    }
+const assistant = assistantTools({
+  $,
+  esc,
+  api,
+  show,
+  message,
+  money,
+  types,
+  missing,
+  prompts,
+  jobs,
+  active: (state) => current === state,
+  apply(lines) {
+    for (const { optional, ...line } of lines) add(line.kind, { ...line, quantity: null });
     draw();
     changed();
     modal.close();
-  };
-}
+  },
+});
 async function exportPdf() {
   if (!current.document.lines.length) throw Error("Add items before exporting.");
   const duplicates = new Set();
@@ -940,13 +907,13 @@ async function perform(action, b) {
       jobs.start({ estimate_id: Number(b.dataset.id), revision: Number(b.dataset.revision) });
       return;
     case "settings":
-      settings();
+      await settings();
       return;
     case "elevate":
       await api("login", { password: $("pass").value });
       user = await api("start");
       refreshUser();
-      settings();
+      await settings();
       return;
     case "preferences":
       user.settings = await api(
@@ -956,6 +923,9 @@ async function perform(action, b) {
           contact: $("contact").value,
           tax_percent: $("taxRate").value,
           hourly_rate: $("hourly").value || null,
+          provider: $("provider").value,
+          knowledge: $("knowledge").value,
+          monthly_calls: $("cap").value,
           guidance: $("guidance").value,
         },
         "PUT",
@@ -968,7 +938,12 @@ async function perform(action, b) {
       await inventory(b);
       return;
     case "assist":
-      await assist();
+      if (!current.id) changed();
+      await flush();
+      await assistant.open(current);
+      return;
+    case "testAI":
+      message((await api("assistant/test", {})).provider + " responded successfully.");
       return;
     case "logout":
       await flush();
@@ -983,14 +958,14 @@ document.addEventListener("click", async (e) => {
   if (!b || b.disabled) return;
   const working = b.id === "assist";
   b.disabled = true;
-  if (working) b.textContent = "Researching…";
+  if (working) b.textContent = "Opening…";
   try {
     await perform(b.dataset.act, b);
   } catch (err) {
     message(err.message);
   } finally {
     b.disabled = false;
-    if (working) b.innerHTML = icon("spark") + "Draft with AI";
+    if (working) b.innerHTML = icon("spark") + "Estimating assistant";
   }
 });
 window.addEventListener("beforeunload", (e) => {

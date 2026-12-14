@@ -1,0 +1,7 @@
+# Combine with compose.pilot.yaml alone or with the Anthropic overlay.
+services:
+  api:
+    environment:
+      ESTIMATOR_LOCAL_ONLY: "false"
+      ESTIMATOR_OPENAI_KEY: ${PILOT_OPENAI_KEY:?set the OpenAI key privately}
+      ESTIMATOR_OPENAI_MODEL: ${PILOT_OPENAI_MODEL:-gpt-4.1}

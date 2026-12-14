@@ -108,12 +108,18 @@ class Settings(DatabaseSettings):
     config_dir: Path = Path()
 
     # Workspace routes are opt-in and independent of the internal API credential.
+    openai_key: SecretStr | None = Field(default=None, min_length=1)
+    openai_model: str = Field(default="gpt-4.1", pattern=r"^[A-Za-z0-9._-]{1,100}$")
     workspace_password: SecretStr | None = Field(default=None, min_length=16)
     admin_password: SecretStr | None = Field(default=None, min_length=16)
 
     @model_validator(mode="after")
     def distinct_access(self) -> Settings:
-        if not self.local_only and self.anthropic_api_key is None:
+        if (
+            not self.local_only
+            and self.anthropic_api_key is None
+            and not (self.openai_key and self.workspace_password)
+        ):
             raise ValueError("ANTHROPIC_API_KEY is required unless local-only mode is enabled")
         if self.local_only and self.workspace_password is None:
             raise ValueError("Local-only mode requires workspace access")
@@ -122,6 +128,7 @@ class Settings(DatabaseSettings):
             for item in (
                 self.api_key,
                 self.anthropic_api_key,
+                self.openai_key,
                 self.workspace_password,
                 self.admin_password,
             )

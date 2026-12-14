@@ -32,9 +32,49 @@ the external access gateway, a single worker and tested database recovery.
 4. Reopen a draft to revise it. Each export preserves the PDF and the estimate
    as they stood then. Download earlier revisions from the history.
 
+## Estimating assistant
+
+Open **Estimating assistant** in a new or saved job. Opening saves the draft.
+Start with a vehicle, the proposed work, what is already installed and
+what the customer supplies. For example, try a fictional coupe with a
+customer-supplied radiator and ask “What supporting parts should I check?”
+
+1. **Check draft & shop records** runs locally. Try specific component names.
+   It checks for incomplete details, duplicate codes and unresolved fitment.
+   It looks for inventory candidates, technical PDF excerpts and comparable
+   jobs with confirmed invoice differences. Review the shop checklist as
+   well. A keyword match alone cannot establish compatibility.
+2. With research enabled, **Ask → preview** opens an editable vehicle,
+   question and previous context. Read the public instructions too.
+   Edit out anything confidential before sending. A follow-up can say
+   “The kit includes hoses. Focus on mounting and testing.” Only the last
+   three public exchanges with this provider are offered as context, up
+   to 3,000 characters. Restate important constraints in the brief.
+3. Compare the reply and questions with the local evidence. Review the
+   linked sources. The model cannot see private records or draft lines.
+   It may have no web results. Use local lookup if a call fails.
+4. Check the additions you want and assign a type to any missing work.
+   **Add selected to draft** preserves existing lines. Enter quantities,
+   confirm hours and verify current prices. Rerun the local check before
+   exporting. A new reply replaces unselected proposals.
+
+The database keeps the conversation with each estimate. The assistant shows
+the latest 20 turns. Chat, suggestions and internal checks stay outside the
+export snapshot. Only selected lines enter the draft. Check their descriptions
+before export. Copying lines into another job leaves the conversation behind.
+
+### Administration
+
+The private checklist is displayed locally. Public instructions are visible
+to the owner and go to the selected provider. Save changes to apply them.
+Load an earlier instruction set from the last ten changes and save to restore.
+The packaged [automotive instructions](../src/estimator/workspace/automotive.md)
+cover technical judgment. Code controls the data boundary, allowed response
+fields, price calculations and export checks.
+
 ## Data boundaries
 
-Research sends vehicle text, the job brief and configured guidance to the
+Research sends the approved technical fields and public instructions to the
 model provider with public web search available. Use technical details only.
 Omit names, contact details, vehicle identifiers and confidential information.
 Basic filters cannot detect every identifier. The app does not attach customer
@@ -178,3 +218,13 @@ documents belong together, check extracted lines, and confirm separately.
 After confirmation both files leave the queue. Closing discards pending
 selections and keeps all confirmed pairs. Each file has the same size and
 page limits as single imports. Use the revision history for app exports.
+
+### Synthetic retry check
+
+In a test stack enable research and set the monthly limit to zero. Start
+a fictional job and preview a question. Change the vehicle, rewrite the
+question and remove the previous context. Send and check that the limit
+message appears with all three edited fields intact. The transcript and
+quote must stay unchanged. With a simulated provider, repeat with a failed
+response followed by a success. Check that retry sends the edited fields
+and that reopening shows the sent question separately from the private note.

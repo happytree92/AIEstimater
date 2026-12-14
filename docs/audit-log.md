@@ -670,3 +670,8 @@ Entry template:
 
 - Tested basket selections across searches, quantities, an incomplete subtotal, two exports and reuse of the later revision at current inventory prices. Confirmed two synthetic historical pairs from one queue in Chromium.
 - Verified the prebuilt generator on the previous release checkout against both Linux platforms. The application schema and final pricing rules are unchanged.
+
+## Estimating assistant
+
+- Added a per-estimate conversation, public request preview, provider choice, local checks, instruction revisions and monthly attempt reservations.
+- Exercised both provider paths with synthetic responses. Checked local selection and reopening chat in Chromium. Live provider quality and shop time savings remain unmeasured.
