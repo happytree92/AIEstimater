@@ -151,6 +151,8 @@ class Reconciliation(Base):
     invoice: Mapped[bytes]
     invoice_hash: Mapped[str] = mapped_column(Text, unique=True)
     invoice_ref: Mapped[str] = mapped_column(Text, unique=True)
+    approved_chain: Mapped[str | None] = mapped_column(Text, unique=True)
+    decision: Mapped[int] = mapped_column(Integer, server_default="0")
     hour_rows: Mapped[list[int] | None] = mapped_column(JSONB)
     review: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

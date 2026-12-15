@@ -16,6 +16,7 @@ from pydantic import Field, SecretStr
 from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 from starlette.concurrency import run_in_threadpool
 
 from estimator.api.services import Services
@@ -32,7 +33,7 @@ from estimator.db.models import (
 from estimator.engine.comparison import delivered
 from estimator.engine.preview import Preview, Record
 from estimator.settings import Environment, Settings
-from estimator.workspace import assistant, build, references
+from estimator.workspace import approvals, assistant, build, references
 from estimator.workspace import history as evidence
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize, read_catalogue
@@ -224,7 +225,7 @@ async def templates(body: Search, db: DB) -> list[dict[str, Any]]:
         Export.revision,
         doc["vehicle"].astext.label("vehicle"),
         doc["brief"].astext.label("brief"),
-    )
+    ).where(approvals.eligible_export())
     for term in body.query.lower().split():
         stmt = stmt.where(
             func.lower(
@@ -242,7 +243,9 @@ async def templates(body: Search, db: DB) -> list[dict[str, Any]]:
 @private.get("/templates/{number}/{revision}")
 async def assembly(number: int, revision: int, db: DB) -> list[dict[str, Any]]:
     snapshot = await db.scalar(
-        select(Export.snapshot).where(Export.estimate_id == number, Export.revision == revision)
+        select(Export.snapshot).where(
+            Export.estimate_id == number, Export.revision == revision, approvals.eligible_export()
+        )
     )
     if not snapshot:
         raise HTTPException(404, "Revision not found.")
@@ -278,7 +281,7 @@ async def assembly(number: int, revision: int, db: DB) -> list[dict[str, Any]]:
     return result
 
 
-class Save(Record):
+class Save(approvals.Sources):
     generation: int = Field(ge=0)
     document: Document
     decisions: build.Decisions | None = None
@@ -374,6 +377,7 @@ async def create(body: Document, db: DB) -> dict[str, Any]:
 async def save(number: int, body: Save, db: DB) -> dict[str, Any]:
     calculate(body.document)
     record = await find(db, number, body.generation)
+    await approvals.recheck(db, body.pairs)
     await build.identities(db, record, body.document)
     if body.decisions is not None:
         record.build = body.decisions.model_dump()
@@ -420,6 +424,7 @@ async def export(number: int, body: Version, db: DB) -> Response:
             pdf=pdf,
             snapshot={
                 "document": record.document,
+                "decisions": record.build or {},
                 "pricing": result.model_dump(mode="json"),
                 "business": shop.business,
                 "contact": shop.contact,
@@ -484,6 +489,35 @@ async def pair_documents(body: evidence.Pair, db: DB) -> dict[str, Any]:
     return await evidence.reconcile(body, db)
 
 
+@private.post("/approved-sources")
+async def check_sources(body: approvals.Sources, db: DB) -> None:
+    await approvals.recheck(db, body.pairs)
+
+
+@private.get("/approvals")
+async def approval_queue(db: DB, before: int | None = None) -> list[dict[str, Any]]:
+    stmt = select(Reconciliation).options(
+        defer(Reconciliation.original), defer(Reconciliation.invoice)
+    )
+    if before is not None:
+        stmt = stmt.where(Reconciliation.id < before)
+    rows = await db.scalars(stmt.order_by(Reconciliation.id.desc()).limit(25))
+    return [approvals.summary(row) for row in rows]
+
+
+@private.get("/approvals/{key}")
+async def approval_review(key: int, db: DB) -> dict[str, Any]:
+    row = await db.get(Reconciliation, key)
+    if row is None:
+        raise HTTPException(404, "Pair not found.")
+    return {"pair": approvals.summary(row), "review": row.review}
+
+
+@private.put("/approvals/{key}")
+async def decide_pair(key: int, body: approvals.Decision, db: DB) -> dict[str, Any]:
+    return await approvals.decide(db, key, body)
+
+
 @private.post("/history-check", dependencies=[Depends(admin)])
 async def history_check(db: DB) -> dict[str, int]:
     rows = await evidence.records(db, evidence.SAMPLE)
@@ -508,7 +542,7 @@ async def comparison(key: int, db: DB) -> dict[str, Any]:
 @private.get("/comparisons/{key}/hours")
 async def hour_units(key: int, db: DB) -> build.Hours:
     row = await db.get(Reconciliation, key)
-    if row is None:
+    if row is None or row.approved_chain is None:
         raise HTTPException(404, "Pair not found.")
     return build.Hours(rows=row.hour_rows or [])
 
@@ -581,7 +615,7 @@ async def setup(
 
 @private.post("/assistant/test", dependencies=[Depends(admin)])
 async def test_provider(request: Request) -> dict[str, str]:
-    _, _, provider = await assistant.investigate(
+    _, _, provider, _ = await assistant.investigate(
         request,
         Brief(
             vehicle="Example coupe", brief="Ask a clarification about a fictional cooling upgrade."
@@ -602,15 +636,19 @@ async def scope_review(number: int, db: DB) -> list[str]:
 
 
 @private.get("/estimates/{number}/conversation")
-async def transcript(number: int, db: DB) -> list[dict[str, Any]]:
+async def transcript(number: int, db: DB, before: int | None = None) -> list[dict[str, Any]]:
     await find(db, number)
-    rows = await db.scalars(
-        select(Event.data)
-        .where(Event.kind == "turn", Event.estimate_id == number)
+    rows = await db.execute(
+        select(Event.id, Event.data)
+        .where(
+            Event.kind == "turn",
+            Event.estimate_id == number,
+            Event.id < before if before is not None else Event.id > 0,
+        )
         .order_by(Event.id.desc())
         .limit(20)
     )
-    return list(reversed(rows.all()))
+    return [dict(data, cursor=key) for key, data in reversed(rows.all())]
 
 
 @private.post("/estimates/{number}/conversation")
@@ -624,12 +662,13 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
     proposals = None
     provider = "local"
     sources: tuple[str, ...] = ()
+    stamp: dict[str, str | None] = {}
     public = body.public
     if public:
         text = " ".join((public.vehicle, public.brief, public.context, public.guidance)).casefold()
         if any(value and value.casefold() in text for value in (doc.customer, doc.address)):
             raise HTTPException(400, "Remove customer information before research.")
-        proposals, sources, provider = await assistant.investigate(
+        proposals, sources, provider, stamp = await assistant.investigate(
             request, Brief(vehicle=public.vehicle, brief=public.brief), public
         )
     async with services.sessions.begin() as db:
@@ -653,7 +692,22 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
                 f"{len(result['checks'])} checks to review."
             )
         )
+        changes = []
+        if record.revision:
+            snapshot = await db.scalar(
+                select(Export.snapshot).where(
+                    Export.estimate_id == number, Export.revision == record.revision
+                )
+            )
+            if snapshot:
+                changes = build.since_export(snapshot, doc, decisions)
         turn = {
+            "revision_changes": changes[:10],
+            "change_count": len(changes),
+            "after_revision": record.revision,
+            "provenance": {**stamp, "adapter": provider + "-1", "proposal_schema": 1, "rules": 1},
+            "evidence_ids": [row["id"] for row in result["comparisons"]],
+            "generation": record.generation,
             "provider": provider,
             "message": body.message,
             "answer": reply,
@@ -670,7 +724,7 @@ async def suggest(body: Brief, request: Request) -> dict[str, Any]:
     services: Services = request.app.state.services
     if services.sessions is None:
         raise HTTPException(503, "Storage unavailable.")
-    proposals, sources, _ = await assistant.investigate(request, body)
+    proposals, sources, _, _ = await assistant.investigate(request, body)
     async with services.sessions() as db:
         return {
             "items": await resolve(db, proposals),

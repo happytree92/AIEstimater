@@ -17,6 +17,16 @@ Sessions last up to eight hours in one API process and end on restart.
 Keep development local with synthetic data. A private pilot needs HTTPS,
 the external access gateway, a single worker and tested database recovery.
 
+## Follow a revision
+
+Reopen the same estimate and use **Earlier conversation** to page through
+older messages. New messages identify the most recent export. Expand a
+change summary to review up to ten scope and line changes since that export.
+Earlier exports without saved build notes still support line comparison.
+The current draft and current build decisions drive local checks. Previous
+messages and deleted work stay out of automatic private matching. Public
+context still requires review before sending. A copy starts a new thread.
+
 ## Estimate a job
 
 1. In administration, preview a UTF-8 inventory CSV and confirm import.
@@ -42,7 +52,7 @@ customer-supplied radiator and ask “What supporting parts should I check?”
 1. **Check draft & shop records** runs locally. Try specific component names.
    It checks for incomplete details, duplicate codes and unresolved fitment.
    It looks for inventory candidates, technical PDF excerpts and comparable
-   jobs with confirmed invoice differences. Review the shop checklist as
+   jobs with approved invoice differences. Review the shop checklist as
    well. A keyword match alone cannot establish compatibility.
 2. With research enabled, **Ask → preview** opens an editable vehicle,
    question and previous context. Read the public instructions too.
@@ -97,7 +107,7 @@ Review selected line descriptions for private information before export.
 
 ### Labor recommendations and sourcing
 
-In **Job history** an administrator can open a confirmed pair and mark
+In **Job history** an administrator can open an approved pair and mark
 invoice rows where quantity represents hours. Save the units. Clear a
 checkbox and save again to correct a classification. These labels leave the
 original invoice and reviewed amounts intact.
@@ -149,12 +159,23 @@ Keep them and all backups outside Git. Customer share links are unavailable.
 3. Confirm once. This saves original evidence and reviewed fields in the
    private database. Preview alone does not save anything. Duplicate invoices
    and repeated use of one revision are blocked.
-4. Search **Job history** by job label or description. The difference is
+4. Open **Job history → Review invoice pairs**. The owner or administrator
+   can inspect the saved pair, confirm customer acceptance of that revision
+   and approve the final invoice together. Reject a pair to keep it private
+   to this review queue. Existing pairs start pending after upgrade.
+5. Search **Job history** by job label or description. The difference is
    billed total minus quoted total. **Check history** in a draft searches
    locally, even without a provider call. It flags invoice descriptions
    missing from similar estimates. Decide whether any apply. Adding a line
    requires choosing a type. Check the description for private text and
    enter fresh quantities and prices before export.
+
+Only one pair per app estimate can guide other jobs. For PDF imports the
+estimate reference identifies the chain after trimming and case folding.
+Different reference numbers count separately. Withdraw the old approval
+before approving a replacement. Withdrawal removes future lookup and reuse.
+It does not erase saved lines, previous conversations or exported documents.
+Close any open suggestion panels after changing approvals.
 
 This preview targets Linux and standard, text-based QuickBooks layouts.
 Review line wrapping manually. Multiple final invoices, credits, OCR and
@@ -222,7 +243,7 @@ rewrites invoice descriptions or supplies a price.
 
 After confirming at least two different estimates with final invoices, open
 **Administration → Test history suggestions**. The admin-only
-`POST /workspace/api/history-check` reads up to 50 recent confirmed pairs
+`POST /workspace/api/history-check` reads up to 50 recent approved pairs
 locally and returns counts. It makes no model calls and changes no records.
 
 For each job, the check uses the original quoted descriptions as a stand-in
@@ -247,14 +268,14 @@ It cannot tell you how often a future quote will be right.
   together. The draft opens a warning for repeated part numbers. Confirm
   current availability with the supplier. Inventory import previews count
   omitted IDs so you can check old inventory. Omitted items remain usable.
-- **Job templates** searches exported revisions by vehicle, job brief or
+- **Job templates** searches approved exported revisions by vehicle, job brief or
   estimate number. Export a representative job once to reuse its work.
   Choose a revision, then check just the lines needed. Current inventory
   supplies prices for matching IDs, codes and units. Check all copied text,
   quantities, applicability and tax flags. Unmatched items require review.
   Re-enter manual prices. The current draft retains its customer, vehicle,
   hourly rate and tax rate. Previous hours require fresh confirmation.
-- In the template dialog, additional work from similar confirmed invoices
+- In the template dialog, additional work from similar approved invoices
   is optional. Matching uses the current brief or the source brief when
   blank. Select a type for each addition and supply its quantity and price.
   The source revision and original invoice evidence remain unchanged.

@@ -51,7 +51,7 @@ export function assemblyTools({
     for (const item of items) add(item.kind || "part", item);
     finish();
   }
-  function review(doc, rows, title, suggestions) {
+  function review(doc, rows, title, suggestions, source, similar) {
     show(
       title,
       "<p>Select reusable work. Check descriptions for private details. Hours need fresh confirmation. Manual prices and previous approvals are cleared.</p>" +
@@ -85,7 +85,19 @@ export function assemblyTools({
         prompts(suggestions) +
         '<button id="useJob" class="primary">Add selected work</button>',
     );
-    $("useJob").onclick = () => {
+    $("useJob").onclick = async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        await api("templates/" + source.estimate_id + "/" + source.revision);
+        await api("approved-sources", { pairs: similar.map((r) => r.id) });
+      } catch (error) {
+        message(error.message);
+        return;
+      } finally {
+        button.disabled = false;
+      }
+      if (!button.isConnected || !$("modal").open) return;
       const items = [];
       document.querySelectorAll("[data-reuse]").forEach((box, i) => {
         if (!box.checked) return;
@@ -127,7 +139,7 @@ export function assemblyTools({
     show(
       templates ? "Job templates" : "Parts catalogue",
       (templates
-        ? "<p>Use an exported revision as a reusable checklist. Search by vehicle, job brief or estimate number.</p>"
+        ? "<p>Use an approved revision as a reusable checklist. Search by vehicle, job brief or estimate number.</p>"
         : "") +
         '<input type="search" maxlength="160" id="search" aria-label="Search" placeholder="' +
         (templates ? "Vehicle, work or number" : "Item name, SKU or description") +
@@ -217,7 +229,7 @@ export function assemblyTools({
               try {
                 const { lines, similar, warning } = await loadTemplate(api, doc, row);
                 if (button.isConnected && $("modal").open) {
-                  review(doc, lines, title, missing(similar, doc, lines));
+                  review(doc, lines, title, missing(similar, doc, lines), row, similar);
                   if (warning) message(warning);
                 }
               } catch (error) {
@@ -237,7 +249,7 @@ export function assemblyTools({
         offset += rows.length;
         more.hidden = rows.length < 40;
         if (!offset)
-          results.textContent = templates ? "No matching exports." : "No matching parts.";
+          results.textContent = templates ? "No matching approved exports." : "No matching parts.";
       } catch (error) {
         if (input.isConnected) message(error.message);
       }

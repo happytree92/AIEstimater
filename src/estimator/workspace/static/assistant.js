@@ -28,7 +28,8 @@ export function assistantTools({
     ${info.history.length ? `<label>Load previous instructions · save to restore<select id="restore"><option value="">Choose previous version</option>${info.history.map((h, i) => `<option value="${i}">Before ${new Date(h.saved).toLocaleString()}</option>`).join("")}</select></label>` : ""}`;
   }
   function renderTurn(t) {
-    return `<article>${t.shared ? `<b>Private note</b> · ${esc(t.message)}<p><b>Sent question</b> · ${esc(t.shared)}</p>` : `<b>You</b> · ${esc(t.message)}`}<p><b>${esc(t.provider)}</b> · ${esc(t.answer)}</p>
+    return `<article>${t.after_revision == null ? "" : `<small>${t.after_revision ? "After R" + Number(t.after_revision) : "Before first export"}</small><br>`}${t.shared ? `<b>Private note</b> · ${esc(t.message)}<p><b>Sent question</b> · ${esc(t.shared)}</p>` : `<b>You</b> · ${esc(t.message)}`}<p><b>${esc(t.provider)}</b> · ${esc(t.answer)}</p>
+    ${t.change_count ? `<details><summary>Since R${Number(t.after_revision)} · ${Number(t.change_count)} scope or line changes</summary>${t.revision_changes.map((text) => `<p>${esc(text)}</p>`).join("")}${t.change_count > 10 ? "<p>Showing the first ten changes.</p>" : ""}</details>` : ""}
     ${t.questions.map((q) => `<p>${esc(q)}</p>`).join("")}
     ${t.sources.map((s) => `<a target="_blank" rel="noreferrer" href="${esc(s)}">${esc(s)}</a>`).join(" ") || (t.provider === "local" ? "" : "<p>No web citations returned. Verify fitment independently.</p>")}</article>`;
   }
@@ -44,6 +45,7 @@ export function assistantTools({
     panel.hidden = false;
     $("app").classList.add("working");
     panel.innerHTML = `<div class="section-title"><h2>Assistant</h2><button data-act="hideAI">Close</button></div>
+    <button class="text" id="earlierTurns" ${turns.length < 20 ? "hidden" : ""}>Earlier conversation</button>
     <div id="chat">${turns.map(renderTurn).join("")}</div>
     <label>What are we building or checking?<textarea maxlength="1200" id="ask" rows="3" placeholder="Describe work or try “Replace clutch with street clutch; remove line 3”"></textarea></label>
     <p>Conversation stays with this estimate. Only selected lines go into the draft.</p>
@@ -65,6 +67,24 @@ export function assistantTools({
     ask.focus({ preventScroll: true });
     let proposed = "";
     const visible = () => chat.isConnected && !panel.hidden && valid();
+    const older = $("earlierTurns");
+    let cursor = turns[0]?.cursor;
+    older.onclick = async () => {
+      older.disabled = true;
+      try {
+        const earlier = await api(path + "?before=" + cursor);
+        if (!visible()) return;
+        const height = chat.scrollHeight;
+        chat.insertAdjacentHTML("afterbegin", earlier.map(renderTurn).join(""));
+        chat.scrollTop += chat.scrollHeight - height;
+        cursor = earlier[0]?.cursor;
+        older.hidden = earlier.length < 20;
+      } catch (error) {
+        message(error.message);
+      } finally {
+        older.disabled = false;
+      }
+    };
     const question = () => ask.value.trim() || "Review the planned work and suggest missing items.";
     ask.oninput = () => approval.replaceChildren();
     state.invalidate = () => {
@@ -220,7 +240,12 @@ export function assistantTools({
             if (preview) preview.disabled = true;
             try {
               await revisions.review(results, doc, result, lines, past, visible, (after) =>
-                apply(state, after, generation),
+                apply(
+                  state,
+                  after,
+                  generation,
+                  result.comparisons.map((r) => r.id),
+                ),
               );
             } catch (err) {
               message(err.message);

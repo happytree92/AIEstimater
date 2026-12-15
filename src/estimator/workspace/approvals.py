@@ -1,0 +1,90 @@
+"""Local owner decisions on immutable estimate and invoice pairs."""
+
+from typing import Any, Literal
+
+from fastapi import HTTPException
+from pydantic import Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from estimator.db.models import AssistantEvent, Export, Reconciliation
+from estimator.engine.preview import Record
+
+
+class Decision(Record):
+    version: int = Field(ge=0)
+    action: Literal["approve_pair", "reject"]
+
+
+def eligible_export() -> Any:
+    return (
+        select(Reconciliation.id)
+        .where(
+            Reconciliation.approved_chain.is_not(None),
+            Reconciliation.estimate_id == Export.estimate_id,
+            Reconciliation.revision == Export.revision,
+        )
+        .exists()
+    )
+
+
+def summary(row: Reconciliation) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "version": row.decision,
+        "status": "approved" if row.approved_chain else "rejected" if row.decision else "pending",
+        "estimate_id": row.estimate_id,
+        "revision": row.revision,
+        "label": row.review["label"],
+        "estimate": row.review["estimate"]["ref"],
+        "invoice": row.review["invoice"]["ref"],
+    }
+
+
+async def decide(db: AsyncSession, key: int, body: Decision) -> dict[str, Any]:
+    row = await db.get(Reconciliation, key, with_for_update=True)
+    if row is None:
+        raise HTTPException(404, "Pair not found.")
+    if body.version != row.decision:
+        raise HTTPException(409, "Decision changed. Review this pair again.")
+    if body.action == "approve_pair":
+        ref = row.review["estimate"]["ref"].strip().casefold()
+        row.approved_chain = (
+            f"job:{row.estimate_id}" if row.estimate_id is not None else f"import:{ref}"
+        )
+    else:
+        row.approved_chain = None
+    row.decision += 1
+    db.add(
+        AssistantEvent(
+            estimate_id=row.estimate_id,
+            kind="pair_decision",
+            data={
+                "pair": key,
+                "version": row.decision,
+                "action": body.action,
+            },
+        )
+    )
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        raise HTTPException(409, "Withdraw the previous approval for this job first.") from exc
+    return summary(row)
+
+
+class Sources(Record):
+    pairs: list[int] = Field(default_factory=list, max_length=50)
+
+
+async def recheck(db: AsyncSession, keys: list[int]) -> None:
+    if keys:
+        rows = await db.scalars(
+            select(Reconciliation.id)
+            .where(Reconciliation.id.in_(keys), Reconciliation.approved_chain.is_not(None))
+            .order_by(Reconciliation.id)
+            .with_for_update(read=True)
+        )
+        if set(rows) != set(keys):
+            raise HTTPException(409, "History changed. Refresh suggestions before adding work.")

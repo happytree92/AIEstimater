@@ -692,14 +692,24 @@ async function checkHistory() {
         ? prompts(items) + '<button class="primary" id="applyPast">Add selected items</button>'
         : rows.length
           ? "<p>No additional invoice descriptions to check.</p>"
-          : "<p>No matching confirmed jobs. Try more specific vehicle or work details.</p>"),
+          : "<p>No matching approved jobs. Try more specific vehicle or work details.</p>"),
   );
   if (items.length)
-    $("applyPast").onclick = () => {
-      usePast(items);
-      draw();
-      changed();
-      modal.close();
+    $("applyPast").onclick = async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        await api("approved-sources", { pairs: rows.map((r) => r.id) });
+        if (!button.isConnected || !modal.open || original !== current) return;
+        usePast(items);
+        draw();
+        changed();
+        modal.close();
+      } catch (error) {
+        message(error.message);
+      } finally {
+        button.disabled = false;
+      }
     };
 }
 const assistant = assistantTools({
@@ -717,14 +727,14 @@ const assistant = assistantTools({
   prompts,
   jobs,
   active: (state) => current === state,
-  async apply(state, after, generation) {
+  async apply(state, after, generation, pairs) {
     if (current !== state || state.dirty || state.saving || state.generation !== generation)
       throw Error("Draft changed. Refresh suggestions.");
     $("app").inert = true;
     try {
       const saved = await api(
         "estimates/" + state.id,
-        { generation, document: after, decisions: state.decisions },
+        { generation, document: after, decisions: state.decisions, pairs },
         "PUT",
       );
       if (current !== state) return;
@@ -897,7 +907,7 @@ async function perform(action, b) {
       return;
     case "benchmark": {
       const box = $("historyScore");
-      box.textContent = "Comparing confirmed jobs locally…";
+      box.textContent = "Comparing approved jobs locally…";
       try {
         const r = await api("history-check", {});
         if (!box.isConnected) return;
@@ -915,7 +925,7 @@ async function perform(action, b) {
           r.tested +
           " of the latest " +
           r.sample +
-          " confirmed pairs. Similar work found for " +
+          " approved pairs. Similar work found for " +
           r.covered +
           " jobs.</p>" +
           "<p>Invoice additions anticipated · <b>" +
