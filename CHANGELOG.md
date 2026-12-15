@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/happytree92/AIEstimater/compare/v0.6.0...v0.6.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* serve the workspace login at the root for proxy checks ([#28](https://github.com/happytree92/AIEstimater/issues/28)) ([c0b8b51](https://github.com/happytree92/AIEstimater/commit/c0b8b513ab022a57e73b258c3c28d75013a5021f))
+
 ## [0.6.0](https://github.com/happytree92/AIEstimater/compare/v0.5.0...v0.6.0) (2026-12-14)
 
 
