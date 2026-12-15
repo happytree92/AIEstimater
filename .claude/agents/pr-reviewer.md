@@ -425,7 +425,7 @@ Instructions alone do not stop prompt injection. Deploy the reviewer so that **e
 
 ---
 
-## 13. Repository-specific rules (AIEstimater)
+## 13. Repository-specific rules (AI Estimator)
 
 > Added at the Owner's request. Sections 0–12 above are the Owner's instruction set, unchanged. This section adds this repository's rules. Where it seems to conflict with §0–12, §0–12 win.
 

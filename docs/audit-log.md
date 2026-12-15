@@ -680,3 +680,13 @@ Entry template:
 
 - Added side-by-side revision review, private build decisions, shop reminders, supplier comparisons, separate identities and confirmed invoice hour labels.
 - Synthetic browser checks covered selection, an edited existing line, private decisions, shipping arithmetic and a rejected stale change. Simulated provider replies exercised follow-ups. No live provider or accounting integration was used.
+
+## 2026-12-15 — Workspace entry and chat priorities
+
+- Served the same uncached login at the workspace root and retained the
+  workspace cookie path. Added proxy checks and clarified pilot instructions.
+- Corrected product wording while preserving historical references and signer
+  identities. Recorded upcoming approval and provider requirements in the chat plan.
+- Checked both page paths, HEAD, readiness and authentication with synthetic
+  data. Exercised login and a draft revision from the root in Chromium.
+  Target gateway and live provider checks remain open.

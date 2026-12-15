@@ -48,7 +48,9 @@ def login(client: TestClient, password: str = OWNER) -> None:
 
 
 def test_workspace_opt_in_and_admin(app: TestClient) -> None:
-    assert TestClient(make_app()).get("/workspace/").status_code == 404
+    disabled = TestClient(make_app())
+    assert disabled.get("/workspace/").status_code == 404
+    assert disabled.get("/").status_code == 404
     with app as client:
         assert client.get(API + "/start").status_code == 401
         assert client.post(API + "/login", json={"password": "unknown"}).status_code == 401
@@ -231,6 +233,21 @@ def test_draft_suggestions_are_private_and_unpriced_by_model(fresh_db: str) -> N
         ):
             llm.script = [output, final()]
             assert client.post(API + "/suggest", json=request).status_code == 502
+
+
+def test_root_serves_login_without_redirect(app: TestClient) -> None:
+    with app as client:
+        root = client.get("/", follow_redirects=False)
+        assert root.status_code == 200
+        assert root.headers["cache-control"] == "no-store"
+        assert root.content == client.get("/workspace/").content
+        assert '<base href="/workspace/"' in root.text
+        assert 'id="login"' in root.text
+        probe = client.head("/", follow_redirects=False)
+        assert probe.status_code == 200
+        assert not probe.content
+        assert client.get(API + "/start").status_code == 401
+        assert client.get("/readyz").status_code == 200
 
 
 def test_workspace_pages_and_multipage_export(app: TestClient) -> None:
