@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/happytree92/AIEstimater/compare/v0.6.1...v0.7.0) (2026-12-15)
+
+
+### Features
+
+* branch exported estimates with private chat context and add first-start stack ([#32](https://github.com/happytree92/AIEstimater/issues/32)) ([fc1e930](https://github.com/happytree92/AIEstimater/commit/fc1e9304207e1c3198e0ae72eb5be4a87f8edc67))
+* gate history on approved invoice pairs and track revision context ([#30](https://github.com/happytree92/AIEstimater/issues/30)) ([12c8328](https://github.com/happytree92/AIEstimater/commit/12c8328607d1f80c7d9a264dcfd7c8bdcb96409d))
+
 ## [0.6.1](https://github.com/happytree92/AIEstimater/compare/v0.6.0...v0.6.1) (2026-12-15)
 
 
