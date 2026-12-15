@@ -90,7 +90,7 @@ async def research(
     model: str | None = None,
     context: str = "",
     instructions: str | None = None,
-) -> tuple[Suggestions, tuple[str, ...]]:
+) -> tuple[Suggestions, tuple[str, ...], dict[str, str | None]]:
     if any(IDENTIFIER.search(value) for value in (brief.vehicle, brief.brief, guidance, context)):
         raise HTTPException(
             400, "Remove contact information and vehicle identifiers before research."
@@ -115,6 +115,7 @@ async def research(
         timeout_s=spec.limits.request_timeout_s,
         research=True,
     )
+    prompt_hash = hashlib.sha256((profile.sha256 + system).encode()).hexdigest()
     start = datetime.now(UTC)
     before = time.monotonic()
     status = CallStatus.ERROR
@@ -162,7 +163,16 @@ async def research(
             if len(link) <= 2048 and link.startswith("https://") and urlsplit(link).hostname:
                 links.append(link)
         status = CallStatus.OK
-        return parsed, tuple(dict.fromkeys(links))[:12]
+        return (
+            parsed,
+            tuple(dict.fromkeys(links))[:12],
+            {
+                "model": request.model,
+                "served_model": result.served_model,
+                "prompt_hash": prompt_hash,
+                "profile_version": str(spec.version),
+            },
+        )
     except TimeoutError:
         status = CallStatus.TIMEOUT
         raise HTTPException(504, "Research timed out. Your draft is unchanged.") from None
@@ -178,7 +188,7 @@ async def research(
                 request_id=None,
                 profile_id=spec.id,
                 profile_version=spec.version,
-                profile_hash=hashlib.sha256((profile.sha256 + system).encode()).hexdigest(),
+                profile_hash=prompt_hash,
                 model_id=request.model,
                 stream=True,
                 status=status,

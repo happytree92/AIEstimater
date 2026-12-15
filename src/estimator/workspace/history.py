@@ -1,4 +1,4 @@
-"""Pair original documents locally. Only confirmed comparisons inform other jobs."""
+"""Pair original documents locally. Only approved comparisons inform other jobs."""
 
 import base64
 import hashlib
@@ -270,12 +270,16 @@ SAMPLE = 50
 
 
 async def records(db: AsyncSession, limit: int | None = None) -> list[JobRow]:
-    stmt = select(
-        Reconciliation.id,
-        Reconciliation.estimate_id,
-        Reconciliation.revision,
-        Reconciliation.review,
-    ).order_by(Reconciliation.id.desc())
+    stmt = (
+        select(
+            Reconciliation.id,
+            Reconciliation.estimate_id,
+            Reconciliation.revision,
+            Reconciliation.review,
+        )
+        .where(Reconciliation.approved_chain.is_not(None))
+        .order_by(Reconciliation.id.desc())
+    )
     if limit is not None:
         stmt = stmt.limit(limit)
     return [
@@ -356,7 +360,11 @@ def draft_examples(ranked: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 async def detail(db: AsyncSession, key: int) -> dict[str, Any]:
-    review = await db.scalar(select(Reconciliation.review).where(Reconciliation.id == key))
+    review = await db.scalar(
+        select(Reconciliation.review).where(
+            Reconciliation.id == key, Reconciliation.approved_chain.is_not(None)
+        )
+    )
     if review is None:
         raise HTTPException(404, "Pair not found.")
     return dict(review)

@@ -175,7 +175,7 @@ async def evaluate(client: LlmClient | None = None) -> int:
         services = Services(recorder=recorder, llm=client or Replay(job))
         brief = Brief(vehicle="Example performance coupe", brief=job.brief)
         try:
-            suggestions, sources = await research(services, profile, brief, "")
+            suggestions, sources, _ = await research(services, profile, brief, "")
         except HTTPException as error:
             # Never include provider response text or credentials in output.
             print(job.name, "request rejected or unavailable", error.status_code)

@@ -690,3 +690,11 @@ Entry template:
 - Checked both page paths, HEAD, readiness and authentication with synthetic
   data. Exercised login and a draft revision from the root in Chromium.
   Target gateway and live provider checks remain open.
+
+## 2026-12-15 — Approval and revision context
+
+- Added pending-by-default pair decisions, revision-specific template checks
+  and revalidation of history suggestions. Extended local conversation history
+  with revision summaries and provider provenance.
+- Exercised synthetic approval, withdrawal and draft changes in Chromium.
+  Live model testing, older revision branching and setup remain open.

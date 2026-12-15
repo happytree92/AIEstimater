@@ -157,3 +157,18 @@ and ordered page text in a dedicated private table. Page citations use the
 document ID, title and one-based PDF page. Estimators can search and
 download. Only administrators can add references. The initial library is
 append-only. Keep private backups before any downgrade below 0004.
+
+## Approval and revision context (migration 0007)
+
+A reconciliation with no approved chain is ineligible for reuse. Decision
+version zero means pending. A later version with no chain means rejected.
+The unique nullable chain stores an app job ID or a normalized import
+reference in separate namespaces. Each decision also appends an event in
+the same transaction. The owner and administrator share decision access.
+Old binaries ignore the gate. Never run them alongside the upgraded app.
+
+New export snapshots include private build decisions. New local turn records
+identify the most recent export, generation, scope changes, evidence IDs
+and schema versions. External turns additionally record requested and served
+model information when available, profile version and a prompt fingerprint.
+These fields do not enter the customer PDF or provider context.

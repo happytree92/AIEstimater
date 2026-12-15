@@ -1,7 +1,8 @@
 # AI Estimator development plan
 
-These are acceptance criteria for upcoming work. Current verified imports
-confirm extraction accuracy only. Export alone currently enables template reuse.
+The development branch separates import and approval, records revision context
+and stamps new turns with proposal versions. These criteria also cover future
+work, including branching from older revisions and evaluating model upgrades.
 
 ## Chat first
 

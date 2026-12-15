@@ -50,14 +50,67 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       }
     };
   }
+  async function approvals(admin, before = "") {
+    show(
+      "Review invoice pairs",
+      '<button class="text" id="historyBack">← Approved jobs</button><p>Only approved pairs can guide other estimates. Review each estimate and its final invoice together.</p><div id="queuePairs"></div>',
+    );
+    withErrors($("historyBack"), () => list(admin));
+    const box = $("queuePairs");
+    const rows = await api("approvals" + (before ? "?before=" + before : ""));
+    if (!box.isConnected) return;
+    box.innerHTML =
+      rows
+        .map(
+          (r) =>
+            `<button class="result"><span>${esc(r.label)}<small>${origin(r)} · ${esc(r.estimate)} → ${esc(r.invoice)}</small></span><strong>${esc(r.status)}</strong></button>`,
+        )
+        .join("") || "<p>No more pairs.</p>";
+    [...box.children].forEach((button, i) => {
+      if (!rows[i]) return;
+      withErrors(button, async () => {
+        const path = "approvals/" + rows[i].id;
+        const { pair, review } = await api(path);
+        if (!button.isConnected || !$("modal").open) return;
+        show(
+          "Review for reuse",
+          `<button id="backQueue" class="text">← Invoice pairs</button>
+        <h3>${esc(pair.label)}</h3><p>${origin(pair)} · ${esc(pair.status)}</p>
+        <h3>Estimate ${esc(pair.estimate)} · ${money(review.estimate.total)}</h3>${table(review.estimate)}
+        <h3>Invoice ${esc(pair.invoice)} · ${money(review.invoice.total)}</h3>${table(review.invoice)}
+        <p>${esc(review.note || "")}</p>
+        ${pair.status !== "approved" ? '<label class="choice"><input type="checkbox" id="acceptedPair">The customer accepted this estimate revision and I approve this final invoice for future jobs.</label><button class="primary" id="approvePair">Approve pair</button>' : ""}
+        ${pair.status !== "rejected" ? '<button class="plain" id="rejectPair">' + (pair.status === "approved" ? "Withdraw approval" : "Reject pair") + "</button>" : ""}`,
+        );
+        withErrors($("backQueue"), () => approvals(admin, before));
+        async function decide(action) {
+          if (action === "approve_pair" && !$("acceptedPair").checked)
+            throw Error("Confirm both documents first.");
+          const back = $("backQueue");
+          await api(path, { action, version: pair.version }, "PUT");
+          if (back.isConnected && $("modal").open) await approvals(admin, before);
+        }
+        if ($("approvePair")) withErrors($("approvePair"), () => decide("approve_pair"));
+        if ($("rejectPair")) withErrors($("rejectPair"), () => decide("reject"));
+      });
+    });
+    if (rows.length === 25) {
+      const more = document.createElement("button");
+      more.textContent = "Older pairs";
+      box.append(more);
+      withErrors(more, () => approvals(admin, rows.at(-1).id));
+    }
+  }
   async function list(admin, query = "") {
     show(
       "Job history",
       "<p>Compare billed totals with quotes. A positive difference means more was invoiced.</p>" +
         (admin ? '<button class="primary" data-act="pair">Import a QuickBooks pair</button>' : "") +
-        field("lookup", "Find confirmed jobs", query, "Vehicle, job or part") +
+        '<button class="plain" id="reviewQueue">Review invoice pairs</button>' +
+        field("lookup", "Find approved jobs", query, "Vehicle, job or part") +
         '<div id="pairs"></div>',
     );
+    withErrors($("reviewQueue"), () => approvals(admin));
     const input = $("lookup"),
       box = $("pairs");
     let seq = 0,
@@ -68,7 +121,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       if (request !== seq || !box.isConnected) return;
       box.innerHTML =
         rows.map((r) => '<button class="result">' + summary(r) + "</button>").join("") ||
-        '<p class="blank">No matching confirmed jobs.</p>';
+        '<p class="blank">No matching approved jobs.</p>';
       [...box.children].forEach((button, i) => {
         if (!rows[i]) return;
         withErrors(button, async () => {
@@ -380,7 +433,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       if (!save.isConnected || !$("modal").open) return;
       if (next) next(true);
       else await list(true);
-      message("Confirmed · Difference " + money(saved.variance));
+      message("Pending approval · Difference " + money(saved.variance));
     });
   }
   return { batch, start, list, references, read };

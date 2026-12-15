@@ -64,7 +64,7 @@ async def used(db: AsyncSession) -> int:
 
 async def investigate(
     request: Request, brief: Brief, approved: Public | None = None, *, test: bool = False
-) -> tuple[Suggestions, tuple[str, ...], str]:
+) -> tuple[Suggestions, tuple[str, ...], str, dict[str, str | None]]:
     services: Services = request.app.state.services
     settings: Settings = request.app.state.settings
     profile = request.app.state.profiles.profiles.get("estimator")
@@ -99,10 +99,10 @@ async def investigate(
     if provider == "openai" and services.openai:
         services = replace(services, llm=services.openai)
         model = settings.openai_model
-    suggestions, sources = await research(
+    suggestions, sources, stamp = await research(
         services, profile, brief, guidance, context=context, model=model
     )
-    return suggestions, sources, provider
+    return suggestions, sources, provider, stamp
 
 
 async def local(

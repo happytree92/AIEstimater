@@ -286,8 +286,8 @@ function renderTotals(pricing, error) {
     ? issues.map((t) => "<p><i>" + icon("warn") + "</i>" + esc(t) + "</p>").join("")
     : '<p class="ok"><i>' + icon("check") + "</i>Ready to export</p>";
 }
-function add(kind = "part", extra = {}) {
-  current.document.lines.push({
+function add(kind = "part", extra = {}, target = current.document) {
+  target.lines.push({
     kind,
     line_id: crypto.randomUUID(),
     quantity: kind === "labour" ? null : "1",
@@ -559,6 +559,7 @@ const assemble = assemblyTools({
   add,
   missing,
   prompts,
+  saveHistory,
   finish() {
     modal.close();
     draw();
@@ -670,10 +671,32 @@ function prompts(items) {
       .join("")
   );
 }
-function usePast(items) {
-  for (const el of body.querySelectorAll("[data-past]")) {
-    if (el.value)
-      add(el.value, { description: items[el.dataset.past].description, quantity: null });
+async function saveHistory(doc, items, evidence) {
+  const state = current;
+  if (!items.length) throw Error("Select at least one item.");
+  if (!state || state.document !== doc) throw Error("Draft changed. Review again.");
+  const dialog = $("modal");
+  dialog.inert = true;
+  try {
+    await flush();
+    if (state !== current || !dialog.open) return;
+    const after = structuredClone(doc);
+    for (const item of items) add(item.kind || "part", item, after);
+    const payload = {
+      ...evidence,
+      document: after,
+      generation: state.generation,
+      decisions: state.decisions,
+    };
+    const saved = state.id
+      ? await api("estimates/" + state.id, payload, "PUT")
+      : await api("from-history", payload);
+    if (state !== current) return;
+    openDraft(saved);
+    refreshList().catch((err) => message(err.message));
+    message("Selected work saved.");
+  } finally {
+    dialog.inert = false;
   }
 }
 async function checkHistory() {
@@ -692,14 +715,26 @@ async function checkHistory() {
         ? prompts(items) + '<button class="primary" id="applyPast">Add selected items</button>'
         : rows.length
           ? "<p>No additional invoice descriptions to check.</p>"
-          : "<p>No matching confirmed jobs. Try more specific vehicle or work details.</p>"),
+          : "<p>No matching approved jobs. Try more specific vehicle or work details.</p>"),
   );
   if (items.length)
-    $("applyPast").onclick = () => {
-      usePast(items);
-      draw();
-      changed();
-      modal.close();
+    $("applyPast").onclick = async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const chosen = [...body.querySelectorAll("[data-past]")]
+          .filter((el) => el.value)
+          .map((el) => ({
+            kind: el.value,
+            description: items[el.dataset.past].description,
+            quantity: null,
+          }));
+        await saveHistory(doc, chosen, { pairs: rows.map((r) => r.id) });
+      } catch (error) {
+        message(error.message);
+      } finally {
+        button.disabled = false;
+      }
     };
 }
 const assistant = assistantTools({
@@ -717,14 +752,14 @@ const assistant = assistantTools({
   prompts,
   jobs,
   active: (state) => current === state,
-  async apply(state, after, generation) {
+  async apply(state, after, generation, pairs) {
     if (current !== state || state.dirty || state.saving || state.generation !== generation)
       throw Error("Draft changed. Refresh suggestions.");
     $("app").inert = true;
     try {
       const saved = await api(
         "estimates/" + state.id,
-        { generation, document: after, decisions: state.decisions },
+        { generation, document: after, decisions: state.decisions, pairs },
         "PUT",
       );
       if (current !== state) return;
@@ -897,7 +932,7 @@ async function perform(action, b) {
       return;
     case "benchmark": {
       const box = $("historyScore");
-      box.textContent = "Comparing confirmed jobs locally…";
+      box.textContent = "Comparing approved jobs locally…";
       try {
         const r = await api("history-check", {});
         if (!box.isConnected) return;
@@ -915,7 +950,7 @@ async function perform(action, b) {
           r.tested +
           " of the latest " +
           r.sample +
-          " confirmed pairs. Similar work found for " +
+          " approved pairs. Similar work found for " +
           r.covered +
           " jobs.</p>" +
           "<p>Invoice additions anticipated · <b>" +

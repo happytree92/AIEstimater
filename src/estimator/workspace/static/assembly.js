@@ -26,6 +26,7 @@ export function assemblyTools({
   missing,
   prompts,
   finish,
+  saveHistory,
 }) {
   const $ = (id) => document.getElementById(id);
   const product = (p) => ({
@@ -37,7 +38,7 @@ export function assemblyTools({
     unit: p.unit,
     catalogue_id: p.external_id,
   });
-  function append(doc, items) {
+  function append(doc, items, evidence) {
     if (!items.length) return message("Select at least one item.");
     if (items.length + doc.lines.length > 500) return message("An estimate holds up to 500 lines.");
     const key = (line) => line.code.trim().toLowerCase();
@@ -48,10 +49,11 @@ export function assemblyTools({
       codes.add(key(item));
     }
     if (repeat && !confirm("Some part numbers repeat. Add these as separate lines?")) return;
+    if (evidence) return saveHistory(doc, items, evidence);
     for (const item of items) add(item.kind || "part", item);
     finish();
   }
-  function review(doc, rows, title, suggestions) {
+  function review(doc, rows, title, suggestions, source, similar) {
     show(
       title,
       "<p>Select reusable work. Check descriptions for private details. Hours need fresh confirmation. Manual prices and previous approvals are cleared.</p>" +
@@ -85,7 +87,8 @@ export function assemblyTools({
         prompts(suggestions) +
         '<button id="useJob" class="primary">Add selected work</button>',
     );
-    $("useJob").onclick = () => {
+    $("useJob").onclick = async (event) => {
+      const button = event.currentTarget;
       const items = [];
       document.querySelectorAll("[data-reuse]").forEach((box, i) => {
         if (!box.checked) return;
@@ -120,14 +123,24 @@ export function assemblyTools({
             quantity: null,
           });
       }
-      append(doc, items);
+      button.disabled = true;
+      try {
+        await append(doc, items, {
+          template: { estimate_id: source.estimate_id, revision: source.revision },
+          pairs: similar.map((r) => r.id),
+        });
+      } catch (error) {
+        message(error.message);
+      } finally {
+        button.disabled = false;
+      }
     };
   }
   return function open(doc, templates = false) {
     show(
       templates ? "Job templates" : "Parts catalogue",
       (templates
-        ? "<p>Use an exported revision as a reusable checklist. Search by vehicle, job brief or estimate number.</p>"
+        ? "<p>Use an approved revision as a reusable checklist. Search by vehicle, job brief or estimate number.</p>"
         : "") +
         '<input type="search" maxlength="160" id="search" aria-label="Search" placeholder="' +
         (templates ? "Vehicle, work or number" : "Item name, SKU or description") +
@@ -217,7 +230,7 @@ export function assemblyTools({
               try {
                 const { lines, similar, warning } = await loadTemplate(api, doc, row);
                 if (button.isConnected && $("modal").open) {
-                  review(doc, lines, title, missing(similar, doc, lines));
+                  review(doc, lines, title, missing(similar, doc, lines), row, similar);
                   if (warning) message(warning);
                 }
               } catch (error) {
@@ -237,7 +250,7 @@ export function assemblyTools({
         offset += rows.length;
         more.hidden = rows.length < 40;
         if (!offset)
-          results.textContent = templates ? "No matching exports." : "No matching parts.";
+          results.textContent = templates ? "No matching approved exports." : "No matching parts.";
       } catch (error) {
         if (input.isConnected) message(error.message);
       }

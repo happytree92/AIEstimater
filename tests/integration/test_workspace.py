@@ -293,6 +293,12 @@ def sample_pdf(kind: str, ref: str, total: str) -> str:
     return base64.b64encode(buffer.getvalue()).decode()
 
 
+def approve(client: TestClient, key: int) -> None:
+    client.put(
+        f"{API}/approvals/{key}", json={"version": 0, "action": "approve_pair"}
+    ).raise_for_status()
+
+
 def test_pair_local_review_and_duplicate_handling(app: TestClient) -> None:
     pair = {
         "original": sample_pdf("Estimate", "Q-TEST", "47.25"),
@@ -318,6 +324,20 @@ def test_pair_local_review_and_duplicate_handling(app: TestClient) -> None:
         review["note"] = "Restored wrapped description"
         payload = pair | {"confirmation": review}
         saved = client.post(path, json=payload).json()
+        key = saved["id"]
+        decision = f"{API}/approvals/{key}"
+        detail = f"{API}/comparisons/{key}"
+        assert TestClient(client.app).get(decision).status_code == 401
+        assert client.get(API + "/approvals").json()[0]["status"] == "pending"
+        assert client.get(decision).json()["review"]["label"] == review["label"]
+        assert client.post(API + "/comparisons", json={}).json() == []
+        assert client.get(detail).status_code == 404
+        assert client.get(detail + "/hours").status_code == 404
+        assert client.put(detail + "/hours", json={"rows": []}).status_code == 404
+        login(client)
+        approve(client, key)
+        assert client.put(decision, json={"action": "reject", "version": 0}).status_code == 409
+        login(client, ADMIN)
         assert saved["variance"] == "0.85"
         assert client.post(path, json=payload).status_code == 409
         assert client.post(path, json=pair).status_code == 409
@@ -338,6 +358,14 @@ def test_pair_local_review_and_duplicate_handling(app: TestClient) -> None:
         record = client.get(API + f"/comparisons/{saved['id']}").json()
         assert record["note"] == review["note"]
         assert "original" not in record
+        assert (
+            client.put(decision, json={"version": 1, "action": "reject"}).json()["status"]
+            == "rejected"
+        )
+        assert client.get(detail).status_code == 404
+        assert client.post(API + "/checks", json=scope).json() == []
+        assert client.post(API + "/comparisons", json={}).json() == []
+        assert client.get(decision).json()["review"]["note"] == review["note"]
 
 
 def test_pair_against_frozen_revision(app: TestClient) -> None:
@@ -360,10 +388,45 @@ def test_pair_against_frozen_revision(app: TestClient) -> None:
         fake = review | {"estimate": review["estimate"] | {"total": "90.00"}, "note": "Override"}
         assert client.post(API + "/pairs", json=pair | {"confirmation": fake}).status_code == 409
         saved = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
+        approve(client, saved["id"])
         assert saved["variance"] == "-60.00"
         assert client.get(path + "/revisions/1").content == original
         assert client.get(path).json()["document"]["tax_percent"] == "10"
         assert client.post(API + "/comparisons", json={}).json()[0]["revision"] == 1
+        client.post(path + "/export", json={"generation": 3}).raise_for_status()
+        pair.update(revision=2, invoice=sample_pdf("Invoice", "ABC2", "47.00"))
+        preview = client.post(API + "/pairs", json=pair).json()
+        review = preview | {"verified": True, "label": "Revised"}
+        second = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
+
+        def decide(key: int, version: int, action: str) -> int:
+            return client.put(
+                f"{API}/approvals/{key}", json={"version": version, "action": action}
+            ).status_code
+
+        assert decide(second["id"], 0, "approve_pair") == 409
+        sources = {"pairs": [saved["id"]]}
+        assert client.get(f"{API}/templates/{doc['id']}/1").status_code == 200
+        selection = {
+            "template": {"estimate_id": doc["id"], "revision": 1},
+            "pairs": [],
+            "document": DOC,
+            "generation": 0,
+        }
+        copy = client.post(API + "/from-history", json=selection).json()
+        target = API + f"/estimates/{copy['id']}"
+        assert decide(saved["id"], 1, "reject") == 200
+        assert client.post(API + "/from-history", json=selection).status_code == 409
+        assert client.put(target, json=selection | {"generation": 1}).status_code == 409
+        assert client.get(target).json()["generation"] == 1
+        assert (
+            client.put(path, json=sources | {"generation": 4, "document": DOC}).status_code == 409
+        )
+        assert client.get(path).json()["generation"] == 4
+        assert decide(second["id"], 0, "approve_pair") == 200
+        assert client.get(f"{API}/templates/{doc['id']}/1").status_code == 404
+        assert client.get(f"{API}/templates/{doc['id']}/2").status_code == 200
+        assert [row["revision"] for row in client.post(API + "/templates", json={}).json()] == [2]
 
 
 def test_fitment_override_private_scoped_and_required_for_conflict(app: TestClient) -> None:
@@ -493,9 +556,8 @@ def test_admin_history_score_is_aggregate_only(app: TestClient) -> None:
             preview = client.post(API + "/pairs", json=pair).json()
             preview["invoice"]["lines"][1]["description"] = "New synthetic item"
             review = preview | {"label": "Training job", "verified": True, "note": "Corrected text"}
-            assert (
-                client.post(API + "/pairs", json=pair | {"confirmation": review}).status_code == 200
-            )
+            saved = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
+            approve(client, saved["id"])
         response = client.post(path)
         assert response.json() == {
             "sample": 2,
@@ -571,6 +633,18 @@ def test_templates_reuse_work_without_customer_or_stale_prices(app: TestClient) 
         assert client.post(path, json={}).json() == []
         export = f"{API}/estimates/{number}/export"
         assert client.post(export, json={"generation": 1}).status_code == 200
+        assert client.post(path, json={}).json() == []
+        assert client.get(f"{path}/{number}/1").status_code == 404
+        pair = {
+            "estimate_id": number,
+            "revision": 1,
+            "invoice": sample_pdf("Invoice", "ABC", "45.00"),
+        }
+        preview = client.post(API + "/pairs", json=pair).json()
+        review = preview | {"verified": True, "label": "Test job"}
+        saved = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
+        assert client.post(path, json={}).json() == []
+        approve(client, saved["id"])
         catalogue["content"] = CSV + ROW.replace("3.50", "5.00")
         client.post(API + "/inventory", json=catalogue)
         result = client.post(path, json={"query": "coupe intake"})
@@ -643,6 +717,10 @@ def test_private_assistant_history_and_budget(fresh_db: str) -> None:
         reply = client.post(path, json=post)
         reply.raise_for_status()
         assert reply.json()["turn"]["questions"] == ["Which kit?"]
+        provenance = reply.json()["turn"]["provenance"]
+        assert provenance["model"] == llm.requests[0].model
+        assert len(provenance["prompt_hash"]) == 64
+        assert provenance["adapter"] == "anthropic-1"
         params = str(llm.requests[0].provider_params())
         assert "Prior query" in params
         assert prefs["guidance"] in params
@@ -757,6 +835,7 @@ def test_private_build_revision_and_units(app: TestClient, fresh_db: str) -> Non
             review["invoice"]["lines"][0].update(description="Fit  hose kit-123", quantity=qty)
             review.update(note="Verified correction", verified=True, label=f"Hose installation {i}")
             job = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
+            approve(client, job["id"])
             units = API + f"/comparisons/{job['id']}/hours"
             assert client.put(units, json={"rows": [8]}).status_code == 400
             client.put(units, json={"rows": [0, 0]}).raise_for_status()
@@ -854,3 +933,37 @@ def test_technical_edits_need_owner_action(fresh_db: str) -> None:
         assert result.json()["changes"][0]["choices"] == [0]
         assert client.get(path).json() == doc
         assert DOC["customer"] not in str(llm.requests[0].provider_params())
+
+
+def test_conversation_across_exports_and_copy(app: TestClient) -> None:
+    with app as client:
+        login(client)
+
+        def create_job() -> str:
+            return API + "/estimates/" + str(client.post(API + "/estimates", json=DOC).json()["id"])
+
+        job = create_job()
+        path = job + "/conversation"
+        client.post(path, json={"message": "Check fitment", "generation": 1}).raise_for_status()
+        client.post(job + "/export", json={"generation": 1}).raise_for_status()
+        client.put(
+            job,
+            json={
+                "generation": 2,
+                "document": DOC | {"lines": []},
+                "decisions": {"exclude": "Test kit"},
+            },
+        ).raise_for_status()
+        for i in range(20):
+            client.post(
+                path, json={"message": f"Review option {i}", "generation": 3}
+            ).raise_for_status()
+        turns = client.get(path).json()
+        assert len(turns) == 20
+        assert turns[0]["after_revision"] == 1
+        assert turns[0]["revision_changes"] == ["Exclusions updated", "Removed · Test kit"]
+        earlier = client.get(path, params={"before": turns[0]["cursor"]}).json()
+        assert len(earlier) == 1
+        assert earlier[0]["after_revision"] == 0
+        assert earlier[0]["message"] == "Check fitment"
+        assert client.get(create_job() + "/conversation").json() == []

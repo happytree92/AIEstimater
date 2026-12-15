@@ -70,7 +70,7 @@ async def identities(db: AsyncSession, record: Estimate, doc: Document) -> None:
 
 async def confirm_hours(db: AsyncSession, key: int, body: Hours) -> Hours:
     row = await db.get(Reconciliation, key, with_for_update=True)
-    if not row:
+    if not row or row.approved_chain is None:
         raise HTTPException(404, "Pair not found.")
     if any(i < 0 or i >= len(row.review["invoice"]["lines"]) for i in body.rows):
         raise HTTPException(400, "Choose a valid invoice row.")
@@ -97,7 +97,9 @@ async def labour(
             Reconciliation.hour_rows,
         )
         .where(
-            Reconciliation.id.in_([m["id"] for m in matches]), Reconciliation.hour_rows.is_not(None)
+            Reconciliation.approved_chain.is_not(None),
+            Reconciliation.id.in_([m["id"] for m in matches]),
+            Reconciliation.hour_rows.is_not(None),
         )
         .order_by(Reconciliation.id.desc())
     )
@@ -204,3 +206,42 @@ def conflicts(doc: Document, decisions: Decisions) -> list[str]:
             if any(terms and terms <= words for terms in targets):
                 checks.append(f"Line {i} · check against {label} scope")
     return checks
+
+
+def since_export(snapshot: dict[str, Any], doc: Document, decisions: Decisions) -> list[str]:
+    """Explain scope changes locally without treating deleted work as a new request."""
+    original = Document.model_validate(snapshot["document"])
+    before = {line.line_id: line for line in original.lines}
+    after = {line.line_id: line for line in doc.lines}
+    changes = []
+    if doc.brief != original.brief:
+        changes.append("Job brief changed")
+    if doc.vehicle != original.vehicle:
+        changes.append("Vehicle changed. Recheck fitment.")
+    if "decisions" in snapshot:
+        previous = Decisions.model_validate(snapshot["decisions"])
+        for field, label in (
+            ("purpose", "Build purpose"),
+            ("installed", "Already installed"),
+            ("supplied", "Customer supplied"),
+            ("include", "Required work"),
+            ("exclude", "Exclusions"),
+            ("pending", "Open questions"),
+        ):
+            if getattr(previous, field) != getattr(decisions, field):
+                changes.append(label + " updated")
+    for key, old in before.items():
+        if key not in after:
+            changes.append("Removed · " + old.description)
+        elif old != after[key]:
+            new = after[key]
+            description = (
+                new.description
+                if new.description == old.description
+                else old.description + " → " + new.description
+            )
+            changes.append("Edited · " + description)
+    changes.extend(
+        "Added · " + line.description for key, line in after.items() if key not in before
+    )
+    return changes
