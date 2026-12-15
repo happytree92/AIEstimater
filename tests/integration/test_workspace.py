@@ -9,6 +9,7 @@ from pypdf import PdfReader
 from sqlalchemy import create_engine, select
 
 from estimator.api.app import create_app
+from estimator.db import migrate
 from estimator.db.models import Export, Shop
 from tests.conftest import make_app, make_settings
 
@@ -969,7 +970,9 @@ def test_conversation_across_exports_and_copy(app: TestClient) -> None:
         assert client.get(create_job() + "/conversation").json() == []
 
 
-def test_nested_revision_branches_keep_only_ancestor_context(app: TestClient) -> None:
+def test_nested_revision_branches_keep_only_ancestor_context(
+    app: TestClient, fresh_db: str
+) -> None:
     with app as client:
         login(client, ADMIN)
         root = API + "/estimates/"
@@ -1048,3 +1051,6 @@ def test_nested_revision_branches_keep_only_ancestor_context(app: TestClient) ->
             ).json()["comparisons"]
             == []
         )
+        with pytest.raises(RuntimeError, match="Branch history exists"):
+            migrate.downgrade(fresh_db, "0007")
+        assert messages(root + str(child["id"])) == ["Original scope", "Alternate kit"]

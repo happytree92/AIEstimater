@@ -33,5 +33,8 @@ def test_first_start_uses_pilot_services_with_published_images() -> None:
     expected = yaml.safe_load((ROOT / "compose.pilot.yaml").read_text())
     del expected["services"]["migrate"]["build"]
     for name in ("migrate", "api"):
-        expected["services"][name]["image"] = "ghcr.io/happytree92/estimator:0.7.0"
+        expected["services"][name]["image"] = (
+            "ghcr.io/happytree92/estimator:0.7.0@"
+            "${PILOT_DIGEST:?run scripts/prebuilt.sh --first-start}"
+        )
     assert yaml.safe_load((ROOT / "compose.first-start.yaml").read_text()) == expected
