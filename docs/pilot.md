@@ -21,8 +21,8 @@ Record the Git revision with each backup. Use a clean shell without existing
 `PILOT_*` or `COMPOSE_PROJECT_NAME` overrides.
 
 ```sh
-git clone --branch v0.6.0 https://github.com/happytree92/AIEstimater.git
-cd AIEstimater
+git clone --branch v0.6.1 https://github.com/happytree92/AIEstimater.git AIEstimator
+cd AIEstimator
 git rev-parse HEAD
 docker compose version
 sh scripts/pilot-init.sh
@@ -102,7 +102,11 @@ networks:
     name: estimator-pilot_gateway
 ```
 
-Visit the protected hostname with `/workspace/`. A fresh private window
+Open the protected hostname at `/` or `/workspace/`. Forward both paths and
+all workspace assets and API requests unchanged. GET and HEAD on `/` return
+HTTP 200 directly at the workspace service for proxy checks. Use `/readyz`
+for dependency readiness. Keep gateway authentication on both paths.
+A fresh private window
 should encounter the gateway first. After gateway access, enter the
 administrator password in the workspace. There is no public registration.
 If using a remote gateway, keep the connector on the Docker host.

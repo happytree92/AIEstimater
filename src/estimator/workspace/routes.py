@@ -688,6 +688,7 @@ def install(app: FastAPI) -> None:
     app.include_router(private, prefix=ROOT + "/api")
     app.mount(ROOT + "/static", StaticFiles(directory=STATIC), name="workspace_assets")
 
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     @app.get(ROOT + "/", include_in_schema=False)
     async def page() -> FileResponse:
         return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
