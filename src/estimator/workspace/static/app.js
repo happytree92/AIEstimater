@@ -286,8 +286,8 @@ function renderTotals(pricing, error) {
     ? issues.map((t) => "<p><i>" + icon("warn") + "</i>" + esc(t) + "</p>").join("")
     : '<p class="ok"><i>' + icon("check") + "</i>Ready to export</p>";
 }
-function add(kind = "part", extra = {}) {
-  current.document.lines.push({
+function add(kind = "part", extra = {}, target = current.document) {
+  target.lines.push({
     kind,
     line_id: crypto.randomUUID(),
     quantity: kind === "labour" ? null : "1",
@@ -559,6 +559,7 @@ const assemble = assemblyTools({
   add,
   missing,
   prompts,
+  saveHistory,
   finish() {
     modal.close();
     draw();
@@ -670,10 +671,32 @@ function prompts(items) {
       .join("")
   );
 }
-function usePast(items) {
-  for (const el of body.querySelectorAll("[data-past]")) {
-    if (el.value)
-      add(el.value, { description: items[el.dataset.past].description, quantity: null });
+async function saveHistory(doc, items, evidence) {
+  const state = current;
+  if (!items.length) throw Error("Select at least one item.");
+  if (!state || state.document !== doc) throw Error("Draft changed. Review again.");
+  const dialog = $("modal");
+  dialog.inert = true;
+  try {
+    await flush();
+    if (state !== current || !dialog.open) return;
+    const after = structuredClone(doc);
+    for (const item of items) add(item.kind || "part", item, after);
+    const payload = {
+      ...evidence,
+      document: after,
+      generation: state.generation,
+      decisions: state.decisions,
+    };
+    const saved = state.id
+      ? await api("estimates/" + state.id, payload, "PUT")
+      : await api("from-history", payload);
+    if (state !== current) return;
+    openDraft(saved);
+    refreshList().catch((err) => message(err.message));
+    message("Selected work saved.");
+  } finally {
+    dialog.inert = false;
   }
 }
 async function checkHistory() {
@@ -699,12 +722,14 @@ async function checkHistory() {
       const button = event.currentTarget;
       button.disabled = true;
       try {
-        await api("approved-sources", { pairs: rows.map((r) => r.id) });
-        if (!button.isConnected || !modal.open || original !== current) return;
-        usePast(items);
-        draw();
-        changed();
-        modal.close();
+        const chosen = [...body.querySelectorAll("[data-past]")]
+          .filter((el) => el.value)
+          .map((el) => ({
+            kind: el.value,
+            description: items[el.dataset.past].description,
+            quantity: null,
+          }));
+        await saveHistory(doc, chosen, { pairs: rows.map((r) => r.id) });
       } catch (error) {
         message(error.message);
       } finally {

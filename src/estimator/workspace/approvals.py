@@ -74,11 +74,28 @@ async def decide(db: AsyncSession, key: int, body: Decision) -> dict[str, Any]:
     return summary(row)
 
 
+class Template(Record):
+    estimate_id: int = Field(gt=0, le=2**63 - 1)
+    revision: int = Field(gt=0, le=2**31 - 1)
+
+
 class Sources(Record):
+    template: Template | None = None
     pairs: list[int] = Field(default_factory=list, max_length=50)
 
 
-async def recheck(db: AsyncSession, keys: list[int]) -> None:
+async def recheck(db: AsyncSession, sources: Sources) -> None:
+    keys = list(sources.pairs)
+    if sources.template:
+        key = await db.scalar(
+            select(Reconciliation.id).where(
+                Reconciliation.estimate_id == sources.template.estimate_id,
+                Reconciliation.revision == sources.template.revision,
+            )
+        )
+        if key is None:
+            raise HTTPException(409, "Template unavailable. Refresh suggestions.")
+        keys.append(key)
     if keys:
         rows = await db.scalars(
             select(Reconciliation.id)

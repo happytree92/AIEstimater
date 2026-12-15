@@ -377,7 +377,7 @@ async def create(body: Document, db: DB) -> dict[str, Any]:
 async def save(number: int, body: Save, db: DB) -> dict[str, Any]:
     calculate(body.document)
     record = await find(db, number, body.generation)
-    await approvals.recheck(db, body.pairs)
+    await approvals.recheck(db, body)
     await build.identities(db, record, body.document)
     if body.decisions is not None:
         record.build = body.decisions.model_dump()
@@ -489,9 +489,12 @@ async def pair_documents(body: evidence.Pair, db: DB) -> dict[str, Any]:
     return await evidence.reconcile(body, db)
 
 
-@private.post("/approved-sources")
-async def check_sources(body: approvals.Sources, db: DB) -> None:
-    await approvals.recheck(db, body.pairs)
+@private.post("/from-history")
+async def from_history(body: Save, db: DB) -> dict[str, Any]:
+    if body.generation or not (body.template or body.pairs):
+        raise HTTPException(400, "Choose history for a new estimate.")
+    await approvals.recheck(db, body)
+    return await create(body.document, db)
 
 
 @private.get("/approvals")

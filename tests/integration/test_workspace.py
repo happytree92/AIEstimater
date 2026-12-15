@@ -406,9 +406,19 @@ def test_pair_against_frozen_revision(app: TestClient) -> None:
 
         assert decide(second["id"], 0, "approve_pair") == 409
         sources = {"pairs": [saved["id"]]}
-        assert client.post(API + "/approved-sources", json=sources).status_code == 200
+        assert client.get(f"{API}/templates/{doc['id']}/1").status_code == 200
+        selection = {
+            "template": {"estimate_id": doc["id"], "revision": 1},
+            "pairs": [],
+            "document": DOC,
+            "generation": 0,
+        }
+        copy = client.post(API + "/from-history", json=selection).json()
+        target = API + f"/estimates/{copy['id']}"
         assert decide(saved["id"], 1, "reject") == 200
-        assert client.post(API + "/approved-sources", json=sources).status_code == 409
+        assert client.post(API + "/from-history", json=selection).status_code == 409
+        assert client.put(target, json=selection | {"generation": 1}).status_code == 409
+        assert client.get(target).json()["generation"] == 1
         assert (
             client.put(path, json=sources | {"generation": 4, "document": DOC}).status_code == 409
         )
