@@ -19,6 +19,21 @@ the external access gateway, a single worker and tested database recovery.
 
 ## Follow a revision
 
+Use **Revisions → Branch from R…** to start a separate draft from an exported
+revision. Its new number identifies the alternative. The heading points to
+the parent. Original work stays intact. Each branch keeps the selected
+document and its saved decisions. The assistant can read messages from
+ancestors up to each selected export. Exports before 0.7.0 lack this cutoff
+and start without inherited messages. Only one final pair across all
+branches can be approved. The assistant excludes its own chain when finding
+independent historical jobs.
+
+On a chat message, open **Keep for this build**, edit the private decision
+and select its purpose. Include it in local matching or record exclusions,
+supplied parts, installed work or an open question. Edit the build decisions
+to replace obsolete guidance. This action does not send text to a provider
+or add a shop-wide rule.
+
 Reopen the same estimate and use **Earlier conversation** to page through
 older messages. New messages identify the most recent export. Expand a
 change summary to review up to ten scope and line changes since that export.

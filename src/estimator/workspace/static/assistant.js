@@ -28,7 +28,11 @@ export function assistantTools({
     ${info.history.length ? `<label>Load previous instructions · save to restore<select id="restore"><option value="">Choose previous version</option>${info.history.map((h, i) => `<option value="${i}">Before ${new Date(h.saved).toLocaleString()}</option>`).join("")}</select></label>` : ""}`;
   }
   function renderTurn(t) {
-    return `<article>${t.after_revision == null ? "" : `<small>${t.after_revision ? "After R" + Number(t.after_revision) : "Before first export"}</small><br>`}${t.shared ? `<b>Private note</b> · ${esc(t.message)}<p><b>Sent question</b> · ${esc(t.shared)}</p>` : `<b>You</b> · ${esc(t.message)}`}<p><b>${esc(t.provider)}</b> · ${esc(t.answer)}</p>
+    return `<article>${t.after_revision == null ? "" : `<small>${(t.baseline_job || t.origin ? "#" + Number(t.baseline_job || t.origin) + " · " : "") + (t.after_revision ? "After R" + Number(t.after_revision) : "Before first export")}</small><br>`}${t.shared ? `<b>Private note</b> · ${esc(t.message)}<p><b>Sent question</b> · ${esc(t.shared)}</p>` : `<b>You</b> · ${esc(t.message)}`}<p><b>${esc(t.provider)}</b> · ${esc(t.answer)}</p>
+    <details><summary>Keep for this build</summary>
+    <label>Private decision<textarea maxlength="1200" rows="2" data-note>${esc(t.message)}</textarea></label>
+    <select aria-label="Decision type" data-bucket><option value="include">Include in local checks</option><option value="exclude">Exclude</option><option value="supplied">Customer supplied</option><option value="installed">Already installed</option><option value="pending">Open question</option></select>
+    <button class="plain" data-keep>Add to build decisions</button></details>
     ${t.change_count ? `<details><summary>Since R${Number(t.after_revision)} · ${Number(t.change_count)} scope or line changes</summary>${t.revision_changes.map((text) => `<p>${esc(text)}</p>`).join("")}${t.change_count > 10 ? "<p>Showing the first ten changes.</p>" : ""}</details>` : ""}
     ${t.questions.map((q) => `<p>${esc(q)}</p>`).join("")}
     ${t.sources.map((s) => `<a target="_blank" rel="noreferrer" href="${esc(s)}">${esc(s)}</a>`).join(" ") || (t.provider === "local" ? "" : "<p>No web citations returned. Verify fitment independently.</p>")}</article>`;
@@ -67,6 +71,31 @@ export function assistantTools({
     ask.focus({ preventScroll: true });
     let proposed = "";
     const visible = () => chat.isConnected && !panel.hidden && valid();
+    chat.onclick = async (event) => {
+      const button = event.target.closest("[data-keep]");
+      if (!button || !active(state)) return;
+      const section = button.closest("details");
+      const note = section.querySelector("[data-note]").value.trim();
+      const key = section.querySelector("[data-bucket]").value;
+      const target = panel.querySelector('[data-build="' + key + '"]');
+      if (!note || target.value.split("\n").includes(note)) return message("Enter a new decision.");
+      const next = [target.value, note].filter(Boolean).join("\n");
+      if (next.length > target.maxLength)
+        return message("Shorten this entry or edit the build decisions.");
+      target.value = next;
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+      section.open = false;
+      target.closest("details").open = true;
+      button.disabled = true;
+      try {
+        await flush();
+        if (chat.isConnected) message("Build decision saved privately.");
+      } catch (error) {
+        message(error.message);
+      } finally {
+        button.disabled = false;
+      }
+    };
     const older = $("earlierTurns");
     let cursor = turns[0]?.cursor;
     older.onclick = async () => {

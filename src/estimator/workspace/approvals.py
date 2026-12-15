@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from estimator.db.models import AssistantEvent, Export, Reconciliation
+from estimator.db.models import AssistantEvent, Estimate, Export, Reconciliation
 from estimator.engine.preview import Record
 
 
@@ -42,6 +42,11 @@ def summary(row: Reconciliation) -> dict[str, Any]:
     }
 
 
+def chain(job: Estimate) -> str:
+    root = job.ancestors[0]["id"] if job.ancestors else job.id
+    return f"job:{root}"
+
+
 async def decide(db: AsyncSession, key: int, body: Decision) -> dict[str, Any]:
     row = await db.get(Reconciliation, key, with_for_update=True)
     if row is None:
@@ -50,9 +55,13 @@ async def decide(db: AsyncSession, key: int, body: Decision) -> dict[str, Any]:
         raise HTTPException(409, "Decision changed. Review this pair again.")
     if body.action == "approve_pair":
         ref = row.review["estimate"]["ref"].strip().casefold()
-        row.approved_chain = (
-            f"job:{row.estimate_id}" if row.estimate_id is not None else f"import:{ref}"
-        )
+        if row.estimate_id is None:
+            row.approved_chain = f"import:{ref}"
+        else:
+            job = await db.get(Estimate, row.estimate_id)
+            if job is None:
+                raise HTTPException(409, "Original job unavailable.")
+            row.approved_chain = chain(job)
     else:
         row.approved_chain = None
     row.decision += 1

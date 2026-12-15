@@ -27,3 +27,11 @@ def test_pilot_starts_locally_without_research() -> None:
     research = overlay["services"]["api"]["environment"]
     assert research["ESTIMATOR_LOCAL_ONLY"] == "false"
     assert research["ANTHROPIC_API_KEY"].startswith("${PILOT_PROVIDER_KEY:?")
+
+
+def test_first_start_uses_pilot_services_with_published_images() -> None:
+    expected = yaml.safe_load((ROOT / "compose.pilot.yaml").read_text())
+    del expected["services"]["migrate"]["build"]
+    for name in ("migrate", "api"):
+        expected["services"][name]["image"] = "ghcr.io/happytree92/estimator:0.7.0"
+    assert yaml.safe_load((ROOT / "compose.first-start.yaml").read_text()) == expected

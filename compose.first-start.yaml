@@ -1,0 +1,74 @@
+# First start with Docker Compose v2. See docs/pilot.md. Use a fresh project and private .env.pilot.
+name: estimator-pilot
+services:
+  postgres:
+    image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${PILOT_POSTGRES:?generate pilot settings}
+      OWNER_PASSWORD: ${PILOT_OWNER:?generate pilot settings}
+      APP_PASSWORD: ${PILOT_APP:?generate pilot settings}
+    volumes:
+      - data:/var/lib/postgresql
+    configs:
+      - source: roles
+        target: /docker-entrypoint-initdb.d/10-roles.sql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+    networks: [database]
+
+  migrate:
+    image: ghcr.io/happytree92/estimator:0.7.0
+    environment:
+      MODE: migrate
+      ESTIMATOR_DATABASE_URL: postgresql+psycopg://estimator_owner:${PILOT_OWNER:?required}@postgres/estimator
+      ESTIMATOR_DB_RUNTIME_ROLE: estimator_app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    networks: [database]
+
+  api:
+    image: ghcr.io/happytree92/estimator:0.7.0
+    restart: unless-stopped
+    environment:
+      ESTIMATOR_ENV: prod
+      ESTIMATOR_LOCAL_ONLY: "true"
+      ESTIMATOR_DATABASE_URL: postgresql+psycopg://estimator_app:${PILOT_APP:?required}@postgres/estimator
+      ESTIMATOR_API_KEY: ${PILOT_API:?required}
+      ESTIMATOR_WORKSPACE_PASSWORD: ${PILOT_WORKSPACE:?required}
+      ESTIMATOR_ADMIN_PASSWORD: ${PILOT_ADMIN:?required}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    ports: ["127.0.0.1:${PILOT_PORT:-8010}:8000"]
+    networks: [database, gateway]
+
+configs:
+  roles:
+    content: |
+      \getenv owner_pw OWNER_PASSWORD
+      \getenv app_pw APP_PASSWORD
+      CREATE ROLE estimator_owner LOGIN PASSWORD :'owner_pw';
+      CREATE ROLE estimator_app LOGIN PASSWORD :'app_pw';
+      CREATE DATABASE estimator OWNER estimator_owner;
+      REVOKE ALL ON DATABASE estimator FROM PUBLIC;
+      GRANT CONNECT ON DATABASE estimator TO estimator_app;
+
+networks:
+  database:
+    internal: true
+  gateway: {}
+
+volumes:
+  data: {}

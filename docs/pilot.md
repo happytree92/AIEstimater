@@ -21,7 +21,7 @@ Record the Git revision with each backup. Use a clean shell without existing
 `PILOT_*` or `COMPOSE_PROJECT_NAME` overrides.
 
 ```sh
-git clone --branch v0.6.1 https://github.com/happytree92/AIEstimater.git AIEstimator
+git clone --branch v0.7.0 https://github.com/happytree92/AIEstimater.git AIEstimator
 cd AIEstimator
 git rev-parse HEAD
 docker compose version
@@ -37,6 +37,33 @@ The PostgreSQL roles are created on an empty volume only. Changing database
 values in the file alone will break access to an existing database.
 
 ## 2. Start and verify
+
+### First start with the published 0.7.0 stack
+
+For an empty installation use [compose.first-start.yaml](../compose.first-start.yaml)
+with the private file created in step 1. This is a standalone Docker Compose
+stack for Linux x86-64 and ARM64. Use a fresh host or check that no existing
+`estimator-pilot` project or data volume is present first. The image tag
+selects the host architecture automatically. This stack starts in local-only
+mode. It requires Docker Compose v2 with inline configs (2.23.1 or later).
+
+```sh
+pilot() { docker compose --env-file .env.pilot -f compose.first-start.yaml "$@"; }
+pilot config -q
+pilot pull
+pilot up -d --wait --wait-timeout 180
+pilot ps -a
+curl -fsSI http://127.0.0.1:8010/
+curl -fsS http://127.0.0.1:8010/readyz
+```
+
+Continue at step 3. Keep the project name and volume for restarts. Use the
+same stack filename for later operations. For updates, follow the upgrade
+instructions and resolve the new release digest. Existing deployments
+should back up before migration. Never run older versions that ignore
+approval or branch boundaries against upgraded data.
+
+### Alternative with a pinned digest
 
 For prebuilt images on a tagged checkout, use Docker Buildx to resolve the
 release digest and verify both architectures. Run these commands instead of

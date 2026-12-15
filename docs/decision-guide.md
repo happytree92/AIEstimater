@@ -109,3 +109,4 @@ Append new rows. Don't rewrite old ones: if a decision changes, add a row that s
 | D-072 | 2026-12-14 | Prepare grouped changes before asking about gaps. Require owner approval for edits and historical hours. Keep build decisions and confirmed shop rules private. Compare verified supplier costs locally. Create separate customer and vehicle identities without automatic record linkage. |
 | D-073 | 2026-12-15 | Serve the workspace login directly at the root for proxy probes. Keep readiness separate. Prioritize revision continuity and approved invoice evidence before measuring chat quality. |
 | D-074 | 2026-12-15 | Separate document verification from explicit pair approval. Reuse one approved outcome per chain. Retain private decision history and revision context. |
+| D-075 | 2026-12-15 | Give each branch a separate draft and share one invoice approval across the chain. Keep only owner-selected chat decisions as local matching instructions. |

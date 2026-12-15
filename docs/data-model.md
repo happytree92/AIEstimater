@@ -172,3 +172,10 @@ identify the most recent export, generation, scope changes, evidence IDs
 and schema versions. External turns additionally record requested and served
 model information when available, profile version and a prompt fingerprint.
 These fields do not enter the customer PDF or provider context.
+
+## Revision branches (migration 0008)
+
+Drafts may have a server-created path of ancestor job IDs, revision numbers
+and maximum turn IDs. An export captures its local chat boundary under the
+draft lock. Branches filter by job and boundary during pagination. No turn
+text is duplicated. The first ancestor identifies the approval chain.

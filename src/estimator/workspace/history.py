@@ -269,7 +269,9 @@ type JobRow = tuple[int, int | None, int | None, dict[str, Any]]
 SAMPLE = 50
 
 
-async def records(db: AsyncSession, limit: int | None = None) -> list[JobRow]:
+async def records(
+    db: AsyncSession, limit: int | None = None, *, exclude_chain: str | None = None
+) -> list[JobRow]:
     stmt = (
         select(
             Reconciliation.id,
@@ -280,6 +282,8 @@ async def records(db: AsyncSession, limit: int | None = None) -> list[JobRow]:
         .where(Reconciliation.approved_chain.is_not(None))
         .order_by(Reconciliation.id.desc())
     )
+    if exclude_chain:
+        stmt = stmt.where(Reconciliation.approved_chain != exclude_chain)
     if limit is not None:
         stmt = stmt.limit(limit)
     return [
@@ -289,9 +293,16 @@ async def records(db: AsyncSession, limit: int | None = None) -> list[JobRow]:
 
 
 async def matches(
-    db: AsyncSession, query: str, *, for_draft: bool = False, scope: str = ""
+    db: AsyncSession,
+    query: str,
+    *,
+    for_draft: bool = False,
+    scope: str = "",
+    exclude_chain: str | None = None,
 ) -> list[dict[str, Any]]:
-    return rank(await records(db), query, for_draft=for_draft, scope=scope)
+    return rank(
+        await records(db, exclude_chain=exclude_chain), query, for_draft=for_draft, scope=scope
+    )
 
 
 def rank(rows: list[JobRow], query: str, *, for_draft: bool, scope: str) -> list[dict[str, Any]]:

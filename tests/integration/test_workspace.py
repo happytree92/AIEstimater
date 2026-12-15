@@ -967,3 +967,84 @@ def test_conversation_across_exports_and_copy(app: TestClient) -> None:
         assert earlier[0]["after_revision"] == 0
         assert earlier[0]["message"] == "Check fitment"
         assert client.get(create_job() + "/conversation").json() == []
+
+
+def test_nested_revision_branches_keep_only_ancestor_context(app: TestClient) -> None:
+    with app as client:
+        login(client, ADMIN)
+        root = API + "/estimates/"
+        source = client.post(root, json=DOC).json()["id"]
+        job = root + str(source)
+
+        def talk(path: str, generation: int, message: str) -> None:
+            client.post(
+                path + "/conversation", json={"message": message, "generation": generation}
+            ).raise_for_status()
+
+        def fork(path: str, generation: int) -> dict[str, Any]:
+            response = client.post(path + "/revisions/1/branch", json={"generation": generation})
+            response.raise_for_status()
+            return dict(response.json())
+
+        def messages(path: str) -> list[str]:
+            return [r["message"] for r in client.get(path + "/conversation").json()]
+
+        def bill(number: int, ref: str) -> int:
+            pair = {
+                "estimate_id": number,
+                "revision": 1,
+                "invoice": sample_pdf("Invoice", ref, "45.00"),
+            }
+            preview = client.post(API + "/pairs", json=pair).json()
+            saved = client.post(
+                API + "/pairs",
+                json=pair
+                | {"confirmation": preview | {"label": "Test kit install", "verified": True}},
+            )
+            return int(saved.json()["id"])
+
+        talk(job, 1, "Original scope")
+        client.put(
+            job, json={"generation": 1, "document": DOC, "decisions": {"include": "Hose"}}
+        ).raise_for_status()
+        original = client.post(job + "/export", json={"generation": 2}).content
+        talk(job, 3, "Superseded proposal")
+        client.put(
+            job,
+            json={
+                "generation": 3,
+                "document": DOC | {"brief": "Later change"},
+                "decisions": {"include": "Wheel"},
+            },
+        ).raise_for_status()
+        assert client.post(job + "/revisions/1/branch", json={"generation": 3}).status_code == 409
+        assert client.post(job + "/revisions/2/branch", json={"generation": 4}).status_code == 404
+        branch = fork(job, 4)
+        assert branch["parent"]["id"] == source
+        assert branch["decisions"]["include"] == "Hose"
+        assert not branch["document"]["brief"]
+        path = root + str(branch["id"])
+        assert messages(path) == ["Original scope"]
+        talk(path, 1, "Alternate kit")
+        client.post(path + "/export", json={"generation": 1}).raise_for_status()
+        talk(path, 2, "Later branch edit")
+        child = fork(path, 2)
+        assert messages(root + str(child["id"])) == ["Original scope", "Alternate kit"]
+        assert messages(job) == ["Original scope", "Superseded proposal"]
+        assert client.get(job + "/revisions/1").content == original
+        assert client.get(job).json()["decisions"]["include"] == "Wheel"
+        first = bill(source, "BRANCH-A")
+        second = bill(branch["id"], "BRANCH-B")
+        approve(client, first)
+        assert (
+            client.put(
+                f"{API}/approvals/{second}", json={"version": 0, "action": "approve_pair"}
+            ).status_code
+            == 409
+        )
+        assert (
+            client.post(
+                path + "/conversation", json={"generation": 2, "message": "Test kit install"}
+            ).json()["comparisons"]
+            == []
+        )

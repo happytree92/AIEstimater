@@ -4,7 +4,7 @@ A self-hosted automotive estimating assistant. The [estimate workspace](docs/wor
 
 ## First deployment
 
-Use the **[Docker pilot guide](docs/pilot.md)** for a private shop trial.
+Use the **[Docker pilot guide](docs/pilot.md)** and [first-start stack](compose.first-start.yaml) for a private shop trial.
 It runs the estimating workspace and PostgreSQL without an AI key.
 The optional research overlay enables external requests. Start with a
 synthetic job and verify a backup before importing any private records.
