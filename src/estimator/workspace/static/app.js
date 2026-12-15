@@ -104,7 +104,9 @@ function blank() {
 }
 function headings() {
   $("heading").textContent = $("crumb").textContent = current.id
-    ? "Estimate " + num(current.id)
+    ? "Estimate " +
+      num(current.id) +
+      (current.parent ? " · from " + num(current.parent.id) + " R" + current.parent.revision : "")
     : "New estimate";
 }
 function hideAI() {
@@ -833,6 +835,7 @@ async function revisions() {
                 "</small></span><strong>" +
                 money(r.total) +
                 " ↓</strong></a>" +
+                `<button class="text" data-act="branch" data-id="${id}" data-revision="${r.revision}">Branch from R${r.revision}</button>` +
                 (user.admin
                   ? '<button class="text" data-act="linkInvoice" data-id="' +
                     id +
@@ -918,6 +921,32 @@ async function perform(action, b) {
       draw();
       changed();
       return;
+    case "branch": {
+      const source = current,
+        revision = Number(b.dataset.revision);
+      if (
+        source.id !== Number(b.dataset.id) ||
+        !confirm(
+          "Start a separate draft from R" + revision + "? Later changes stay with the original.",
+        )
+      )
+        return;
+      modal.inert = true;
+      try {
+        await flush();
+        if (source !== current || !modal.open) return;
+        const saved = await api("estimates/" + source.id + "/revisions/" + revision + "/branch", {
+          generation: source.generation,
+        });
+        if (source !== current) return;
+        openDraft(saved);
+        await refreshList();
+        if (current.id === saved.id) await assistant.open(current);
+      } finally {
+        modal.inert = false;
+      }
+      return;
+    }
     case "history":
       await revisions();
       return;

@@ -111,6 +111,7 @@ async def local(
     message: str,
     proposals: Suggestions | None = None,
     include: str = "",
+    exclude_chain: str | None = None,
 ) -> dict[str, Any]:
     scope = doc.brief + " " + include + " " + message
     # Use suggestions as extra search hints only, never as evidence of completed work.
@@ -204,5 +205,7 @@ async def local(
             checks.append(f"Line {i} · {line.description[:60]} — " + ", ".join(flags))
     if not any(line.kind == "labour" for line in doc.lines):
         checks.append("Is installation or diagnostic labour in scope?")
-    matches = await history.matches(db, doc.vehicle + " " + scope, for_draft=True, scope=scope)
+    matches = await history.matches(
+        db, doc.vehicle + " " + scope, for_draft=True, scope=scope, exclude_chain=exclude_chain
+    )
     return {"catalogue": items, "pages": pages, "checks": checks, "comparisons": matches}

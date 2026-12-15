@@ -1,8 +1,8 @@
 # AI Estimator development plan
 
-The development branch separates import and approval, records revision context
-and stamps new turns with proposal versions. These criteria also cover future
-work, including branching from older revisions and evaluating model upgrades.
+Version 0.7.0 separates import and approval, supports revision branches and
+records proposal versions. Browser setup is planned for 0.7.1. Supplier
+research and model evaluation follow in 0.8.0.
 
 ## Chat first
 

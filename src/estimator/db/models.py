@@ -97,6 +97,7 @@ class Estimate(Base):
     __tablename__ = "estimates"
     customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"))
     vehicle_id: Mapped[int | None] = mapped_column(ForeignKey("vehicles.id"))
+    ancestors: Mapped[list[dict[str, int]] | None] = mapped_column(JSONB)
     build: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     generation: Mapped[int]

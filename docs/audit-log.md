@@ -698,3 +698,9 @@ Entry template:
   with revision summaries and provider provenance.
 - Exercised synthetic approval, withdrawal and draft changes in Chromium.
   Live model testing, older revision branching and setup remain open.
+
+## 2026-12-15 — Revision branches and first startup
+
+- Added export-bounded chat inheritance, private decision selection and
+  a standalone first-start stack. Tested nested revisions, shared approval
+  and a Chromium branch with synthetic records.

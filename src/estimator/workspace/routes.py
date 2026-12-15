@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Respons
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, SecretStr
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
@@ -332,6 +332,7 @@ def detail(record: Estimate) -> dict[str, Any]:
         "revision": record.revision,
         "modified": record.modified,
         "document": record.document,
+        "parent": record.ancestors[-1] if record.ancestors else None,
         "decisions": record.build or {},
     }
 
@@ -415,6 +416,10 @@ async def export(number: int, body: Version, db: DB) -> Response:
         raise HTTPException(409, "Complete the customer, vehicle, descriptions, pricing and hours.")
     shop = await preferences(db)
     revision = record.revision + 1
+    # Export and chat completion serialize on the draft row.
+    last_turn = await db.scalar(
+        select(func.max(Event.id)).where(Event.estimate_id == number, Event.kind == "turn")
+    )
     day = datetime.now(UTC).date()
     pdf = await run_in_threadpool(render, number, revision, day, doc, result, shop)
     db.add(
@@ -423,6 +428,7 @@ async def export(number: int, body: Version, db: DB) -> Response:
             revision=revision,
             pdf=pdf,
             snapshot={
+                "last_turn": last_turn or 0,
                 "document": record.document,
                 "decisions": record.build or {},
                 "pricing": result.model_dump(mode="json"),
@@ -449,6 +455,29 @@ async def history(number: int, db: DB) -> list[dict[str, Any]]:
         .order_by(Export.revision.desc())
     )
     return [dict(row) for row in (await db.execute(stmt)).mappings()]
+
+
+@private.post("/estimates/{number}/revisions/{revision}/branch")
+async def branch(number: int, revision: int, body: Version, db: DB) -> dict[str, Any]:
+    source = await find(db, number, body.generation)
+    snapshot = await db.scalar(
+        select(Export.snapshot).where(Export.estimate_id == number, Export.revision == revision)
+    )
+    if not snapshot:
+        raise HTTPException(404, "Revision not found.")
+    # Older exports have no reliable chat boundary. Never guess from timestamps.
+    parent = {"id": number, "revision": revision, "last_turn": snapshot.get("last_turn", 0)}
+    job = Estimate(
+        generation=1,
+        revision=0,
+        document=snapshot["document"],
+        build=snapshot.get("decisions", {}),
+        ancestors=[*(source.ancestors or []), parent],
+    )
+    await build.identities(db, job, Document.model_validate(job.document))
+    db.add(job)
+    await db.flush()
+    return detail(job)
 
 
 @private.get("/estimates/{number}/revisions/{revision}")
@@ -640,18 +669,23 @@ async def scope_review(number: int, db: DB) -> list[str]:
 
 @private.get("/estimates/{number}/conversation")
 async def transcript(number: int, db: DB, before: int | None = None) -> list[dict[str, Any]]:
-    await find(db, number)
+    job = await find(db, number)
+    inherited = [
+        (Event.estimate_id == ancestor["id"]) & (Event.id <= ancestor["last_turn"])
+        for ancestor in job.ancestors or []
+        if ancestor["last_turn"]
+    ]
     rows = await db.execute(
-        select(Event.id, Event.data)
+        select(Event.id, Event.estimate_id, Event.data)
         .where(
             Event.kind == "turn",
-            Event.estimate_id == number,
+            or_(Event.estimate_id == number, *inherited),
             Event.id < before if before is not None else Event.id > 0,
         )
         .order_by(Event.id.desc())
         .limit(20)
     )
-    return [dict(data, cursor=key) for key, data in reversed(rows.all())]
+    return [dict(data, cursor=key, origin=origin) for key, origin, data in reversed(rows.all())]
 
 
 @private.post("/estimates/{number}/conversation")
@@ -677,7 +711,9 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
     async with services.sessions.begin() as db:
         record = await find(db, number, body.generation)
         decisions = build.Decisions.model_validate(record.build or {})
-        result = await assistant.local(db, doc, body.message, proposals, decisions.include)
+        result = await assistant.local(
+            db, doc, body.message, proposals, decisions.include, approvals.chain(record)
+        )
         result["labour"] = await build.labour(db, result["comparisons"], number, doc)
         result["changes"] = build.revisions(doc, body.message)
         if proposals and not result["changes"]:
@@ -696,10 +732,13 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
             )
         )
         changes = []
-        if record.revision:
+        baseline = {"id": number, "revision": record.revision}
+        if not record.revision and record.ancestors:
+            baseline = record.ancestors[-1]
+        if baseline["revision"]:
             snapshot = await db.scalar(
                 select(Export.snapshot).where(
-                    Export.estimate_id == number, Export.revision == record.revision
+                    Export.estimate_id == baseline["id"], Export.revision == baseline["revision"]
                 )
             )
             if snapshot:
@@ -707,7 +746,8 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
         turn = {
             "revision_changes": changes[:10],
             "change_count": len(changes),
-            "after_revision": record.revision,
+            "after_revision": baseline["revision"],
+            "baseline_job": baseline["id"],
             "provenance": {**stamp, "adapter": provider + "-1", "proposal_schema": 1, "rules": 1},
             "evidence_ids": [row["id"] for row in result["comparisons"]],
             "generation": record.generation,
