@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/happytree92/AIEstimater/compare/v0.7.1...v0.8.0) (2026-12-19)
+
+
+### Features
+
+* prepare conversational estimates with scoped component review ([#35](https://github.com/happytree92/AIEstimater/issues/35)) ([d16f851](https://github.com/happytree92/AIEstimater/commit/d16f8518a184af8e4c2eeca7615a1e7e9d381fa6))
+
 ## [0.7.1](https://github.com/happytree92/AIEstimater/compare/v0.7.0...v0.7.1) (2026-12-19)
 
 
