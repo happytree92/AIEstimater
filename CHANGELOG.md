@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/happytree92/AIEstimater/compare/v0.7.0...v0.7.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* diagnose research failures and preserve local estimate checks ([#33](https://github.com/happytree92/AIEstimater/issues/33)) ([acffda2](https://github.com/happytree92/AIEstimater/commit/acffda2ae794ef303cf94f2105d8cc2900407452))
+
 ## [0.7.0](https://github.com/happytree92/AIEstimater/compare/v0.6.1...v0.7.0) (2026-12-15)
 
 
