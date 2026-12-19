@@ -164,3 +164,11 @@ the common rate. Customer-supplied lines use `customer_supplied` and
 always contribute zero. Neither accepts individual prices. Set `taxable`
 on every line. Missing decisions yield HTTP 200 and null totals. Invalid
 inputs or overflow yield HTTP 400. See [rounding rules](data-model.md).
+
+## Workspace conversation
+
+The workspace conversation POST accepts an optional boolean
+`public.component_review` (default false). OpenAI can request one additional
+call for sanitized inventory and approved invoice categories. The response
+includes `turn.activity`, `turn.reviewed` and per-item `reasons`. Older
+turns may omit these fields. The approval and generation checks still apply.

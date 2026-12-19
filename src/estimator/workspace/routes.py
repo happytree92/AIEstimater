@@ -2,6 +2,7 @@
 
 import csv
 import hmac
+import json
 import secrets
 import time
 from collections.abc import AsyncIterator
@@ -39,6 +40,7 @@ from estimator.workspace import history as evidence
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize, read_catalogue
 from estimator.workspace.documents import Document, Preferences
+from estimator.workspace.evidence import components, project, relevant
 from estimator.workspace.pdf import render
 from estimator.workspace.suggest import Brief, resolve
 
@@ -702,25 +704,89 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
     sources: tuple[str, ...] = ()
     stamp: dict[str, str | None] = {}
     public = body.public
+    initial_proposal = None
+    reviewed: dict[str, list[str]] = {}
+    reviewed_ids: list[int] = []
+    status = "Local only"
+    decisions = build.Decisions.model_validate(record.build or {})
+    chain = approvals.chain(record)
     if public:
         text = " ".join((public.vehicle, public.brief, public.context, public.guidance)).casefold()
         if any(value and value.casefold() in text for value in (doc.customer, doc.address)):
             raise HTTPException(400, "Remove customer information before research.")
         try:
+            brief = Brief(vehicle=public.vehicle, brief=public.brief)
             proposals, sources, provider, stamp = await assistant.investigate(
-                request, Brief(vehicle=public.vehicle, brief=public.brief), public
+                request,
+                brief,
+                public,
+                tools=public.provider == "openai" and public.component_review,
             )
+            status = f"{provider} responded · web searches: {stamp.get('searches')}"
+            if proposals.lookups:
+                initial_proposal = proposals
+                async with services.sessions.begin() as db:
+                    await find(db, number, body.generation)
+                    initial = await assistant.local(
+                        db, doc, body.message, proposals, decisions.include, chain
+                    )
+                    requested = project(initial, proposals.lookups)
+                    ids = [r["id"] for r in initial["comparisons"]]
+                status += " · no matching component categories"
+                if any(requested.values()):
+                    try:
+                        refined, _, _, second = await assistant.investigate(
+                            request,
+                            brief,
+                            public,
+                            synthesis=json.dumps(
+                                {
+                                    "initial": proposals.model_dump(exclude={"lookups"}),
+                                    "components": requested,
+                                }
+                            ),
+                        )
+                    except HTTPException as error:
+                        if error.status_code not in (400, 429, 502, 504):
+                            raise
+                        status = "OpenAI initial reply only · local evidence review unavailable"
+                    else:
+                        reviewed = requested
+                        reviewed_ids = ids
+                        stamp["initial_hash"] = stamp["prompt_hash"]
+                        stamp["prompt_hash"] = second["prompt_hash"]
+                        proposals = refined
+                        status = (
+                            f"OpenAI · web searches: {stamp['searches']} · reviewed "
+                            + ", ".join(reviewed)
+                        )
         except HTTPException as exc:
             if exc.status_code not in (502, 504):
                 raise
             public = None
+            status = "Research failed · local only"
     async with services.sessions.begin() as db:
         record = await find(db, number, body.generation)
         decisions = build.Decisions.model_validate(record.build or {})
         result = await assistant.local(
-            db, doc, body.message, proposals, decisions.include, approvals.chain(record)
+            db,
+            doc,
+            body.message,
+            initial_proposal or proposals,
+            decisions.include,
+            approvals.chain(record),
         )
-        result["labour"] = await build.labour(db, result["comparisons"], number, doc)
+        if reviewed and (
+            project(result, list(reviewed)) != reviewed
+            or reviewed_ids != [r["id"] for r in result["comparisons"]]
+        ):
+            raise HTTPException(409, "Evidence changed. Ask again.")
+        scope = " ".join((doc.brief, decisions.include, body.message))
+        result["labour"] = [
+            line
+            for line in await build.labour(db, result["comparisons"], number, doc)
+            if relevant(scope, line["description"])
+        ]
         result["changes"] = build.revisions(doc, body.message)
         if proposals and not result["changes"]:
             result["changes"] = [
@@ -728,6 +794,51 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
             ]
         result["checks"].extend(build.conflicts(doc, decisions))
         result["items"] = await resolve(db, proposals) if proposals else []
+        if components(scope) == {"oil change"}:
+            clean = []
+            for line in result["items"]:
+                identified = components(line["description"])
+                if identified and not relevant(scope, line["description"]):
+                    continue
+                clean.append(line)
+            result["items"] = clean
+        result["reasons"] = []
+        existing = {evidence.description_key(line.description) for line in doc.lines}
+        for item in result["items"]:
+            reasons = [provider + " proposal"]
+            for source, names in reviewed.items():
+                if components(item["description"]).intersection(names):
+                    reasons.append(source + " · category overlap only")
+            if item.get("catalogue_id"):
+                reasons.append("Inventory · exact code")
+            if evidence.description_key(item["description"]) in existing:
+                item["optional"] = True
+                reasons.append("Already in draft")
+            for label, note in (
+                ("Excluded", decisions.exclude),
+                ("Installed", decisions.installed),
+                ("Supplied", decisions.supplied),
+            ):
+                if note and (
+                    relevant(note, item["description"])
+                    or any(
+                        term.strip() and term.strip().casefold() in item["description"].casefold()
+                        for term in note.replace(",", "\n").splitlines()
+                    )
+                ):
+                    item["optional"] = True
+                    reasons.append(label + " · check build decision")
+            if item.get("concern"):
+                item["optional"] = True
+            if item["kind"] in {"part", "material"} and not item.get("concern"):
+                item["concern"] = "Confirm application and specification before export."
+            result["reasons"].append(" · ".join(reasons))
+        linked = {item.get("catalogue_id") for item in result["items"]}
+        result["catalogue"] = [
+            item for item in result["catalogue"] if item["catalogue_id"] not in linked
+        ]
+        for item in result["catalogue"]:
+            item["concern"] = "Inventory wording match only. Verify fitment before export."
         fallback = body.public is not None and public is None
         get_logger(__name__).info(
             "estimate_lookup",
@@ -761,11 +872,13 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
             if snapshot:
                 changes = build.since_export(snapshot, doc, decisions)
         turn = {
+            "activity": status,
+            "reviewed": list(reviewed),
             "revision_changes": changes[:10],
             "change_count": len(changes),
             "after_revision": baseline["revision"],
             "baseline_job": baseline["id"],
-            "provenance": {**stamp, "adapter": provider + "-1", "proposal_schema": 1, "rules": 1},
+            "provenance": {**stamp, "adapter": provider + "-1", "proposal_schema": 1, "rules": 2},
             "evidence_ids": [row["id"] for row in result["comparisons"]],
             "generation": record.generation,
             "provider": provider,

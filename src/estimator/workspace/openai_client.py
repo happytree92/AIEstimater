@@ -29,9 +29,9 @@ class OpenAIClient:
             "input": request.messages,
             "store": False,
             "max_output_tokens": request.max_tokens,
-            "tools": [{"type": "web_search"}],
-            "max_tool_calls": 3,
         }
+        if request.research:
+            payload.update(tools=[{"type": "web_search"}], max_tool_calls=3)
         try:
             async with httpx2.AsyncClient(timeout=request.timeout_s, trust_env=False) as client:
                 response = await client.post(
