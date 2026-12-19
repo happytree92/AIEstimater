@@ -236,6 +236,9 @@ def test_draft_suggestions_are_private_and_unpriced_by_model(fresh_db: str) -> N
             '{"items":[],"answer":"Price USD 2024 model"}',
             '{"items":[],"answer":"Allow 3.5L"}',
             '{"items":[],"answer":"Use 5.0L engine oil"}',
+            '{"items":[],"answer":"Add 5.0L engine coolant"}',
+            '{"items":[],"questions":["Use 5.0L engine coolant?"]}',
+            '{"items":[{"kind":"material","description":"Add 5.0L engine coolant"}]}',
             "not JSON",
         ):
             llm.script = [output, final()]
