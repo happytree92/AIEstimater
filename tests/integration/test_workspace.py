@@ -783,7 +783,7 @@ def test_openai_workspace_and_failed_attempt(
         calls.append(json)
         block = {
             "type": "output_text",
-            "text": '{"answer":"Check fitment","items":[]}',
+            "text": '{"answer":"Check 5W-30 for the 2.0L I4 engine","items":[]}',
             "annotations": [{"type": "url_citation", "url": "https://example.org/test"}],
         }
         return httpx2.Response(
@@ -810,6 +810,20 @@ def test_openai_workspace_and_failed_attempt(
         info = client.get(API + "/assistant").json()
         assert info["used"] == 3
         assert info["tokens"] == 36
+
+    from sqlalchemy import create_engine, select
+
+    from estimator.db.models import LlmCall
+
+    engine = create_engine(fresh_db)
+    try:
+        with engine.connect() as db:
+            rows = db.execute(select(LlmCall).order_by(LlmCall.ts)).mappings().all()
+            assert rows[1]["served_model"] == "synthetic-served"
+            assert rows[1]["response"] == {"search_calls": 1}
+            assert rows[2]["error_type"] == "provider_unavailable"
+    finally:
+        engine.dispose()
 
 
 @pytest.mark.parametrize("timeout", [False, True])
