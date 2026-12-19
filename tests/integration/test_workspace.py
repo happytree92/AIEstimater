@@ -897,7 +897,9 @@ def test_private_build_revision_and_units(app: TestClient, fresh_db: str) -> Non
             }
             review = client.post(API + "/pairs", json=pair).json()
             review["invoice"]["lines"][0].update(description="Fit  hose kit-123", quantity=qty)
-            review.update(note="Verified correction", verified=True, label=f"Hose installation {i}")
+            review.update(
+                note="Verified correction", verified=True, label=f"Demo coupe hose installation {i}"
+            )
             job = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
             approve(client, job["id"])
             units = API + f"/comparisons/{job['id']}/hours"
@@ -1119,8 +1121,13 @@ def test_nested_revision_branches_keep_only_ancestor_context(
         assert messages(root + str(child["id"])) == ["Original scope", "Alternate kit"]
 
 
-@pytest.mark.parametrize("budget", [1, 2])
-def test_component_review(fresh_db: str, monkeypatch: pytest.MonkeyPatch, budget: int) -> None:
+@pytest.mark.parametrize(
+    ("budget", "vehicle", "swap"),
+    [(1, "2022 Demo Orion", False), (2, "Demo Orion", False), (2, "2022 Demo Orion", True)],
+)
+def test_component_review(
+    fresh_db: str, monkeypatch: pytest.MonkeyPatch, budget: int, vehicle: str, swap: bool
+) -> None:
     import json as codec
 
     import httpx2
@@ -1133,6 +1140,10 @@ def test_component_review(fresh_db: str, monkeypatch: pytest.MonkeyPatch, budget
         openai_key="synthetic",
     )
     calls = []
+    pair_items = [
+        {"kind": "part", "description": "Oil filter", "code": "TEST-A1"},
+        {"kind": "part", "description": "Drain plug", "code": "TEST-B2"},
+    ]
 
     async def post(
         self: Any, url: str, *, headers: dict[str, str], json: dict[str, Any]
@@ -1144,8 +1155,12 @@ def test_component_review(fresh_db: str, monkeypatch: pytest.MonkeyPatch, budget
         if len(calls) == 1:
             assert "tools" in json
             assert "local_review" not in content
-            reply = (
-                '{"answer":"Check engine application","items":[],"lookups":["inventory","history"]}'
+            reply = codec.dumps(
+                {
+                    "answer": "Check engine application",
+                    "items": pair_items if swap else [],
+                    "lookups": ["inventory", "history"],
+                }
             )
         else:
             assert "tools" not in json
@@ -1158,6 +1173,15 @@ def test_component_review(fresh_db: str, monkeypatch: pytest.MonkeyPatch, budget
                 '{"answer":"Confirm engine variant",'
                 '"items":[{"description":"Oil filter","kind":"part"}]}'
             )
+            if swap:
+                reply = codec.dumps(
+                    {
+                        "items": [
+                            item | {"code": other["code"]}
+                            for item, other in zip(pair_items, reversed(pair_items), strict=True)
+                        ]
+                    }
+                )
         return httpx2.Response(
             200,
             request=httpx2.Request("POST", url),
@@ -1192,7 +1216,7 @@ def test_component_review(fresh_db: str, monkeypatch: pytest.MonkeyPatch, budget
             job = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
             approve(client, job["id"])
         doc = client.post(
-            API + "/estimates", json=DOC | {"vehicle": "2022 Demo Orion", "brief": "Oil change"}
+            API + "/estimates", json=DOC | {"vehicle": vehicle, "brief": "Oil change"}
         ).json()
         path = API + f"/estimates/{doc['id']}/conversation"
         body = {
@@ -1200,7 +1224,7 @@ def test_component_review(fresh_db: str, monkeypatch: pytest.MonkeyPatch, budget
             "message": "Oil change",
             "public": {
                 "provider": "openai",
-                "vehicle": "2022 Demo Orion",
+                "vehicle": vehicle,
                 "brief": "Oil change",
                 "guidance": "",
                 "component_review": True,
@@ -1214,7 +1238,10 @@ def test_component_review(fresh_db: str, monkeypatch: pytest.MonkeyPatch, budget
         assert data["comparisons"][0]["unmatched"] == ["SyntheticPrivate engine oil"]
         assert len(data["catalogue"]) == 1
         assert data["turn"]["provider"] == "openai"
-        if budget == 2:
+        if swap:
+            assert "unavailable" in data["turn"]["activity"]
+            assert [line["code"] for line in data["items"]] == ["TEST-A1", "TEST-B2"]
+        elif budget == 2:
             assert data["turn"]["reviewed"] == ["inventory", "history"]
             assert "category overlap" in data["reasons"][0]
             assert data["items"][0]["concern"]

@@ -173,16 +173,18 @@ Return the complete final proposal without lookups. Do not mention private detai
         decoded = json.loads(payload)
         reason = "invalid_schema"
         parsed = Suggestions.model_validate(decoded)
-        if (parsed.lookups and not tools) or (
-            synthesis
-            and any(
-                item.code
-                and item.code
-                not in {row.get("code") for row in json.loads(synthesis)["initial"]["items"]}
-                for item in parsed.items
-            )
-        ):
+        if parsed.lookups and not tools:
             raise ValueError
+        if synthesis:
+            bindings = {
+                (row["code"], row["kind"], row["description"])
+                for row in json.loads(synthesis)["initial"]["items"]
+            }
+            if any(
+                item.code and (item.code, item.kind, item.description) not in bindings
+                for item in parsed.items
+            ):
+                raise ValueError
         reason = "invalid_edit"
         if any((e.action == "replace") != bool(e.replacement) for e in parsed.edits):
             raise ValueError

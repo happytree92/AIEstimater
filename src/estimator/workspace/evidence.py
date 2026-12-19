@@ -68,14 +68,17 @@ def vehicle_overlap(vehicle: str, label: str) -> bool:
     years = {v for v in terms if re.fullmatch(r"(19|20)\d\d", v)}
     if years and any(re.fullmatch(r"(19|20)\d\d", v) for v in target) and years.isdisjoint(target):
         return False
-    if not years:
-        return not any(
-            any(c.isdigit() for c in word) and word not in target
-            for word in terms
-            if word.isalnum() and not word.isdigit()
-        )
-    names = [v for v in terms if v not in years and not v.isdigit()]
-    return not names or names[min(1, len(names) - 1)] in target
+    # The common input is [year] make model [trim]. For a single model,
+    # retain the first token. Do not infer a vehicle from the job title alone.
+    names = [v for v in terms if v not in years]
+    if not names:
+        return False
+    model = names[1] if len(names) > 1 else names[0]
+    return model in target and (
+        len(names) == 1
+        or names[0] in target
+        or model not in {"coupe", "sedan", "truck", "van", "wagon", "suv", "pickup", "hatchback"}
+    )
 
 
 def relevant(scope: str, description: str) -> bool:
