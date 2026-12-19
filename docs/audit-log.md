@@ -704,3 +704,9 @@ Entry template:
 - Added export-bounded chat inheritance, private decision selection and
   a standalone first-start stack. Tested nested revisions, shared approval
   and a Chromium branch with synthetic records.
+
+## 2026-12-19 — Research recovery
+
+- Link validation diagnostics to the local request, recognize limited
+  technical notation and preserve local checks on research failure.
+  Synthetic provider tests only. Live response quality remains unverified.

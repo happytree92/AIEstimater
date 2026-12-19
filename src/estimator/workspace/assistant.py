@@ -100,7 +100,13 @@ async def investigate(
         services = replace(services, llm=services.openai)
         model = settings.openai_model
     suggestions, sources, stamp = await research(
-        services, profile, brief, guidance, context=context, model=model
+        services,
+        profile,
+        brief,
+        guidance,
+        context=context,
+        model=model,
+        request_id=getattr(request.state, "request_id", None),
     )
     return suggestions, sources, provider, stamp
 
@@ -142,8 +148,9 @@ async def local(
         "fitment",
     }
     terms = sorted(
-        filter(None, {normalize(word) for word in words if len(word) >= 4}),
+        filter(None, {normalize(word) for word in words if len(word) >= 4 or word == "oil"}),
         key=lambda word: (
+            word != "oil",
             word not in message.lower(),
             word not in doc.brief.lower(),
             -len(word),
@@ -154,7 +161,21 @@ async def local(
     pages: list[dict[str, Any]] = []
     if terms:
         score = sum(
-            (case((Part.lookup.contains(word), 1), else_=0) for word in terms), start=literal(0)
+            (
+                case(
+                    (
+                        Part.lookup.regexp_match(r"(^|[^a-z])oil(s)?([^a-z]|$)")
+                        | Part.details["description"].as_string().regexp_match(r"(?i)\moil(s)?\M")
+                        | Part.details["name"].as_string().regexp_match(r"(?i)\moil(s)?\M")
+                        if word == "oil"
+                        else Part.lookup.contains(word),
+                        1,
+                    ),
+                    else_=0,
+                )
+                for word in terms
+            ),
+            start=literal(0),
         )
         for p in await db.scalars(
             select(Part.details).where(score > 0).order_by(score.desc(), Part.external_id).limit(8)

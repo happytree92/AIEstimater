@@ -135,7 +135,7 @@ export function assistantTools({
         ).slice(-3000);
         approval.innerHTML = `<h3>Public technical request</h3><p>Check every field. Remove private details, VINs and shop data. The provider may use web search. Standard automotive instructions also apply.</p>
       <label>Vehicle<input id="sendVehicle" maxlength="160" value="${esc(doc.vehicle)}"></label>
-      <label>Technical question<textarea rows="4" id="sendBrief" maxlength="1200">${esc([doc.brief, question()].filter(Boolean).join("\n"))}</textarea></label>
+      <label>Technical question<textarea rows="4" id="sendBrief" maxlength="1200">${esc([...new Set([doc.brief.trim(), question()].filter(Boolean))].join("\n"))}</textarea></label>
       <label>Earlier public context<textarea id="sendContext" rows="3" maxlength="3000">${esc(context)}</textarea></label>
       <p>Public instructions · ${esc(info.guidance || "None")}</p>
       <button id="approve" class="primary">Send to ${esc(info.provider)}</button>`;
@@ -161,7 +161,7 @@ export function assistantTools({
         preview.click();
         const question = $("sendBrief");
         question.value =
-          [doc.brief, ask.value.trim()].filter(Boolean).join("\n") +
+          [...new Set([doc.brief.trim(), ask.value.trim()].filter(Boolean))].join("\n") +
           "\nSearch preferred suppliers first. Compare exact product listings, availability and shipping terms. Cite pages for current prices.";
         question.focus();
       };

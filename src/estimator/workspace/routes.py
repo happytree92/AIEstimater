@@ -32,6 +32,7 @@ from estimator.db.models import (
 )
 from estimator.engine.comparison import delivered
 from estimator.engine.preview import Preview, Record
+from estimator.observability.logging import get_logger
 from estimator.settings import Environment, Settings
 from estimator.workspace import approvals, assistant, build, references
 from estimator.workspace import history as evidence
@@ -705,9 +706,14 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
         text = " ".join((public.vehicle, public.brief, public.context, public.guidance)).casefold()
         if any(value and value.casefold() in text for value in (doc.customer, doc.address)):
             raise HTTPException(400, "Remove customer information before research.")
-        proposals, sources, provider, stamp = await assistant.investigate(
-            request, Brief(vehicle=public.vehicle, brief=public.brief), public
-        )
+        try:
+            proposals, sources, provider, stamp = await assistant.investigate(
+                request, Brief(vehicle=public.vehicle, brief=public.brief), public
+            )
+        except HTTPException as exc:
+            if exc.status_code not in (502, 504):
+                raise
+            public = None
     async with services.sessions.begin() as db:
         record = await find(db, number, body.generation)
         decisions = build.Decisions.model_validate(record.build or {})
@@ -722,6 +728,15 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
             ]
         result["checks"].extend(build.conflicts(doc, decisions))
         result["items"] = await resolve(db, proposals) if proposals else []
+        fallback = body.public is not None and public is None
+        get_logger(__name__).info(
+            "estimate_lookup",
+            fallback=fallback,
+            inventory=len(result["catalogue"]),
+            history=len(result["comparisons"]),
+            references=len(result["pages"]),
+            request_id=request.state.request_id,
+        )
         reply = (
             proposals.answer
             if proposals
@@ -731,6 +746,8 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
                 f"{len(result['checks'])} checks to review."
             )
         )
+        if fallback:
+            reply = "Public research failed. Showing local results only. " + reply
         changes = []
         baseline = {"id": number, "revision": record.revision}
         if not record.revision and record.ancestors:

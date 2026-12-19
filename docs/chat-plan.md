@@ -1,8 +1,9 @@
 # AI Estimator development plan
 
 Version 0.7.0 separates import and approval, supports revision branches and
-records proposal versions. Browser setup is planned for 0.7.1. Supplier
-research and model evaluation follow in 0.8.0.
+records proposal versions. 0.7.1 focuses on research validation and diagnostics.
+0.8.0 brings conversational research and local evidence together. 0.8.1
+covers invoice reclassification, reprocessing and fixes. Browser setup is deferred.
 
 ## Chat first
 
