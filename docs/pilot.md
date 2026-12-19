@@ -190,7 +190,7 @@ the API to disable external access across the stack.
 
 The workspace cap defaults to 100 attempts per UTC month across both
 providers, including failed calls, tests and the legacy suggestion endpoint.
-Zero blocks new attempts. A reservation is consumed before network access.
+OpenAI component review can use two attempts per turn. Zero blocks new attempts. A reservation is consumed before network access.
 Retries, up to three search tool calls and provider fees can affect cost.
 The token summary includes recorded draft input and output only. The
 separate developer chat API is outside this limit. See the

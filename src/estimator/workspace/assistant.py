@@ -14,7 +14,7 @@ from estimator.db.models import AssistantEvent as Event
 from estimator.db.models import Part, Shop
 from estimator.engine.preview import Record
 from estimator.settings import Settings
-from estimator.workspace import history, references
+from estimator.workspace import evidence, history, references
 from estimator.workspace.catalogue import normalize
 from estimator.workspace.documents import Document, Notes, Preferences
 from estimator.workspace.suggest import IDENTIFIER, Brief, Suggestions, research
@@ -22,6 +22,7 @@ from estimator.workspace.suggest import IDENTIFIER, Brief, Suggestions, research
 
 class Public(Brief):
     provider: str = Field(max_length=20)
+    component_review: bool = False
     guidance: Notes
     context: str = Field(default="", max_length=3000)
 
@@ -63,7 +64,13 @@ async def used(db: AsyncSession) -> int:
 
 
 async def investigate(
-    request: Request, brief: Brief, approved: Public | None = None, *, test: bool = False
+    request: Request,
+    brief: Brief,
+    approved: Public | None = None,
+    *,
+    test: bool = False,
+    tools: bool = False,
+    synthesis: str = "",
 ) -> tuple[Suggestions, tuple[str, ...], str, dict[str, str | None]]:
     services: Services = request.app.state.services
     settings: Settings = request.app.state.settings
@@ -83,6 +90,8 @@ async def investigate(
                 503, "Research is unavailable. Check provider configuration or use local lookup."
             )
         guidance = "" if test else prefs.guidance
+        if (tools or synthesis) and provider != "openai":
+            raise HTTPException(409, "OpenAI settings changed.")
         if approved and (provider != approved.provider or guidance != approved.guidance):
             raise HTTPException(409, "Settings changed. Reopen the assistant and review again.")
         context = approved.context if approved else ""
@@ -106,6 +115,8 @@ async def investigate(
         guidance,
         context=context,
         model=model,
+        tools=tools,
+        synthesis=synthesis,
         request_id=getattr(request.state, "request_id", None),
     )
     return suggestions, sources, provider, stamp
@@ -122,6 +133,8 @@ async def local(
     scope = doc.brief + " " + include + " " + message
     # Use suggestions as extra search hints only, never as evidence of completed work.
     hints = " ".join(p.description for p in proposals.items[:12]) if proposals else ""
+    if "oil change" in evidence.components(scope):
+        hints += " engine oil filter drain washer plug"
     words = history.work_terms(scope + " " + hints) - {
         "what",
         "should",
@@ -178,8 +191,13 @@ async def local(
             start=literal(0),
         )
         for p in await db.scalars(
-            select(Part.details).where(score > 0).order_by(score.desc(), Part.external_id).limit(8)
+            select(Part.details)
+            .where(score > 0)
+            .order_by(score.desc(), Part.external_id)
+            .limit(100)
         ):
+            if not evidence.relevant(scope, p["description"] or p["name"]):
+                continue
             items.append(
                 {
                     "kind": "part",
@@ -192,6 +210,8 @@ async def local(
                     "catalogue_id": p["external_id"],
                 }
             )
+            if len(items) == 8:
+                break
         for term in terms[:3]:
             hits = await references.lookup(db, references.Query(query=term[:160]))
             for hit in hits[:2]:
@@ -224,9 +244,27 @@ async def local(
             flags.append("enter quantity")
         if flags:
             checks.append(f"Line {i} · {line.description[:60]} — " + ", ".join(flags))
-    if not any(line.kind == "labour" for line in doc.lines):
-        checks.append("Is installation or diagnostic labour in scope?")
-    matches = await history.matches(
-        db, doc.vehicle + " " + scope, for_draft=True, scope=scope, exclude_chain=exclude_chain
+    rows = await history.records(db, exclude_chain=exclude_chain)
+    matches = history.rank(
+        [r for r in rows if evidence.vehicle_overlap(doc.vehicle, r[3]["label"])],
+        doc.vehicle + " " + scope,
+        for_draft=True,
+        scope=scope,
     )
+    if items:
+        checks.append("Inventory candidates are wording matches. Confirm fitment before export.")
+    invoices = {key: review["invoice"]["lines"] for key, _, _, review in rows}
+    for row in matches:
+        row["components"] = sorted(
+            {
+                name
+                for line in invoices[row["id"]]
+                if evidence.relevant(scope, line["description"])
+                for name in evidence.components(line["description"])
+            }
+        )
+        row["unmatched"] = [line for line in row["unmatched"] if evidence.relevant(scope, line)]
+        row["increases"] = [
+            line for line in row["increases"] if evidence.relevant(scope, line["description"])
+        ]
     return {"catalogue": items, "pages": pages, "checks": checks, "comparisons": matches}

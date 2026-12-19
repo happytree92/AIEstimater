@@ -83,3 +83,10 @@ One image (`Dockerfile`) for every process mode (ADR-0023):
 - **Entrypoint:** `scripts/entrypoint.sh` (D-041). `MODE` selects the process: `api` (the default), `migrate`, or `worker` (exits with code 64 until the job queue arrives in M4). Arguments, if given, run instead (`docker run <image> python -c ...`). The process replaces the script, so it receives signals directly.
 
 Still to come in M2: signing and provenance (`publish.yml`).
+
+### Workspace component review
+
+The public research pass may request inventory and approved history tools.
+The workspace filters those sources locally. A separate OpenAI pass can
+review fixed component names without web tools. See ADR-0035. A changed
+evidence set invalidates the refined answer. Pricing stays in the engine.

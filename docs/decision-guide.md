@@ -110,3 +110,4 @@ Append new rows. Don't rewrite old ones: if a decision changes, add a row that s
 | D-073 | 2026-12-15 | Serve the workspace login directly at the root for proxy probes. Keep readiness separate. Prioritize revision continuity and approved invoice evidence before measuring chat quality. |
 | D-074 | 2026-12-15 | Separate document verification from explicit pair approval. Reuse one approved outcome per chain. Retain private decision history and revision context. |
 | D-075 | 2026-12-15 | Give each branch a separate draft and share one invoice approval across the chain. Keep only owner-selected chat decisions as local matching instructions. |
+| D-076 | 2026-12-19 | The owner approved autonomous technical research and controlled OpenAI review of sanitized inventory and approved invoice descriptions. Use fixed component names, show provenance, group changes and keep pricing, raw records and approvals local. Reserve import work for 0.8.1. |

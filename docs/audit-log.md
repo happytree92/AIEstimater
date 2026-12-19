@@ -710,3 +710,11 @@ Entry template:
 - Link validation diagnostics to the local request, recognize limited
   technical notation and preserve local checks on research failure.
   Synthetic provider tests only. Live response quality remains unverified.
+
+## 2026-12-19 — Conversational estimating
+
+- Added scoped local retrieval and optional OpenAI component review. Separate
+  public research from the second call. Show the provider, local sources
+  and grouped selections before applying changes.
+- Synthetic tests cover mixed vehicle history, irrelevant invoice lines,
+  restricted provider inputs and the monthly cap. Live quality is open.

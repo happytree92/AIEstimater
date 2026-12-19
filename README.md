@@ -2,6 +2,8 @@
 
 A self-hosted automotive estimating assistant. The [estimate workspace](docs/workspace.md) lets an estimator look up parts, review suggested work, price a job and export a customer PDF. The owner supplies or confirms quantities and prices. A deterministic engine calculates totals.
 
+The assistant groups proposed changes and labels local evidence. Optional OpenAI component review can use a second call without web access. See [data boundaries](docs/workspace.md#data-boundaries).
+
 ## First deployment
 
 Use the **[Docker pilot guide](docs/pilot.md)** and [first-start stack](compose.first-start.yaml) for a private shop trial.

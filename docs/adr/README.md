@@ -38,3 +38,4 @@ Every significant decision is recorded here as an ADR (ADR-0001). To add one, co
 | [0032](0032-manual-preview.md) | Price a manual draft before automating research | Proposed |
 | [0033](0033-private-workspace.md) | Private drafts and frozen exports | Proposed |
 | [0034](0034-confirmed-job-history.md) | Confirm historical work before using it | Proposed |
+| [0035](0035-component-review.md) | Controlled component review | Accepted |

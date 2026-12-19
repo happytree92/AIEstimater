@@ -1,5 +1,20 @@
 # Handoff: start here
 
+## 0.8.0 release candidate
+
+Base 0.7.1. The owner approved autonomous public research and restricted
+OpenAI access to relevant inventory and approved invoice descriptions.
+See ADR-0035 and D-076. The workspace prepares a grouped proposal with
+source labels, keeps local operation available and checks history again
+before applying selections. No migration. Roll back to 0.7.1 if needed.
+
+Run the synthetic conversation and budget checks with PostgreSQL. Verify
+the signed image index and provenance after publication. Live provider
+quality and private quoting time remain unmeasured. Next scope for 0.8.1
+is invoice reclassification, reprocessing and imports. No server deployment.
+
+## Earlier milestones
+
 For Codex sessions, follow [the Main, Ideas and Reviewer workflow](../AGENTS.md). The existing GitHub review action remains separate.
 
 You are picking up this project with no chat history. This file tells you where things stand and what to do next. It is rewritten at the end of every session (ADR-0018). For what happened and why, read [`audit-log.md`](audit-log.md) (append-only history) and [`decision-guide.md`](decision-guide.md) (how to decide, plus small decisions). The rules are in [`../CLAUDE.md`](../CLAUDE.md), and the source of truth is [`DEVELOPER_PLAN.md`](DEVELOPER_PLAN.md).
