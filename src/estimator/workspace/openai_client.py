@@ -1,5 +1,6 @@
 """Responses API adapter used only for explicitly enabled public technical research."""
 
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -40,10 +41,16 @@ class OpenAIClient:
                 )
                 response.raise_for_status()
                 data = response.json()
-            if data["status"] != "completed":
+            if data["status"] not in ("completed", "incomplete"):
                 raise ValueError
             sources: list[str] = []
+            served = data.get("model")
+            if not isinstance(served, str) or not re.fullmatch(r"[a-zA-Z0-9._-]{1,120}", served):
+                served = None
+            searches = 0
             for output in data["output"]:
+                if output["type"] == "web_search_call":
+                    searches += 1
                 if output["type"] != "message":
                     continue
                 for block in output["content"]:
@@ -58,12 +65,23 @@ class OpenAIClient:
             usage = data["usage"]
             yield Final(
                 LlmResult(
-                    "end_turn",
-                    request.model,
+                    "end_turn" if data["status"] == "completed" else "incomplete",
+                    served,
                     None,
                     Usage(int(usage["input_tokens"]), int(usage["output_tokens"])),
                     tuple(sources),
+                    searches,
                 )
             )
+        except httpx2.TimeoutException:
+            raise TimeoutError from None
+        except httpx2.HTTPStatusError as exc:
+            code = exc.response.status_code
+            kind = {
+                401: ProviderErrorKind.AUTH,
+                403: ProviderErrorKind.AUTH,
+                429: ProviderErrorKind.RATE_LIMITED,
+            }.get(code, ProviderErrorKind.REJECTED if code < 500 else ProviderErrorKind.UNAVAILABLE)
+            raise ProviderError(kind, "http") from None
         except (httpx2.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
             raise ProviderError(ProviderErrorKind.UNAVAILABLE, type(exc).__name__) from None

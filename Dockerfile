@@ -15,6 +15,13 @@ RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     UV_PROJECT_ENVIRONMENT=/opt/venv uv sync --locked --no-dev --no-editable
 
 FROM python:3.15.3-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS runtime
+# Remove this targeted security update once the pinned base includes CVE-2026-150246 fixes.
+RUN --mount=type=secret,id=buildca,mode=0444,target=/etc/ssl/certs/ca-certificates.crt \
+    sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources && \
+    apt-get update --error-on=any && \
+    apt-get install -y --no-install-recommends --only-upgrade \
+        login.defs=1:4.17.5-0+deb13u1 passwd=1:4.17.5-0+deb13u1 && \
+    rm -rf /var/lib/apt/lists/*
 # The runtime user must be able to read config even after a restrictive checkout.
 RUN --mount=type=bind,from=build,source=/opt/venv,target=/venv \
     --mount=type=bind,target=/src \

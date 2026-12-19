@@ -207,6 +207,8 @@ def test_draft_suggestions_are_private_and_unpriced_by_model(fresh_db: str) -> N
         assert len(client.get(API + "/estimates").json()) == 1
         assert recorder.calls[0].input_tokens == 11
         assert "brief" not in recorder.calls[0].request
+        assert recorder.calls[0].request_id == response.headers["x-request-id"]
+        assert recorder.calls[0].stop_reason == "end_turn"
         params = llm.requests[0].provider_params()
         assert params["tools"][0]["max_uses"] == 3
         assert params["output_config"] == {"effort": "medium"}
@@ -230,10 +232,20 @@ def test_draft_suggestions_are_private_and_unpriced_by_model(fresh_db: str) -> N
             '{"items":[{"kind":"part","description":"Hose","code":"4"}]}',
             '{"items":[{"kind":"part","description":"Hose"}],"questions":["Allow ½ hour?"]}',
             '{"items":[{"kind":"part","description":"Test","code":"4hrs"}]}',
+            '{"items":[],"answer":"Allow 5 L of oil"}',
+            '{"items":[],"answer":"Price USD 2024 model"}',
+            '{"items":[],"answer":"Allow 3.5L"}',
+            '{"items":[],"answer":"Use 5.0L engine oil"}',
+            '{"items":[],"answer":"Add 5.0L engine coolant"}',
+            '{"items":[],"questions":["Use 5.0L engine coolant?"]}',
+            '{"items":[{"kind":"material","description":"Add 5.0L engine coolant"}]}',
             "not JSON",
         ):
             llm.script = [output, final()]
             assert client.post(API + "/suggest", json=request).status_code == 502
+            assert recorder.calls[-1].error_type
+        assert recorder.calls[-1].error_type == "invalid_json"
+        assert recorder.calls[-1].output_tokens == 7
 
 
 def test_root_serves_login_without_redirect(app: TestClient) -> None:
@@ -771,7 +783,7 @@ def test_openai_workspace_and_failed_attempt(
         calls.append(json)
         block = {
             "type": "output_text",
-            "text": '{"answer":"Check fitment","items":[]}',
+            "text": '{"answer":"Check 5W-30 for the 2.0L I4 engine","items":[]}',
             "annotations": [{"type": "url_citation", "url": "https://example.org/test"}],
         }
         return httpx2.Response(
@@ -779,7 +791,8 @@ def test_openai_workspace_and_failed_attempt(
             request=httpx2.Request("POST", url),
             json={
                 "status": "completed",
-                "output": [{"type": "message", "content": [block]}],
+                "model": "synthetic-served",
+                "output": [{"type": "web_search_call"}, {"type": "message", "content": [block]}],
                 "usage": {"input_tokens": 10, "output_tokens": 8},
             },
         )
@@ -797,6 +810,56 @@ def test_openai_workspace_and_failed_attempt(
         info = client.get(API + "/assistant").json()
         assert info["used"] == 3
         assert info["tokens"] == 36
+
+    from sqlalchemy import create_engine, select
+
+    from estimator.db.models import LlmCall
+
+    engine = create_engine(fresh_db)
+    try:
+        with engine.connect() as db:
+            rows = db.execute(select(LlmCall).order_by(LlmCall.ts)).mappings().all()
+            assert rows[1]["served_model"] == "synthetic-served"
+            assert rows[1]["response"] == {"search_calls": 1}
+            assert rows[2]["error_type"] == "provider_unavailable"
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_failed_research_keeps_local_matches(fresh_db: str, timeout: bool) -> None:
+    from estimator.api.services import build_services
+    from tests.conftest import FakeLlm, final
+
+    settings = make_settings(database_url=fresh_db, workspace_password=OWNER, admin_password=ADMIN)
+    services = build_services(settings)
+    llm = FakeLlm([TimeoutError()] if timeout else ["malformed", final()])
+    services.llm = llm
+    with TestClient(create_app(settings, services)) as client:
+        login(client, ADMIN)
+        rows = ROW.replace("Hose, by the foot", "Ignition coil") + ROW.replace(
+            "001,", "002,"
+        ).replace("Hose, by the foot", "Engine oil")
+        client.post(
+            API + "/inventory", json={"content": CSV + rows, "confirm": True}
+        ).raise_for_status()
+        doc = client.post(API + "/estimates", json=DOC).json()
+        path = API + f"/estimates/{doc['id']}/conversation"
+        public = {
+            "provider": "anthropic",
+            "vehicle": "Demo coupe",
+            "brief": "Check oil",
+            "guidance": "",
+        }
+        body = {"generation": doc["generation"], "message": "oil", "public": public}
+        response = client.post(path, json=body)
+        response.raise_for_status()
+        data = response.json()
+        assert data["turn"]["provider"] == "local"
+        assert "research failed" in data["turn"]["answer"]
+        assert not data["turn"]["shared"]
+        assert [item["description"] for item in data["catalogue"]] == ["Engine oil"]
+        assert len(llm.requests) == 1
 
 
 def test_previous_settings_contract_after_save(app: TestClient, fresh_db: str) -> None:

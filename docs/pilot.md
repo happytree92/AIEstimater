@@ -247,3 +247,27 @@ for routine shutdown. **Never use down -v** on a valued installation.
 | Gateway cannot connect | Test readiness on the host. Confirm Newt shares the gateway network and resolves the API service. |
 | Research unavailable | Verify the overlay, provider access and spend limit. Continue manual estimation while offline. |
 | PDF import looks wrong | Use a text PDF, compare the preview to the original and correct it before confirmation. Scanned pages need external OCR. |
+
+## Research diagnostics
+
+In 0.7.1 a failed provider response or timeout in conversation yields
+a labeled local check. No automatic retry occurs. Check the turn before
+resending. The separate suggestion endpoint still returns 502 or 504.
+
+Filter API container logs by the X-Request-ID response header. The
+research_result event reports validation or provider errors and timing.
+The estimate_lookup event counts local candidates, references and jobs.
+A successful HTTP conversation can still report fallback=true.
+Keep logs local. Inspect only metadata in PostgreSQL with
+
+```sql
+SELECT ts, request_id, status, error_type, stop_reason, served_model,
+       input_tokens, output_tokens, latency_ms, response ->> 'search_calls' AS searches
+FROM llm_calls WHERE request ->> 'research' = 'true'
+ORDER BY ts DESC LIMIT 10;
+```
+
+A null search count means unknown. Zero means no search call was present
+in the OpenAI response. A call alone does not establish verified fitment.
+An end_turn with invalid_json, invalid_schema or unsafe_text means the
+provider finished and local validation declined the reply.

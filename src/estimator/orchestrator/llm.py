@@ -61,6 +61,7 @@ class LlmResult:
     provider_request_id: str | None
     usage: Usage = field(default_factory=Usage)
     sources: tuple[str, ...] = ()
+    search_calls: int | None = None
 
 
 @dataclass(frozen=True)
