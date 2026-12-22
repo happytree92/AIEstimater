@@ -180,8 +180,8 @@ Keep them and all backups outside Git. Customer share links are unavailable.
    keep a zero-quantity line for work that was not priced yet.
    A quantity is filled in only when quantity times rate gives the amount.
    Rows with something missing stay in the list with blanks, and cannot be
-   saved until you complete them. **Check** notes above the rows name any text
-   near the table that was left out.
+   saved until you complete them. **Check** notes above the rows name text under
+   a row that was left out. A no-charge line may need its quantity entered.
 3. Confirm once. This saves original evidence and reviewed fields in the
    private database. Preview alone does not save anything. Duplicate invoices
    and repeated use of one revision are blocked.

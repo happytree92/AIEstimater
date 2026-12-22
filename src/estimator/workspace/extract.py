@@ -21,7 +21,7 @@ ROW = re.compile(
 PRICED = re.compile(r"(.*?)\s+" + CURRENCY + r"\s+" + CURRENCY + r"\s*")
 NUMBERED = re.compile(r"\s*\d+[.)](?:\s+|$)")
 TABLE = re.compile(
-    r"\s*(?:#\s+)?(\S.*?)\s{2,}(description)\s+(qty|quantity)\b",
+    r"\s*(?:(?:#|no\.?|line(?: no\.?)?)\s+)?(\S.*?)\s{2,}(description)\s+(qty|quantity)\b",
     re.I,
 )
 ITEM = re.compile(
@@ -40,6 +40,11 @@ class Columns(NamedTuple):
     description: int
     quantity: int
     named: bool  # one recognised item column comes before the description
+
+    @property
+    def number(self) -> int:
+        """Row numbers start left of this. Unfamiliar first columns may hold the number."""
+        return self.item - 1 if self.named else self.item + 2
 
 
 class Row:
@@ -91,6 +96,10 @@ def numbered(line: str, columns: Columns | None) -> Row | None:
     if m := ROW.fullmatch(line):
         quantity, rate, amount = (m[i].replace(",", "") for i in (2, 3, 4))
         placed = columns is None or m.end(2) >= columns.quantity
+        if not Decimal(rate):
+            # Any quantity fits a zero price. Trust only a separate cell in the right column.
+            apart = m.start(2) - m.end(1) >= 2
+            placed = columns is not None and apart and m.start(2) >= columns.quantity - 1
         if placed and abs(Decimal(quantity) * Decimal(rate) - Decimal(amount)) <= Decimal("0.01"):
             row.quantity = quantity
             row.add(m[1], m.start(1), columns)
@@ -116,8 +125,14 @@ def rows(pages: list[str]) -> tuple[list[dict[str, str]], list[str]]:
     for number, page in enumerate(pages, 1):
         columns: Columns | None = None
         current: Row | None = None
-        gap = before = 0
+        skipping = False  # after unclear text, name the rest of it too
+        gap = 0
         before = len(found)
+
+        def skip(line: str, page: int = number) -> None:
+            where = f"Row {len(found)}" if found else f"Page {page}"
+            check.append(f"{where}: not included, “{' '.join(line.split())[:80]}”")
+
         for line in page.splitlines():
             if not line.strip():
                 gap += 1
@@ -129,33 +144,36 @@ def rows(pages: list[str]) -> tuple[list[dict[str, str]], list[str]]:
                 current = None
             elif columns is not None and at >= columns.quantity - 1:
                 current = None  # the totals
-            elif re.fullmatch(r"\s*\d+[.)]\s*", line) and (
-                columns is None or at < columns.item - 1
-            ):
+            elif re.fullmatch(r"\s*\d+[.)]\s*", line) and (columns is None or at < columns.number):
                 if pending:
                     found.append(Row())
                 current, pending = None, True
             elif (
-                own := NUMBERED.match(line) is not None
-                and (columns is None or at < columns.item - 1)
+                own := NUMBERED.match(line) is not None and (columns is None or at < columns.number)
             ) or (pending and ROW.fullmatch(line)):
                 if pending and own:
                     found.append(Row())
                 if row := numbered(line, columns):
                     found.append(row)
-                current, pending = row, False
+                else:
+                    skip(line)
+                current, pending, skipping = row, False, False
             elif current is not None and columns is not None:
-                last = re.search(CURRENCY, line[columns.quantity - 1 :])
-                if gap > MAX_GAP or at < columns.item - 1 or last:
+                priced = re.search(CURRENCY, line[columns.quantity - 1 :])
+                if gap > MAX_GAP or at < columns.item - 1:
                     current = None
-                elif (
+                elif priced:
+                    if not re.match(r"\s*(?:sub[ -]?)?total\b", line, re.I):
+                        skip(line)
+                    current = None
+                elif skipping or (
                     columns.named
                     and len(line.rstrip()) < columns.description
                     and not (current.item.endswith("-"))
                 ):
                     # A section heading and a wrapped item name look the same here.
-                    check.append(f"Row {len(found)}: not included, “{line.strip()[:80]}”")
-                    current = None
+                    skip(line)
+                    skipping = True
                 else:
                     current.add(line, 0, columns)
             gap = 0

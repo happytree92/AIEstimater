@@ -6,6 +6,12 @@ export const lineKey = (text) =>
     .replace(/\s+/g, " ")
     .replace(/(^| )kit-(?=[0-9])/g, "$1kit ");
 
+// History names a line by its description, or as "item: description" when the item is words.
+export const draftNames = (line) =>
+  [line.description, (line.code || "") + ": " + line.description].map((text) =>
+    text.trim().replace(/\s+/g, " ").toLowerCase(),
+  );
+
 // Keep unconfirmed PDFs confined to the open review. Do not use browser storage.
 export function jobHistory({ api, show, field, esc, money, message }) {
   const $ = (id) => document.getElementById(id);
@@ -217,9 +223,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
     function quantities(row) {
       return row.increases
         .map((change) => {
-          const matches = lines.filter(
-            (l) => l.description.trim().replace(/\s+/g, " ").toLowerCase() === change.description,
-          );
+          const matches = lines.filter((l) => draftNames(l).includes(change.description));
           const current =
             matches.map((l) => l.quantity || "pending").join(" + ") || "no matching line";
           return (

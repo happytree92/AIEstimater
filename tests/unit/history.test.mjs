@@ -1,12 +1,18 @@
 import { loadTemplate } from "../../src/estimator/workspace/static/assembly.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { lineKey } from "../../src/estimator/workspace/static/history.js";
+import { draftNames, lineKey } from "../../src/estimator/workspace/static/history.js";
 
 test("compact minus signs survive draft checklist comparisons", () => {
   assert.notEqual(lineKey("Wheel ET 35"), lineKey("Wheel ET-35"));
   assert.notEqual(lineKey("Camber 2"), lineKey("Camber-2"));
   assert.equal(lineKey(" KIT-123 "), lineKey("kit  123"));
+});
+
+test("quantity hints find a draft line by either name", () => {
+  const line = { code: "Belt", description: "Drive  belt" };
+  assert.deepEqual(draftNames(line), ["drive belt", "belt: drive belt"]);
+  assert.equal(draftNames({ description: "Hose" })[0], "hose");
 });
 
 test("history failure preserves the template while a failed revision stops reuse", async () => {

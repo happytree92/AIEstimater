@@ -335,9 +335,12 @@ def billed_work(review: dict[str, Any]) -> list[dict[str, Any]]:
 def counterpart(row: dict[str, Any], quoted: list[dict[str, Any]]) -> dict[str, Any] | None:
     """The quoted line for the same thing: by part number if both have one, else by wording."""
     code, key = part_number(row), description_key(title(row))
+    if code:
+        for line in quoted:
+            if part_number(line) == code:
+                return line
     for line in quoted:
-        other = part_number(line)
-        if code == other if code and other else description_key(title(line)) == key:
+        if not (code and part_number(line)) and description_key(title(line)) == key:
             return line
     return None
 

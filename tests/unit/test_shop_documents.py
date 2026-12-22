@@ -183,6 +183,47 @@ def test_doubtful_quantities_are_left_blank(description: str, rate: str) -> None
         HistoricalLine.model_validate(data["lines"][0])
 
 
+def test_no_charge_quantities_need_their_own_cell() -> None:
+    """Any quantity multiplies to zero, so only its position can confirm it."""
+    free = ("$0.00", "$0.00")
+    assert fields(table("1.  " + cells("Bolt", "Kept by customer", "4", *free)))[0][2] == "4"
+    joined = f"{'Hose':<21}{'Braided hose fittings size 62':<35}$0.00   $0.00"
+    assert fields(table("1.  " + joined))[0][1:3] == ("Braided hose fittings size 62", "")
+    bare = parse("Invoice no.: 1\n1. Hose end size 6 $0.00 $0.00")
+    assert fields(bare) == [("", "Hose end size 6", "", "0.00")]
+
+
+@pytest.mark.parametrize("number", ["No.", "No", "Line", "Date"])
+def test_rows_survive_other_number_headings(number: str) -> None:
+    heading = f"{number:<6}Product or service   Description                Qty"
+    data = table("1.    " + cells("QVX-1", "Kit", "1", "$5.00", "$5.00"), heading=heading)
+    item, *rest = fields(data)[0]
+    if number == "Date":  # not a number heading, so the item stays uncertain
+        assert (item, rest) == ("", ["QVX-1 Kit", "1", "5.00"])
+        assert data["check"]
+    else:
+        assert (item, rest) == ("QVX-1", ["Kit", "1", "5.00"])
+        assert data["check"] == []
+
+
+def test_everything_left_out_is_named() -> None:
+    data = table(
+        "1.  " + cells("Flywheel", "Machine work", "1", "$5.00", "$5.00"),
+        "    and clutch",
+        "    alignment",
+        "2.  " + cells("Belt", "", "1", "$5.00", "$5.00"),
+        "    " + cells("", "less deposit", "", "", "$2.00"),
+    )
+    assert data["check"] == [
+        "Row 1: not included, “and clutch”",
+        "Row 1: not included, “alignment”",
+        "Row 2: not included, “less deposit $2.00”",
+    ]
+    data = parse("Invoice no.: 1\n4. Alignment  Price to follow")
+    assert data["lines"] == []
+    assert data["check"] == ["Page 1: not included, “4. Alignment Price to follow”"]
+
+
 def test_incomplete_rows_are_kept_for_review() -> None:
     data = table(
         "1.  " + cells("Belt", "", "1", "$5.00", "$5.00"),
@@ -254,6 +295,9 @@ def test_history_compares_part_numbers_before_wording() -> None:
     changed = pair([kit], [line("QVX-2", "Clutch kit", "3")])
     assert unmatched(changed) == ["Clutch kit (QVX-2)"]
     assert increases(changed) == []
+    # An exact part number wins over an earlier line that only shares the wording.
+    mixed = [line("", "Clutch kit"), line("QVX-2", "Clutch kit")]
+    assert increases(pair(mixed, mixed)) == []
     # Without a part number on one side, the wording decides.
     unnumbered = pair([line("", "Clutch kit")], [line("QVX-2", "Clutch kit", "2")])
     assert unmatched(unnumbered) == []
