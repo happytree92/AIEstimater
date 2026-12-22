@@ -725,3 +725,15 @@ Started from published 0.8.0. Added private invoice classifications, local
 re-extraction, archived review editions, version checks and import fixes.
 Exercised the correction cycle with synthetic PDFs, PostgreSQL and Chromium.
 See ADR-0037 and D-078. No server deployment.
+
+## 2026-12-22T10:51Z — Published 0.8.1 and prepared 0.9.0
+
+Three independent reviews covered the full invoice change. Fixed compact
+numeric and letter-prefixed references between passes. The final pass
+reported no issues. Merged #37 after CI and #38 after separate metadata
+review and CI. Verified v0.8.1 at 12fe649, both platform signatures, index
+signature and workflow provenance. The index digest is
+`sha256:0f7f54c847a70939ac6f4035949cf2aa42cc92e5a156773d154d758b8cc19ee1`.
+No deployment. Reran 498 Python tests, four JavaScript tests and three
+scripted estimates on the tag. Recorded the proposed 0.9.0 sequence,
+acceptance matrix and remaining 1.0 checks in plan-0.9.0.md.

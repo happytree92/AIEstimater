@@ -1,5 +1,13 @@
 # Handoff: start here
 
+## Next session
+
+Read [0.9.0 preparation](plan-0.9.0.md). Begin with the corrected-invoice
+retrieval scenario before changing prompts or providers. The separate local
+service research branch at 21a3356 has unreviewed follow-up fixes. Combining
+it with 0.8.1 requires resolving the integration test and documentation
+conflicts. Preserve both sets of tests, ADRs and decisions.
+
 ## 0.8.1 invoice review
 
 Based on published 0.8.0. See ADR-0037 and D-078. Reopen an unapproved
@@ -8,10 +16,9 @@ the previous review, classification reset, stale tabs and explicit approval
 with synthetic fixtures. No migration. Keep older writers offline because
 they ignore editions and can change hour rows independently.
 
-Verify the release tag, signed image index and both architectures after
-publication. Prepare 0.9.0 from plan §10 and chat-plan next. The technical
-estimates branch remains separate and needs review and live validation.
-No deployment. Reserve ADR-0036 and D-077 for that branch.
+Published through #37 and #38 at 12fe649. Verified the release tag,
+linux/amd64 and linux/arm64 image signatures, index signature and provenance.
+No deployment. Reserve ADR-0036 and D-077 for the service research branch.
 
 ## 0.8.0
 
