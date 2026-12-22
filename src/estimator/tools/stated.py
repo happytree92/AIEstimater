@@ -97,7 +97,8 @@ _NOT_A_PRICE = {
     *("both", "all", "everything", "together", "set", "pair", "sides"),
     *("wants", "willing", "offer", "offered", "offers", "hoping"),  # not agreed
 }
-_JOINERS = {"and", "&", "+", ","}
+_AND = {"and", "&", "+", "then"}
+_JOINERS = _AND | {",", "(", ")"}
 _BREAKS = _JOINERS | {";", ".", "!", "?", "(", ")", "-", "\u2013", "\u2014", "but", "then", "plus"}
 _TOKEN = re.compile(
     r"(?P<number>(?<![\w.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?!\w|[.,]\d))"
@@ -365,7 +366,7 @@ def _about(message: str, tokens: list[_Token], stated: _Stated, replies: tuple[s
             return ()
         near, far = sorted((clauses[ours], clauses[ours + step]))
         between = {token.text for token in tokens[near[1] + 1 : far[0]]}
-        return (text(*clauses[ours + step]),) if between - {","} else ()
+        return (text(*clauses[ours + step]),) if between & _AND else ()
 
     left, right = clauses[ours]
     alone = left == stated.first and right == stated.last  # "Clutch kit and labour, $900"
