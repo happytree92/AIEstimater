@@ -756,3 +756,19 @@ See ADR-0037 and D-078. No server deployment.
   can change without a new edition. Left for the Owner (HANDOFF).
 - **Evals:** added OpenAI, component review and JSON reports (D-080). Offline
   replay and mocked responses only. No live call and no key used.
+
+## 2026-12-22 — Direction reset and document reading (agent)
+
+- **Context:** the Owner stopped other work, asked how far the project had
+  moved from the original request and confirmed the answer: the chat was never
+  connected to past jobs and pricing (D-081). A separate chat reviewed the
+  shop's records and returned a summary without records. That summary stays
+  out of the repository. Only its invented test jobs are used here.
+- **Reader:** item names and part numbers are separate from descriptions,
+  wrapped text is rejoined, rows split by a page break are read, section
+  subtotals are skipped and zero-quantity quote lines can be saved. History
+  checks compare part numbers before wording. No migration.
+- **Parts list:** units come from selling notes such as "sold by the quart".
+- **Checks:** all twelve invented documents read exactly. Imported the parts
+  list and two pairs in Chromium. Real documents are not tested here. The
+  Owner will import them in the running app.

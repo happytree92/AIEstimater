@@ -1,5 +1,24 @@
 # Handoff: start here
 
+## Direction (read first)
+
+The Owner reset the direction on 2026-12-22 (D-081, D-082). The goal is the
+founding one: describe a job in the Open WebUI chat and get an itemized
+estimate priced from the shop's own records. The workspace is the back office.
+
+1. **Done: read the shop's documents** (D-083). Part numbers, full
+   descriptions and units, tested on invented jobs only.
+2. **Next: price each kind of line** per D-082, with the source shown. Ask the
+   Owner first for the parts markup (one or several), the card fee percentage
+   and what it applies to, and the service price list.
+3. **Then connect the chat** with the tools in plan §7.4. It must ask for the
+   vehicle, because the shop's documents have no vehicle field.
+4. **Then a private trial** of about ten real jobs against today's process.
+
+Do not start other features. Ask before changing this order. Real records stay
+out of the repository and out of coding sessions. The Owner imports them in the
+running app.
+
 ## 0.8.2 fixes (in progress)
 
 Based on published 0.8.1. See D-079. History checks ignore invoice rows
@@ -27,8 +46,6 @@ The same branch also starts 0.9.0's groundwork, tests and tooling only:
 
 Open for the Owner:
 
-- Whether the workspace replaces Open WebUI for 1.0 (needs an ADR), and
-  whether 0.9.0 becomes a measured pilot.
 - Changing hour rows on an approved pair without classifications does not
   change its edition, so a proposal opened earlier can still be saved with
   the old hours. Recommended: advance the edition, which makes open proposals
