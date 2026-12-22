@@ -19,7 +19,7 @@ from estimator.db.models import Estimate, Part
 from estimator.engine.preview import CENT, Kind, Record
 from estimator.observability.logging import get_logger
 from estimator.tools.render import block, missing, price
-from estimator.tools.stated import stated_number
+from estimator.tools.stated import stated_hours, stated_price
 from estimator.workspace import approvals, build, history
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
@@ -215,6 +215,7 @@ class Toolbox:
         self._said = said
         self._show = False
         self.results: list[str] = []
+        self.hours: set[str] = set()  # hours from records or the quote, which it may repeat
         self._handlers: dict[
             str,
             tuple[type[Record], Callable[[AsyncSession, Any], Coroutine[Any, Any, dict[str, Any]]]],
@@ -252,6 +253,19 @@ class Toolbox:
                 log.error("tool_storage_error", tool=name, error=type(exc).__name__)
                 error = "The shop's records are not available right now."
         return error, True
+
+    async def current(self) -> str | None:
+        """The chat's quote as the model may see it, to start each reply with."""
+        if self._sessions is None or self._chat is None:
+            return None
+        async with self._sessions() as db:
+            record = await self._current(db)
+            if record is None:
+                return None
+            state = self._state(record.id, Document.model_validate(record.document))
+            text = json.dumps(state, ensure_ascii=False)
+            self.results.append(text)
+            return text
 
     async def quote_block(self) -> str | None:
         """The quote to show under this reply, if a tool changed it or was asked to show it."""
@@ -294,6 +308,9 @@ class Toolbox:
     def _state(self, number: int, doc: Document) -> dict[str, Any]:
         """The quote as the model sees it: no prices, only what is settled or missing."""
         priced, totals, _ = price(doc)
+        self.hours |= {
+            f"{ln.quantity:f}" for ln in doc.lines if ln.kind == "labour" and ln.quantity
+        }
         lines = []
         for line in doc.lines:
             needs = missing(line, priced.get(line.line_id))
@@ -371,6 +388,7 @@ class Toolbox:
                     )
                     if kind != "fee"
                 ]
+                self.hours |= {item["quantity"] for item in items if item["kind"] == "hours"}
                 jobs.append(
                     {
                         "job": clean(found["label"]),
@@ -434,8 +452,8 @@ class Toolbox:
         if new.kind == "labour":
             values["unit"] = "hr"
             if new.hours_words:
-                values |= {"quantity": self._number(new.hours_words, "0.01"), "source": ""}
-                values["hours_confirmed"] = True
+                hours, words = self._number(stated_hours, new.hours_words)
+                values |= {"quantity": hours, "hours_confirmed": True, "source": words}
             elif new.past_line:
                 line, label, kind = await self._past_line(db, new.past_line)
                 if kind == "hours":
@@ -459,31 +477,30 @@ class Toolbox:
             return await self._listed(db, part.details)
         if not new.past_line:
             return {}
-        line, label, _ = await self._past_line(db, new.past_line)
+        line, _, kind = await self._past_line(db, new.past_line)
         code = history.part_number(line)
-        if code:
-            listed = [
-                details
-                for details in await db.scalars(select(Part.details))
-                if code in (details["name"].strip().casefold(), details["sku"].strip().casefold())
-            ]
-            if len(listed) == 1:
-                return await self._listed(db, listed[0])
-            # Use the newest invoice that has this part, whichever job the model picked.
-            line, label = next(
-                (row, review["label"])
-                for _, _, _, review in await self._past(db)
-                for row in history.billed_work(review)
-                if history.part_number(row) == code
-            )
-        quantity, amount = Decimal(line["quantity"]), Decimal(line["amount"])
-        known = {"code": line.get("item", "") if code else ""}
-        if not quantity or (each := amount / quantity) != each.quantize(CENT):
-            return known  # no exact unit price to reuse
-        return known | {
-            "unit_price": each.quantize(CENT),
-            "source": f"Last charged on {label}"[:160],
-        }
+        if not code or kind not in ("part", "material", "unknown"):
+            return {}  # wording alone never carries a price from one job to another
+        listed = [
+            details
+            for details in await db.scalars(select(Part.details))
+            if code in (details["name"].strip().casefold(), details["sku"].strip().casefold())
+        ]
+        if len(listed) == 1:
+            return await self._listed(db, listed[0])
+        # The newest real charge for this part, whichever job the model picked. A free one,
+        # such as a part the customer supplied, says nothing about its price.
+        for _, _, _, review in await self._past(db):
+            for row in history.billed_work(review):
+                quantity, amount = Decimal(row["quantity"]), Decimal(row["amount"])
+                if history.part_number(row) != code or not quantity or not amount:
+                    continue
+                each = amount / quantity
+                if each == each.quantize(CENT):
+                    source = f"Last charged on {review['label']}"[:160]
+                    price = {"unit_price": each.quantize(CENT), "source": source}
+                    return {"code": line["item"], **price}
+        return {"code": line["item"]}
 
     async def _listed(self, db: AsyncSession, details: dict[str, Any]) -> dict[str, Any]:
         values = {
@@ -539,12 +556,12 @@ class Toolbox:
         line = self._find(doc, body.line)
         if line.kind in ("labour", "customer_supplied"):
             raise ToolError("Labour uses the shop rate, and customer-supplied parts have no price.")
-        amount = self._number(body.words, "0.01")
+        amount, words = self._number(stated_price, body.words)
         update: dict[str, Any] = {
             "unit_price": amount,
             "unit_cost": None,
             "markup_percent": None,
-            "source": "The price you gave",
+            "source": words,
         }
         if body.meaning == "supplier_cost":
             prefs = await preferences(db)
@@ -552,7 +569,7 @@ class Toolbox:
                 "unit_price": None,
                 "unit_cost": amount,
                 "markup_percent": prefs.markup_percent,
-                "source": "Your cost plus markup",
+                "source": f"{words}, plus markup"[:160],
             }
         return self._save(record, self._replace(doc, line, line.model_copy(update=update)))
 
@@ -561,8 +578,8 @@ class Toolbox:
         line = self._find(doc, body.line)
         if line.kind != "labour":
             raise ToolError("That line is not labour.")
-        hours = self._number(body.words, "0.01")
-        update = {"quantity": hours, "hours_confirmed": True, "source": ""}
+        hours, words = self._number(stated_hours, body.words)
+        update = {"quantity": hours, "hours_confirmed": True, "source": words}
         return self._save(record, self._replace(doc, line, line.model_copy(update=update)))
 
     async def _set_card_payment(self, db: AsyncSession, body: SetCardPayment) -> dict[str, Any]:
@@ -577,15 +594,17 @@ class Toolbox:
         self._show = True
         return self._state(record.id, doc)
 
-    def _number(self, words: str, step: str) -> Decimal:
-        """A number the user wrote. The model only says where."""
+    def _number(
+        self, read: Callable[[str, Sequence[str]], tuple[Decimal, str]], words: str
+    ) -> tuple[Decimal, str]:
+        """A number the user wrote, and the words shown beside it. The model only says where."""
         try:
-            value = stated_number(words, self._said)
+            value, quoted = read(words, self._said)
         except ValueError as exc:
             raise ToolError(str(exc)) from None
-        if not 0 < value < 10_000_000 or value != value.quantize(Decimal(step)):
+        if not 0 < value < 10_000_000 or value != value.quantize(CENT):
             raise ToolError("Ask for an amount above zero with at most two decimals.")
-        return value
+        return value, f"You wrote \u201c{quoted}\u201d"[:140]
 
     @staticmethod
     def _find(doc: Document, line_id: str) -> Entry:

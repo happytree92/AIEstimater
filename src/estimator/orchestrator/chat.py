@@ -64,7 +64,7 @@ def to_provider_messages(messages: list[ChatMessage]) -> list[dict[str, str]]:
         if message.role not in ("user", "assistant"):
             continue  # system, developer, tool, function: the server owns these
         # Quotes shown earlier hold the shop's prices, which the model must not see.
-        text = hide_quotes(_text_of(message.content))
+        text = hide_quotes(_text_of(message.content), by_user=message.role == "user")
         if not text:
             continue  # e.g. an assistant turn that only carried tool_calls
         if kept and kept[-1]["role"] == message.role:

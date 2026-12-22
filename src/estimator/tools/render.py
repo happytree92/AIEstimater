@@ -9,7 +9,9 @@ from estimator.workspace.documents import Document, Entry
 START = "### Quote #"
 END = "_Saved as a draft. The app worked out every amount._"
 # A quote in the chat history holds prices, which the model must not see.
-BLOCK = re.compile(re.escape(START) + r"\d+.*?(?:" + re.escape(END) + r"|\Z)", re.S)
+_WHOLE = re.compile(re.escape(START) + r"\d+.*?" + re.escape(END), re.S)
+_REST = re.compile(re.escape(START) + r"\d+.*\Z", re.S)
+_TABLE = re.compile(re.escape(START) + r"\d+[^\n]*(?:\n[ \t]*(?:\|[^\n]*)?(?=\n|\Z))*")
 SHOWN = "[The quote was shown here.]"
 
 NEEDS = {
@@ -22,8 +24,21 @@ NEEDS = {
 }
 
 
-def hide_quotes(text: str) -> str:
-    return BLOCK.sub(SHOWN, text)
+def hide_quotes(text: str, *, by_user: bool) -> str:
+    """Take quotes out of an earlier message. A user's own words after one are kept."""
+    text = _WHOLE.sub(SHOWN, text)
+    return (_TABLE if by_user else _REST).sub(SHOWN, text)
+
+
+def no_imitations(text: str) -> str:
+    """Drop anything in the model's reply that could pass for the app's own quote."""
+    text = _REST.sub("", _WHOLE.sub("", text)).replace(END, "")
+    lines = [
+        line
+        for line in text.splitlines()
+        if not re.match(r"\s*\|", line) and not re.match(r"\s*#+.*\bquote\b", line, re.I)
+    ]
+    return "\n".join(lines).strip()
 
 
 def price(doc: Document) -> tuple[dict[str, PricedLine], Totals | None, Decimal]:

@@ -54,7 +54,7 @@ sequenceDiagram
   OW-->>U: streamed answer
 ```
 
-The `estimator` profile runs a tool loop between the model, the shop's records and the pricing engine. The app then draws the quote under the reply (DEVELOPER_PLAN §3.2, ADR-0039). The model never receives the shop's prices, and the numbers guard keeps only numbers that the user or the records gave.
+The `estimator` profile runs a tool loop between the model, the shop's records and the pricing engine. The app then draws the quote under the reply (DEVELOPER_PLAN §3.2, ADR-0039). The model never receives the shop's prices, and the numbers guard removes amounts and hours the model made up.
 
 ## Code map
 

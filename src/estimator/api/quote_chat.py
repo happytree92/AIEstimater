@@ -10,6 +10,7 @@ import re
 import time
 from collections.abc import AsyncIterator
 from dataclasses import replace
+from itertools import pairwise
 from typing import Any
 
 from estimator.api.chat_completions import ChatRun
@@ -17,15 +18,22 @@ from estimator.api.errors import OpenAIError
 from estimator.observability.llm_calls import CallStatus
 from estimator.observability.logging import get_logger
 from estimator.orchestrator.llm import ProviderError, ProviderErrorKind, Usage
-from estimator.orchestrator.numbers_guard import PLACEHOLDER, NumbersGuard, beside_currency, scrub
+from estimator.orchestrator.numbers_guard import PLACEHOLDER, NumbersGuard, scrub
 from estimator.tools.quote import Toolbox
-from estimator.tools.stated import NUMBER
+from estimator.tools.render import no_imitations
+from estimator.tools.stated import MONEY
 
 log = get_logger(__name__)
 
 
-def _numbers(texts: list[str]) -> set[str]:
-    return {found.replace(",", "") for text in texts for found in NUMBER.findall(text)}
+_NUMBER = r"\d+(?:,\d{3})*(?:\.\d+)?"
+_HOURS = re.compile(rf"(?<![\w.,-])({_NUMBER})[ \t-]*(?:hours?|hrs?|h)\b", re.I)
+_TOKEN = re.compile(r"[^\s|*_`()\[\]\"\u201c\u201d]+")
+_MASK = 0xE000  # private-use characters stand in for text that must survive the guard
+
+
+def _words(text: str) -> list[str]:
+    return [word.strip(".,;:!?'").casefold() for word in _TOKEN.findall(text)]
 
 
 class QuoteRun(ChatRun):
@@ -36,9 +44,7 @@ class QuoteRun(ChatRun):
         self._tools = Toolbox(self.services.sessions, self.conversation_ref, self._said)
         self._usage = Usage(0, 0, 0, 0)
         self.steps = 0
-        size = len(json.dumps(self.llm_request.provider_params(), ensure_ascii=False).encode())
-        # A byte count is never smaller than the token count.
-        if size > self.profile.spec.limits.max_input_tokens:
+        if self._too_long(self.llm_request.messages):
             raise OpenAIError(
                 400,
                 "This chat is too long. Start a new chat. Your quote is saved in the workspace.",
@@ -52,18 +58,53 @@ class QuoteRun(ChatRun):
     def content(self) -> str:
         return self.text
 
+    def _too_long(self, messages: list[dict[str, Any]]) -> bool:
+        """Whether a request would pass the budget. Bytes never undercount tokens."""
+        params = replace(self.llm_request, messages=messages).provider_params()
+        size = len(json.dumps(params, ensure_ascii=False).encode())
+        return size > self.profile.spec.limits.max_input_tokens
+
     def _filter(self, text: str) -> str:
-        """Remove amounts the model wrote. Keep numbers the user or the shop's records gave."""
-        said = _numbers(self._said)
-        known = said | {digits for text in self._tools.results for digits in _digits(text)}
+        """Remove amounts and hours the model made up, and anything posing as the quote.
 
-        def keep(number: str, before: str, after: str) -> bool:
-            value = number.replace(",", "")
-            return value in (said if beside_currency(before, after) else known)
+        In text about money every number goes, except inside a part number or a phrase such
+        as "2015 Mustang" that the user or the shop's records wrote. A number with a currency
+        sign always goes: the quote shows amounts, the model does not.
+        """
+        known = [_words(source) for source in (*self._said, *self._tools.results)]
+        names = {word for words in known for word in words if re.search(r"[a-z]", word)}
+        phrases = {pair for words in known for pair in pairwise(words)}
+        hours = self._tools.hours | {
+            found.replace(",", "") for said in self._said for found in _HOURS.findall(said)
+        }
 
-        clean, removed = scrub(text, keep)
-        self.numbers_removed += removed
-        return clean.replace(PLACEHOLDER, "(see the quote)")
+        phrases |= {(value, unit) for value in hours for unit in ("hour", "hours", "hr", "hrs")}
+
+        def hour(match: re.Match[str]) -> str:
+            return match[0] if match[1].replace(",", "") in hours else PLACEHOLDER
+
+        text = _HOURS.sub(hour, no_imitations(text))
+        invented = text.count(PLACEHOLDER)
+        kept: list[str] = []
+        parts = [(m.start(), m.end(), m[0]) for m in _TOKEN.finditer(text)]
+        masked, last = "", 0
+        for index, (start, end, token) in enumerate(parts):
+            word = token.strip(".,;:!?'").casefold()
+            following = parts[index + 1][2] if index + 1 < len(parts) else ""
+            pair = (word, following.strip(".,;:!?'").casefold())
+            safe = re.search(r"\d", word) and (
+                (re.search(r"[a-z]", word) and word in names)
+                or (re.fullmatch(_NUMBER, word) and pair in phrases and not MONEY.search(pair[1]))
+            )
+            if safe and not MONEY.search(token) and not MONEY.search(text[:start][-2:]):
+                masked += text[last:start] + chr(_MASK + len(kept))
+                kept.append(token)
+                last = end
+        clean, removed = scrub(masked + text[last:])
+        for index, token in enumerate(kept):
+            clean = clean.replace(chr(_MASK + index), token)
+        self.numbers_removed += removed + invented
+        return clean.replace(PLACEHOLDER, "(see the quote)").strip()
 
     async def text_deltas(self) -> AsyncIterator[str]:
         shown = False
@@ -88,11 +129,17 @@ class QuoteRun(ChatRun):
     async def _converse(self) -> AsyncIterator[str]:
         deadline = self._t0 + self.llm_request.timeout_s
         messages = list(self.llm_request.messages)
+        if quote := await self._tools.current():
+            # Earlier tool results are not in the chat history, so the model needs the line IDs.
+            note = f"\n\n[From the app, not the user. The current quote: {quote}]"
+            messages[-1] = {**messages[-1], "content": messages[-1]["content"] + note}
         while True:
             remaining = deadline - time.perf_counter()
             if remaining <= 0:
                 raise ProviderError(ProviderErrorKind.TIMEOUT, "request_timeout_s")
-            more = self.steps < self.profile.spec.limits.max_tool_iterations
+            more = self.steps < self.profile.spec.limits.max_tool_iterations and not (
+                self.steps and self._too_long(messages)
+            )
             step = ChatRun(
                 request=self._http,
                 body=self.body,
@@ -175,8 +222,3 @@ class QuoteRun(ChatRun):
             error_type=self.error_type,
             numbers_removed=self.numbers_removed,
         )
-
-
-def _digits(text: str) -> set[str]:
-    """Every run of digits in a tool result, including those inside part numbers."""
-    return set(re.findall(r"\d+(?:\.\d+)?", text))

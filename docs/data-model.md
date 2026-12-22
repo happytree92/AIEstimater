@@ -203,7 +203,9 @@ versions. Drafts with one need this version. A downgrade drops these settings.
 `estimates.chat_ref` holds the Open WebUI chat ID that started a draft. The
 newest draft with that ID is the chat's current quote. A line's optional
 `source` says where the chat found its price. Editing the price in the
-workspace removes it. Earlier versions cannot open drafts that contain it.
+workspace removes it. Earlier versions cannot open drafts that contain it, so a
+downgrade below 0010 removes it. The downgrade also drops the chat links for
+good: after upgrading again, an existing chat starts a new quote.
 
 ## Revision branches (migration 0008)
 

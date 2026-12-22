@@ -30,18 +30,24 @@ Option 3.
   `change_line`, `set_price`, `set_hours`, `set_card_payment`, `show_quote`.
   They are a fixed list with strict schemas. None has a field for an amount.
 - **Prices** come from the parts list by exact part, then the newest approved
-  invoice with the same part number, else the user. Services, fees and unknown
+  invoice that charged for the same part number, else the user. Services, fees and unknown
   parts always wait for the user. Labour uses the shop rate.
 - **Numbers from the user:** the model passes the exact words. Code checks that
-  the user wrote them in this chat and reads the one number in them. Labour hours
-  count only this way. Hours from a past job are a suggestion and stay unpriced.
+  the user wrote them in this chat, that nothing beside them changes the number,
+  and reads the one number in them. The quote shows those words as the source.
+  Unusual forms ("eighty", "8 1/2", "8 to 10", "30 minutes") are refused, and the
+  user is asked for digits. Labour hours count only this way. Hours from a past
+  job are a suggestion and stay unpriced.
 - **Quantities** of parts may come from the model, as the plan allows. They are
   shown on the quote for the user to check.
 - **The model never sees the shop's prices.** Tool results say "priced" or what
   is missing. Quotes shown earlier are cut out of the chat history, including in
   title and tag requests. It does see part names, job labels and what users type.
+  Each reply starts with the current lines, without prices.
 - **The quote** is drawn by code below the reply, from stored data. Amounts the
-  model writes are still removed, except numbers the user or the records gave.
+  model writes are removed, even ones the user typed. So are hours nobody gave,
+  tables, and anything imitating the quote. Part numbers and phrases such as
+  "2015 Mustang" survive.
 - **Storage:** the chat's ID links to an ordinary draft (`estimates.chat_ref`,
   migration 0010), so the workspace can open, edit and export it.
 - **Limits:** the profile caps tool rounds, total time and input size. A failed
