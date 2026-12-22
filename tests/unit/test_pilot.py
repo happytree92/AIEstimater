@@ -1,10 +1,13 @@
 """Deployment contract for the standalone workspace pilot."""
 
+import json
+import re
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+VERSION = json.loads((ROOT / ".release-please-manifest.json").read_text())["."]
 
 
 def test_pilot_starts_locally_without_research() -> None:
@@ -34,7 +37,22 @@ def test_first_start_uses_pilot_services_with_published_images() -> None:
     del expected["services"]["migrate"]["build"]
     for name in ("migrate", "api"):
         expected["services"][name]["image"] = (
-            "ghcr.io/happytree92/estimator:0.7.0@"
+            f"ghcr.io/happytree92/estimator:{VERSION}@"
             "${PILOT_DIGEST:?run scripts/prebuilt.sh --first-start}"
         )
     assert yaml.safe_load((ROOT / "compose.first-start.yaml").read_text()) == expected
+
+
+def test_release_updates_every_first_start_version() -> None:
+    """`prebuilt.sh --first-start` refuses a stack whose version differs from the tag."""
+    config = json.loads((ROOT / "release-please-config.json").read_text())
+    managed = {f["path"] for f in config["packages"]["."]["extra-files"] if f["type"] == "generic"}
+    assert managed == {"compose.first-start.yaml", "docs/pilot.md"}
+    stack = (ROOT / "compose.first-start.yaml").read_text().splitlines()
+    images = [line for line in stack if "happytree92/estimator:" in line]
+    assert len(images) == 2
+    assert all(line.endswith("# x-release-please-version") for line in images)
+    guide = (ROOT / "docs/pilot.md").read_text()
+    block = guide.split("x-release-please-start-version")[1].split("x-release-please-end")[0]
+    assert re.findall(r"--branch v(\S+)", guide) == [VERSION]
+    assert f"--branch v{VERSION} " in block

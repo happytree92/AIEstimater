@@ -20,13 +20,15 @@ Use a private directory. Use a published release tag for a repeatable install.
 Record the Git revision with each backup. Use a clean shell without existing
 `PILOT_*` or `COMPOSE_PROJECT_NAME` overrides.
 
+<!-- x-release-please-start-version -->
 ```sh
-git clone --branch v0.7.0 https://github.com/happytree92/AIEstimater.git AIEstimator
+git clone --branch v0.8.1 https://github.com/happytree92/AIEstimater.git AIEstimator
 cd AIEstimator
 git rev-parse HEAD
 docker compose version
 sh scripts/pilot-init.sh
 ```
+<!-- x-release-please-end -->
 
 The initializer creates a mode-600, Git-ignored `.env.pilot` and refuses
 to replace it. Back it up separately in a password manager. Open it in a
@@ -38,10 +40,13 @@ values in the file alone will break access to an existing database.
 
 ## 2. Start and verify
 
-### First start with the published 0.7.0 stack
+### First start with the published stack
 
 For an empty installation use [compose.first-start.yaml](../compose.first-start.yaml)
-with the private file created in step 1. This is a standalone Docker Compose
+with the private file created in step 1. Its image version must match the
+checked-out release tag. Tags v0.7.1 to v0.8.1 shipped a stack for 0.7.0, so
+this path fails there. Use the generated Compose file below for those tags.
+This is a standalone Docker Compose
 stack for Linux x86-64 and ARM64. Use a fresh host or check that no existing
 `estimator-pilot` project or data volume is present first. The first command checks both architectures and pins the image index
 digest in the private settings file. The stack starts in local-only mode.

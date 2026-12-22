@@ -12,6 +12,14 @@
           "type": "toml",
           "path": "uv.lock",
           "jsonpath": "$.package[?(@.name.value=='estimator')].version"
+        },
+        {
+          "type": "generic",
+          "path": "compose.first-start.yaml"
+        },
+        {
+          "type": "generic",
+          "path": "docs/pilot.md"
         }
       ]
     }
