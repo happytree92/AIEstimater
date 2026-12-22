@@ -54,6 +54,7 @@ _BEFORE = _STOPS | {
         "me",
         "us",
     ),
+    *("so", "ok", "okay", "yes"),
     *("at", "use", "say", "charge", "charges", "about", "and", "price", "labour", "labor", "="),
 }
 _AFTER = _STOPS | {
@@ -89,12 +90,15 @@ _REVISED = {
     *("actually", "correction", "sorry", "wait", "scratch", "rather", "instead", "old"),
     *("previous", "previously", "last", "used", "originally", "before", "was", "were", "now"),
 }
-_SINGULAR = {"this", "his", "its", "gas"}  # not plurals, despite the s
+_ASIDES = [["call"], ["let"], ["text"], ["send"], ["tell"], ["keep"], ["thanks"]]  # "and call me"
+_SINGULAR = {"this", "his", "its", "gas", "thanks", "yes"}  # not plurals, despite the s
 _NOT_A_PRICE = {
     *("total", "altogether", "budget", "deposit", "discount", "credit", "refund", "rate"),
     *("both", "all", "everything", "together", "set", "pair", "sides"),
     *("wants", "willing", "offer", "offered", "offers", "hoping"),  # not agreed
 }
+_JOINERS = {"and", "&", "+", ","}
+_BREAKS = _JOINERS | {";", ".", "!", "?", "(", ")", "-", "\u2013", "\u2014", "but", "then", "plus"}
 _TOKEN = re.compile(
     r"(?P<number>(?<![\w.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?!\w|[.,]\d))"
     r"|(?P<word>[^\W_]+(?:'[a-z]+)?)|(?P<mark>\S)"
@@ -206,6 +210,15 @@ def _sentence(tokens: list[_Token], stated: _Stated) -> tuple[int, int]:
     return first, last
 
 
+def _own_end(tokens: list[_Token], stated: _Stated, last: int) -> int:
+    """Where the words about this number end: before the clause of the next price or hours."""
+    for index in range(stated.last + 1, last):
+        if tokens[index].numeric and _read(tokens, index).kind in ("money", "hours"):
+            breaks = [i for i in range(stated.last + 1, index) if tokens[i].text in _BREAKS]
+            return breaks[-1] if breaks else last
+    return last
+
+
 def _fits(tokens: list[_Token], stated: _Stated, names: frozenset[str]) -> bool:
     """Whether the sentence plainly states this number, and nothing else about it.
 
@@ -242,10 +255,16 @@ def _fits(tokens: list[_Token], stated: _Stated, names: frozenset[str]) -> bool:
     each = after in ("each", "ea", "apiece")
     if before in ("are", "were", "they're") and not each:
         return False  # one price for several things
-    joined = {"and", "&", "+", "with"} & {token.text for token in tokens[stated.last + 2 : last]}
+    rest = tokens[stated.last + 2 : _own_end(tokens, stated, last)]
+    joined = any(
+        token.text in ("and", "&", "+", "with")
+        and [t.text for t in rest[i + 1 : i + 2]] not in _ASIDES
+        for i, token in enumerate(rest)
+    )
+    # "$48 for the plugs" is a total, unless the line itself is "Brake pads".
     several = "for" in after and any(
-        token.numeric or (token.text not in _SINGULAR and re.search(r"[^s]s$", token.text))
-        for token in tokens[stated.last + 2 : last]
+        token.numeric or (token.text not in _SINGULAR | names and re.search(r"[^s]s$", token.text))
+        for token in rest
     )
     return not (_NOT_A_PRICE & set(words) or several or (after == "for" and joined))
 
@@ -289,11 +308,10 @@ def _context(message: str, tokens: list[_Token], stated: _Stated) -> str:
     """The number with a few of the user's words around it, for the quote to show."""
     start, end = _sentence(tokens, stated)
     first, last = max(start, stated.first - 4), min(max(end, stated.last + 1) - 1, stated.last + 3)
+    # Never cut "and the brakes" off "10 hours for the clutch and the brakes".
+    if {"and", "&", "+"} & {token.text for token in tokens[stated.last + 1 : last + 2]}:
+        last = min(_own_end(tokens, stated, max(end, last + 1)) - 1, last + 5)
     return message[tokens[first].start : tokens[last].end]
-
-
-_JOINERS = {"and", "&", "+", ","}
-_BREAKS = _JOINERS | {";", ".", "!", "?", "(", ")", "-", "\u2013", "\u2014", "but", "then", "plus"}
 
 
 class About(NamedTuple):
@@ -350,6 +368,7 @@ def _about(message: str, tokens: list[_Token], stated: _Stated, replies: tuple[s
         return (text(*clauses[ours + step]),) if between - {","} else ()
 
     left, right = clauses[ours]
+    alone = left == stated.first and right == stated.last  # "Clutch kit and labour, $900"
     others = [c for i, c in enumerate(clauses) if i != ours and not counted(c)]
     beside = f"{text(left, stated.first - 1)} # {text(stated.last + 1, right)}".strip()
     return About(
@@ -358,7 +377,7 @@ def _about(message: str, tokens: list[_Token], stated: _Stated, replies: tuple[s
         joined(1, _JOINERS),
         " , ".join([beside, *(text(*c) for c in others if first <= c[0] < last)]),
         " , ".join([beside, *(text(*c) for c in others)]),
-        tuple(clause for step in (-1, 1) for clause in coupled(step)),
+        joined(-1, _JOINERS) if alone else (*coupled(-1), *coupled(1)),
         replies,
     )
 
@@ -388,13 +407,13 @@ def stated_price(
     )
 
 
-def stated_hours(words: str, messages: Sequence[str]) -> tuple[Decimal, str, About]:
-    """Labour hours the user wrote, with their words and the topic. Raises ValueError."""
+def stated_hours(words: str, messages: Sequence[str], line: str = "") -> tuple[Decimal, str, About]:
+    """Labour hours the user wrote for `line`, with their words and the topic."""
     stated, tokens, replies, message = _find(words, messages)
     plain = stated.kind == "hours" or (
         stated.kind == "bare" and not replies and _short_answer(tokens, stated)
     )
-    if not plain or stated.value > 500 or not _fits(tokens, stated, frozenset()):
+    if not plain or stated.value > 500 or not _fits(tokens, stated, _names(line)):
         raise ValueError(f"That is not one clear number of hours. {_ASK}8.5 hours.")
     return (
         stated.value,

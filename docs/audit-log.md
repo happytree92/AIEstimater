@@ -843,6 +843,12 @@ See ADR-0037 and D-078. No server deployment.
   fixed. "Replacement" had become a filler word for prices too, so a job price fit a
   part. One total said twice could fill two lines. A question such as "how much will
   it cost?" counted as an answer. A list with a comma before "and" got through.
+- **Check of those fixes:** blocked. "10 hours for the clutch and brake replacement"
+  put all ten hours on the clutch, because one word had changed its role. Each round
+  had fixed one sentence and broken another, so the examples were replaced by a grid:
+  every pairing of parts, jobs, line names and phrasings, with the right answer known
+  from how the sentence is built (`tests/unit/test_meant_grid.py`). It found eight
+  more patterns, now fixed. In 9,000 generated messages no number reached a wrong line.
 - **Not done:** the audit's live chat evaluation (F4), a rehearsed recovery and
   monitoring (F5), a CI job that runs the previous release on the new schema, and
   F6, F7 and F9 to F20.

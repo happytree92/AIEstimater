@@ -506,7 +506,7 @@ class Toolbox:
         for index, line in enumerate(added):
             if line.hours_confirmed:
                 self._unused_hours(line.source, (*doc.lines, *added[:index]))
-                about = self._hours(body.lines[index].hours_words)[2]
+                about = self._hours(body.lines[index].hours_words, line.description)[2]
                 others = [other for other in (*doc.lines, *added) if other is not line]
                 self._belongs(wrong_line(about, line, others, doc.vehicle))
         return self._save(record, doc.model_copy(update={"lines": (*doc.lines, *added)}))
@@ -521,7 +521,7 @@ class Toolbox:
         if new.kind == "labour":
             values["unit"] = "hr"
             if new.hours_words:
-                hours, words, _ = self._hours(new.hours_words)
+                hours, words, _ = self._hours(new.hours_words, new.description)
                 values |= {"quantity": hours, "hours_confirmed": True, "source": words}
             elif new.past_line:
                 line, label, kind = await self._past_line(db, new.past_line)
@@ -684,7 +684,7 @@ class Toolbox:
         line = self._find(doc, body.line)
         if line.kind != "labour":
             raise ToolError("That line is not labour.")
-        hours, words, about = self._hours(body.words)
+        hours, words, about = self._hours(body.words, line.description)
         others = [other for other in doc.lines if other is not line]
         self._unused_hours(words, others)
         self._belongs(wrong_line(about, line, others, doc.vehicle))
@@ -713,10 +713,10 @@ class Toolbox:
             raise ToolError(str(exc)) from None
         return *self._shown(value, quoted), each, about
 
-    def _hours(self, words: str) -> tuple[Decimal, str, About]:
+    def _hours(self, words: str, line: str) -> tuple[Decimal, str, About]:
         """Hours the user wrote, the words shown beside them, and what they were about."""
         try:
-            value, quoted, about = stated_hours(words, self._said)
+            value, quoted, about = stated_hours(words, self._said, line)
         except ValueError as exc:
             raise ToolError(str(exc)) from None
         return *self._shown(value, quoted), about
