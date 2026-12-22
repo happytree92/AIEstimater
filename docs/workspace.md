@@ -257,11 +257,13 @@ pages to the provider. Keep private material out of the external job brief.
 When a brief is present, the draft check looks for words from the work
 in the job label or original quoted lines. A vehicle match or a word
 that appears only in the final invoice is insufficient. When the draft
-names a vehicle, the pair's job label must name the same one. A pair
+names a vehicle, the pair's job label must match it. A pair
 labelled without a vehicle is skipped, so correct the label if an expected
-job is missing. The check compares the make and the word after it, so write
-two-word makes the same way in both places. **Job history** searches every
-vehicle. A draft without a vehicle matches on the work alone, except
+job is missing. The check looks for the word after the make, so write
+two-word makes the same way in both places. It compares the make only when
+that word is a body style such as coupe or truck, so two makes that share a
+model name can match. Check the job label shown with each prompt.
+**Job history** searches every vehicle. A draft without a vehicle matches on the work alone, except
 in the assistant, which needs one to suggest past work. Matching uses
 words and simple plurals. Different names for the same component can
 miss. Try another term in **Job history** for a broader search.

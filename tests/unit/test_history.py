@@ -291,6 +291,8 @@ def test_draft_history_stays_with_the_vehicle() -> None:
         # Known limit: the second word is read as the model, so spell two-word makes alike.
         ("Osprey-West C300", "Osprey C300 brakes", False),
         ("Osprey West C300", "Osprey West D400 brakes", True),
+        # Known limit: the make counts only when the next word is a body style.
+        ("Osprey 1500", "Falcon 1500 brakes", True),
     ],
 )
 def test_vehicle_rule_and_its_known_limits(vehicle: str, label: str, same: bool) -> None:

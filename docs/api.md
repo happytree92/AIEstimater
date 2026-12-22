@@ -192,7 +192,8 @@ draft creation and updates. A legacy integer denotes the original edition.
 ## Workspace history checks
 
 `POST /checks` accepts `query`, `scope` and an optional `vehicle` (up to
-160 characters). With a vehicle, only approved pairs whose label names it
-are returned. Without one, the work alone decides, as in earlier versions.
+160 characters). With a vehicle, only approved pairs whose label matches it
+are returned. See the [matching limits](workspace.md#check-quantities-and-fitment).
+Without one, the work alone decides, as in earlier versions.
 `POST /suggest` applies the same filter with its required `vehicle`. In
 both, `unmatched` and `increases` omit invoice rows classified as `fee`.
