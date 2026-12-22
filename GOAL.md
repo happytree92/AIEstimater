@@ -56,8 +56,8 @@ Each part is judged on evidence, not the app as a whole. The live run at the end
 |---|---|---|
 | Pricing engine, records, document reader | Totals are right and every number has a source | **Keep** |
 | Code that reads the owner's replies | Takes 32 % of ordinary messages. Two AI models read all of them correctly. | **Rebuild now,** in step 2 (ADR-0042) |
-| Chat window (Open WebUI) | Works, but can't hand over the PDF and cuts off the quote on a phone | Decide after the live run |
-| Workspace | Needed for settings, imports and the PDF | Trim after step 3 |
+| Chat window (Open WebUI) | Works, but can't hand over the PDF, needs its own address and password, and cuts off the quote on a phone | Decide after the live run. Recommended: move the chat into the workspace, which fits a phone and already exports the PDF. |
+| Workspace | Needed for settings, imports and the PDF. Its older assistant is a second chat. | Trim after step 3, starting with that assistant |
 
 ## Rules for every change
 
