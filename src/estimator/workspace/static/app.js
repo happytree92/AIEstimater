@@ -717,7 +717,7 @@ async function checkHistory() {
         ? prompts(items) + '<button class="primary" id="applyPast">Add selected items</button>'
         : rows.length
           ? "<p>No additional invoice descriptions to check.</p>"
-          : "<p>No matching approved jobs. Try more specific vehicle or work details.</p>"),
+          : "<p>No matching approved jobs. Only jobs labelled with this vehicle are checked. Search Job history to look across all vehicles.</p>"),
   );
   if (items.length)
     $("applyPast").onclick = async (event) => {

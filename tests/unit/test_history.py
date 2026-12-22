@@ -276,3 +276,24 @@ def test_draft_history_stays_with_the_vehicle() -> None:
     assert found("2019 Falcon coupe") == []
     # Without a vehicle there is nothing to compare, so the work alone decides.
     assert len(found("  ")) == 3
+
+
+@pytest.mark.parametrize(
+    ("vehicle", "label", "same"),
+    [
+        ("2015 Falcon coupe", "2015 Falcon coupe clutch", True),
+        ("Falcon coupe", "2015 Falcon coupe clutch", True),
+        ("2015 Falcon coupe", "2016 Falcon coupe clutch", False),
+        ("Falcon coupe", "Osprey coupe clutch", False),
+        ("Osprey F-150", "Osprey F150 brakes", True),
+        ("2015", "2015 Falcon coupe clutch", False),
+        ("Falcon coupe", "Clutch", False),
+        # Known limit: the second word is read as the model, so spell two-word makes alike.
+        ("Osprey-West C300", "Osprey C300 brakes", False),
+        ("Osprey West C300", "Osprey West D400 brakes", True),
+    ],
+)
+def test_vehicle_rule_and_its_known_limits(vehicle: str, label: str, same: bool) -> None:
+    from estimator.workspace.history import vehicle_overlap
+
+    assert vehicle_overlap(vehicle, label) is same

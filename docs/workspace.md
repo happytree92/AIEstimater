@@ -259,7 +259,9 @@ in the job label or original quoted lines. A vehicle match or a word
 that appears only in the final invoice is insufficient. When the draft
 names a vehicle, the pair's job label must name the same one. A pair
 labelled without a vehicle is skipped, so correct the label if an expected
-job is missing. A draft without a vehicle matches on the work alone, except
+job is missing. The check compares the make and the word after it, so write
+two-word makes the same way in both places. **Job history** searches every
+vehicle. A draft without a vehicle matches on the work alone, except
 in the assistant, which needs one to suggest past work. Matching uses
 words and simple plurals. Different names for the same component can
 miss. Try another term in **Job history** for a broader search.
