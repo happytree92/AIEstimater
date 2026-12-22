@@ -198,7 +198,14 @@ def test_quickbooks_header_and_subtotal_variants() -> None:
 
 
 @pytest.mark.parametrize(
-    ("header", "ref"), [("Invoice No123", "123"), ("Estimate Number456", "456")]
+    ("header", "ref"),
+    [
+        ("Invoice No123", "123"),
+        ("Estimate Number456", "456"),
+        ("Invoice NoINV-123", "INV-123"),
+        ("Estimate NumberQ456", "Q456"),
+        ("Estimate NoDEMO", "DEMO"),
+    ],
 )
 def test_reprocess_compact_document_numbers(header: str, ref: str) -> None:
     assert parse(header)["ref"] == ref
