@@ -22,7 +22,7 @@ Record the Git revision with each backup. Use a clean shell without existing
 
 <!-- x-release-please-start-version -->
 ```sh
-git clone --branch v0.8.1 https://github.com/happytree92/AIEstimater.git AIEstimator
+git clone --branch v0.9.0 https://github.com/happytree92/AIEstimater.git AIEstimator
 cd AIEstimator
 git rev-parse HEAD
 docker compose version
