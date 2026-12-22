@@ -336,6 +336,10 @@ def test_the_same_conversation_on_openai(fresh_db: str) -> None:
     assert "tools" not in sent[-1]
     assert "50.00" not in json.dumps(sent), "the shop's prices stay out of it"
     assert {call.model_id for call in recorder.calls} == {"gpt-6.2-sol"}
+    kept = recorder.calls[1].request
+    assert kept["store"] is False, "the row holds what was sent"
+    assert "cache_control" not in kept
+    assert "sealed" not in json.dumps(kept)
 
 
 def test_the_model_never_sees_the_shops_prices(shop: Shop) -> None:

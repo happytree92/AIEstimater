@@ -27,6 +27,7 @@ from estimator.api.middleware import internal_error_body
 from estimator.api.services import Services
 from estimator.observability.llm_calls import CallPurpose, CallStatus, LlmCallRecord
 from estimator.observability.logging import get_logger
+from estimator.orchestrator import openai_llm
 from estimator.orchestrator.chat import ChatCompletionRequest, NoUserMessageError, build_request
 from estimator.orchestrator.llm import (
     LlmEvent,
@@ -234,7 +235,11 @@ class ChatRun:
             latency_ms=self._elapsed_ms(),
             ttft_ms=self.ttft_ms,
             request={
-                **self.llm_request.provider_params(),
+                **(
+                    openai_llm.sent(self.llm_request)
+                    if self.services.chat_model
+                    else self.llm_request.provider_params()
+                ),
                 "timeout_s": self.llm_request.timeout_s,
             },
             response=response,

@@ -34,8 +34,10 @@ Option 1: `estimator.orchestrator.openai_llm`.
   and past job labels, never the shop's stored prices. Requests set `store: false`,
   so the app returns OpenAI's own output items, with encrypted reasoning, in the
   tool loop. Encrypted reasoning doesn't count against the input budget.
-- **Failures:** 429 and 5xx are retried twice. An account without credit is not
+- **Failures:** 429 and 5xx are retried twice, after the wait OpenAI asks for. An account without credit is not
   retried. Logs keep OpenAI's short error code, never its message.
+- **The model is always named.** `compose.openai.yaml` has no default, because the
+  application's fallback, `gpt-4.1`, is announced to shut down on 2027-01-14.
 - `compose.chat.yaml` no longer names a provider. Add `compose.openai.yaml` or
   `compose.research.yaml` with it.
 

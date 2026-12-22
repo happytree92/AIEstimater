@@ -19,6 +19,24 @@ There is no database change. Going back to 0.9.1 needs no restore.
 - **`compose.chat.yaml` no longer sets a provider key.** Use it together with
   `compose.openai.yaml` or `compose.research.yaml`. Without one of them, the
   application stays in local-only mode and the chat has no model.
+- **`PILOT_OPENAI_MODEL` is now required** by `compose.openai.yaml`. It used to fall back
+  to `gpt-4.1`, which OpenAI has announced it will shut down on 2027-01-14.
+- **An OpenAI key now also turns on the chat API** (`/v1/models` and
+  `/v1/chat/completions`), behind the internal key that only Open WebUI holds.
+
+### Stacks in Portainer or another manager
+
+The commands below assume a checkout with `.env.pilot`. If you paste a Compose file
+into a stack manager instead, make the same changes there:
+
+1. Back up first, with `pg_dump` in the database container.
+2. Change both `estimator` image tags to `0.10.0`. Leave the database service alone.
+3. Copy the `open-webui` service and its volume from `compose.chat.yaml`. Put it on a
+   network the API is on, not on the database's.
+4. Set `ESTIMATOR_LOCAL_ONLY` to `"false"` on the API, with `ESTIMATOR_OPENAI_KEY` and
+   `ESTIMATOR_OPENAI_MODEL`.
+5. Add `PILOT_CHAT_SECRET`, a new random value from `openssl rand -hex 32`, and
+   `PILOT_CHAT_URL` if the chat is opened anywhere other than `http://localhost:3000`.
 
 ## From 0.9.0 to 0.9.1
 

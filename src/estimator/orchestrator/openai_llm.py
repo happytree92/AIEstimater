@@ -11,6 +11,7 @@ import asyncio
 import json
 import re
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 
 import httpx2
@@ -53,6 +54,11 @@ def _items(message: dict[str, Any]) -> list[dict[str, Any]]:
             call = block["tool_use_id"]
             found.append({"type": "function_call_output", "call_id": call, "output": output})
     return found
+
+
+def sent(request: LlmRequest) -> dict[str, Any]:
+    """The request as `llm_calls` keeps it: what was sent, without the encrypted reasoning."""
+    return payload(replace(request, messages=without_reasoning(request.messages)))
 
 
 def without_reasoning(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -161,8 +167,20 @@ def _failure(response: httpx2.Response) -> ProviderError:
     return ProviderError(kind, code or f"http_{status}")
 
 
+def _asked_wait(response: httpx2.Response) -> float | None:
+    """How long OpenAI asks us to wait, in seconds. It says so when a token limit is hit."""
+    for header, scale in (("retry-after-ms", 1000), ("retry-after", 1)):
+        try:
+            wait = float(response.headers[header]) / scale
+        except KeyError, ValueError:
+            continue
+        if 0 < wait < 3600:
+            return wait
+    return None
+
+
 class OpenAIChatClient:
-    """One Responses call per request. Retries 429 and 5xx, like the Anthropic SDK."""
+    """One Responses call per request. Retries 429 and 5xx, waiting as long as OpenAI asks."""
 
     def __init__(
         self,
@@ -190,13 +208,18 @@ class OpenAIChatClient:
     async def _send(self, request: LlmRequest) -> httpx2.Response:
         body = payload(request)
         error = ProviderError(ProviderErrorKind.UNAVAILABLE, "no attempt")
+        wait: float | None = None
         async with httpx2.AsyncClient(
             timeout=request.timeout_s, trust_env=False, transport=self._transport
         ) as client:
             for attempt in range(self._max_retries + 1):
                 if attempt:
-                    # ChatRun's deadline ends the wait if the time runs out.
-                    await asyncio.sleep(self._backoff_s * 2 ** (attempt - 1))
+                    pause = wait or self._backoff_s * 2 ** (attempt - 1)
+                    if pause >= request.timeout_s:
+                        break  # the reply would time out first, so say what is wrong now
+                    # ChatRun's deadline covers the pauses and the calls together.
+                    await asyncio.sleep(pause)
+                wait = None
                 try:
                     response = await client.post(
                         URL, headers={"Authorization": "Bearer " + self._key}, json=body
@@ -208,7 +231,7 @@ class OpenAIChatClient:
                     continue
                 if response.is_success:
                     return response
-                error = _failure(response)
+                error, wait = _failure(response), _asked_wait(response)
                 if error.kind not in (
                     ProviderErrorKind.RATE_LIMITED,
                     ProviderErrorKind.UNAVAILABLE,

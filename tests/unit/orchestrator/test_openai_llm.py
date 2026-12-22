@@ -189,6 +189,42 @@ async def test_failures(
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("headers", "timeout_s", "waits"),
+    [
+        ({"retry-after": "20"}, 200, [20]),
+        ({"retry-after-ms": "1500", "retry-after": "9"}, 200, [1.5]),
+        ({"retry-after": "soon"}, 200, [0.25]),
+        ({}, 200, [0.25]),
+        ({"retry-after": "60"}, 30, []),  # it would time out first
+    ],
+)
+async def test_it_waits_as_long_as_openai_asks(
+    monkeypatch: pytest.MonkeyPatch, headers: dict[str, str], timeout_s: float, waits: list[float]
+) -> None:
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr("estimator.orchestrator.openai_llm.asyncio.sleep", sleep)
+    answers = [
+        httpx2.Response(429, headers=headers, json={"error": {"code": "rate_limit_exceeded"}}),
+        httpx2.Response(200, json=reply(message("Back."))),
+    ]
+    transport = httpx2.MockTransport(lambda _: answers.pop(0))
+    chat = OpenAIChatClient(KEY, backoff_s=0.25, transport=transport)
+    request = replace(REQUEST, timeout_s=timeout_s)
+    if waits:
+        assert (await collect(chat, request))[0] == TextDelta("Back.")
+    else:
+        with pytest.raises(ProviderError) as caught:
+            await collect(chat, request)
+        assert caught.value.kind is ProviderErrorKind.RATE_LIMITED
+    assert slept == waits
+
+
+@pytest.mark.anyio
 async def test_it_recovers_and_reports_what_it_cannot_read() -> None:
     answers = [httpx2.Response(500), httpx2.Response(200, json=reply(message("Back.")))]
     text, _ = await collect(client(lambda _: answers.pop(0)))

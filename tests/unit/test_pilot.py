@@ -40,6 +40,7 @@ def test_chat_window_joins_the_pilot() -> None:
     settings = openai["services"]["api"]["environment"]
     assert settings["ESTIMATOR_LOCAL_ONLY"] == "false"
     assert settings["ESTIMATOR_OPENAI_KEY"].startswith("${PILOT_OPENAI_KEY:?")
+    assert settings["ESTIMATOR_OPENAI_MODEL"].startswith("${PILOT_OPENAI_MODEL:?")
     assert webui["ports"] == ["127.0.0.1:${PILOT_CHAT_PORT:-3000}:8080"]
     assert webui["networks"] == ["gateway"], "the chat has no route to the database"
 

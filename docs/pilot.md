@@ -173,8 +173,10 @@ private .env.pilot file on the host. Never put credentials into chat or prompts.
 | OpenAI Responses with web search | `PILOT_OPENAI_KEY` | `compose.openai.yaml` |
 | Anthropic with web search | `PILOT_PROVIDER_KEY` | `compose.research.yaml` |
 
-For OpenAI use a model supporting Responses and web search. Override
-`PILOT_OPENAI_MODEL` if needed (default `gpt-4.1`). Either provider also enables
+For OpenAI, also set `PILOT_OPENAI_MODEL` to a current model that supports the
+Responses API and web search, such as `gpt-6.2-sol`. The Compose file has no
+default. The application's own fallback is `gpt-4.1`, which OpenAI has announced
+it will shut down on 2027-01-14. Either provider also enables
 the separate bearer-authenticated chat API. Only expose the workspace, and the
 chat window in section 6, through the gateway.
 
@@ -215,8 +217,7 @@ spending limit on the key, because the workspace's monthly call limit does not
 cover the chat. The provider ends local-only mode. Finish steps 1 to 4 first, and
 set the labour rate, tax and markup.
 
-For OpenAI, set `PILOT_OPENAI_MODEL` to the model you want. Every chat message, title
-and tag uses it. Installations created before 0.9.0 also need a session secret:
+Every chat message, title and tag uses `PILOT_OPENAI_MODEL`. Installations created before 0.9.0 also need a session secret:
 
 ```sh
 grep -q '^PILOT_CHAT_SECRET=' .env.pilot || printf '\nPILOT_CHAT_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env.pilot
