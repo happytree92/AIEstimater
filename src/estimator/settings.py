@@ -107,9 +107,10 @@ class Settings(DatabaseSettings):
     # repo's `config/` is mounted here read-only.
     config_dir: Path = Path()
 
-    # Workspace routes are opt-in and independent of the internal API credential.
+    # Runs the chat when there is no Anthropic key (ADR-0040), and workspace research.
     openai_key: SecretStr | None = Field(default=None, min_length=1)
     openai_model: str = Field(default="gpt-4.1", pattern=r"^[A-Za-z0-9._-]{1,100}$")
+    # Workspace routes are opt-in and independent of the internal API credential.
     workspace_password: SecretStr | None = Field(default=None, min_length=16)
     admin_password: SecretStr | None = Field(default=None, min_length=16)
 
@@ -120,7 +121,10 @@ class Settings(DatabaseSettings):
             and self.anthropic_api_key is None
             and not (self.openai_key and self.workspace_password)
         ):
-            raise ValueError("ANTHROPIC_API_KEY is required unless local-only mode is enabled")
+            raise ValueError(
+                "ANTHROPIC_API_KEY, or ESTIMATOR_OPENAI_KEY with workspace access, is required "
+                "unless local-only mode is enabled"
+            )
         if self.local_only and self.workspace_password is None:
             raise ValueError("Local-only mode requires workspace access")
         credentials = [

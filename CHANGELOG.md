@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.10.0](https://github.com/happytree92/AIEstimater/compare/v0.9.1...v0.10.0) (2026-12-22)
+
+
+### Features
+
+* run the chat on OpenAI ([#43](https://github.com/happytree92/AIEstimater/issues/43)) ([e2227c4](https://github.com/happytree92/AIEstimater/commit/e2227c4b711779adbe0e31dab472e481e3eedd70))
+
+## [0.9.1](https://github.com/happytree92/AIEstimater/compare/v0.9.0...v0.9.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* match stated numbers to their line and let a rollback start ([#42](https://github.com/happytree92/AIEstimater/issues/42)) ([40980df](https://github.com/happytree92/AIEstimater/commit/40980df8a75bcbf25364776501d0b01e416d70f4))
+
 ## [0.9.0](https://github.com/happytree92/AIEstimater/compare/v0.8.1...v0.9.0) (2026-12-22)
 
 

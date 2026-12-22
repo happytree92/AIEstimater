@@ -1,6 +1,6 @@
 # ADR-0039: The chat builds quotes with tools
 
-- Status: Accepted. ADR-0041 changes how past hours, unknown prices and quantities are handled, once built.
+- Status: Accepted. ADR-0042 changes how past hours, unknown prices, quantities and the owner's words are handled, once built.
 - Date: 2026-12-22
 - Decided by: Owner (goal and scope, D-081, D-082, D-085), agent-proposed (design)
 - PR: pending
@@ -47,8 +47,8 @@ Option 3.
   another line, several lines or something not on the quote, the app refuses. The
   same goes for "costs me" used as a selling price, or the reverse. A part or past
   item must share a word or part number with the name it is given, and is shown
-  under the shop's own name for it. A bare number is always accepted, so a refusal
-  never traps the user.
+  under the shop's own name for it. Each refusal asks for wording that is accepted,
+  so it never traps the user.
 - **Quantities** of parts may come from the model, as the plan allows. They are
   shown on the quote for the user to check. The quote points out a quantity the
   user never wrote.

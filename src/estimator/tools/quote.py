@@ -20,7 +20,7 @@ from estimator.engine.preview import CENT, Kind, Record
 from estimator.observability.logging import get_logger
 from estimator.tools.meant import names, same_item, wrong_line, wrong_meaning
 from estimator.tools.render import block, missing, price
-from estimator.tools.stated import About, numbers, stated_hours, stated_price
+from estimator.tools.stated import About, numbers, stated_hours, stated_price, times_said
 from estimator.workspace import approvals, build, history
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
@@ -506,7 +506,7 @@ class Toolbox:
         for index, line in enumerate(added):
             if line.hours_confirmed:
                 self._unused_hours(line.source, (*doc.lines, *added[:index]))
-                about = self._hours(body.lines[index].hours_words)[2]
+                about = self._hours(body.lines[index].hours_words, line.description)[2]
                 others = [other for other in (*doc.lines, *added) if other is not line]
                 self._belongs(wrong_line(about, line, others, doc.vehicle))
         return self._save(record, doc.model_copy(update={"lines": (*doc.lines, *added)}))
@@ -521,7 +521,7 @@ class Toolbox:
         if new.kind == "labour":
             values["unit"] = "hr"
             if new.hours_words:
-                hours, words, _ = self._hours(new.hours_words)
+                hours, words, _ = self._hours(new.hours_words, new.description)
                 values |= {"quantity": hours, "hours_confirmed": True, "source": words}
             elif new.past_line:
                 line, label, kind = await self._past_line(db, new.past_line)
@@ -654,7 +654,7 @@ class Toolbox:
         others = [other for other in doc.lines if other is not line]
         self._belongs(wrong_line(about, line, others, doc.vehicle, each=each))
         self._belongs(wrong_meaning(about, body.meaning))
-        if not each and any(words in other.source for other in others):
+        if not each and self._used_up(words, others):
             # "$900 for the kit and flywheel" can't be charged on both.
             raise ToolError("Another line already uses that price. Ask what each one costs.")
         if line.quantity != 1 and not each:
@@ -684,7 +684,7 @@ class Toolbox:
         line = self._find(doc, body.line)
         if line.kind != "labour":
             raise ToolError("That line is not labour.")
-        hours, words, about = self._hours(body.words)
+        hours, words, about = self._hours(body.words, line.description)
         others = [other for other in doc.lines if other is not line]
         self._unused_hours(words, others)
         self._belongs(wrong_line(about, line, others, doc.vehicle))
@@ -713,10 +713,10 @@ class Toolbox:
             raise ToolError(str(exc)) from None
         return *self._shown(value, quoted), each, about
 
-    def _hours(self, words: str) -> tuple[Decimal, str, About]:
+    def _hours(self, words: str, line: str) -> tuple[Decimal, str, About]:
         """Hours the user wrote, the words shown beside them, and what they were about."""
         try:
-            value, quoted, about = stated_hours(words, self._said)
+            value, quoted, about = stated_hours(words, self._said, line)
         except ValueError as exc:
             raise ToolError(str(exc)) from None
         return *self._shown(value, quoted), about
@@ -724,12 +724,16 @@ class Toolbox:
     @staticmethod
     def _belongs(problem: str | None) -> None:
         if problem:
-            raise ToolError(problem)
+            raise ToolError(clean(problem))
 
-    @staticmethod
-    def _unused_hours(words: str, others: Sequence[Entry]) -> None:
+    def _used_up(self, words: str, others: Sequence[Entry]) -> bool:
+        """Whether as many lines already use these words as the user wrote them."""
+        quoted = words.removeprefix(YOU_WROTE).strip("\u201c\u201d")
+        return sum(words in other.source for other in others) >= times_said(quoted, self._said)
+
+    def _unused_hours(self, words: str, others: Sequence[Entry]) -> None:
         """ "Clutch and brakes, 10 hours" must not become 10 hours on both."""
-        if any(other.kind == "labour" and words == other.source for other in others):
+        if self._used_up(words, [other for other in others if other.kind == "labour"]):
             raise ToolError("Another labour line already uses those hours. Ask how to split them.")
 
     @staticmethod

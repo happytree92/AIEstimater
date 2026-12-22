@@ -1,4 +1,4 @@
-"""The goal page stays short, and everyone who starts here is sent to it (ADR-0040)."""
+"""The goal page stays short, and everyone who starts here is sent to it (ADR-0041)."""
 
 import re
 from pathlib import Path

@@ -17,6 +17,7 @@ from estimator.observability.llm_calls import CallStatus
 from estimator.observability.logging import get_logger
 from estimator.orchestrator.llm import ProviderError, ProviderErrorKind, Usage
 from estimator.orchestrator.numbers_guard import NumbersGuard
+from estimator.orchestrator.openai_llm import without_reasoning
 from estimator.tools.prose import without_numbers
 from estimator.tools.quote import Toolbox
 
@@ -47,7 +48,7 @@ class QuoteRun(ChatRun):
 
     def _too_long(self, messages: list[dict[str, Any]]) -> bool:
         """Whether a request would pass the budget. Bytes never undercount tokens."""
-        params = replace(self.llm_request, messages=messages).provider_params()
+        params = replace(self.llm_request, messages=without_reasoning(messages)).provider_params()
         size = len(json.dumps(params, ensure_ascii=False).encode())
         return size > self.profile.spec.limits.max_input_tokens
 

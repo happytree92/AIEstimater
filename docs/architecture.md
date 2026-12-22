@@ -21,7 +21,7 @@ flowchart LR
   API --> PG
   OW --> PG
   M --> PG
-  API -- "Messages API (HTTPS)" --> A[Anthropic]
+  API -- "HTTPS" --> A[Anthropic or OpenAI]
 ```
 
 | Service | Image | Role | Started after |
@@ -69,6 +69,7 @@ The `estimator` profile runs a tool loop between the model, the shop's records a
 | `estimator.orchestrator.profiles` | Profile schema, loader, SHA-256 | 0020 |
 | `estimator.orchestrator.chat` | OpenAI → provider message conversion | 0022 |
 | `estimator.orchestrator.llm` | The only code that calls Anthropic | 0022 |
+| `estimator.orchestrator.openai_llm` | The chat on OpenAI, when there is no Anthropic key | 0040 |
 | `estimator.orchestrator.numbers_guard` | Removes currency amounts the model writes: every number in a block or section that mentions money, streamed or not (interim, until M5) | 0022 |
 | `estimator.db` | Models, async sessions, migrations (`python -m estimator.db.migrate`) | 0021 |
 | `estimator.observability` | JSON logging; the `llm_calls` recorder | 0019, 0021 |

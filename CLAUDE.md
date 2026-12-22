@@ -10,7 +10,7 @@ A self-hosted AI estimator for one auto shop owner: describe a job in the chat, 
 
 ## Core invariant
 
-**The model never produces a number the user acts on.** Prices, quantities, rates, percentages, subtotals, tax and totals are computed by `estimator.engine`, returned through tool results and rendered by code. Tool schemas never accept a price from the model. A post-check strips model-written amounts that don't match engine output. Values the app fills in from past jobs, and part quantities the model picks, are **suggestions**: marked, and accepted by the owner before the PDF ([ADR-0041](docs/adr/0041-suggested-values.md)). See also [ADR-0005](docs/adr/0005-deterministic-pricing-engine.md) and plan §7.4.
+**The model never produces a number the user acts on.** Prices, quantities, rates, percentages, subtotals, tax and totals are computed by `estimator.engine`, returned through tool results and rendered by code. Tool schemas never accept a price from the model. A post-check strips model-written amounts that don't match engine output. Values the app fills in from past jobs, and part quantities the model picks, are **suggestions**: marked, and accepted by the owner before the PDF ([ADR-0042](docs/adr/0042-suggested-values.md)). See also [ADR-0005](docs/adr/0005-deterministic-pricing-engine.md) and plan §7.4.
 
 ## Workflow
 

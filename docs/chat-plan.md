@@ -1,6 +1,6 @@
 # AI Estimator development plan
 
-> **Replaced by [`GOAL.md`](../GOAL.md) on 2026-12-22 (ADR-0040).** Kept for reference. Don't plan work from this page.
+> **Replaced by [`GOAL.md`](../GOAL.md) on 2026-12-22 (ADR-0041).** Kept for reference. Don't plan work from this page.
 
 Version 0.7.0 separates import and approval, supports revision branches and
 records proposal versions. 0.7.1 focuses on research validation and diagnostics.

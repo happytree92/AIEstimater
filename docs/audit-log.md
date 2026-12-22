@@ -834,28 +834,74 @@ See ADR-0037 and D-078. No server deployment.
   lines of one message, "the clutch cable" pricing a clutch kit, "the dealer charges
   me" read as a selling price, a past price under the wrong name, engine sizes cut
   from questions, small amounts in words, and damaged revisions taken as newer.
+- **Review 2 of 0.9.1:** one blocking finding and four smaller ones, all fixed.
+  "My cost" was refused again and again unless it came right after the price.
+  "They charge $80" read as a selling price. An item not on the quote could hide
+  behind "and". "10 hours for the clutch replacement" was refused. Refusals could
+  carry a phone number from a description to the provider.
+- **Review 3 of 0.9.1:** nothing blocking. One medium and three low findings, all
+  fixed. "Replacement" had become a filler word for prices too, so a job price fit a
+  part. One total said twice could fill two lines. A question such as "how much will
+  it cost?" counted as an answer. A list with a comma before "and" got through.
+- **Check of those fixes:** blocked. "10 hours for the clutch and brake replacement"
+  put all ten hours on the clutch, because one word had changed its role. Each round
+  had fixed one sentence and broken another, so the examples were replaced by a grid:
+  every pairing of parts, jobs, line names and phrasings, with the right answer known
+  from how the sentence is built (`tests/unit/test_meant_grid.py`). It found eight
+  more patterns, now fixed. A last check still found "my cost on the clutch kit and
+  flywheel is $900" on one line, so two-item sentences are now built from every
+  one-item phrase, joining word and ending: about 50,000, none on a wrong line. The rule for two
+  statements in one sentence is now strict: the number's half must read "the
+  flywheel costs $40" by itself.
 - **Not done:** the audit's live chat evaluation (F4), a rehearsed recovery and
   monitoring (F5), a CI job that runs the previous release on the new schema, and
   F6, F7 and F9 to F20.
+
+## 2026-12-22 — The chat on OpenAI (agent)
+
+- **Missed earlier:** the Owner has only an OpenAI key, and the chat was built for
+  Anthropic. They said so when shown a Portainer stack that asked for both (D-088).
+- **Built:** `openai_llm.py`, chosen when there is no Anthropic key (ADR-0040).
+- **Checked:** requests and tool schemas against the official `openai` 3.74.1 types,
+  and the clutch conversation in Open WebUI 0.14.0 with only an OpenAI key set. The
+  model was a local stand-in. **No live model has been used.**
+- **Release reviews:** two. The first blocked on the default model, `gpt-4.1`, which
+  OpenAI has announced it will shut down on 2027-01-14. It also asked for OpenAI's
+  requested wait on rate limits, and an accurate `llm_calls` row. The second found
+  nothing blocking and three documentation gaps. All are fixed.
 
 ## 2026-12-22 — The goal, its measures and a new roadmap (agent)
 
 - **Context:** the Owner had the outside audit of 0.9.0 done, then said that the
   missing piece was a defined success. They gave the goal, answered five questions
-  and asked for a roadmap that keeps every coding agent on track (D-088 to D-091).
-- **Work done:** `GOAL.md` at the repository root, ADR-0040 and ADR-0041. The README,
+  and asked for a roadmap that keeps every coding agent on track (D-089 to D-092).
+- **Work done:** `GOAL.md` at the repository root, ADR-0041 and ADR-0042. The README,
   `CLAUDE.md`, `AGENTS.md`, the plan, the reviewer's rules and the PR and issue
-  templates now send people there first. `HANDOFF.md` went from about 4,900 words to
-  about 1,100. The container notes moved to `cloud-sessions.md`. The earlier version
-  is at tag `v0.9.0`. A test keeps the pages short and linked.
+  templates now send people there first. `HANDOFF.md` went from about 5,000 words to
+  1,300. The container notes moved to `cloud-sessions.md`. The earlier version is at
+  tag `v0.10.0`. A test keeps the pages short and linked.
 - **Dropped from the handoff** as finished or replaced: the M1 to M3 stack history,
-  the first-use guide, the `v0.1.0` and `v0.2.0` signature rows and the milestone order.
-- **Rewrite question:** the Owner would accept a full rewrite if it gives the best result.
-  `GOAL.md` has a checkpoint after step 2 that decides each part on live evidence.
+  the first-use guide, the `v0.1.0` and `v0.2.0` signature rows, the milestone order
+  and the list of sentences that `meant.py` still gets wrong.
 - **For the Owner:** a live test sheet, an invented parts list and three invented job
-  pairs, kept outside the repository. They were imported and found through the app.
-- **Checked:** on 0.9.0 and on #42, "yes", "go with 11 hours" and "yes 11 hours is
-  fine" are refused as hours. That is step 2's first problem.
-- **Built on #42,** which was still an unreviewed draft. No code changed here.
+  pairs, kept outside the repository. The first sheet wrongly asked for an Anthropic
+  key. It was corrected for 0.10.0 and OpenAI.
 - **Not done:** the GitHub issues and milestones still show M1 to M7. The Owner
   approves the new ones first.
+
+## 2026-12-22 — Second review, of 0.10.0 (agent)
+
+- **Context:** the Owner asked for another review and a plan for the next few commits.
+  Same skill as the audit of 0.9.0. No app code changed.
+- **Checks:** lint, strict types, 999 Python and 8 JavaScript tests, migrations both
+  ways, offline replay and hooks all pass. One advisory in Pillow has no fix and is in
+  a function this app doesn't use.
+- **Published images, invented data, a stand-in for OpenAI:** started from the
+  documented files in 47 seconds. Held a whole conversation in Open WebUI 0.14.0.
+  Rolled back to 0.9.1 and forward. Restored a backup into a new volume with an
+  identical PDF. One merged stack file came up healthy in Portainer 2.45.6.
+- **Fixed since the audit:** wrong-line prices, amounts in the model's sentences, the
+  6 % default tax, and the rollback failure from 0.9.1 on.
+- **Main finding:** the reading rules added in 0.9.1 on the audit's advice are too
+  strict (ADR-0042, D-093).
+- **Not done:** no live model, no real records, no test on the Owner's server.

@@ -30,7 +30,7 @@ erDiagram
         int latency_ms
         int ttft_ms "time to first token (streams)"
         numeric est_cost "NUMERIC(12,6) USD, from M6"
-        jsonb request "body sent to the provider"
+        jsonb request "body sent to the provider, without encrypted reasoning"
         jsonb response "body or summary received"
         bigint estimate_id "FK to estimates added in M5"
     }

@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text, update
@@ -29,6 +30,7 @@ from estimator.orchestrator.llm import (
     TextDelta,
     Usage,
 )
+from estimator.orchestrator.openai_llm import OpenAIChatClient
 from estimator.tools.quote import SCHEMAS
 from estimator.tools.render import END, START
 from tests.conftest import MemoryRecorder, auth_headers, make_settings
@@ -239,7 +241,7 @@ def test_replace_the_clutch(shop: Shop) -> None:
         "Both are in. Is the customer supplying anything?",
     )
     # 680 + 40 x 1.25 + 10 x 100 = 1730, plus 10 % tax.
-    source = "You wrote “the bearing costs me $40 and use 10”, plus markup"
+    source = "You wrote “the bearing costs me $40”, plus markup"
     assert f"| 2 | Throwout bearing | 1 | $50.00 | $50.00 | {source} |" in reply
     source = "You wrote “$40 and use 10 hours”"
     assert f"| 3 | Replace clutch | 10 hr | $100.00/hr | $1,000.00 | {source} |" in reply
@@ -261,6 +263,83 @@ def test_replace_the_clutch(shop: Shop) -> None:
     assert (
         shop.client.post(API + "/calculate", json=document).json()["totals"]["total"] == "1155.00"
     )
+
+
+def test_the_same_conversation_on_openai(fresh_db: str) -> None:
+    """With only an OpenAI key, the chat runs on the configured OpenAI model (ADR-0040)."""
+    sent: list[dict[str, Any]] = []
+    steps: list[list[dict[str, Any]]] = []
+
+    def calls(*wanted: Call) -> list[dict[str, Any]]:
+        thought = {"type": "reasoning", "id": "rs", "summary": [], "encrypted_content": "sealed"}
+        return [thought] + [
+            {"type": "function_call", "id": f"f{i}", "call_id": f"c{i}", "status": "completed"}
+            | {"name": name, "arguments": json.dumps(values)}
+            for i, (name, values) in enumerate(wanted)
+        ]
+
+    def text_item(words: str) -> list[dict[str, Any]]:
+        part = {"type": "output_text", "text": words, "annotations": []}
+        return [{"type": "message", "id": "m", "role": "assistant", "content": [part]}]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(json.loads(request.content))
+        usage = {"input_tokens": 9, "output_tokens": 3}
+        body = {"status": "completed", "model": "gpt-6.2-sol", "output": steps.pop(0)}
+        return httpx2.Response(200, json=body | {"usage": usage})
+
+    settings = make_settings(
+        database_url=fresh_db,
+        workspace_password=OWNER,
+        admin_password=ADMIN,
+        openai_key="synthetic-openai-key",
+        openai_model="gpt-6.2-sol",
+        ANTHROPIC_API_KEY=None,
+    )
+    services = build_services(settings)
+    assert isinstance(services.llm, OpenAIChatClient)
+    services.llm = OpenAIChatClient("synthetic", transport=httpx2.MockTransport(handler))
+    recorder = MemoryRecorder()
+    services.recorder = recorder
+    with TestClient(create_app(settings, services)) as client:
+        login(client, ADMIN)
+        rates = {"hourly_rate": "100", "tax_percent": "10", "markup_percent": "25"}
+        client.put(API + "/settings", json=rates).raise_for_status()
+        shop = Shop(client, Script(), recorder)
+        steps += [
+            calls(job(), add(new("part", "Pilot bearing"), new("labour", "Fit bearing", ""))),
+            text_item("I started it. That is about 900. What does the bearing cost you?"),
+        ]
+        reply = shop.say("Pilot bearing on a 2015 Mustang GT")
+        assert "about (see the quote)" in reply
+        assert "| 1 | Pilot bearing | 1 |  | **needs your price** |" in reply
+        steps += [
+            calls(
+                ("set_price", {"line": "L1", "words": "$40", "meaning": "supplier_cost"}),
+                ("set_hours", {"line": "L2", "words": "10 hours"}),
+            ),
+            text_item("Done."),
+        ]
+        reply = shop.say("The bearing costs me $40, use 10 hours")
+        assert "**Total $1,155.00**" in reply
+        # A background request for a title uses the same model, without tools.
+        steps += [text_item("Pilot bearing")]
+        body = {"model": "estimator-tasks", "messages": [{"role": "user", "content": "Title?"}]}
+        client.post("/v1/chat/completions", json=body, headers=auth_headers()).raise_for_status()
+
+    assert {request["model"] for request in sent} == {"gpt-6.2-sol"}
+    assert all(request["store"] is False for request in sent)
+    second = sent[1]["input"]
+    kinds = [item.get("type", "message") for item in second]
+    assert kinds == ["message", "reasoning", *["function_call"] * 2, *["function_call_output"] * 2]
+    assert second[1]["encrypted_content"] == "sealed"
+    assert "tools" not in sent[-1]
+    assert "50.00" not in json.dumps(sent), "the shop's prices stay out of it"
+    assert {call.model_id for call in recorder.calls} == {"gpt-6.2-sol"}
+    kept = recorder.calls[1].request
+    assert kept["store"] is False, "the row holds what was sent"
+    assert "cache_control" not in kept
+    assert "sealed" not in json.dumps(kept)
 
 
 def test_the_model_never_sees_the_shops_prices(shop: Shop) -> None:
@@ -508,6 +587,28 @@ def test_a_number_is_accepted_on_the_line_it_was_for(shop: Shop) -> None:
     reply = shop.say(said + "2 hours for the brakes", right, "Done.")
     # 450 + 300 x 1.25 + 12 x 100 = 2025, plus 10 % tax.
     assert "**Total $2,227.50**" in reply
+
+
+def test_the_same_price_can_be_given_twice(shop: Shop) -> None:
+    four_lines(shop)
+
+    def price(line: str) -> list[Call]:
+        return [("set_price", {"line": line, "words": "$40", "meaning": "selling_price"})]
+
+    shop.say("$40", price("L1"), "And the flywheel?")
+    reply = shop.say("$40", price("L2"), "Done.")
+    assert reply.count("| $40.00 | $40.00 |") == 2
+
+
+def test_a_refusal_never_repeats_private_details(shop: Shop) -> None:
+    phone = "-".join(["555", "010", "4477"])
+    lines = add(new("part", "Clutch kit"), new("part", f"Flywheel {phone}"))
+    shop.say("Kit and flywheel, 2015 Mustang GT", [job(), lines], "What do they cost?")
+    wrong = {"line": "L1", "words": "$300", "meaning": "supplier_cost"}
+    seen: list[dict[str, Any]] = []
+    shop.say("The flywheel costs me $300", [("set_price", wrong)], noting(seen, "Which one?"))
+    assert "about Flywheel" in seen[0]["error"]
+    assert phone not in seen[0]["error"]
 
 
 def test_a_past_price_is_shown_under_the_invoices_name(shop: Shop) -> None:
