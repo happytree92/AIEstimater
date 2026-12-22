@@ -6,11 +6,9 @@ The model writes the words. The quote under them is drawn from stored data by th
 
 import asyncio
 import json
-import re
 import time
 from collections.abc import AsyncIterator
 from dataclasses import replace
-from itertools import pairwise
 from typing import Any
 
 from estimator.api.chat_completions import ChatRun
@@ -18,33 +16,11 @@ from estimator.api.errors import OpenAIError
 from estimator.observability.llm_calls import CallStatus
 from estimator.observability.logging import get_logger
 from estimator.orchestrator.llm import ProviderError, ProviderErrorKind, Usage
-from estimator.orchestrator.numbers_guard import PLACEHOLDER, NumbersGuard, scrub
+from estimator.orchestrator.numbers_guard import NumbersGuard
+from estimator.tools.prose import without_numbers
 from estimator.tools.quote import Toolbox
-from estimator.tools.render import no_imitations
-from estimator.tools.stated import CURRENCY
 
 log = get_logger(__name__)
-
-
-_NUMBER = r"\d+(?:,\d{3})*(?:\.\d+)?"
-# "14 hours", "12-14 hours", "14 labour hours", "12 to 14 hrs"
-_HOURS = re.compile(
-    rf"(?<![\w.,])(?:{_NUMBER}\s*(?:-|\u2013|to|or)\s*)?{_NUMBER}"
-    r"[ \t-]*(?:(?!(?:per|an|a)\b)[a-z]+[ \t-]+){0,2}(?:hours?|hrs?|h)\b",
-    re.I,
-)
-_EACH = re.compile(_NUMBER)
-_TOKEN = re.compile(r"[^\s|*_`()\[\]{}\":,;\u201c\u201d]+")
-_MASK = 0xE000  # private-use characters stand in for text that must survive the guard
-
-
-def _words(text: str) -> list[str]:
-    found = (word.strip(".!?'").casefold() for word in _TOKEN.findall(text))
-    return [word for word in found if word]
-
-
-def _is_year(word: str) -> bool:
-    return re.fullmatch(r"(?:19|20)\d\d", word) is not None
 
 
 class QuoteRun(ChatRun):
@@ -76,47 +52,19 @@ class QuoteRun(ChatRun):
         return size > self.profile.spec.limits.max_input_tokens
 
     def _filter(self, text: str) -> str:
-        """Remove amounts and hours the model wrote, and anything posing as the quote.
-
-        In text about money every number goes. Only three things stay: part numbers from the
-        records or the user, a model year before the word that followed it there, and hours
-        that the user or the records gave. The quote shows amounts, the model never does.
-        """
-        known = [_words(source) for source in (*self._said, *self._tools.results)]
-        names = {word for words in known for word in words if re.search(r"[a-z]", word)}
-        years = {pair for words in known for pair in pairwise(words) if _is_year(pair[0])}
-        hours = self._tools.hours | {
-            found
-            for said in self._said
-            for match in _HOURS.finditer(said)
-            for found in _EACH.findall(match[0])
-        }
-        kept: list[str] = []
-
-        def keep(value: str) -> str:
-            kept.append(value)
-            return chr(_MASK + len(kept) - 1)
-
-        def hour(match: re.Match[str]) -> str:
-            signed = set(CURRENCY) & set(match.string[: match.start()].rstrip()[-1:])
-            given = not signed and all(n in hours for n in _EACH.findall(match[0]))
-            return keep(match[0]) if given else PLACEHOLDER
-
-        def name(match: re.Match[str]) -> str:
-            word = match[0].strip(".!?'").casefold()
-            following = _TOKEN.search(text, match.end())
-            pair = (word, (following[0] if following else "").strip(".!?'").casefold())
-            coded = re.search(r"[a-z]", word) and re.search(r"\d", word) and word in names
-            signed = set(CURRENCY) & set(match[0] + text[: match.start()].rstrip()[-1:])
-            return keep(match[0]) if (coded or pair in years) and not signed else match[0]
-
-        text = _HOURS.sub(hour, no_imitations(text))
-        self.numbers_removed += text.count(PLACEHOLDER)
-        text, removed = scrub(_TOKEN.sub(name, text))
+        """Remove every number the app can't account for, and anything posing as the quote."""
+        tools = self._tools
+        text, removed = without_numbers(
+            text,
+            said=self._said,
+            results=tools.results,
+            hours=tools.hours,
+            names=tools.names,
+            counts=tools.counts,
+            instead="(see the quote)" if tools.has_quote else "(number left out)",
+        )
         self.numbers_removed += removed
-        for index, value in enumerate(kept):
-            text = text.replace(chr(_MASK + index), value)
-        return text.replace(PLACEHOLDER, "(see the quote)").strip()
+        return text
 
     async def text_deltas(self) -> AsyncIterator[str]:
         shown = False

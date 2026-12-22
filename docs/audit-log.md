@@ -818,3 +818,41 @@ See ADR-0037 and D-078. No server deployment.
 - **Release review 2:** no blocking findings. Two low ones, both fixed: a part
   listed at 0.00 looked free, and the chat backup used a variable before the
   guide set it. These last two fixes were tested, not reviewed again.
+
+## 2026-12-22 — 0.9.0 released, then audited (agent)
+
+- **Released:** #40 and release PR #41, merged by the agent at the Owner's words:
+  "you merge it" and "yes, merge it and publish 0.9.0". The published image upgraded
+  an invented 0.8.0 database and held the clutch conversation with a scripted model.
+- **Audit:** the Owner shared an outside evaluation: no-go for real quotes, go for
+  the planned test on invented data. Its findings F1, F2, F3 and F8 were reproduced.
+- **Fixed (D-087):** a stated price or hours could go on another line. The model
+  could state amounts in plain sentences or words. A 0.8.1 `migrate` fails on the
+  0.9.0 schema, and `rollback.md` said otherwise. Tax defaulted to 6%.
+- **Review 1 of 0.9.1:** seven medium and three low findings, all fixed with tests.
+  They were close variants: "10 hours for the clutch and brakes", prices on separate
+  lines of one message, "the clutch cable" pricing a clutch kit, "the dealer charges
+  me" read as a selling price, a past price under the wrong name, engine sizes cut
+  from questions, small amounts in words, and damaged revisions taken as newer.
+- **Review 2 of 0.9.1:** one blocking finding and four smaller ones, all fixed.
+  "My cost" was refused again and again unless it came right after the price.
+  "They charge $80" read as a selling price. An item not on the quote could hide
+  behind "and". "10 hours for the clutch replacement" was refused. Refusals could
+  carry a phone number from a description to the provider.
+- **Review 3 of 0.9.1:** nothing blocking. One medium and three low findings, all
+  fixed. "Replacement" had become a filler word for prices too, so a job price fit a
+  part. One total said twice could fill two lines. A question such as "how much will
+  it cost?" counted as an answer. A list with a comma before "and" got through.
+- **Check of those fixes:** blocked. "10 hours for the clutch and brake replacement"
+  put all ten hours on the clutch, because one word had changed its role. Each round
+  had fixed one sentence and broken another, so the examples were replaced by a grid:
+  every pairing of parts, jobs, line names and phrasings, with the right answer known
+  from how the sentence is built (`tests/unit/test_meant_grid.py`). It found eight
+  more patterns, now fixed. A last check still found "my cost on the clutch kit and
+  flywheel is $900" on one line, so two-item sentences are now built from every
+  one-item phrase, joining word and ending: about 50,000, none on a wrong line. The rule for two
+  statements in one sentence is now strict: the number's half must read "the
+  flywheel costs $40" by itself.
+- **Not done:** the audit's live chat evaluation (F4), a rehearsed recovery and
+  monitoring (F5), a CI job that runs the previous release on the new schema, and
+  F6, F7 and F9 to F20.

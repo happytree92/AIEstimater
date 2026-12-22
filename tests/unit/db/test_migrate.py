@@ -1,5 +1,7 @@
 """Tests for the migration command line that need no database."""
 
+import re
+
 import pytest
 from pydantic import ValidationError
 
@@ -9,6 +11,11 @@ from estimator.settings import DatabaseSettings
 
 def test_head_revision_is_latest_migration() -> None:
     assert migrate.head_revision() == "0010"
+
+
+def test_revisions_are_numbered() -> None:
+    """An earlier version recognises a newer schema by its higher number."""
+    assert all(re.fullmatch(r"\d{4}", revision) for revision in migrate.known_revisions())
 
 
 def test_head_command_prints_head(capsys: pytest.CaptureFixture[str]) -> None:
@@ -31,7 +38,8 @@ def test_usage_errors(
         ("0002", None),
         (None, "not migrated (expected 0002)"),
         ("0001", "behind (current 0001, expected 0002)"),
-        ("9999", None),  # unknown = newer schema: app N-1 on schema N stays ready
+        ("9999", None),  # a higher number = newer schema: app N-1 on schema N stays ready
+        ("7e5b1c", "unknown revision 7e5b1c (expected 0002)"),
     ],
 )
 def test_migration_status(current: str | None, expected: str | None) -> None:

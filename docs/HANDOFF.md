@@ -14,7 +14,7 @@ They say "the customer is supplying the clutch" and the quote updates.
 | 1. Tools: find parts and past jobs, build and change a quote | Done (`src/estimator/tools/`) |
 | 2. The quote shown in the chat, with sources, and "needs your price" where unknown | Done |
 | 3. The conversation above, checked in the real Open WebUI on invented data | Done, with a scripted stand-in for the model |
-| 4. The same with a live model, then about ten real jobs by the Owner | **After 0.9.0.** The Owner runs it on their own machine (D-086). Agents never use a live key or ask for one |
+| 4. The same with a live model, then about ten real jobs by the Owner | **Next, on 0.9.1.** Invented data first. The Owner runs it on their own machine (D-086). Agents never use a live key or ask for one |
 
 **Where to look:** the tools and their rules in `src/estimator/tools/quote.py`, the
 loop in `src/estimator/api/quote_chat.py`, the instructions in
@@ -30,11 +30,17 @@ found nothing blocking. All findings are fixed with tests. When adding wording t
 plainly. Two-word makes can miss past jobs. The deploy repository's own profile
 must list the tools before production has them.
 
-**Release 0.9.0:** the Owner asked for #40 and work on it until 0.9.0 is out. The
-[upgrade notes](upgrade-0.9.0.md) hold the changes and tests for the Owner's
-deployment. `compose.chat.yaml` adds the chat window to a pilot installation.
-The Owner merges #40 and then the release PR. #39 edits the same files and needs
-reconciling afterwards. Its plan for 0.9.0 predates this one.
+**0.9.0 is released** (#40, #41). The [upgrade notes](upgrade-0.9.0.md) hold the
+changes and tests for the Owner's deployment. An outside audit then found that a
+number could land on the wrong line and that the model could still state amounts.
+**0.9.1 fixes those** (D-087). Do not use 0.9.0 for real quotes. #39 edits the same
+files as #40 and predates it.
+
+**Audit items still open, in its order:** chat evaluation cases that the Owner runs
+with a capped key, a rehearsed restore and rollback with basic alerts, then the
+fitment check on chat parts, customer names sent to the provider, login limits and
+a threat model before real customer data. Owner only: private vulnerability
+reporting, secret scanning and push protection in the repository settings.
 
 **In scope:** what those four steps need. **On hold until step 4 is done:** any
 new workspace screen or feature, service research (`feat/technical-estimates`),

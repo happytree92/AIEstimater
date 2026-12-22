@@ -57,7 +57,7 @@ One row per call to the model provider. It is the source of truth for cost, debu
 - **Expand/contract** (plan §2.3): app version N−1 must run on schema N. Add columns and tables first; remove or rename only in a later release, once no running version uses them.
 - Every migration has a working `downgrade()`. CI runs `upgrade head → downgrade base → upgrade head` from M2. The integration tests already do this locally.
 - `tests/integration/test_migrations.py` fails if a model changes without a matching migration.
-- **Readiness** (`/readyz` → `migrations`): ready at this code's head revision, *or at a revision this code doesn't know*. An unknown revision means a newer schema, which is the rollback case (N−1 on N). A known revision other than head means the schema is behind: not ready.
+- **Readiness** (`/readyz` → `migrations`): ready at this code's head revision, *or at a higher revision number than this code knows*. That is a newer schema, the rollback case (N−1 on N), and `migrate` leaves it alone. Any other unknown revision is damage: not ready. A known revision other than head means the schema is behind: not ready.
 - Revision IDs are sequential four-digit numbers (`0001`, `0002`, …), so their order is obvious.
 
 Commands:
@@ -74,7 +74,7 @@ uv run python -m estimator.db.migrate current
 uv run alembic revision --autogenerate -m "short description"
 ```
 
-Then rename the generated file and its `revision` to the next number, and review the generated operations by hand.
+Then rename the generated file and its `revision` to the next number (rollback depends on it), and review the generated operations by hand.
 
 ## Database roles (from M3)
 

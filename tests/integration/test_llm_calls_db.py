@@ -89,7 +89,7 @@ async def test_readiness_checks(fresh_db: str) -> None:
     assert await database.check_migrations() is None
 
     async with database.engine.begin() as connection:
-        await connection.execute(text("UPDATE alembic_version SET version_num = 'ffff9999'"))
+        await connection.execute(text("UPDATE alembic_version SET version_num = '9999'"))
     assert await database.check_migrations() is None, "a newer schema (rollback) is ready"
 
     async with database.engine.begin() as connection:  # back to a real revision
