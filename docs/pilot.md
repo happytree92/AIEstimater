@@ -217,7 +217,7 @@ spending limit on the key, because the workspace's monthly call limit does not
 cover the chat. The provider ends local-only mode. Finish steps 1 to 4 first, and
 set the labour rate, tax and markup.
 
-Every chat message, title and tag uses `PILOT_OPENAI_MODEL`. Installations created before 0.9.0 also need a session secret:
+On OpenAI, every chat message, title and tag uses `PILOT_OPENAI_MODEL`. Installations created before 0.9.0 also need a session secret:
 
 ```sh
 grep -q '^PILOT_CHAT_SECRET=' .env.pilot || printf '\nPILOT_CHAT_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env.pilot

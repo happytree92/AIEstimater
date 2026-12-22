@@ -865,3 +865,7 @@ See ADR-0037 and D-078. No server deployment.
 - **Checked:** requests and tool schemas against the official `openai` 3.74.1 types,
   and the clutch conversation in Open WebUI 0.14.0 with only an OpenAI key set. The
   model was a local stand-in. **No live model has been used.**
+- **Release reviews:** two. The first blocked on the default model, `gpt-4.1`, which
+  OpenAI has announced it will shut down on 2027-01-14. It also asked for OpenAI's
+  requested wait on rate limits, and an accurate `llm_calls` row. The second found
+  nothing blocking and three documentation gaps. All are fixed.

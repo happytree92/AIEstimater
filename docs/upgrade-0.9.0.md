@@ -30,7 +30,9 @@ The commands below assume a checkout with `.env.pilot`. If you paste a Compose f
 into a stack manager instead, make the same changes there:
 
 1. Back up first, with `pg_dump` in the database container.
-2. Change both `estimator` image tags to `0.10.0`. Leave the database service alone.
+2. Change both `estimator` image tags to `0.10.0`. If those lines also have
+   `@sha256:…` or `@${PILOT_DIGEST}`, replace that digest with the one for 0.10.0 too,
+   because Docker follows the digest and ignores the tag. Leave the database alone.
 3. Copy the `open-webui` service and its volume from `compose.chat.yaml`. Put it on a
    network the API is on, not on the database's.
 4. Set `ESTIMATOR_LOCAL_ONLY` to `"false"` on the API, with `ESTIMATOR_OPENAI_KEY` and

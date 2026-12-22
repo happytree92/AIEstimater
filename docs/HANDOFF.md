@@ -14,7 +14,7 @@ They say "the customer is supplying the clutch" and the quote updates.
 | 1. Tools: find parts and past jobs, build and change a quote | Done (`src/estimator/tools/`) |
 | 2. The quote shown in the chat, with sources, and "needs your price" where unknown | Done |
 | 3. The conversation above, checked in the real Open WebUI on invented data | Done, with a scripted stand-in for the model |
-| 4. The same with a live model, then about ten real jobs by the Owner | **Next, on 0.9.1.** Invented data first. The Owner runs it on their own machine (D-086). Agents never use a live key or ask for one |
+| 4. The same with a live model, then about ten real jobs by the Owner | **Next, on 0.10.0.** Invented data first. The Owner runs it on their own machine (D-086). Agents never use a live key or ask for one |
 
 **Where to look:** the tools and their rules in `src/estimator/tools/quote.py`, the
 loop in `src/estimator/api/quote_chat.py`, the instructions in
@@ -81,8 +81,7 @@ The same branch also starts 0.9.0's groundwork, tests and tooling only:
 - `evals/run.py` can run OpenAI with component review and write a JSON report
   (D-080). No live run has been made. Next, the Owner sets a capped
   `OPENAI_API_KEY_EVALS`, picks an exact dated model and runs it, then the
-  result goes in an ADR (ADR-0014). `compose.openai.yaml` still defaults to
-  the undated `gpt-4.1`.
+  result goes in an ADR (ADR-0014).
 
 Open for the Owner:
 
