@@ -737,3 +737,19 @@ signature and workflow provenance. The index digest is
 No deployment. Reran 498 Python tests, four JavaScript tests and three
 scripted estimates on the tag. Recorded the proposed 0.9.0 sequence,
 acceptance matrix and remaining 1.0 checks in plan-0.9.0.md.
+
+## 2026-12-22T12:06Z — Agent handoff
+
+Opened #39 at 0680e40 for the 0.9.0 plan. Its initial review and CI passed.
+Prepared a documentation update on the same branch after checking the
+published tag and current main at 12fe649. Replaced obsolete milestone
+instructions, distinguished the first-start image pin from the release
+tag and corrected the documented schema head. Recovered ADR-0036 and
+D-077 from the local service research branch. D-077 follows D-078 in the
+append-only register because it arrived separately.
+
+The local branch starts at v0.8.0 and ends at 21a3356. A verified private
+transfer bundle contains four commits. No service research code or bundle
+was added to the public tree. The last fixes await independent review and
+live validation. The integration could not read the moderate dependency
+alert detail. No release, deployment or production access in this update.

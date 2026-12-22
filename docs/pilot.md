@@ -21,7 +21,7 @@ Record the Git revision with each backup. Use a clean shell without existing
 `PILOT_*` or `COMPOSE_PROJECT_NAME` overrides.
 
 ```sh
-git clone --branch v0.7.0 https://github.com/happytree92/AIEstimater.git AIEstimator
+git clone --branch v0.8.1 https://github.com/happytree92/AIEstimater.git AIEstimator
 cd AIEstimator
 git rev-parse HEAD
 docker compose version
@@ -38,7 +38,14 @@ values in the file alone will break access to an existing database.
 
 ## 2. Start and verify
 
+For the v0.8.1 checkout above, skip the legacy stack and use the
+[generated Compose file](#alternative-with-a-generated-compose-file)
+or [build from source](#build-from-source). The first-start helper checks
+the image tag against the exact checkout and will reject a mismatch.
+
 ### First start with the published 0.7.0 stack
+
+This section applies only to a v0.7.0 checkout.
 
 For an empty installation use [compose.first-start.yaml](../compose.first-start.yaml)
 with the private file created in step 1. This is a standalone Docker Compose

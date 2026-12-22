@@ -1,9 +1,20 @@
-# AI Estimator development plan
+# AI Estimator roadmap
 
-Version 0.7.0 separates import and approval, supports revision branches and
-records proposal versions. 0.7.1 focuses on research validation and diagnostics.
-0.8.0 brings conversational research and local evidence together. 0.8.1
-covers invoice reclassification, reprocessing and fixes. Browser setup is deferred.
+Last updated 2026-12-22 UTC. Follow the [founding scope](DEVELOPER_PLAN.md)
+and [current handoff](HANDOFF.md). Release numbers and the original M1–M7
+milestone numbers track different things.
+
+| Release | State | Scope |
+| --- | --- | --- |
+| 0.7.0–0.7.1 | Released | Separate import and approval, revision branches, proposal versions and research diagnostics |
+| 0.8.0 | Released | Grouped conversation, public research and restricted local component review |
+| **0.8.1** | [Published](https://github.com/happytree92/AIEstimater/releases/tag/v0.8.1) | Invoice classification, reprocessing, archived reviews, fresh approval and import fixes |
+| **0.9.0** | [Prepared for development](plan-0.9.0.md) | Corrected-invoice retrieval, traceable proposals, technical validation and repeatable evaluations |
+| 1.0 | Pending | Close the [remaining milestones](plan-0.9.0.md#work-still-required-before-10), including live pilot, recovery, hardening and owner sign-off |
+
+Begin with the corrected-invoice retrieval test. Service measurements are
+[separate unfinished work](HANDOFF.md#unpublished-service-research).
+Browser enrollment remains deferred.
 
 ## Chat first
 

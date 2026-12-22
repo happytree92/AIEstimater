@@ -2,7 +2,7 @@
 
 The schema lives in `src/estimator/db/models.py` and changes only through Alembic migrations in `src/estimator/db/migrations/versions/` (ADR-0021). This page grows with every migration (DEVELOPER_PLAN §12.1).
 
-**Current revision:** `0002`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
+The current Alembic revision is `0008`. The 0.8.1 corrections use existing private reconciliation and event storage. No new migration is required.
 
 ```mermaid
 erDiagram

@@ -9,7 +9,7 @@ pricing engine must reproduce the exported total from recorded inputs.
 
 Start from [0.8.1](https://github.com/happytree92/AIEstimater/releases/tag/v0.8.1).
 Follow [the founding plan](DEVELOPER_PLAN.md#10-milestones), the
-[chat plan](chat-plan.md) and D-059, D-066, D-072, D-076 and D-078.
+[chat plan](chat-plan.md) and D-059, D-066, D-072, D-076, D-077 and D-078.
 This is proposed implementation order. It does not change accepted ADRs.
 
 ## Baseline at 12fe649
@@ -52,7 +52,7 @@ uv run --locked coverage report --include='src/estimator/engine/*' --fail-under=
    price from model prose. Compute totals in the engine and keep draft
    changes behind preview and confirmation.
 3. **Validate technical proposals (M5).** Reconcile the separate service
-   research candidate with 0.8.1 in a fresh branch. Retain the invoice
+   research candidate with 0.8.1 in a fresh branch. Follow the [transfer notes](HANDOFF.md#unpublished-service-research). Retain the invoice
    edition checks when combining the routes and browser changes. Keep both
    sets of integration tests. Review the pending fixes for combined labour
    wording and confirmation reset. Test real provider behaviour with public

@@ -6,9 +6,11 @@ The assistant groups proposed changes and labels local evidence. Optional OpenAI
 
 Admins can [correct invoice classifications and reprocess stored PDFs](docs/workspace.md#correct-or-reprocess-a-pair) before approving reuse.
 
+See the [roadmap](docs/chat-plan.md), [0.9.0 acceptance plan](docs/plan-0.9.0.md) and [agent handoff](docs/HANDOFF.md).
+
 ## First deployment
 
-Use the **[Docker pilot guide](docs/pilot.md)** and [first-start stack](compose.first-start.yaml) for a private shop trial.
+Use the **[Docker pilot guide](docs/pilot.md)** for a private shop trial. For 0.8.1 use the generated Compose file. The checked-in first-start stack pins 0.7.0.
 It runs the estimating workspace and PostgreSQL without an AI key.
 The optional research overlay enables external requests. Start with a
 synthetic job and verify a backup before importing any private records.
