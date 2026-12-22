@@ -832,3 +832,25 @@ See ADR-0037 and D-078. No server deployment.
 - **Not done:** the audit's live chat evaluation (F4), a rehearsed recovery and
   monitoring (F5), a CI job that runs the previous release on the new schema, and
   F6, F7 and F9 to F20.
+
+## 2026-12-22 — The goal, its measures and a new roadmap (agent)
+
+- **Context:** the Owner had the outside audit of 0.9.0 done, then said that the
+  missing piece was a defined success. They gave the goal, answered five questions
+  and asked for a roadmap that keeps every coding agent on track (D-088 to D-091).
+- **Work done:** `GOAL.md` at the repository root, ADR-0040 and ADR-0041. The README,
+  `CLAUDE.md`, `AGENTS.md`, the plan, the reviewer's rules and the PR and issue
+  templates now send people there first. `HANDOFF.md` went from about 4,900 words to
+  about 1,100. The container notes moved to `cloud-sessions.md`. The earlier version
+  is at tag `v0.9.0`. A test keeps the pages short and linked.
+- **Dropped from the handoff** as finished or replaced: the M1 to M3 stack history,
+  the first-use guide, the `v0.1.0` and `v0.2.0` signature rows and the milestone order.
+- **Rewrite question:** the Owner would accept a full rewrite if it gives the best result.
+  `GOAL.md` has a checkpoint after step 2 that decides each part on live evidence.
+- **For the Owner:** a live test sheet, an invented parts list and three invented job
+  pairs, kept outside the repository. They were imported and found through the app.
+- **Checked:** on 0.9.0 and on #42, "yes", "go with 11 hours" and "yes 11 hours is
+  fine" are refused as hours. That is step 2's first problem.
+- **Built on #42,** which was still an unreviewed draft. No code changed here.
+- **Not done:** the GitHub issues and milestones still show M1 to M7. The Owner
+  approves the new ones first.

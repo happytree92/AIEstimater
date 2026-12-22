@@ -6,7 +6,7 @@ This page explains how to make a decision on this project and where to record it
 
 Work through these steps in order:
 
-1. **Is it already decided?** Check the [ADR index](adr/README.md), plan §4, the register below, and `CLAUDE.md`. If it is, follow it. Accepted ADRs are not reopened without the Owner.
+1. **Is it already decided?** Check [`GOAL.md`](../GOAL.md), the [ADR index](adr/README.md), plan §4, the register below, and `CLAUDE.md`. If it is, follow it. Accepted ADRs are not reopened without the Owner.
 2. **Does it hit a stop-and-ask trigger?** These are listed in plan §2.4 and `CLAUDE.md`: decided matters, new containers or SaaS, auth, secrets, backups, deletion, destructive migrations, ambiguous domain rules, real data or credentials, irreversible actions, or being blocked for about 30 minutes. If so, **ask the Owner**:
    - Give a recommendation, the options with trade-offs, and what you'll do by default if there's no answer.
    - In a live session, ask directly. Otherwise, open an issue with the "Decision needed" template.
@@ -20,12 +20,12 @@ When in doubt between steps 3 and 4, write the ADR.
 
 | Question | Source |
 |---|---|
-| What are we building, and what's out of scope? | Plan §1 |
+| What are we building, what's out of scope, and what comes next? | [`GOAL.md`](../GOAL.md) |
 | Which rules are binding? | Plan §2, condensed in `CLAUDE.md` |
 | Which component does what? | Plan §3, §7 |
 | Which stack and versions? | Plan §6, ADR-0004, ADR-0017, `uv.lock` |
-| What goes in which milestone? | Plan §10, GitHub milestones and issues |
-| What is the Owner still to answer? | Plan §13, `HANDOFF.md` §3 |
+| What is the current step? | `HANDOFF.md` §1 |
+| What is the Owner still to answer? | `HANDOFF.md` §3 |
 | Security posture and GitHub settings | Plan §8, `docs/security.md` |
 | What happened in earlier sessions? | `docs/audit-log.md` |
 
@@ -121,3 +121,7 @@ Append new rows. Don't rewrite old ones: if a decision changes, add a row that s
 | D-085 | 2026-12-22 | **Build the chat window quote, and only that.** Workspace features are on hold until the chat works on real jobs. HANDOFF opens with the scope, the steps and what is on hold. | The Owner: "yes, build the chat window quote, and only that - update the current build notes or timeline or whatever you need to to keep this focused and on task moving forward". | Owner |
 | D-086 | 2026-12-22 | **0.9.0 is the chat quote release, and the Owner tests it live.** No agent runs a live model or asks for a key. `compose.chat.yaml` adds Open WebUI to the pilot stack, with the settings of `compose.yaml` and its own SQLite file (agent's choice: existing pilot databases have no Open WebUI role, and the chat stays off the database network). | The Owner: "I can test later when I deploy to my machine", and "open the pull request and work on it until .9.0 is released". The pilot stacks had no chat window, so the release could not have been tested. | Owner (release, testing), agent (overlay) |
 | D-087 | 2026-12-22 | **0.9.1 fixes the wrong amounts and the rollback failure that an outside audit of 0.9.0 found.** Numbers must fit the line and meaning the user gave. The model's sentences lose every number the app can't account for. `migrate` leaves a newer schema alone, so a rollback can start. The 6% default tax rate is gone, and a chat quote can't start until a rate is set. **Exception to "version N−1 runs on schema N":** 0.9.x cannot go back to 0.8.x without the backup. | All four were reproduced before fixing. The Owner shared the audit without further instructions, so only its findings about wrong amounts and rollback were taken up. Still for the Owner: whether labour is taxed, the retention period, and whether the rule in `CLAUDE.md` should allow model-suggested quantities, as ADR-0039 does. | Agent, within D-085 |
+| D-088 | 2026-12-22 | **The goal, its three measures and a five-step roadmap are in `GOAL.md`, which wins on scope and order** (ADR-0040). They replace milestones M1 to M7. The app is for the owner only. The workspace gets fixes, not features. After the live run in step 2 the Owner decides whether to keep, trim or rebuild each part. | The Owner: "gets a great looking, accurate qoute back, within 5 minutes of chatting with the bot - then we have success", "THIS IS NOT shop management software, an invoice generator, or anything like that", and "I'm good with a complete rewrite of the APP if needed. I want the best quality end result". Agreed to "a total within 10% of what you would have quoted, with no missing major parts". | Owner (goal, measures, scope), agent (steps, thresholds) |
+| D-089 | 2026-12-22 | **Likely hours and prices from similar past jobs are filled in and marked as suggestions.** The owner accepts them before the PDF (ADR-0041). Replaces D-063 for quotes built in the chat, and D-082 where there is no exact part number. | The Owner: "yes, fill in likely hours and prices, marked as suggestions". | Owner (rule), agent (defaults) |
+| D-090 | 2026-12-22 | **The finished quote is a PDF that needs no other work.** Sending the email stays with the owner. | The Owner: "PDF formatted correctly, ready to email to a customer, no other work needed". | Owner |
+| D-091 | 2026-12-22 | **Past records will come from QuickBooks Online exports, not PDFs one pair at a time.** The report and its columns are still to be confirmed from a real export, privately. The PDF reader stays for documents already collected. | The Owner: "it's all in quickbooks online. we just brought PDFs over, we can bring over any format needed". A table export avoids reading page layouts. | Owner (source), agent (format) |

@@ -1,6 +1,6 @@
 # ADR-0039: The chat builds quotes with tools
 
-- Status: Accepted
+- Status: Accepted. ADR-0041 changes how past hours, unknown prices and quantities are handled, once built.
 - Date: 2026-12-22
 - Decided by: Owner (goal and scope, D-081, D-082, D-085), agent-proposed (design)
 - PR: pending

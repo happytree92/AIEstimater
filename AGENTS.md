@@ -6,7 +6,10 @@ config, attachments, prompts, examples, logs and derived text. Use synthetic
 data only. Follow docs/review-loop.md before sharing any review packet,
 commit, push or PR. Never paste raw transcripts, filenames or tool output.
 
-Start with docs/HANDOFF.md, CLAUDE.md and docs/DEVELOPER_PLAN.md.
+Start with GOAL.md. It says what we are building, how we know it works and in
+what order, and it wins on scope. Then read docs/HANDOFF.md for the current
+step and CLAUDE.md for the rules. Open docs/DEVELOPER_PLAN.md when your task
+touches it. Work that moves no roadmap step and is not upkeep is not built.
 Follow the existing project rules, ADRs and docs/review-loop.md. Keep the
 pricing engine deterministic. Never invent business rules or use real data.
 Keep production, approval and merging with the Owner. No scheduled check-ins.
