@@ -349,7 +349,7 @@ def test_a_price_for_several_is_never_multiplied(shop: Shop) -> None:
 
     build = [job(), add(new("part", "Spark plugs", "4"))]
     shop.say("I got 4 plugs for $48, 2015 Mustang GT", build, "Is that for all four?")
-    shop.say("The plugs are $48", price("$48"), noting(seen, "What does one cost?"))
+    shop.say("Plugs cost $48", price("$48"), noting(seen, "What does one cost?"))
     assert "price of one" in seen[0]["error"]
     reply = shop.say("$12 each", price("$12 each"), "Done.")
     assert "| 4 | $12.00 | $48.00 | You wrote “$12 each” |" in reply
@@ -364,6 +364,25 @@ def test_a_price_for_several_is_never_multiplied(shop: Shop) -> None:
     more: list[Call] = [("change_line", {"line": "L2", "action": "set_quantity", "quantity": "2"})]
     reply = shop.say("Two seals", more, "Is $30 for one?")
     assert "| 2 | Seal | 2 |  | **needs your price** |" in reply
+
+
+def test_one_price_is_never_charged_twice(shop: Shop) -> None:
+    lines = add(
+        new("part", "Clutch kit"), new("part", "Flywheel"), new("labour", "Remove clutch", "")
+    )
+    shop.say("Kit and flywheel, 2015 Mustang GT", [job(), lines], "What do they cost?")
+    seen: list[dict[str, Any]] = []
+    both = [
+        ("set_price", {"line": line, "words": "$900", "meaning": "selling_price"})
+        for line in ("L1", "L2")
+    ]
+    reply = shop.say("Flywheel and kit $900", both, noting(seen, "What does each one cost?"))
+    assert seen[0]["error"]
+    assert reply.count("$900.00 | $900.00") <= 1
+    seen.clear()
+    less: list[Call] = [("set_hours", {"line": "L3", "words": "2 hours"})]
+    shop.say("Remove 2 hours", less, noting(seen, "How many hours in total?"))
+    assert "not one clear number of hours" in seen[0]["error"]
 
 
 def test_only_the_newest_price_counts(shop: Shop) -> None:

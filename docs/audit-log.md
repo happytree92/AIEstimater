@@ -793,3 +793,8 @@ See ADR-0037 and D-078. No server deployment.
   the real API, database and engine, with invented records. The model was a
   local stand-in for the Messages API. **No live model has been used**, so
   ADR-0014's evaluation of the new prompt is still to do.
+- **Reviews:** four rounds, one more than the usual limit, to confirm a fix the
+  Owner was told would be checked. Blocked each time on wording that could be
+  misread as a price or hours. The reader changed from refusing known bad forms
+  to accepting a short list, and a line with several items now needs "each".
+  The findings of the last round are fixed but were not reviewed again.

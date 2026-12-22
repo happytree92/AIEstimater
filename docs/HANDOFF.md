@@ -21,6 +21,12 @@ loop in `src/estimator/api/quote_chat.py`, the instructions in
 `prompts/estimator.v2.md`, the whole conversation as a test in
 `tests/integration/test_quote_chat.py`, the design in ADR-0039.
 
+**Review status:** four rounds on 2026-12-22, each of which found wording that put
+a wrong price or hours on a quote. All findings are fixed with tests. The last
+fixes (hours for each of several, one price for two parts) have not been
+reviewed. When adding wording to `stated.py`, add it to the accept lists and to
+`tests/unit/test_stated.py`. Never add a new form without a test.
+
 **Known limits:** the model's judgement is untested. A user must state numbers
 plainly. Two-word makes can miss past jobs. The deploy repository's own profile
 must list the tools before production has them.

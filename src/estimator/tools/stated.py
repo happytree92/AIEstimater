@@ -78,6 +78,7 @@ _AFTER_BARE = _AFTER | {"should", "sounds", "is", "it", "works", "will"}
 # Anywhere in the same sentence, these turn a number into something else.
 _NEGATED = {"not", "never", "without", "instead", "than", "cannot"}
 _CHANGED = {
+    *("remove", "subtract", "deduct", "decrease", "bump", "trim", "shave", "take", "change"),
     *("old", "previous", "last", "if"),
     *("add", "more", "extra", "another", "less", "lower", "off", "reduce", "cut", "drop", "knock"),
     *("raise", "increase", "minus", "under", "over", "below", "above", "least", "most", "max"),
@@ -233,12 +234,16 @@ def _fits(tokens: list[_Token], stated: _Stated, names: frozenset[str]) -> bool:
     if refused:
         return False
     if stated.kind == "hours":
-        return not {"side", "sides", "per"} & set(words)
+        return not {"side", "sides", "per", "each", "every"} & set(words)
+    each = after in ("each", "ea", "apiece")
+    if before in ("are", "were", "they're") and not each:
+        return False  # one price for several things
+    joined = {"and", "&", "+", "with"} & {token.text for token in tokens[stated.last + 2 : last]}
     several = "for" in after and any(
         token.numeric or re.search(r"[^s]s$", token.text)
         for token in tokens[stated.last + 2 : last]
     )
-    return not (_NOT_A_PRICE & set(words) or several)
+    return not (_NOT_A_PRICE & set(words) or several or (after == "for" and joined))
 
 
 def _find(words: str, messages: Sequence[str]) -> tuple[_Stated, list[_Token], bool, str]:
@@ -296,12 +301,12 @@ def stated_price(words: str, messages: Sequence[str], line: str = "") -> tuple[D
     return stated.value, _context(message, tokens, stated), each in (["each"], ["ea"], ["apiece"])
 
 
-def stated_hours(words: str, messages: Sequence[str], line: str = "") -> tuple[Decimal, str]:
+def stated_hours(words: str, messages: Sequence[str]) -> tuple[Decimal, str]:
     """Labour hours the user wrote, with their words. Raises ValueError."""
     stated, tokens, latest, message = _find(words, messages)
     plain = stated.kind == "hours" or (
         stated.kind == "bare" and latest and _short_answer(tokens, stated)
     )
-    if not plain or stated.value > 500 or not _fits(tokens, stated, _names(line)):
+    if not plain or stated.value > 500 or not _fits(tokens, stated, frozenset()):
         raise ValueError(f"That is not one clear number of hours. {_ASK}8.5 hours.")
     return stated.value, _context(message, tokens, stated)

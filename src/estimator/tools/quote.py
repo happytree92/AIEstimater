@@ -185,8 +185,9 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         ),
         _tool(
             "set_hours",
-            "Set labour hours the user gave. Quote the user's exact words and the app reads the "
-            "number.",
+            "Set the total labour hours the user gave for this line. Quote the user's exact words "
+            "and the app reads the number. If they gave a change, or hours for each of several, "
+            "ask for the total hours instead.",
             line=_LINE,
             words=_text("The few exact words the user wrote around the one number."),
         ),
@@ -476,7 +477,7 @@ class Toolbox:
         if new.kind == "labour":
             values["unit"] = "hr"
             if new.hours_words:
-                hours, words = self._hours(new.hours_words, new.description)
+                hours, words = self._hours(new.hours_words)
                 values |= {"quantity": hours, "hours_confirmed": True, "source": words}
             elif new.past_line:
                 line, label, kind = await self._past_line(db, new.past_line)
@@ -588,6 +589,9 @@ class Toolbox:
         if line.kind in ("labour", "customer_supplied"):
             raise ToolError("Labour uses the shop rate, and customer-supplied parts have no price.")
         amount, words, each = self._price(body.words, line.description)
+        if not each and any(words in other.source for other in doc.lines if other is not line):
+            # "$900 for the kit and flywheel" can't be charged on both.
+            raise ToolError("Another line already uses that price. Ask what each one costs.")
         if line.quantity != 1 and not each:
             # "4 plugs for $48" is not $48 each. Only the user can say which it is.
             raise ToolError(
@@ -615,7 +619,7 @@ class Toolbox:
         line = self._find(doc, body.line)
         if line.kind != "labour":
             raise ToolError("That line is not labour.")
-        hours, words = self._hours(body.words, line.description)
+        hours, words = self._hours(body.words)
         update = {"quantity": hours, "hours_confirmed": True, "source": words}
         return self._save(record, self._replace(doc, line, line.model_copy(update=update)))
 
@@ -639,10 +643,10 @@ class Toolbox:
             raise ToolError(str(exc)) from None
         return *self._shown(value, quoted), each
 
-    def _hours(self, words: str, line: str) -> tuple[Decimal, str]:
+    def _hours(self, words: str) -> tuple[Decimal, str]:
         """Hours the user wrote, and the words shown beside them. The model only says where."""
         try:
-            return self._shown(*stated_hours(words, self._said, line))
+            return self._shown(*stated_hours(words, self._said))
         except ValueError as exc:
             raise ToolError(str(exc)) from None
 
