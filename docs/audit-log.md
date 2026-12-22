@@ -834,6 +834,11 @@ See ADR-0037 and D-078. No server deployment.
   lines of one message, "the clutch cable" pricing a clutch kit, "the dealer charges
   me" read as a selling price, a past price under the wrong name, engine sizes cut
   from questions, small amounts in words, and damaged revisions taken as newer.
+- **Review 2 of 0.9.1:** one blocking finding and four smaller ones, all fixed.
+  "My cost" was refused again and again unless it came right after the price.
+  "They charge $80" read as a selling price. An item not on the quote could hide
+  behind "and". "10 hours for the clutch replacement" was refused. Refusals could
+  carry a phone number from a description to the provider.
 - **Not done:** the audit's live chat evaluation (F4), a rehearsed recovery and
   monitoring (F5), a CI job that runs the previous release on the new schema, and
   F6, F7 and F9 to F20.

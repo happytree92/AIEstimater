@@ -510,6 +510,28 @@ def test_a_number_is_accepted_on_the_line_it_was_for(shop: Shop) -> None:
     assert "**Total $2,227.50**" in reply
 
 
+def test_the_same_price_can_be_given_twice(shop: Shop) -> None:
+    four_lines(shop)
+
+    def price(line: str) -> list[Call]:
+        return [("set_price", {"line": line, "words": "$40", "meaning": "selling_price"})]
+
+    shop.say("$40", price("L1"), "And the flywheel?")
+    reply = shop.say("$40", price("L2"), "Done.")
+    assert reply.count("| $40.00 | $40.00 |") == 2
+
+
+def test_a_refusal_never_repeats_private_details(shop: Shop) -> None:
+    phone = "-".join(["555", "010", "4477"])
+    lines = add(new("part", "Clutch kit"), new("part", f"Flywheel {phone}"))
+    shop.say("Kit and flywheel, 2015 Mustang GT", [job(), lines], "What do they cost?")
+    wrong = {"line": "L1", "words": "$300", "meaning": "supplier_cost"}
+    seen: list[dict[str, Any]] = []
+    shop.say("The flywheel costs me $300", [("set_price", wrong)], noting(seen, "Which one?"))
+    assert "about Flywheel" in seen[0]["error"]
+    assert phone not in seen[0]["error"]
+
+
 def test_a_past_price_is_shown_under_the_invoices_name(shop: Shop) -> None:
     key = past_clutch_job(shop)
     build = [job(), add(new("part", "Input shaft bearing", past_line=f"{key}.2"))]

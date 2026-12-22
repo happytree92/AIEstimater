@@ -89,6 +89,7 @@ _REVISED = {
     *("actually", "correction", "sorry", "wait", "scratch", "rather", "instead", "old"),
     *("previous", "previously", "last", "used", "originally", "before", "was", "were", "now"),
 }
+_SINGULAR = {"this", "his", "its", "gas"}  # not plurals, despite the s
 _NOT_A_PRICE = {
     *("total", "altogether", "budget", "deposit", "discount", "credit", "refund", "rate"),
     *("both", "all", "everything", "together", "set", "pair", "sides"),
@@ -243,14 +244,16 @@ def _fits(tokens: list[_Token], stated: _Stated, names: frozenset[str]) -> bool:
         return False  # one price for several things
     joined = {"and", "&", "+", "with"} & {token.text for token in tokens[stated.last + 2 : last]}
     several = "for" in after and any(
-        token.numeric or re.search(r"[^s]s$", token.text)
+        token.numeric or (token.text not in _SINGULAR and re.search(r"[^s]s$", token.text))
         for token in tokens[stated.last + 2 : last]
     )
     return not (_NOT_A_PRICE & set(words) or several or (after == "for" and joined))
 
 
-def _find(words: str, messages: Sequence[str]) -> tuple[_Stated, list[_Token], str | None, str]:
-    """The number, its message as tokens and text, and the user's next message if there is one."""
+def _find(
+    words: str, messages: Sequence[str]
+) -> tuple[_Stated, list[_Token], tuple[str, ...], str]:
+    """The number, its message as tokens and text, and the user's later messages."""
     quoted = _plain(words).strip(" .,;:!?\"'")
     if not quoted:
         raise ValueError("Quote the user's exact words.")
@@ -272,7 +275,7 @@ def _find(words: str, messages: Sequence[str]) -> tuple[_Stated, list[_Token], s
                 stated.append(_read(tokens, index))
         if len(stated) != 1:
             raise ValueError("Quote the words around exactly one number.")
-        return stated[0], tokens, next(iter(plain[position + 1 :]), None), message
+        return stated[0], tokens, tuple(plain[position + 1 :]), message
     raise ValueError("The user did not write those words. Ask them for the number.")
 
 
@@ -301,10 +304,11 @@ class About(NamedTuple):
     after: tuple[str, ...]  # joined behind, as in "10 hours for the clutch and brakes"
     sentence: str
     message: str
-    reply: str  # the user's next message
+    coupled: tuple[str, ...]  # those of `before` and `after` joined right to ours by "and"
+    replies: tuple[str, ...]  # the user's later messages
 
 
-def _about(message: str, tokens: list[_Token], stated: _Stated, reply: str) -> About:
+def _about(message: str, tokens: list[_Token], stated: _Stated, replies: tuple[str, ...]) -> About:
     clauses: list[tuple[int, int]] = []  # the first and last token of each
     start = 0
     for index in range(len(tokens) + 1):
@@ -346,7 +350,8 @@ def _about(message: str, tokens: list[_Token], stated: _Stated, reply: str) -> A
         joined(1, _JOINERS),
         " , ".join([beside, *(text(*c) for c in others if first <= c[0] < last)]),
         " , ".join([beside, *(text(*c) for c in others)]),
-        reply,
+        (*joined(-1, _JOINERS - {","})[-1:], *joined(1, _JOINERS - {","})[:1]),
+        replies,
     )
 
 
@@ -358,11 +363,11 @@ def stated_price(
     words: str, messages: Sequence[str], line: str = ""
 ) -> tuple[Decimal, str, bool, About]:
     """A price the user wrote for `line`, their words, whether it is for each, and the topic."""
-    stated, tokens, reply, message = _find(words, messages)
+    stated, tokens, replies, message = _find(words, messages)
     # "2015" is a model year. A price like that needs a currency sign.
     year = 1950 <= stated.value <= 2050 and stated.value == stated.value.to_integral_value()
     plain = stated.kind == "money" or (
-        stated.kind == "bare" and reply is None and not year and _short_answer(tokens, stated)
+        stated.kind == "bare" and not replies and not year and _short_answer(tokens, stated)
     )
     if not plain or not _fits(tokens, stated, _names(line)):
         raise ValueError(f"That is not one clear price for one item. {_ASK}$45.50 each.")
@@ -371,22 +376,22 @@ def stated_price(
         stated.value,
         _context(message, tokens, stated),
         each in (["each"], ["ea"], ["apiece"]),
-        _about(message, tokens, stated, reply or ""),
+        _about(message, tokens, stated, replies),
     )
 
 
 def stated_hours(words: str, messages: Sequence[str]) -> tuple[Decimal, str, About]:
     """Labour hours the user wrote, with their words and the topic. Raises ValueError."""
-    stated, tokens, reply, message = _find(words, messages)
+    stated, tokens, replies, message = _find(words, messages)
     plain = stated.kind == "hours" or (
-        stated.kind == "bare" and reply is None and _short_answer(tokens, stated)
+        stated.kind == "bare" and not replies and _short_answer(tokens, stated)
     )
     if not plain or stated.value > 500 or not _fits(tokens, stated, frozenset()):
         raise ValueError(f"That is not one clear number of hours. {_ASK}8.5 hours.")
     return (
         stated.value,
         _context(message, tokens, stated),
-        _about(message, tokens, stated, reply or ""),
+        _about(message, tokens, stated, replies),
     )
 
 
@@ -399,3 +404,8 @@ def numbers(messages: Sequence[str]) -> set[Decimal]:
         for token in _tokens(_plain(message))
         if (value := token.value or counts.get(token.text)) is not None
     }
+
+
+def times_said(quoted: str, messages: Sequence[str]) -> int:
+    """How many messages hold these words. "$40" said twice can price two lines."""
+    return sum(quoted in _plain(message) for message in messages)

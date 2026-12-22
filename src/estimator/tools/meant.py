@@ -32,6 +32,9 @@ _NEUTRAL = {
     *("thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"),
     *("twenty", "half", "quarter", "pair", "couple", "both", "dozen", "some", "any", "other"),
     *("which", "what", "how", "much", "many", "per", "quote", "quoted", "there", "then", "than"),
+    *("replacement", "installation", "removal", "car", "truck", "vehicle", "van", "paying"),
+    *("let", "know", "tell", "send", "give", "show", "check", "print", "email", "hey", "hello"),
+    *("sorry", "nope", "oops", "correct"),
     # Hedges and everyday verbs.
     *("figure", "figured", "probably", "maybe", "guess", "reckon", "believe", "roughly", "approx"),
     *("approximately", "actually", "really", "basically", "usually", "normally", "sure", "fine"),
@@ -42,8 +45,11 @@ _NEUTRAL = {
     *("oem", "aftermarket", "genuine", "stock", "factory", "original", "used", "reman"),
 }
 _VERBS = {"is", "are", "was", "were", "has", "have", "cost", "costs", "will", "needs"}
-_OURS = {"me", "us", "we", "our", "my", "i", "i'm", "we're"}
+_OURS = {"me", "us", "we", "our", "my", "i", "i'm", "we're", "shop", "shop's"}
 _COST = {"cost", "costs", "costing", "pay", "pays", "paid", "paying", "charge", "charges"}
+_PAY = {"pay", "pays", "paid", "paying"}
+_CHARGE = {"charge", "charges"}
+_POLITE = {"just", "please", "so", "ok", "okay", "yes", "and", "can", "you", "let's"}
 _SOURCE = {"supplier", "vendor", "dealer", "wholesale"}
 _SELL = {"sell", "sells", "selling", "retail"}
 _CUSTOMER = {"customer", "customers", "client"}
@@ -141,8 +147,12 @@ def wrong_line(
     joined = [
         clause for clause in (*about.before, *about.after) if not _VERBS & set(_words(clause))
     ]
-    if each and about.before:
-        beside = " ".join((*about.before, beside))  # "the seal and the bearing are $40 each"
+    covered = set(known)
+    if line.kind == "labour":  # one job can cover several of the parts on the quote
+        covered |= {word for o in others if o not in alike for word in names(o.description)}
+    together = [clause for clause in about.before if not _VERBS & set(_words(clause))]
+    if each and together:
+        beside = " ".join((*together, beside))  # "the seal and the bearing are $40 each"
         known |= {word for other in alike for word in names(other.description)}
     elif any(
         (pair := names(clause) - names(vehicle))
@@ -151,6 +161,12 @@ def wrong_line(
         for clause in joined
     ):
         return shared  # "the flywheel and the kit cost $900", "10 hours for the clutch and brakes"
+    elif _named(beside, line) and any(
+        len(_words(clause)) <= 4 and names(clause) - covered - names(line.description)
+        for clause in about.coupled
+        if clause in joined
+    ):
+        return f"Those words also name something that is not on this line. Ask {split}."
     for distance, text in enumerate((beside, about.sentence, about.message)):
         mine = _named(text, line)
         # Right beside the number any line's name counts. Further away, only rivals for it.
@@ -162,7 +178,7 @@ def wrong_line(
             if not mine or theirs > mine:
                 return f"Those words are about {other.description}. Use that line, or ask."
             if theirs != mine:
-                if each and about.before and not distance:
+                if each and together and not distance:
                     continue
                 return shared
             # "The kit" fits both kits. A full name, or the only one still waiting, settles it.
@@ -189,34 +205,55 @@ def wrong_line(
 
 def _kinds(text: str, *, answer: bool = False) -> set[str]:
     """Whether words describe what the shop pays, what the customer pays, or it is unclear."""
-    words = set(_words(text))
+    spoken = _words(text)
+    words = set(spoken)
     paying = words & _COST
+    if words & _CUSTOMER and words & _PAY:
+        return {"selling_price"}  # "the customer pays"
+    if words & {"me", "us"} and paying:
+        return {"supplier_cost"}  # "costs me", "they charge us"
     if words & _CUSTOMER and paying:
-        return {"selling_price"}  # "the customer pays", "the cost to the customer"
+        return {"selling_price"}  # "the cost to the customer"
     if words & _SOURCE:
         # "The dealer charges $300" is a cost. "Dealer retail is $300" could be either.
         return {"unclear"} if "retail" in words else {"supplier_cost"}
-    if (words & {"me", "us"} and paying) or (words & _OURS and paying - {"charge", "charges"}):
-        return {"supplier_cost"}  # "costs me", "they charge us", "we pay", "my cost"
-    if words & _SELL or paying & {"charge", "charges"}:
+    if words & _OURS and paying - _CHARGE:
+        return {"supplier_cost"}  # "we pay", "my cost", "what the shop pays"
+    if words & _SELL:
         return {"selling_price"}
-    if paying & {"cost", "costs", "costing"}:
+    if words & _CHARGE:
+        # "Charge $40" and "we charge $40", but "they charge $40" could be a sublet cost.
+        lead = set(spoken[: min(spoken.index(word) for word in words & _CHARGE)])
+        ours = bool(lead & {"we", "i", "i'd", "i'll", "we'll"}) or lead <= _POLITE
+        return {"selling_price"} if ours else {"unclear"}
+    if paying:
         # "The alignment costs $120" could be either. As an answer, "cost" is clear.
         return {"supplier_cost" if answer else "unclear"}
+    return set()
+
+
+def _answer(replies: Sequence[str]) -> set[str]:
+    """The user's latest short answer about which price they meant, such as "my cost"."""
+    for reply in reversed(replies):
+        if names(reply) or any(c.isdigit() for c in reply):
+            continue  # about something else, such as "the customer is paying by card"
+        found = _kinds(reply, answer=True)
+        if len(found) == 1 and "unclear" not in found:
+            return found
     return set()
 
 
 def wrong_meaning(about: About, meaning: str) -> str | None:
     """Why "my cost" can't be used as a selling price, or the reverse."""
     ask = (
-        "Ask the user whether that is what the shop pays or what the customer pays, and to say "
-        "“my cost” or “selling price”."
+        "Ask whether that is what the shop pays or what the customer pays, and to write it again "
+        "with the number, such as “my cost is $40” or “sell it at $40”."
     )
     for text in (about.beside, about.sentence):
         found = _kinds(text)
         if not found:
             continue
         if "unclear" in found:
-            found = _kinds(about.reply, answer=True) or found
+            found = _answer(about.replies) or found
         return None if found == {meaning} else f"The user's words don't say it is that. {ask}"
     return None

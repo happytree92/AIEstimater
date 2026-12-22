@@ -20,7 +20,7 @@ from estimator.engine.preview import CENT, Kind, Record
 from estimator.observability.logging import get_logger
 from estimator.tools.meant import names, same_item, wrong_line, wrong_meaning
 from estimator.tools.render import block, missing, price
-from estimator.tools.stated import About, numbers, stated_hours, stated_price
+from estimator.tools.stated import About, numbers, stated_hours, stated_price, times_said
 from estimator.workspace import approvals, build, history
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
@@ -654,7 +654,7 @@ class Toolbox:
         others = [other for other in doc.lines if other is not line]
         self._belongs(wrong_line(about, line, others, doc.vehicle, each=each))
         self._belongs(wrong_meaning(about, body.meaning))
-        if not each and any(words in other.source for other in others):
+        if not each and self._used_up(words, others):
             # "$900 for the kit and flywheel" can't be charged on both.
             raise ToolError("Another line already uses that price. Ask what each one costs.")
         if line.quantity != 1 and not each:
@@ -724,12 +724,16 @@ class Toolbox:
     @staticmethod
     def _belongs(problem: str | None) -> None:
         if problem:
-            raise ToolError(problem)
+            raise ToolError(clean(problem))
 
-    @staticmethod
-    def _unused_hours(words: str, others: Sequence[Entry]) -> None:
+    def _used_up(self, words: str, others: Sequence[Entry]) -> bool:
+        """Whether as many lines already use these words as the user wrote them."""
+        quoted = words.removeprefix(YOU_WROTE).strip("\u201c\u201d")
+        return sum(words in other.source for other in others) >= times_said(quoted, self._said)
+
+    def _unused_hours(self, words: str, others: Sequence[Entry]) -> None:
         """ "Clutch and brakes, 10 hours" must not become 10 hours on both."""
-        if any(other.kind == "labour" and words == other.source for other in others):
+        if self._used_up(words, [other for other in others if other.kind == "labour"]):
             raise ToolError("Another labour line already uses those hours. Ask how to split them.")
 
     @staticmethod
