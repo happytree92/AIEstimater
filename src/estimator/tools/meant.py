@@ -46,7 +46,7 @@ _NEUTRAL = {
         "paying",
     ),
     *("let", "know", "tell", "send", "give", "show", "check", "print", "email", "hey", "hello"),
-    *("sorry", "nope", "oops", "correct"),
+    *("own", "alone", "sorry", "nope", "oops", "correct"),
     # Hedges and everyday verbs.
     *("figure", "figured", "probably", "maybe", "guess", "reckon", "believe", "roughly", "approx"),
     *("approximately", "actually", "really", "basically", "usually", "normally", "sure", "fine"),
@@ -59,7 +59,8 @@ _NEUTRAL = {
 # Doing the work. On a labour line these say nothing about which. On a part they mean that the
 # number covers more than the part.
 _WORK = {"replacement", "installation", "removal", "install", "job", "work", "labour", "labor"}
-_VERBS = {"is", "are", "was", "were", "has", "have", "cost", "costs", "will", "needs"}
+_VERBS = {"is", "are", "was", "were", "has", "have", "cost", "costs", "will", "need"}
+_VERBS |= {"needs", "want", "wants", "should", "would"}
 _OURS = {"me", "us", "we", "our", "my", "i", "i'm", "we're"}
 _COST = {"cost", "costs", "costing", "pay", "pays", "paid", "paying", "charge", "charges"}
 _PAY = {"pay", "pays", "paid", "paying"}
@@ -67,7 +68,8 @@ _CHARGE = {"charge", "charges"}
 _POLITE = {"just", "please", "so", "ok", "okay", "yes", "and", "can", "you", "let's"}
 _SOURCE = {"supplier", "vendor", "dealer", "wholesale"}
 _SELL = {"sell", "sells", "selling", "retail"}
-_CUSTOMER = {"customer", "customers", "customer's", "client", "client's"}
+_CUSTOMER = {"customer", "customers", "client"}
+_CUSTOMER_PAYS = re.compile(r"\b(?:customer|client)(?:'s)? (?:cost|costs|pays?|paid|price)\b")
 _SHOP_PAYS = re.compile(r"\bshop(?:'s)? (?:cost|costs|pay|pays|paid|price)\b")
 
 
@@ -120,7 +122,10 @@ def _named(text: str, line: Entry, *, rival: bool = False) -> set[str]:
     found = names(text) & names(_head(line.description) if rival else line.description)
     if len(_code(line.code)) > 3 and _code(line.code) in _code(text):
         found |= names(line.description) | {_code(line.code)}
-    return found
+    if line.kind == "labour" and found - _WORK:
+        return found
+    # "Replacement" alone does not say which job.
+    return found - _WORK if line.kind == "labour" else found
 
 
 def _other_item(text: str, line: Entry, known: set[str]) -> set[str]:
@@ -159,36 +164,40 @@ def wrong_line(
     plain = not names(line.description)  # such as "Labour", which any words can fit
     split = "how to split the hours" if line.kind == "labour" else "what each one costs"
     shared = f"Those words name more than one line. Ask {split}."
-    beside, known = about.beside, names(vehicle)
-    if line.kind == "labour":
-        known |= {_stem(word) for word in _WORK}
-    elif line.kind in ("part", "material"):
-        both = " ".join((beside, *about.coupled))
-        if set(_words(both)) & _WORK - set(_words(line.description)):
-            return "That seems to include the work. Ask what this item costs on its own."
-    joined = [
-        clause for clause in (*about.before, *about.after) if not _VERBS & set(_words(clause))
-    ]
-    covered = set(known)
-    if line.kind == "labour":  # one job can cover several of the parts on the quote
-        covered |= {word for o in others if o not in alike for word in names(o.description)}
-    together = [clause for clause in about.before if not _VERBS & set(_words(clause))]
+    beside, car = about.beside, names(vehicle)
+    known = set(car)
+    statements = [c for c in (*about.before, *about.after) if _VERBS & set(_words(c))]
+    coupled = [clause for clause in about.coupled if clause not in statements]
+    if line.kind not in ("part", "material"):
+        known |= _WORK
+    elif (_WORK - {"work"} - set(_words(line.description))) & set(
+        _words(" ".join((beside, *coupled)))
+    ):
+        return (
+            "That seems to include the work. Ask what this item costs on its own, and to reply "
+            "with just the number."
+        )
+    together = [clause for clause in about.before if clause not in statements]
     if each and together:
         beside = " ".join((*together, beside))  # "the seal and the bearing are $40 each"
         known |= {word for other in alike for word in names(other.description)}
-    elif any(
-        (pair := names(clause) - names(vehicle))
-        and not pair <= names(line.description)
-        and any(pair <= names(other.description) for other in alike)
-        for clause in joined
-    ):
-        return shared  # "the flywheel and the kit cost $900", "10 hours for the clutch and brakes"
-    elif _named(beside, line) and any(
-        len(_words(clause)) <= 5 and names(clause) - covered - names(line.description)
-        for clause in about.coupled
-        if clause in joined
-    ):
-        return f"Those words also name something that is not on this line. Ask {split}."
+    else:
+        ours = names(line.description)
+        # On labour, one job can cover several of the parts on the quote.
+        parts = {w for o in others if o not in alike for w in names(o.description)}
+        covered = known | (parts if line.kind == "labour" else set())
+        for clause in (*about.before, *about.after):
+            pair = names(clause) - known or names(clause) - car
+            if clause in statements or not pair or pair <= ours:
+                continue
+            if any(pair <= names(other.description) for other in alike):
+                return shared  # "the flywheel and the kit cost $900"
+            if clause not in coupled or len(_words(clause)) > 5:
+                continue
+            if any(pair & names(other.description) - ours for other in alike):
+                return shared
+            if _named(beside, line) and pair - covered - ours:
+                return f"Those words also name something that is not on this line. Ask {split}."
     for distance, text in enumerate((beside, about.sentence, about.message)):
         mine = _named(text, line)
         # Right beside the number any line's name counts. Further away, only rivals for it.
@@ -233,7 +242,7 @@ def _kinds(text: str, *, answer: bool = False) -> set[str]:
     spoken = _words(text)
     words = set(spoken)
     paying = words & _COST
-    if words & _CUSTOMER and (words & _PAY or (answer and "price" in words)):
+    if (words & _CUSTOMER and words & _PAY) or _CUSTOMER_PAYS.search(text.casefold()):
         return {"selling_price"}  # "the customer pays"
     if words & {"me", "us"} and paying:
         return {"supplier_cost"}  # "costs me", "they charge us"

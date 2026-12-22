@@ -226,6 +226,13 @@ def test_a_part_and_the_work_on_it_are_told_apart() -> None:
         assert wrong_line(about, other, [line], "", each=each) is not None
 
 
+def test_the_quote_shows_everything_the_hours_were_for() -> None:
+    said = ["10 hours for the clutch and flywheel"]
+    assert stated_hours("10 hours", said)[1] == "10 hours for the clutch and flywheel"
+    said = ["10 hours for the clutch and 2 hours for the brakes"]
+    assert stated_hours("10 hours", said)[1] == "10 hours for the clutch"
+
+
 def test_a_number_counts_once_for_each_time_it_was_stated() -> None:
     assert times_said("$40", ["$40", "$40"]) == 2
     assert times_said("$900", ["The flywheel and clutch kit cost me $900", "$900"]) == 1
