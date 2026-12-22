@@ -1,6 +1,7 @@
 """Synthetic text documents only. Never embed private PDF contents."""
 
 from io import BytesIO
+from typing import Any
 
 import pytest
 from reportlab.pdfgen.canvas import Canvas
@@ -211,3 +212,67 @@ def test_reprocess_compact_document_numbers(header: str, ref: str) -> None:
     assert parse(header)["ref"] == ref
     with pytest.raises(ValueError, match="single document"):
         parse("Invoice notes")
+
+
+def classified(label: str, categories: list[str] | None) -> dict[str, Any]:
+    """One quoted item, then a fee and a part that only the invoice has."""
+
+    def line(description: str, quantity: str = "1") -> dict[str, str]:
+        return {"description": description, "quantity": quantity, "amount": "10.00"}
+
+    review: dict[str, Any] = {
+        "label": label,
+        "estimate": {"ref": "Q", "total": "20", "lines": [line("Clutch kit"), line("Disposal")]},
+        "invoice": {
+            "ref": "I",
+            "total": "50",
+            "lines": [
+                line("Clutch kit", "2"),
+                line("Disposal", "3"),
+                line("Clutch handling charge"),
+                line("Pilot bearing"),
+            ],
+        },
+        "variance": "30",
+    }
+    if categories is not None:
+        review["categories"] = categories
+    return review
+
+
+def test_classified_fees_never_prompt_new_work() -> None:
+    from estimator.workspace.history import increases
+
+    review = classified("Coupe clutch", ["part", "fee", "fee", "part"])
+    assert unmatched(review) == ["Pilot bearing"]
+    assert [row["description"] for row in increases(review)] == ["clutch kit"]
+    # A pair without classifications, or with undecided rows, keeps every prompt.
+    for undecided in (None, ["unknown"] * 4):
+        review = classified("Coupe clutch", undecided)
+        assert unmatched(review) == ["Clutch handling charge", "Pilot bearing"]
+        assert [row["description"] for row in increases(review)] == ["clutch kit", "disposal"]
+
+
+def test_draft_history_stays_with_the_vehicle() -> None:
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from estimator.workspace.history import matches
+
+    db = AsyncMock()
+    # Three better-ranked jobs on another vehicle must not crowd out the right one.
+    db.execute.return_value = [
+        *((i, None, None, classified("2019 Osprey truck clutch", None)) for i in range(2, 5)),
+        (1, None, None, classified("2015 Falcon coupe clutch", None)),
+    ]
+
+    def found(vehicle: str) -> list[int]:
+        query = "2015 Falcon coupe replace clutch"
+        rows = matches(db, query, for_draft=True, scope="replace clutch", vehicle=vehicle)
+        return [row["id"] for row in asyncio.run(rows)]
+
+    assert found("2015 Falcon coupe") == [1]
+    assert found("2019 Osprey truck") == [2, 3, 4]
+    assert found("2019 Falcon coupe") == []
+    # Without a vehicle there is nothing to compare, so the work alone decides.
+    assert len(found("  ")) == 3

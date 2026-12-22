@@ -1338,3 +1338,44 @@ def test_reprocess_export_rejects_conflicts(app: TestClient) -> None:
         review["estimate"]["total"] = "1.00"
         assert client.put(edit, json=body).status_code == 409
         assert client.get(edit + "/extract?version=0").json()["estimate"]["total"] == "105.00"
+
+
+def test_draft_checks_respect_fees_and_vehicle(fresh_db: str) -> None:
+    from estimator.api.services import build_services
+    from tests.conftest import FakeLlm, MemoryRecorder, final
+
+    settings = make_settings(database_url=fresh_db, workspace_password=OWNER, admin_password=ADMIN)
+    services = build_services(settings)
+    services.llm = FakeLlm(['{"items":[],"answer":"Check the hose."}', final()])
+    services.recorder = MemoryRecorder()
+    with TestClient(create_app(settings, services)) as client:
+        login(client, ADMIN)
+        path = API + "/pairs"
+        pair = {
+            "original": sample_pdf("Estimate", "FEE-Q", "45.00"),
+            "invoice": sample_pdf("Invoice", "FEE-I", "47.00"),
+        }
+        review = client.post(path, json=pair).json()
+        review |= {"label": "Demo coupe hose", "verified": True, "note": "Synthetic wording"}
+        # Neither description is on the invoice, so both invoice rows look like added work.
+        review["estimate"]["lines"][0]["description"] = "Hose assembly"
+        review["estimate"]["lines"][1]["description"] = "Adapter"
+        body = pair | {"confirmation": review, "categories": ["part", "fee"]}
+        approve(client, client.post(path, json=body).json()["id"])
+        login(client)
+
+        def prompts(route: str, vehicle: str) -> list[list[str]]:
+            shared = {"vehicle": vehicle}
+            if route == "/checks":
+                shared |= {"query": vehicle + " fit hose", "scope": "fit hose"}
+            else:
+                shared |= {"brief": "fit hose"}
+            response = client.post(API + route, json=shared)
+            response.raise_for_status()
+            result = response.json()
+            rows = result if route == "/checks" else result["comparisons"]
+            return [row["unmatched"] for row in rows]
+
+        for route in ("/checks", "/suggest"):
+            assert prompts(route, "Demo coupe") == [["Synthetic hose"]]
+            assert prompts(route, "Sample truck") == []

@@ -24,6 +24,19 @@ test("history failure preserves the template while a failed revision stops reuse
   await assert.rejects(loadTemplate(api, doc, { ...row, revision: 3 }), /Unavailable/);
 });
 
+test("template history checks name the draft vehicle", async () => {
+  const sent = [];
+  const api = async (path, body) => {
+    if (path === "checks") sent.push(body);
+    return [];
+  };
+  const doc = { brief: "Fit hose", vehicle: "Demo coupe" };
+  await loadTemplate(api, doc, { estimate_id: 1, revision: 2, brief: "" });
+  assert.deepEqual(sent, [
+    { query: "Demo coupe Fit hose", scope: "Fit hose", vehicle: "Demo coupe" },
+  ]);
+});
+
 import { stage } from "../../src/estimator/workspace/static/revisions.js";
 
 test("grouped changes leave the source intact and clear invalid prices", () => {

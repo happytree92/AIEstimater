@@ -271,6 +271,7 @@ class Lookup(Record):
 
 class DraftLookup(Lookup):
     scope: str = Field(default="", max_length=1200)
+    vehicle: str = Field(default="", max_length=160)
 
 
 def tokens(text: str) -> set[str]:
@@ -288,11 +289,19 @@ def description_key(text: str) -> str:
     return re.sub(r"(?<!\S)kit-(?=[0-9])", "kit ", " ".join(text.lower().split()))
 
 
+def billed_work(review: dict[str, Any]) -> list[dict[str, Any]]:
+    """Invoice rows that can prompt new work. A fee on another job is never evidence of scope."""
+    lines: list[dict[str, Any]] = review["invoice"]["lines"]
+    # Reviews saved before classifications existed have no categories.
+    kinds = review.get("categories") or ["unknown"] * len(lines)
+    return [line for line, kind in zip(lines, kinds, strict=True) if kind != "fee"]
+
+
 def unmatched(review: dict[str, Any]) -> list[str]:
     """A wording difference is a review prompt, never proof of extra scope."""
     seen = {description_key(row["description"]) for row in review["estimate"]["lines"]}
     output = []
-    for row in review["invoice"]["lines"]:
+    for row in billed_work(review):
         label = row["description"]
         key = description_key(label)
         if key and key not in seen:
@@ -304,15 +313,15 @@ def unmatched(review: dict[str, Any]) -> list[str]:
 def increases(review: dict[str, Any]) -> list[dict[str, str]]:
     """Group repeated lines, retaining punctuation that can affect part dimensions."""
 
-    def totals(kind: str) -> dict[str, Decimal]:
+    def totals(rows: list[dict[str, Any]]) -> dict[str, Decimal]:
         result: dict[str, Decimal] = {}
-        for row in review[kind]["lines"]:
+        for row in rows:
             key = " ".join(row["description"].casefold().split())
             result[key] = result.get(key, Decimal(0)) + Decimal(row["quantity"])
         return result
 
-    quoted = totals("estimate")
-    billed = totals("invoice")
+    quoted = totals(review["estimate"]["lines"])
+    billed = totals(billed_work(review))
     return [
         {"description": key, "quoted": str(quoted[key]), "billed": str(quantity)}
         for key, quantity in billed.items()
@@ -353,6 +362,30 @@ def work_terms(text: str) -> set[str]:
     }
 
 
+def vehicle_overlap(vehicle: str, label: str) -> bool:
+    """Require a model hint for specific vehicles. A shared year alone is insufficient."""
+
+    def words(value: str) -> list[str]:
+        return re.findall(r"[a-z0-9]+", re.sub(r"(?<=[a-z])-(?=\d)", "", value.lower()))
+
+    terms = words(vehicle)
+    target = words(label)
+    years = {v for v in terms if re.fullmatch(r"(19|20)\d\d", v)}
+    if years and any(re.fullmatch(r"(19|20)\d\d", v) for v in target) and years.isdisjoint(target):
+        return False
+    # The common input is [year] make model [trim]. For a single model,
+    # retain the first token. Do not infer a vehicle from the job title alone.
+    names = [v for v in terms if v not in years]
+    if not names:
+        return False
+    model = names[1] if len(names) > 1 else names[0]
+    return model in target and (
+        len(names) == 1
+        or names[0] in target
+        or model not in {"coupe", "sedan", "truck", "van", "wagon", "suv", "pickup", "hatchback"}
+    )
+
+
 type JobRow = tuple[int, int | None, int | None, dict[str, Any]]
 SAMPLE = 50
 
@@ -386,11 +419,14 @@ async def matches(
     *,
     for_draft: bool = False,
     scope: str = "",
+    vehicle: str = "",
     exclude_chain: str | None = None,
 ) -> list[dict[str, Any]]:
-    return rank(
-        await records(db, exclude_chain=exclude_chain), query, for_draft=for_draft, scope=scope
-    )
+    rows = await records(db, exclude_chain=exclude_chain)
+    if vehicle.strip():
+        # Filter before ranking so another vehicle cannot use up the few examples shown.
+        rows = [row for row in rows if vehicle_overlap(vehicle, row[3]["label"])]
+    return rank(rows, query, for_draft=for_draft, scope=scope)
 
 
 def rank(rows: list[JobRow], query: str, *, for_draft: bool, scope: str) -> list[dict[str, Any]]:

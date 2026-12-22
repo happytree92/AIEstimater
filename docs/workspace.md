@@ -204,8 +204,10 @@ Close any open suggestion panels after changing approvals.
    Compare the new rows with the previous review. Reprocessing starts with
    unclassified rows. Closing without saving leaves the last review intact.
 3. Mark only quantities billed in hours as **Labour hours**. Use **Fixed
-   service** for flat charges. Leave uncertain rows unclassified. Other
-   categories document the review and never set prices. Enter a reason,
+   service** for flat charges. Mark shop charges as **Fee**. A fee never
+   appears as missing work or an increased quantity on another job. Leave
+   uncertain rows unclassified. They still prompt a check. Other categories
+   document the review. No category sets a price. Enter a reason,
    verify both documents and save. A conflict requires refreshing the pair.
 4. Check **Earlier reviews** for the previous values. Approve the new
    review separately. Refresh any open suggestions before using them.
@@ -254,7 +256,11 @@ pages to the provider. Keep private material out of the external job brief.
 
 When a brief is present, the draft check looks for words from the work
 in the job label or original quoted lines. A vehicle match or a word
-that appears only in the final invoice is insufficient. Matching uses
+that appears only in the final invoice is insufficient. When the draft
+names a vehicle, the pair's job label must name the same one. A pair
+labelled without a vehicle is skipped, so correct the label if an expected
+job is missing. A draft without a vehicle matches on the work alone, except
+in the assistant, which needs one to suggest past work. Matching uses
 words and simple plurals. Different names for the same component can
 miss. Try another term in **Job history** for a broader search.
 
@@ -283,6 +289,8 @@ For each job, the check uses the original quoted descriptions as a stand-in
 for the work request. It excludes the job itself and other revisions of the
 same app estimate or imports with the same estimate reference. It compares
 up to 20 distinct suggestions against the additions on the withheld invoice.
+Rows classified as fees are left out of both sides. The check matches on
+work only and does not apply the vehicle filter used in a draft.
 
 - **Invoice additions anticipated** shows how many actual additions were suggested.
 - **Suggestions that appeared on the invoice** shows how many suggestions were billed.

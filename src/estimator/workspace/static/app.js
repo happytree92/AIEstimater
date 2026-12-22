@@ -706,7 +706,7 @@ async function checkHistory() {
     doc = original.document,
     query = (doc.vehicle + " " + doc.brief).trim();
   if (!query) throw Error("Enter a vehicle or job brief to search history.");
-  const rows = await api("checks", { query, scope: doc.brief });
+  const rows = await api("checks", { query, scope: doc.brief, vehicle: doc.vehicle });
   if (original !== current || query !== (doc.vehicle + " " + doc.brief).trim())
     throw Error("The job changed. Check history again.");
   const items = missing(rows, doc);
