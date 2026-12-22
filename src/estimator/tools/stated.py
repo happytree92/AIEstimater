@@ -341,6 +341,14 @@ def _about(message: str, tokens: list[_Token], stated: _Stated, replies: tuple[s
             found.append(text(*clauses[at]))
         return tuple(found[::step])
 
+    def coupled(step: int) -> tuple[str, ...]:
+        """The next clause, if "and" joins it, as in "the hose, and the kit"."""
+        if not joined(step, _JOINERS):
+            return ()
+        near, far = sorted((clauses[ours], clauses[ours + step]))
+        between = {token.text for token in tokens[near[1] + 1 : far[0]]}
+        return (text(*clauses[ours + step]),) if between - {","} else ()
+
     left, right = clauses[ours]
     others = [c for i, c in enumerate(clauses) if i != ours and not counted(c)]
     beside = f"{text(left, stated.first - 1)} # {text(stated.last + 1, right)}".strip()
@@ -350,7 +358,7 @@ def _about(message: str, tokens: list[_Token], stated: _Stated, replies: tuple[s
         joined(1, _JOINERS),
         " , ".join([beside, *(text(*c) for c in others if first <= c[0] < last)]),
         " , ".join([beside, *(text(*c) for c in others)]),
-        (*joined(-1, _JOINERS - {","})[-1:], *joined(1, _JOINERS - {","})[:1]),
+        tuple(clause for step in (-1, 1) for clause in coupled(step)),
         replies,
     )
 
@@ -407,5 +415,11 @@ def numbers(messages: Sequence[str]) -> set[Decimal]:
 
 
 def times_said(quoted: str, messages: Sequence[str]) -> int:
-    """How many messages hold these words. "$40" said twice can price two lines."""
-    return sum(quoted in _plain(message) for message in messages)
+    """How many messages state this number in these words. "$40" twice can price two lines."""
+
+    def states(message: str) -> bool:
+        tokens = _tokens(message)
+        spots = [index for index, token in enumerate(tokens) if token.numeric]
+        return any(_context(message, tokens, _read(tokens, index)) == quoted for index in spots)
+
+    return sum(states(_plain(message)) for message in messages)

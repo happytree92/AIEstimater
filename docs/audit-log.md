@@ -839,6 +839,10 @@ See ADR-0037 and D-078. No server deployment.
   "They charge $80" read as a selling price. An item not on the quote could hide
   behind "and". "10 hours for the clutch replacement" was refused. Refusals could
   carry a phone number from a description to the provider.
+- **Review 3 of 0.9.1:** nothing blocking. One medium and three low findings, all
+  fixed. "Replacement" had become a filler word for prices too, so a job price fit a
+  part. One total said twice could fill two lines. A question such as "how much will
+  it cost?" counted as an answer. A list with a comma before "and" got through.
 - **Not done:** the audit's live chat evaluation (F4), a rehearsed recovery and
   monitoring (F5), a CI job that runs the previous release on the new schema, and
   F6, F7 and F9 to F20.

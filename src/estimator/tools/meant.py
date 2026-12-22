@@ -32,7 +32,19 @@ _NEUTRAL = {
     *("thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"),
     *("twenty", "half", "quarter", "pair", "couple", "both", "dozen", "some", "any", "other"),
     *("which", "what", "how", "much", "many", "per", "quote", "quoted", "there", "then", "than"),
-    *("replacement", "installation", "removal", "car", "truck", "vehicle", "van", "paying"),
+    *(
+        "i'm",
+        "we're",
+        "shop's",
+        "customer's",
+        "client",
+        "what's",
+        "car",
+        "truck",
+        "vehicle",
+        "van",
+        "paying",
+    ),
     *("let", "know", "tell", "send", "give", "show", "check", "print", "email", "hey", "hello"),
     *("sorry", "nope", "oops", "correct"),
     # Hedges and everyday verbs.
@@ -44,15 +56,19 @@ _NEUTRAL = {
     # Says where a part came from, not which one it is.
     *("oem", "aftermarket", "genuine", "stock", "factory", "original", "used", "reman"),
 }
+# Doing the work. On a labour line these say nothing about which. On a part they mean that the
+# number covers more than the part.
+_WORK = {"replacement", "installation", "removal", "install", "job", "work", "labour", "labor"}
 _VERBS = {"is", "are", "was", "were", "has", "have", "cost", "costs", "will", "needs"}
-_OURS = {"me", "us", "we", "our", "my", "i", "i'm", "we're", "shop", "shop's"}
+_OURS = {"me", "us", "we", "our", "my", "i", "i'm", "we're"}
 _COST = {"cost", "costs", "costing", "pay", "pays", "paid", "paying", "charge", "charges"}
 _PAY = {"pay", "pays", "paid", "paying"}
 _CHARGE = {"charge", "charges"}
 _POLITE = {"just", "please", "so", "ok", "okay", "yes", "and", "can", "you", "let's"}
 _SOURCE = {"supplier", "vendor", "dealer", "wholesale"}
 _SELL = {"sell", "sells", "selling", "retail"}
-_CUSTOMER = {"customer", "customers", "client"}
+_CUSTOMER = {"customer", "customers", "customer's", "client", "client's"}
+_SHOP_PAYS = re.compile(r"\bshop(?:'s)? (?:cost|costs|pay|pays|paid|price)\b")
 
 
 def _words(text: str) -> list[str]:
@@ -144,6 +160,12 @@ def wrong_line(
     split = "how to split the hours" if line.kind == "labour" else "what each one costs"
     shared = f"Those words name more than one line. Ask {split}."
     beside, known = about.beside, names(vehicle)
+    if line.kind == "labour":
+        known |= {_stem(word) for word in _WORK}
+    elif line.kind in ("part", "material"):
+        both = " ".join((beside, *about.coupled))
+        if set(_words(both)) & _WORK - set(_words(line.description)):
+            return "That seems to include the work. Ask what this item costs on its own."
     joined = [
         clause for clause in (*about.before, *about.after) if not _VERBS & set(_words(clause))
     ]
@@ -162,7 +184,7 @@ def wrong_line(
     ):
         return shared  # "the flywheel and the kit cost $900", "10 hours for the clutch and brakes"
     elif _named(beside, line) and any(
-        len(_words(clause)) <= 4 and names(clause) - covered - names(line.description)
+        len(_words(clause)) <= 5 and names(clause) - covered - names(line.description)
         for clause in about.coupled
         if clause in joined
     ):
@@ -190,7 +212,10 @@ def wrong_line(
                 continue
             if _waiting(line) and not _waiting(other):
                 continue
-            return "Those words fit more than one line. Ask which one they mean."
+            return (
+                "Those words fit more than one line. Ask which one they mean, and to reply with "
+                "just the number for it."
+            )
         if not distance and not plain:
             unknown = names(text) - names(vehicle)
             if unknown := _other_item(text, line, known) if mine else unknown:
@@ -208,7 +233,7 @@ def _kinds(text: str, *, answer: bool = False) -> set[str]:
     spoken = _words(text)
     words = set(spoken)
     paying = words & _COST
-    if words & _CUSTOMER and words & _PAY:
+    if words & _CUSTOMER and (words & _PAY or (answer and "price" in words)):
         return {"selling_price"}  # "the customer pays"
     if words & {"me", "us"} and paying:
         return {"supplier_cost"}  # "costs me", "they charge us"
@@ -217,7 +242,7 @@ def _kinds(text: str, *, answer: bool = False) -> set[str]:
     if words & _SOURCE:
         # "The dealer charges $300" is a cost. "Dealer retail is $300" could be either.
         return {"unclear"} if "retail" in words else {"supplier_cost"}
-    if words & _OURS and paying - _CHARGE:
+    if (words & _OURS and paying - _CHARGE) or _SHOP_PAYS.search(text.casefold()):
         return {"supplier_cost"}  # "we pay", "my cost", "what the shop pays"
     if words & _SELL:
         return {"selling_price"}
@@ -235,8 +260,11 @@ def _kinds(text: str, *, answer: bool = False) -> set[str]:
 def _answer(replies: Sequence[str]) -> set[str]:
     """The user's latest short answer about which price they meant, such as "my cost"."""
     for reply in reversed(replies):
-        if names(reply) or any(c.isdigit() for c in reply):
-            continue  # about something else, such as "the customer is paying by card"
+        words = _words(reply)
+        asked = "?" in reply or "how" in words
+        denied = "not" in words or any(word.endswith("n't") for word in words)
+        if asked or denied or names(reply) or any(c.isdigit() for c in reply):
+            continue  # not an answer, such as "the customer is paying by card"
         found = _kinds(reply, answer=True)
         if len(found) == 1 and "unclear" not in found:
             return found

@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 
 from estimator.tools.meant import same_item, wrong_line, wrong_meaning
-from estimator.tools.stated import numbers, stated_hours, stated_price
+from estimator.tools.stated import numbers, stated_hours, stated_price, times_said
 from estimator.workspace.documents import Entry
 
 PRICED = {"Gasket kit"}
@@ -105,6 +105,10 @@ def test_words_that_fit(said: str, words: str, target: str) -> None:
         ("The clutch cable costs me $45", "$45", KIT),
         ("The slave cylinder and clutch kit cost me $900", "$900", KIT),
         ("10 hours for the clutch and exhaust", "10 hours", "Replace clutch"),
+        ("$1,200 for the clutch replacement", "$1,200", KIT),
+        ("The clutch kit and labour is $900", "$900", KIT),
+        ("The clutch job is $900", "$900", KIT),
+        ("The slave cylinder, hose, and clutch kit cost me $900", "$900", KIT),
         ("The flywheel is here and the pilot bearings are $80 each", "$80 each", "Flywheel"),
         ("The clutch kit cable is $45", "$45", KIT),
         ("The bolts for the flywheel cost me $30", "$30", "Pilot bearing"),
@@ -134,6 +138,7 @@ def test_words_about_something_else(said: str, words: str, target: str) -> None:
         ("They charge me $40", True, False),
         ("The cost to the customer is $40", False, True),
         ("The alignment costs $40", False, False),
+        ("Shop supplies cost $40", False, False),
         ("They charge $40", False, False),
         ("The machine shop charges $40 to resurface it", False, False),
         ("We charge $40", False, True),
@@ -168,6 +173,12 @@ def test_an_answer_settles_what_a_price_was(answer: str, meaning: str) -> None:
         (["The customer is paying by card"], None),
         (["The customer is paying by card", "my cost"], "supplier_cost"),
         (["my cost", "sorry, selling price"], "selling_price"),
+        (["How much will it cost?"], None),
+        (["how much does the customer pay"], None),
+        (["No, that's not my cost"], None),
+        (["what I'm paying"], "supplier_cost"),
+        (["the shop's cost"], "supplier_cost"),
+        (["the customer's price"], "selling_price"),
     ],
 )
 def test_other_messages_do_not_hide_the_answer(later: list[str], meaning: str | None) -> None:
@@ -201,6 +212,24 @@ def test_a_line_with_a_plain_name_takes_any_hours_but_a_rivals() -> None:
     about = stated_hours("10 hours", ["10 hours for the clutch"])[2]
     assert wrong_line(about, labour, [entry("Flywheel")], "") is None
     assert "Replace clutch" in (wrong_line(about, labour, [entry("Replace clutch")], "") or "")
+
+
+def test_a_part_and_the_work_on_it_are_told_apart() -> None:
+    tires = entry("Tires")
+    fitting = entry("Tire installation").model_copy(update={"kind": "service"})
+    for said, line, other in (
+        ("The tires are $150 each", tires, fitting),
+        ("The tire installation is $40 each", fitting, tires),
+    ):
+        _, _, each, about = stated_price(said.split(" ", 3)[-1], [said], line.description)
+        assert wrong_line(about, line, [other], "", each=each) is None
+        assert wrong_line(about, other, [line], "", each=each) is not None
+
+
+def test_a_number_counts_once_for_each_time_it_was_stated() -> None:
+    assert times_said("$40", ["$40", "$40"]) == 2
+    assert times_said("$900", ["The flywheel and clutch kit cost me $900", "$900"]) == 1
+    assert times_said("$40", ["$400", "$40"]) == 1
 
 
 def test_a_record_must_be_the_item_it_is_used_for() -> None:
