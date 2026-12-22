@@ -147,7 +147,7 @@ def test_one_price_for_two_items_goes_nowhere(phrase: str) -> None:
             assert price_goes_on(phrase.format(*pair), "$40", lines) == set(), pair
 
 
-@pytest.mark.parametrize("phrase", TWO_FOR_ONE[:4])
+@pytest.mark.parametrize("phrase", [p for p in TWO_FOR_ONE if "and" in p or "&" in p])
 def test_an_unknown_item_joined_by_and_goes_nowhere(phrase: str) -> None:
     lines = next(quotes())
     for known in PARTS:
@@ -208,6 +208,48 @@ def test_a_part_never_takes_the_price_of_the_work() -> None:
         for lines in quotes():
             for item in PARTS:
                 assert price_goes_on(phrase.format(item), "$40", lines) == set(), (phrase, item)
+
+
+JOINS = ["{} and {}", "{} and the {}", "{} & {}", "{} plus {}", "{}, {}", "{} as well as {}"]
+JOINS += ["{} along with the {}", "{} with the {}", "{} and also the {}", "{} (and the {})"]
+JOINS += ["{} and then the {}", "{} + {}"]
+ENDINGS = ["", " should do it", " should cover it", " should be enough", " please", " all in"]
+ENDINGS += [" total", " in total", " altogether", " for everything", ", that's it", " I think"]
+EXTRA_PRICE = ("Need a {}: $40", "I need the {}, $40", "It is $40 for the {}", "$40 covers the {}")
+EXTRA_TIME = ("The {} will take 10 hours", "It needs 10 hours for the {}", "Put 10 hours on the {}")
+
+
+@pytest.mark.parametrize("join", JOINS)
+def test_any_phrase_with_two_items_goes_nowhere(join: str) -> None:
+    """Built from the one-item phrases, so that no pairing depends on someone thinking of it."""
+    pick = Random(11)  # noqa: S311 - a repeatable sample, not a secret
+    mixes = list(quotes())
+    wrong = []
+    for ending in ENDINGS:
+        for phrase in (*ONE_PRICE, *EXTRA_PRICE):
+            for pair in permutations(PARTS, 2):
+                said = phrase.format(join.format(*pair)) + ending
+                if found := price_goes_on(said, "$40", pick.choice(mixes)):
+                    wrong.append((said, found))
+        for phrase in (*ONE_TIME, *EXTRA_TIME):
+            for pair in permutations(JOBS, 2):
+                said = phrase.format(join.format(*pair)) + ending
+                if found := hours_go_on(said, "10 hours", pick.choice(mixes)):
+                    wrong.append((said, found))
+    assert not wrong, f"{len(wrong)}: {wrong[:: max(1, len(wrong) // 12)]}"
+
+
+@pytest.mark.parametrize("ending", ENDINGS)
+def test_an_ending_never_moves_a_number(ending: str) -> None:
+    lines = next(quotes())
+    for item, target in PARTS.items():
+        for phrase in (*ONE_PRICE, *EXTRA_PRICE):
+            said = phrase.format(item) + ending
+            assert price_goes_on(said, "$40", lines) <= {target}, said
+    for job in JOBS:
+        for phrase in (*ONE_TIME, *EXTRA_TIME):
+            said = phrase.format(job) + ending
+            assert hours_go_on(said, "10 hours", lines) <= {job_line(job, lines)}, said
 
 
 BEFORE = ["", "Ok, ", "So ", "Thanks. ", "Clutch job on a 2015 Mustang GT. ", "Need it Friday. "]

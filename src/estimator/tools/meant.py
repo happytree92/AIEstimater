@@ -153,6 +153,17 @@ def _other_item(text: str, line: Entry, known: set[str]) -> set[str]:
     return after
 
 
+def _statement(text: str) -> bool:
+    """Whether a clause says something by itself, such as "the flywheel is here"."""
+    words = _words(text)
+    for before, word in pairwise(["", *words]):
+        if word in ("cost", "costs") and before in {"", "my", "our", "the", "your", "a", "its"}:
+            continue  # "my cost on the flywheel" says nothing yet
+        if word in _VERBS or word in {"here's", "it's", "that's", "there's", "they're"}:
+            return True
+    return False
+
+
 def wrong_line(
     about: About, line: Entry, others: Sequence[Entry], vehicle: str, *, each: bool = False
 ) -> str | None:
@@ -162,12 +173,19 @@ def wrong_line(
     """
     alike = [other for other in others if (other.kind == "labour") == (line.kind == "labour")]
     plain = not names(line.description)  # such as "Labour", which any words can fit
-    split = "how to split the hours" if line.kind == "labour" else "what each one costs"
+    split = "what each one costs, such as $40 each"
+    if line.kind == "labour":
+        split = "how to split them, such as 8 hours for the clutch and 2 hours for the brakes"
     shared = f"Those words name more than one line. Ask {split}."
     beside, car = about.beside, names(vehicle)
     known = set(car)
-    statements = [c for c in (*about.before, *about.after) if _VERBS & set(_words(c))]
-    coupled = [clause for clause in about.coupled if clause not in statements]
+    # "The flywheel is here and the kit costs me $40" is two statements. In "10 hours for the
+    # clutch and brakes should do it" the verb belongs to both, so neither clause stands alone.
+    lead = beside.partition("#")[0]
+    apart = {c for c in about.before if _statement(c) and _statement(beside)}
+    if _statement(lead) and _named(lead, line):
+        apart |= {c for c in about.after if _statement(c)}
+    coupled = [clause for clause in about.coupled if clause not in apart]
     if line.kind not in ("part", "material"):
         known |= _WORK
     elif (_WORK - {"work"} - set(_words(line.description))) & set(
@@ -177,7 +195,7 @@ def wrong_line(
             "That seems to include the work. Ask what this item costs on its own, and to reply "
             "with just the number."
         )
-    together = [clause for clause in about.before if clause not in statements]
+    together = [clause for clause in about.before if clause not in apart]
     if each and together:
         beside = " ".join((*together, beside))  # "the seal and the bearing are $40 each"
         known |= {word for other in alike for word in names(other.description)}
@@ -188,15 +206,14 @@ def wrong_line(
         covered = known | (parts if line.kind == "labour" else set())
         for clause in (*about.before, *about.after):
             pair = names(clause) - known or names(clause) - car
-            if clause in statements or not pair or pair <= ours:
-                continue
-            if any(pair <= names(other.description) for other in alike):
-                return shared  # "the flywheel and the kit cost $900"
-            if clause not in coupled or len(_words(clause)) > 5:
+            if clause in apart or not pair or pair <= ours:
                 continue
             if any(pair & names(other.description) - ours for other in alike):
-                return shared
-            if _named(beside, line) and pair - covered - ours:
+                return shared  # "the flywheel and the kit cost $900"
+            if clause not in coupled or len(_words(clause)) > 5 or _statement(clause):
+                continue
+            here = beside if _words(beside) else " ".join(about.coupled)
+            if _named(here, line) and pair - covered - ours:
                 return f"Those words also name something that is not on this line. Ask {split}."
     for distance, text in enumerate((beside, about.sentence, about.message)):
         mine = _named(text, line)

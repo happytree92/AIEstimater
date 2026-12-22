@@ -848,7 +848,9 @@ See ADR-0037 and D-078. No server deployment.
   had fixed one sentence and broken another, so the examples were replaced by a grid:
   every pairing of parts, jobs, line names and phrasings, with the right answer known
   from how the sentence is built (`tests/unit/test_meant_grid.py`). It found eight
-  more patterns, now fixed. In 9,000 generated messages no number reached a wrong line.
+  more patterns, now fixed. A last check still found "my cost on the clutch kit and
+  flywheel is $900" on one line, so two-item sentences are now built from every
+  one-item phrase, joining word and ending: about 30,000, none on a wrong line.
 - **Not done:** the audit's live chat evaluation (F4), a rehearsed recovery and
   monitoring (F5), a CI job that runs the previous release on the new schema, and
   F6, F7 and F9 to F20.
