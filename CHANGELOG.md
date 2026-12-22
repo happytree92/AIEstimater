@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/happytree92/AIEstimater/compare/v0.8.1...v0.9.0) (2026-12-22)
+
+
+### Features
+
+* build and change quotes from the chat window ([#40](https://github.com/happytree92/AIEstimater/issues/40)) ([0151d99](https://github.com/happytree92/AIEstimater/commit/0151d996b3bbe683bc17774c305999f8d9084db4))
+
 ## [0.8.1](https://github.com/happytree92/AIEstimater/compare/v0.8.0...v0.8.1) (2026-12-22)
 
 
