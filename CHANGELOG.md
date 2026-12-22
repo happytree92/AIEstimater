@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/happytree92/AIEstimater/compare/v0.8.0...v0.8.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* reprocess and reclassify private invoice pairs ([#37](https://github.com/happytree92/AIEstimater/issues/37)) ([77b9f0d](https://github.com/happytree92/AIEstimater/commit/77b9f0dcc308cec54428c07346d80be05f0ab73f))
+
 ## [0.8.0](https://github.com/happytree92/AIEstimater/compare/v0.7.1...v0.8.0) (2026-12-19)
 
 
