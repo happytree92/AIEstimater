@@ -281,7 +281,8 @@ class Toolbox:
                 record = await self._current(db)
                 if record is None:
                     return None
-                state = self._state(record.id, Document.model_validate(record.document))
+                doc = await self._filled(db, Document.model_validate(record.document))
+                state = self._state(record.id, doc)
         except (SQLAlchemyError, ValueError) as exc:
             # The chat can still answer. A tool call reports the problem if one is needed.
             log.error("current_quote_unavailable", error=type(exc).__name__)
@@ -316,7 +317,23 @@ class Toolbox:
         record = await self._current(db, lock=True)
         if record is None:
             raise ToolError("There is no quote yet. Call set_job first.")
-        return record, Document.model_validate(record.document)
+        return record, await self._filled(db, Document.model_validate(record.document))
+
+    @staticmethod
+    async def _filled(db: AsyncSession, doc: Document) -> Document:
+        """Settings the quote was waiting for, once they exist. Values it has never change."""
+        prefs = await preferences(db)
+        lines = tuple(
+            line.model_copy(update={"markup_percent": prefs.markup_percent})
+            if line.kind not in ("labour", "customer_supplied")
+            and line.unit_cost is not None
+            and line.unit_price is None
+            and line.markup_percent is None
+            else line
+            for line in doc.lines
+        )
+        rate = prefs.hourly_rate if doc.hourly_rate is None else doc.hourly_rate
+        return doc.model_copy(update={"lines": lines, "hourly_rate": rate})
 
     def _save(self, record: Estimate, doc: Document) -> dict[str, Any]:
         try:
@@ -444,7 +461,7 @@ class Toolbox:
             record.document = doc.model_dump(mode="json")
             await db.flush()
         else:
-            old = Document.model_validate(record.document)
+            old = await self._filled(db, Document.model_validate(record.document))
             doc = old.model_copy(
                 update={
                     "brief": body.work,
@@ -465,6 +482,9 @@ class Toolbox:
         added = [
             await self._line(db, f"L{first + offset}", new) for offset, new in enumerate(body.lines)
         ]
+        for index, line in enumerate(added):
+            if line.hours_confirmed:
+                self._unused_hours(line.source, (*doc.lines, *added[:index]))
         return self._save(record, doc.model_copy(update={"lines": (*doc.lines, *added)}))
 
     async def _line(self, db: AsyncSession, line_id: str, new: NewLine) -> Entry:
@@ -620,6 +640,7 @@ class Toolbox:
         if line.kind != "labour":
             raise ToolError("That line is not labour.")
         hours, words = self._hours(body.words)
+        self._unused_hours(words, [other for other in doc.lines if other is not line])
         update = {"quantity": hours, "hours_confirmed": True, "source": words}
         return self._save(record, self._replace(doc, line, line.model_copy(update=update)))
 
@@ -632,6 +653,8 @@ class Toolbox:
 
     async def _show_quote(self, db: AsyncSession, body: ShowQuote) -> dict[str, Any]:
         record, doc = await self._open(db)
+        if doc.model_dump(mode="json") != record.document:
+            return self._save(record, doc)  # a setting it was waiting for has arrived
         self._show = True
         return self._state(record.id, doc)
 
@@ -649,6 +672,12 @@ class Toolbox:
             return self._shown(*stated_hours(words, self._said))
         except ValueError as exc:
             raise ToolError(str(exc)) from None
+
+    @staticmethod
+    def _unused_hours(words: str, others: Sequence[Entry]) -> None:
+        """ "Clutch and brakes, 10 hours" must not become 10 hours on both."""
+        if any(other.kind == "labour" and words == other.source for other in others):
+            raise ToolError("Another labour line already uses those hours. Ask how to split them.")
 
     @staticmethod
     def _shown(value: Decimal, quoted: str) -> tuple[Decimal, str]:

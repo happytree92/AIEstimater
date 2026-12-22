@@ -222,7 +222,10 @@ grep -q '^PILOT_CHAT_SECRET=' .env.pilot || printf '\nPILOT_CHAT_SECRET=%s\n' "$
 ```
 
 Add the file to the same base file as your installation, and use this `pilot`
-function from then on. The Open WebUI download is several gigabytes.
+function from then on. Keep any other file you already use, such as
+`-f compose.openai.yaml`, or that provider is turned off. When both providers
+are set up, the workspace's automatic choice becomes Anthropic. Pick OpenAI in
+Administration to keep it. The Open WebUI download is several gigabytes.
 
 ```sh
 pilot() { docker compose --env-file .env.pilot -f compose.prebuilt.yaml -f compose.chat.yaml "$@"; }
@@ -253,6 +256,10 @@ pilot stop open-webui
 pilot cp open-webui:/app/backend/data "$backup_dir/chat"
 pilot start open-webui
 ```
+
+To restore them on a new host, run `pilot create open-webui`, then
+`pilot cp "$backup_dir/chat/." open-webui:/app/backend/data`, then start the
+stack as above.
 
 ## Backup, restore and upgrades
 

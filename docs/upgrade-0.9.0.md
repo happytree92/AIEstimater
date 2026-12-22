@@ -38,7 +38,8 @@ There is no change to existing totals. These need attention:
 4. **The workspace's monthly call limit does not cover the chat.** Set a spending
    limit on the key itself.
 5. **Markup and card fee start empty.** A part priced from your cost waits for a
-   markup until you set one.
+   markup. Set it, then ask the chat to show the quote again. A quote keeps the
+   labour rate and markup it already has.
 6. **Pairs imported before 0.9.0 can't supply part prices in the chat** when
    their part numbers sit inside the description. Withdraw approval, choose
    **Reprocess stored PDFs**, classify the rows, save and approve again.
@@ -73,7 +74,8 @@ Use the same base file as the current installation. The examples use
    `.env.pilot` and run `sh scripts/prebuilt.sh --first-start` instead.
 3. Add the chat settings and start the stack with
    [pilot.md section 6](pilot.md#6-the-chat-window). To upgrade without the chat,
-   repeat pilot.md step 2 instead.
+   repeat pilot.md step 2 instead. Keep any other `-f` file you already use, such
+   as `compose.openai.yaml`.
 4. Confirm `http://127.0.0.1:8010/readyz` reports `ready`, then open an earlier
    estimate and PDF.
 5. In Administration, set the markup and card fee.
@@ -87,7 +89,8 @@ host with the old checkout. Never use `down -v`.
 Test on a **separate installation** first. Approved history can't be deleted. In
 a second checkout with its own `.env.pilot`, set `PILOT_PORT=8011`,
 `PILOT_CHAT_PORT=3001` and `PILOT_CHAT_URL=http://localhost:3001`, and add
-`-p estimator-test` after `docker compose`.
+`-p estimator-test` after `docker compose`. Its health checks then answer on
+ports 8011 and 3001.
 
 In Administration set a labour rate of 100, tax 10, markup 25, and a card fee of
 3 on the total with the fee taxed. No parts list is needed. The assistant's
@@ -114,7 +117,7 @@ Use a new chat for each of these:
 Then check:
 
 - The quote from test 4 is in the workspace under **Estimates** with the same
-  total. Change a price there, return to the chat and ask to see the quote. The
+  total. Add a customer name, which an export needs, and export the PDF. Change a price there, return to the chat and ask to see the quote. The
   new price appears.
 - Restart with `pilot restart`. The chat and its quote are still there.
 - With an invented parts list imported, an exact part shows its list price and
@@ -134,3 +137,6 @@ quoted, and note what you had to correct and how long it took.
 - Fixed-price work such as alignments or tunes waits for you to give a price.
 - Two-word makes can miss past jobs.
 - The app does not check that a part fits.
+- Open WebUI 0.14.0 lets signed-in users add models of their own, which would not
+  use the shop's records or these rules. No setting to stop this was found, so
+  give accounts only to people you trust (see [security.md](security.md)).

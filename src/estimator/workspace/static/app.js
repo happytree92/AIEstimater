@@ -442,6 +442,7 @@ $("app").addEventListener("input", (e) => {
         row.querySelector("[data-basis]")?.remove();
       }
       if (key === "quantity" && l.kind === "labour") {
+        delete l.source;
         l.hours_confirmed = false;
         row.querySelector("[data-key=hours_confirmed]").checked = false;
       }

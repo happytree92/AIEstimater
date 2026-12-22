@@ -96,12 +96,13 @@ test("grouped changes leave the source intact and clear invalid prices", () => {
 });
 
 test("confirmed hours update the matched draft task without adding a line", () => {
-  const task = { kind: "labour", description: "Fit hose KIT 123", quantity: "4" };
+  const task = { kind: "labour", description: "Fit hose KIT 123", quantity: "4", source: "old" };
   assert.equal(lineKey(task.description), lineKey("Fit  hose kit-123"));
   const next = stage({ lines: [task] }, [], [{ action: "hours", index: 0, hours: "10" }]);
   assert.equal(next.lines.length, 1);
   assert.equal(next.lines[0].quantity, "10");
   assert.equal(next.lines[0].hours_confirmed, true);
+  assert.equal(next.lines[0].source, undefined);
   assert.equal(task.quantity, "4");
 });
 

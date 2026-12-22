@@ -11,6 +11,7 @@ export function stage(doc, additions, changes) {
       lines[index] = null;
       continue;
     }
+    delete line.source; // the chat's note about where the old value came from
     if (action === "hours") {
       if (line.kind !== "labour") throw Error("Choose a labour line.");
       line.quantity = hours;

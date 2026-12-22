@@ -17,7 +17,7 @@ from sqlalchemy import create_engine, select, text, update
 from estimator.api.app import create_app
 from estimator.api.services import build_services
 from estimator.db import migrate
-from estimator.db.models import Estimate, Reconciliation
+from estimator.db.models import Estimate, Export, Reconciliation
 from estimator.observability.llm_calls import CallStatus
 from estimator.orchestrator.llm import (
     Final,
@@ -385,6 +385,64 @@ def test_one_price_is_never_charged_twice(shop: Shop) -> None:
     assert "not one clear number of hours" in seen[0]["error"]
 
 
+def test_one_number_of_hours_is_never_charged_twice(shop: Shop) -> None:
+    """ "Clutch and brakes, 10 hours" must not become 20 hours."""
+    both = add(
+        new("labour", "Replace clutch", "", hours_words="10 hours"),
+        new("labour", "Replace front brakes", "", hours_words="10 hours"),
+    )
+    seen: list[dict[str, Any]] = []
+    ask = noting(seen, "How should I split the hours?")
+    shop.say("Clutch and front brakes, 2015 Mustang GT, 10 hours", [job(), both], ask)
+    assert "how to split" in seen[-1]["error"]
+    lines = add(new("labour", "Replace clutch", ""), new("labour", "Replace front brakes", ""))
+    set_both: list[Call] = [
+        ("set_hours", {"line": "L1", "words": "10 hours"}),
+        ("set_hours", {"line": "L2", "words": "10 hours"}),
+    ]
+    reply = shop.say("As I said", [lines], set_both, "How should I split them?")
+    assert "$1,000.00" in reply
+    assert "| 2 | Replace front brakes |" in reply
+    assert "Not finished" in reply
+    split: list[Call] = [
+        ("set_hours", {"line": "L1", "words": "8 hours for the clutch"}),
+        ("set_hours", {"line": "L2", "words": "2 hours for the brakes"}),
+    ]
+    reply = shop.say("8 hours for the clutch and 2 hours for the brakes", split, "Done.")
+    assert "| 8 hr | $100.00/hr | $800.00 |" in reply
+    assert "| 2 hr | $100.00/hr | $200.00 |" in reply
+
+
+def test_a_quote_picks_up_settings_it_was_waiting_for(shop: Shop) -> None:
+    def settings(**values: str) -> None:
+        body = {"business": "Example Auto", "tax_percent": "10", **values}
+        shop.client.put(API + "/settings", json=body).raise_for_status()
+
+    engine = create_engine(shop.database)
+    try:
+        with engine.begin() as db:
+            db.execute(text("DELETE FROM shop_settings"))
+    finally:
+        engine.dispose()
+    build = [job(), add(new("part", "Pilot bearing"), new("labour", "Fit bearing", ""))]
+    shop.say("Pilot bearing, 2015 Mustang GT", build, "What does it cost you?")
+    given: list[Call] = [
+        ("set_price", {"line": "L1", "words": "costs me $40", "meaning": "supplier_cost"}),
+        ("set_hours", {"line": "L2", "words": "10 hours"}),
+    ]
+    reply = shop.say("It costs me $40 and use 10 hours", given, "Two settings are missing.")
+    assert "needs a markup" in reply
+    assert "needs a labour rate" in reply
+    settings(hourly_rate="100", markup_percent="25")
+    reply = shop.say("Show the quote", [("show_quote", {})], "Here it is.")
+    assert "| $50.00 | $50.00 |" in reply
+    assert "| 10 hr | $100.00/hr | $1,000.00 |" in reply
+    settings(hourly_rate="150", markup_percent="50")
+    reply = shop.say("Show it again", [("show_quote", {})], "Here it is.")
+    assert "$50.00" in reply, "values the quote already has stay as they were"
+    assert "$1,000.00" in reply
+
+
 def test_only_the_newest_price_counts(shop: Shop) -> None:
     """An inexact newest price asks the user. It never falls back to an older one."""
     past_clutch_job(shop, "OLD", "10.00")
@@ -446,16 +504,22 @@ def test_every_reply_starts_from_the_current_quote(shop: Shop) -> None:
 
 
 def test_a_downgrade_leaves_drafts_the_earlier_version_can_open(shop: Shop, fresh_db: str) -> None:
-    build = [job(), add(new("part", "Clutch kit", part_id="7001"))]
+    build = [job(customer="Demo Customer"), add(new("part", "Clutch kit", part_id="7001"))]
     shop.say("Kit, 2015 Mustang GT", build, "Added.")
+    generation = shop.client.get(API + "/estimates/1").json()["generation"]
+    exported = shop.client.post(API + "/estimates/1/export", json={"generation": generation})
+    exported.raise_for_status()
     migrate.downgrade(fresh_db, "0009")
     engine = create_engine(fresh_db)
     try:
         with engine.connect() as db:
             (line,) = db.scalars(select(Estimate.document)).one()["lines"]
+            snapshot = db.scalars(select(Export.snapshot)).one()
     finally:
         engine.dispose()
     assert "source" not in line
+    assert "source" not in snapshot["document"]["lines"][0]
+    assert snapshot["pricing"]["totals"]["total"] == "748.00"
     assert line["unit_price"] == "680.00"
 
 
