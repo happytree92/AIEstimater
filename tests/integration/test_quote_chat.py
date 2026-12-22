@@ -1,0 +1,491 @@
+"""The chat window builds a quote (DEVELOPER_PLAN §7.4, ADR-0039). Invented data only.
+
+A scripted model plays the conversation. Everything it asks for runs for real: the tools,
+the database, the pricing engine and the text the user sees.
+"""
+
+import json
+from collections.abc import AsyncIterator, Callable, Iterator
+from dataclasses import dataclass, field
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+
+from estimator.api.app import create_app
+from estimator.api.services import build_services
+from estimator.db.models import Estimate
+from estimator.observability.llm_calls import CallStatus
+from estimator.orchestrator.llm import (
+    Final,
+    LlmEvent,
+    LlmRequest,
+    LlmResult,
+    ProviderError,
+    ProviderErrorKind,
+    TextDelta,
+    Usage,
+)
+from estimator.tools.quote import SCHEMAS
+from estimator.tools.render import END, START
+from tests.conftest import MemoryRecorder, auth_headers, make_settings
+from tests.integration.test_retrieval_boundary import imported
+from tests.integration.test_workspace import ADMIN, API, OWNER, login
+from tests.unit.test_shop_documents import parts_csv
+
+CAR = "2015 Ford Mustang GT"
+type Call = tuple[str, dict[str, Any]]
+type Step = str | list[Call] | Exception | Callable[[dict[str, Any]], "str | list[Call]"]
+
+
+@dataclass
+class Script:
+    """Each step is a final reply, tool calls, an error, or a function of the last result."""
+
+    steps: list[Step] = field(default_factory=list)
+    requests: list[LlmRequest] = field(default_factory=list)
+
+    def last(self) -> dict[str, Any]:
+        """The latest tool result, as the model reads it."""
+        content = self.requests[-1].messages[-1]["content"][-1]["content"]
+        try:
+            result: dict[str, Any] = json.loads(content)
+        except ValueError:
+            result = {"error": content}
+        return result
+
+    async def stream(self, request: LlmRequest) -> AsyncIterator[LlmEvent]:
+        self.requests.append(request)
+        step = self.steps.pop(0)
+        if callable(step):
+            step = step(self.last())
+        if isinstance(step, Exception):
+            raise step
+        content: list[dict[str, Any]] = [{"type": "thinking", "thinking": "", "signature": "s"}]
+        if isinstance(step, str):
+            yield TextDelta(step)
+            content.append({"type": "text", "text": step})
+        else:
+            for name, values in step:
+                number = len(content) + 10 * len(self.requests)
+                content.append(
+                    {"type": "tool_use", "id": f"t{number}", "name": name, "input": values}
+                )
+        stop = "end_turn" if isinstance(step, str) else "tool_use"
+        yield Final(LlmResult(stop, "m", "r", Usage(10, 5), content=tuple(content)))
+
+
+def new(kind: str, description: str, quantity: str = "1", **values: str) -> dict[str, str]:
+    blank = {"part_id": "", "past_line": "", "hours_words": ""}
+    return {"kind": kind, "description": description, "quantity": quantity} | blank | values
+
+
+def job(**values: Any) -> Call:
+    return "set_job", {
+        "vehicle": CAR,
+        "work": "Replace clutch",
+        "customer": "",
+        "new_quote": False,
+    } | values
+
+
+def add(*lines: dict[str, str]) -> Call:
+    return "add_lines", {"lines": list(lines)}
+
+
+def noting(store: list[dict[str, Any]], reply: str) -> Callable[[dict[str, Any]], str]:
+    """Keep the tool result the model was given, then reply."""
+
+    def step(answer: dict[str, Any]) -> str:
+        store.append(answer)
+        return reply
+
+    return step
+
+
+class Shop:
+    def __init__(self, client: TestClient, script: Script, recorder: MemoryRecorder) -> None:
+        self.client, self.script, self.recorder = client, script, recorder
+        self.history: list[dict[str, str]] = []
+
+    def say(
+        self, text: str, *steps: Step, chat: str | None = "chat-1", stream: bool = False
+    ) -> str:
+        """Send a message the way Open WebUI does, with everything said before."""
+        self.script.steps = list(steps)
+        self.history.append({"role": "user", "content": text})
+        headers = auth_headers() | ({"X-OpenWebUI-Chat-Id": chat} if chat else {})
+        body = {"model": "estimator", "messages": self.history, "stream": stream}
+        response = self.client.post("/v1/chat/completions", json=body, headers=headers)
+        assert response.status_code == 200, response.text
+        if stream:
+            chunks = [
+                json.loads(x[6:]) for x in response.text.split("\n\n") if x.startswith("data: {")
+            ]
+            self.errors = [c["error"] for c in chunks if "error" in c]
+            reply = "".join(
+                c["choices"][0]["delta"].get("content", "") for c in chunks if c.get("choices")
+            )
+        else:
+            reply = response.json()["choices"][0]["message"]["content"]
+        self.history.append({"role": "assistant", "content": reply})
+        assert not self.script.steps, "the conversation ended early"
+        return str(reply)
+
+
+@pytest.fixture
+def shop(fresh_db: str) -> Iterator[Shop]:
+    settings = make_settings(database_url=fresh_db, workspace_password=OWNER, admin_password=ADMIN)
+    services = build_services(settings)
+    script, recorder = Script(), MemoryRecorder()
+    services.llm, services.recorder = script, recorder
+    with TestClient(create_app(settings, services)) as client:
+        login(client, ADMIN)
+        rates: dict[str, Any] = {"hourly_rate": "100", "tax_percent": "10", "markup_percent": "25"}
+        rates |= {"card_fee": {"percent": "3", "base": "total", "taxable": True}}
+        client.put(API + "/settings", json=rates).raise_for_status()
+        client.post(
+            API + "/inventory", json={"content": parts_csv(), "confirm": True}
+        ).raise_for_status()
+        yield Shop(client, script, recorder)
+
+
+def past_clutch_job(shop: Shop) -> int:
+    """An approved job: hours, a bearing that is not in the parts list, and added fluid."""
+    return imported(
+        shop.client,
+        "PAST",
+        CAR + " clutch",
+        ["Clutch kit", "Replace clutch"],
+        [
+            ("Clutch kit", "1"),
+            ("Replace clutch", "11"),
+            ("Pilot bearing PB-77", "1"),
+            ("Card fee", "1"),
+        ],
+        ["part", "hours", "part", "fee"],
+    )
+
+
+def test_replace_the_clutch(shop: Shop) -> None:
+    """The conversation the Owner asked for."""
+    past_clutch_job(shop)
+
+    def pick(found: dict[str, Any]) -> list[Call]:
+        kit = found["parts"][0]
+        assert (kit["part_number"], kit["all_words_match"]) == ("QVX-30110", True)
+        return [
+            job(),
+            add(
+                new("part", "Clutch kit", part_id=kit["part_id"]),
+                new("part", "Throwout bearing"),
+                new("labour", "Replace clutch", quantity=""),
+            ),
+        ]
+
+    reply = shop.say(
+        "Replace the clutch on a 2015 Mustang GT",
+        [("find_past_jobs", {"work": "Replace clutch", "vehicle": CAR})],
+        [("find_parts", {"query": "clutch kit"})],
+        pick,
+        "I added the clutch kit, a throwout bearing and labour. How many hours should I use?",
+    )
+    assert "How many hours should I use?" in reply
+    assert "| 1 | Clutch kit (QVX-30110) | 1 | $680.00 | $680.00 | Parts list |" in reply
+    assert "| 2 | Throwout bearing | 1 |  | **needs your price** |  |" in reply
+    assert "| 3 | Replace clutch |  hr" not in reply
+    assert "**needs the hours**" in reply
+    assert "lines 2, 3 still need answers" in reply
+    assert "Priced so far $680.00, before tax." in reply
+    assert reply.rstrip().endswith(END)
+
+    reply = shop.say(
+        "The bearing costs me $40 and use 10 hours",
+        [
+            (
+                "set_price",
+                {"line": "L2", "words": "bearing costs me $40", "meaning": "supplier_cost"},
+            ),
+            ("set_hours", {"line": "L3", "words": "10 hours"}),
+        ],
+        "Both are in. Is the customer supplying anything?",
+    )
+    # 680 + 40 x 1.25 + 10 x 100 = 1730, plus 10 % tax.
+    assert "| 2 | Throwout bearing | 1 | $50.00 | $50.00 | Your cost plus markup |" in reply
+    assert "| 3 | Replace clutch | 10 hr | $100.00/hr | $1,000.00 | Shop labour rate |" in reply
+    assert "**Total $1,903.00**" in reply
+
+    reply = shop.say(
+        "The customer is supplying the clutch",
+        [("change_line", {"line": "L1", "action": "customer_supplies", "quantity": ""})],
+        "Done. The labour stays the same.",
+        stream=True,
+    )
+    assert "| 1 | Clutch kit (QVX-30110) | 1 | $0.00 | $0.00 | Customer supplies it |" in reply
+    assert "**Total $1,155.00**" in reply
+
+    # The same quote is waiting in the workspace.
+    (saved,) = shop.client.get(API + "/estimates").json()
+    document = shop.client.get(f"{API}/estimates/{saved['id']}").json()["document"]
+    assert [line["kind"] for line in document["lines"]] == ["customer_supplied", "part", "labour"]
+    assert (
+        shop.client.post(API + "/calculate", json=document).json()["totals"]["total"] == "1155.00"
+    )
+
+
+def test_the_model_never_sees_the_shops_prices(shop: Shop) -> None:
+    past_clutch_job(shop)
+    shop.say(
+        "Replace the clutch on a 2015 Mustang GT",
+        [
+            ("find_past_jobs", {"work": "Replace clutch", "vehicle": CAR}),
+            ("find_parts", {"query": "QVX-30110"}),
+        ],
+        [job(), add(new("part", "Clutch kit", part_id="7001"))],
+        "Added.",
+    )
+    shop.say("Show me the quote", [("show_quote", {})], "Here it is.")
+    sent = json.dumps([request.messages for request in shop.script.requests])
+    assert "QVX-30110" in sent
+    for secret in ("680", "$", "500.00", "10.00", "markup_percent", "unit_cost", "Card fee"):
+        assert secret not in sent, secret
+    assert "[The quote was shown here.]" in sent
+    # Open WebUI also asks for a title and tags, with the conversation inside the request.
+    task = (
+        "### Task:\nWrite a title.\n<chat_history>\n"
+        + shop.history[1]["content"]
+        + "\n</chat_history>"
+    )
+    shop.script.steps = ["Clutch"]
+    body = {"model": "estimator-tasks", "messages": [{"role": "user", "content": task}]}
+    shop.client.post("/v1/chat/completions", json=body, headers=auth_headers())
+    assert "680" not in str(shop.script.requests[-1].messages)
+
+
+def test_model_written_amounts_never_reach_the_user(shop: Shop) -> None:
+    """The three cases in DEVELOPER_PLAN §7.4 item 4, and numbers that must survive."""
+    build = [job(), add(new("part", "Clutch kit", part_id="7001"))]
+    reply = shop.say("Clutch kit for my 2015 Mustang GT, please", build, "The total is $748.")
+    assert "$748 " not in reply.split(START)[0]
+    assert "**Total $748.00**" in reply.split(START)[1], "the app's own total stays"
+    for written, gone in (
+        ("Rounded, that costs about 750 dollars.", "750"),
+        ("The kit costs $512.34.", "512"),
+        ("The price is 1 dollar.", "1 dollar"),
+        ("| Part | Price |\n|---|---|\n| Kit | 699 |", "699"),
+    ):
+        prose = shop.say("And?", [("show_quote", {})], written).split(START)[0]
+        assert gone not in prose
+        assert "see the quote" in prose
+    kept = "The price for QVX-30110 on the 2015 Mustang GT is below."
+    assert kept in shop.say("Thanks", [("show_quote", {})], kept)
+
+
+@pytest.mark.parametrize(
+    ("said", "call", "problem"),
+    [
+        ("Use 10 hours", ("set_hours", {"line": "L2", "words": "12 hours"}), "did not write"),
+        (
+            "It is $450",
+            ("set_price", {"line": "L1", "words": "$45", "meaning": "selling_price"}),
+            "did not write",
+        ),
+        (
+            "It is $4.50",
+            ("set_price", {"line": "L1", "words": "4", "meaning": "selling_price"}),
+            "did not write",
+        ),
+        (
+            "Cost 40, sell 60",
+            ("set_price", {"line": "L1", "words": "Cost 40, sell 60", "meaning": "supplier_cost"}),
+            "one number",
+        ),
+        (
+            "It is $0",
+            ("set_price", {"line": "L1", "words": "$0", "meaning": "selling_price"}),
+            "above zero",
+        ),
+        (
+            "It is $5",
+            ("set_price", {"line": "L2", "words": "$5", "meaning": "selling_price"}),
+            "shop rate",
+        ),
+        (
+            "It is $5",
+            ("set_price", {"line": "L9", "words": "$5", "meaning": "selling_price"}),
+            "no line",
+        ),
+        (
+            "Two",
+            ("change_line", {"line": "L1", "action": "set_quantity", "quantity": "-2"}),
+            "above zero",
+        ),
+        (
+            "Go",
+            ("add_lines", {"lines": [new("part", "Kit", part_id="nope")]}),
+            "not in the parts list",
+        ),
+        ("Go", ("add_lines", {"lines": [new("part", "Kit", past_line="1.1")]}), "not available"),
+        (
+            "Go",
+            ("add_lines", {"lines": [new("part", "Kit") | {"unit_price": "5"}]}),
+            "Check these fields",
+        ),
+        ("Go", ("run_sql", {"query": "select 1"}), "does not exist"),
+    ],
+)
+def test_the_model_cannot_supply_or_misread_numbers(
+    shop: Shop, said: str, call: Call, problem: str
+) -> None:
+    build = [job(), add(new("part", "Odd part"), new("labour", "Fit it", quantity=""))]
+    before = shop.say("Fit a part to my 2015 Mustang GT", build, "Started.")
+    result: list[dict[str, Any]] = []
+
+    def check(answer: dict[str, Any]) -> str:
+        result.append(answer)
+        return "I need that from you."
+
+    after = shop.say(said, [call], check)
+    assert problem in result[0]["error"]
+    assert START not in after, "a failed change shows no new quote"
+    sent = shop.script.requests[-1].messages[-1]["content"][0]
+    assert sent["is_error"] is True
+    assert (
+        shop.say("Show it", [("show_quote", {})], "Here.").split(START)[1] == before.split(START)[1]
+    )
+
+
+def test_past_jobs_give_prices_and_hours_to_confirm(shop: Shop) -> None:
+    key = past_clutch_job(shop)
+
+    def reuse(found: dict[str, Any]) -> list[Call]:
+        (past,) = found["jobs"]
+        assert past["same_vehicle"] is True
+        assert past["added_after_quoting"] == ["Pilot bearing PB-77"]
+        assert [item["kind"] for item in past["billed"]] == ["part", "hours", "part"]
+        lines = [new("part", "Pilot bearing", past_line=f"{key}.2")]
+        lines += [new("labour", "Replace clutch", quantity="", past_line=f"{key}.1")]
+        lines += [new("service", "Flywheel resurface", past_line=f"{key}.0")]
+        return [job(), add(*lines)]
+
+    reply = shop.say(
+        "Clutch on a 2015 Mustang GT",
+        [("find_past_jobs", {"work": "Replace clutch", "vehicle": CAR})],
+        reuse,
+        "The last job took a similar time. How many hours should I use?",
+    )
+    assert f"| $10.00 | $10.00 | Last charged on {CAR} clutch |" in reply
+    assert "| 11 hr | $100.00/hr | **needs you to confirm the hours** | Hours from" in reply
+    assert "| 3 | Flywheel resurface | 1 |  | **needs your price** |" in reply, (
+        "services are not reused"
+    )
+    assert "Priced so far $10.00" in reply, "unconfirmed hours never count"
+
+    # Withdrawn records stop at once, even for a reference the model already holds.
+    decision = f"{API}/approvals/{key}"
+    shop.client.put(decision, json={"version": 1, "action": "reject"}).raise_for_status()
+    seen: list[dict[str, Any]] = []
+    shop.say(
+        "Add another bearing",
+        [
+            add(new("part", "Pilot bearing", past_line=f"{key}.2")),
+            ("find_past_jobs", {"work": "Replace clutch", "vehicle": CAR}),
+        ],
+        noting(seen, "I could not reuse that."),
+    )
+    assert seen == [{"jobs": []}]
+
+
+def test_chats_keep_their_own_quotes(shop: Shop, fresh_db: str) -> None:
+    first = shop.say("Clutch, 2015 Mustang GT", [job()], "Started.")
+    second = shop.say(
+        "Brakes, 2019 F-150", [job(vehicle="2019 Ford F-150")], "Started.", chat="chat-2"
+    )
+    third = shop.say("New job: same car, brakes", [job(work="Brakes", new_quote=True)], "Started.")
+    numbers = [reply.split(START)[1].split(" ")[0] for reply in (first, second, third)]
+    assert len(set(numbers)) == 3
+    again = shop.say("Fix the vehicle", [job(vehicle="2016 Ford Mustang GT")], "Changed.")
+    assert again.split(START)[1].startswith(numbers[2] + " · 2016")
+    lost: list[dict[str, Any]] = []
+    shop.say("Hi", [("show_quote", {})], noting(lost, "None."), chat="chat-3")
+    assert "no quote yet" in lost[0]["error"]
+    shop.say("Hi", [job()], noting(lost, "Sorry."), chat=None)
+    assert "chat ID" in lost[1]["error"]
+    engine = create_engine(fresh_db)
+    try:
+        with engine.connect() as db:
+            assert set(db.scalars(select(Estimate.chat_ref))) == {"chat-1", "chat-2"}
+    finally:
+        engine.dispose()
+
+
+def test_card_payment_and_spelled_hours(shop: Shop) -> None:
+    lines = add(
+        new("part", "Clutch kit", part_id="7001"),
+        new("labour", "Fit", quantity="", hours_words="two hours"),
+    )
+    reply = shop.say(
+        "Clutch on a 2015 Mustang GT, two hours, they pay by card",
+        [job(), lines, ("set_card_payment", {"by_card": True})],
+        "Done.",
+    )
+    # 880 + 88 tax = 968; 3 % is 29.04; tax becomes 90.90.
+    assert "Card fee (3%) $29.04" in reply
+    assert "**Total $999.94**" in reply
+    reply = shop.say(
+        "Remove the kit, they pay cash",
+        [
+            ("change_line", {"line": "L1", "action": "remove", "quantity": ""}),
+            ("set_card_payment", {"by_card": False}),
+        ],
+        "Done.",
+    )
+    assert "Card fee" not in reply
+    assert "**Total $220.00**" in reply
+
+
+def test_failures_keep_what_was_saved(shop: Shop) -> None:
+    down = ProviderError(ProviderErrorKind.UNAVAILABLE, "X")
+    reply = shop.say("Clutch, 2015 Mustang GT", [job()], down, stream=True)
+    assert START in reply
+    assert shop.errors[0]["code"] == "upstream_unavailable"
+    assert [call.status for call in shop.recorder.calls] == [CallStatus.OK, CallStatus.ERROR]
+    assert len({call.request_id for call in shop.recorder.calls}) == 1
+
+
+def test_the_tool_loop_is_bounded(shop: Shop) -> None:
+    look: list[Call] = [("find_parts", {"query": "clutch"})]
+    reply = shop.say("Clutch", *[look] * 12, "Which vehicle is it?")
+    assert reply == "Which vehicle is it?"
+    assert [request.allow_tools for request in shop.script.requests] == [True] * 12 + [False]
+    long = [{"role": "user", "content": "x" * 70_000}]
+    body = {"model": "estimator", "messages": long}
+    response = shop.client.post("/v1/chat/completions", json=body, headers=auth_headers())
+    assert response.status_code == 400
+    assert "Start a new chat" in response.json()["error"]["message"]
+
+
+def test_records_cannot_break_the_table_or_leak_contacts(shop: Shop) -> None:
+    phone = "-".join(["555", "010", "4477"])
+    label = f"Kit | <b>x</b> [a](http://example.com) {phone}"
+    reply = shop.say("Add it, 2015 Mustang GT", [job(), add(new("part", label))], "Added.")
+    row = next(line for line in reply.splitlines() if line.startswith("| 1 |"))
+    assert "\\|" in row
+    assert "<b>" not in row.replace("\\<", "")
+    assert phone not in str(shop.script.requests[-1].messages[-1])
+
+
+def test_tool_schemas_never_accept_a_price() -> None:
+    def names(schema: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
+        for name, value in schema.get("properties", {}).items():
+            yield name, value
+            yield from names(value)
+            yield from names(value.get("items", {}))
+
+    for tool in SCHEMAS.values():
+        assert tool["strict"] is True
+        assert tool["input_schema"]["additionalProperties"] is False
+        for name, value in names(tool["input_schema"]):
+            assert value["type"] in ("string", "boolean", "array"), f"{name} takes a number"
+            assert not {"price", "cost", "amount", "rate", "total", "tax"} & set(name.split("_"))

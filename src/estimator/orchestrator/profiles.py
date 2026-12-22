@@ -16,9 +16,7 @@ from typing import Self
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-# Tool names the orchestrator can run. Empty until the M5 tool registry exists, so
-# any profile that lists a tool is rejected rather than silently ignored.
-KNOWN_TOOLS: frozenset[str] = frozenset()
+from estimator.tools import TOOL_NAMES
 
 
 class ProfileError(Exception):
@@ -78,7 +76,7 @@ class ProfileSpec(BaseModel):
     @field_validator("tools")
     @classmethod
     def _known_tools(cls, value: tuple[str, ...]) -> tuple[str, ...]:
-        unknown = sorted(set(value) - KNOWN_TOOLS)
+        unknown = sorted(set(value) - TOOL_NAMES)
         if unknown:
             raise ValueError(f"unknown tools: {', '.join(unknown)}")
         return value

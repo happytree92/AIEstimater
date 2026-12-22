@@ -1,24 +1,33 @@
 # Handoff: start here
 
-## Direction (read first)
+## Current build: the chat window quote. Only this.
 
-The Owner reset the direction on 2026-12-22 (D-081, D-082). The goal is the
-founding one: describe a job in the Open WebUI chat and get an itemized
-estimate priced from the shop's own records. The workspace is the back office.
+The Owner approved this on 2026-12-22 (D-085): "yes, build the chat window
+quote, and only that". Read this section first and stay inside it.
 
-1. **Done: read the shop's documents** (D-083). Part numbers, full
-   descriptions and units, tested on invented jobs only.
-2. **In progress: price each kind of line** per D-082, with the source shown.
-   Done: markup and card fee settings (D-084, ADR-0038, migration 0009). Next:
-   the latest past price for a part that is not in the inventory. Ask the Owner
-   whether fixed-price work, such as an alignment, has a price list.
-3. **Then connect the chat** with the tools in plan §7.4. It must ask for the
-   vehicle, because the shop's documents have no vehicle field.
-4. **Then a private trial** of about ten real jobs against today's process.
+**Goal.** In the Open WebUI chat, someone types "Replace the clutch on a 2015
+Mustang GT" and gets an itemized quote priced from the shop's own records.
+They say "the customer is supplying the clutch" and the quote updates.
 
-Do not start other features. Ask before changing this order. Real records stay
-out of the repository and out of coding sessions. The Owner imports them in the
-running app.
+| Step | State |
+|---|---|
+| 1. Tools: find parts and past jobs, build and change a quote | In progress |
+| 2. The quote shown in the chat, with sources, and "needs your price" where unknown | In progress |
+| 3. The conversation above, checked in the real Open WebUI on invented data | To do |
+| 4. The same with a live model, then about ten real jobs by the Owner | To do |
+
+**In scope:** what those four steps need. **On hold until step 4 is done:** any
+new workspace screen or feature, service research (`feat/technical-estimates`),
+more providers, price lists, browser enrollment, accounting links, refactoring.
+If something else looks worth doing, write it under "Later" and carry on.
+
+**Rules that shape it.** The model never supplies a price, and labour hours count
+only when the user said them (plan §7.4, ADR-0039). The model sees part and job
+names, never the shop's prices. Real records stay out of this repository and out
+of coding sessions.
+
+**Later:** a price list for fixed-price work, invoices without a matching
+estimate, invoice dates, the hour-row gap listed below.
 
 ## 0.8.2 fixes (in progress)
 

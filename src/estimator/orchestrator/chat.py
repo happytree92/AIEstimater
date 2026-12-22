@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from estimator.orchestrator.llm import LlmRequest
 from estimator.orchestrator.profiles import Profile, RefusalFallback
+from estimator.tools.quote import SCHEMAS
+from estimator.tools.render import hide_quotes
 
 
 class ChatMessage(BaseModel):
@@ -61,7 +63,8 @@ def to_provider_messages(messages: list[ChatMessage]) -> list[dict[str, str]]:
     for message in messages:
         if message.role not in ("user", "assistant"):
             continue  # system, developer, tool, function: the server owns these
-        text = _text_of(message.content)
+        # Quotes shown earlier hold the shop's prices, which the model must not see.
+        text = hide_quotes(_text_of(message.content))
         if not text:
             continue  # e.g. an assistant turn that only carried tool_calls
         if kept and kept[-1]["role"] == message.role:
@@ -88,4 +91,5 @@ def build_request(profile: Profile, messages: list[ChatMessage]) -> LlmRequest:
         effort=spec.effort.value,
         refusal_fallback=spec.refusal_fallback is RefusalFallback.DEFAULT,
         timeout_s=spec.limits.request_timeout_s,
+        tools=tuple(SCHEMAS[name] for name in spec.tools),
     )

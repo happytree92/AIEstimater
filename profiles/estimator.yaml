@@ -2,7 +2,7 @@
 # mounted read-only at ESTIMATOR_CONFIG_DIR. Bump `version` on any change, including
 # a change to the prompt file. Schema: docs/prompts-and-profiles.md (ADR-0020).
 id: estimator
-version: 1
+version: 2
 display_name: Estimator
 enabled: true
 model: claude-sonnet-5-5
@@ -11,9 +11,18 @@ effort: medium
 # On a safety-classifier refusal, let the API retry on Anthropic's recommended
 # fallback model. The model that actually answered is recorded per call.
 refusal_fallback: default
-system_prompt: prompts/estimator.v1.md
-tools: []
+system_prompt: prompts/estimator.v2.md
+tools:
+  - find_parts
+  - find_past_jobs
+  - set_job
+  - add_lines
+  - change_line
+  - set_price
+  - set_hours
+  - set_card_payment
+  - show_quote
 limits:
-  max_tool_iterations: 8
-  request_timeout_s: 120
+  max_tool_iterations: 12
+  request_timeout_s: 240
   max_input_tokens: 60000

@@ -64,6 +64,8 @@ class Entry(Record):
     reference: Short = ""
     expected_code: Short = ""
     concern: Notes = ""
+    # Where a price set in the chat came from. Left out when unused, like `card_fee`.
+    source: Short = Field(default="", exclude_if=lambda value: not value)
     decision: FitmentDecision | None = None
 
     def needs_review(self, vehicle: str) -> bool:

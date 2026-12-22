@@ -43,6 +43,7 @@ text, so any chunking gives the same output, except that a number longer than
 
 import re
 import unicodedata
+from collections.abc import Callable
 
 PLACEHOLDER = "[number removed]"
 
@@ -64,7 +65,7 @@ _INDENT = re.compile(r"[ \t]{0,16}")
 
 _CURRENCY_SYMBOLS = "".join(chr(c) for c in range(0x20000) if unicodedata.category(chr(c)) == "Sc")
 _MONEY_SYMBOL = re.compile(f"[{re.escape(_CURRENCY_SYMBOLS)}]")
-_MONEY_WORDS = (
+_CURRENCY_NAMES = (
     # Currency names (not "won", "real", "dong" or "mark": too common as words).
     "dollars?|cents?|euros?|pounds?|pence|penny|pennies|sterling|quid|bucks?|yen|yuan"
     "|renminbi|rupees?|rs|francs?|pesos?|rand|rubles?|roubles?|lira|lire|liras"
@@ -73,8 +74,11 @@ _MONEY_WORDS = (
     # ISO 4217 codes (not "try" or "php": common as words).
     "|usd|aud|nzd|eur|gbp|jpy|cny|rmb|inr|chf|sek|nok|dkk|mxn|brl|zar|hkd|sgd"
     "|krw|pln|czk|huf|ils|aed|sar|thb|myr|idr|ngn|kes"
+)
+_MONEY_WORDS = (
+    _CURRENCY_NAMES
     # Price words.
-    "|costs?|costing|costed|prices?|priced|pricing|budgets?|budgeted|fees?|tax|taxes"
+    + "|costs?|costing|costed|prices?|priced|pricing|budgets?|budgeted|fees?|tax|taxes"
     "|taxed|subtotals?|totals?|totaling|totalling|quotes?|quoted|invoices?|invoiced"
     "|payments?|pay|pays|paid|charges?|charged|rates?|spend|spends|spending|spent"
     "|discounts?|discounted|markups?|margins?|wages?|salary|salaries|money|cash"
@@ -156,7 +160,11 @@ def _line_kind(text: str, i: int, final: bool) -> str | None:
     return "other"
 
 
-def _scrub(text: str, at_line_start: bool) -> tuple[str, int]:
+# Decides whether to keep a number: the number, the text before it and the text after it.
+type Keep = Callable[[str, str, str], bool]
+
+
+def _scrub(text: str, at_line_start: bool, keep: Keep | None = None) -> tuple[str, int]:
     """Replace every number in `text`; list numbering at a line start becomes 1."""
     removed = 0
 
@@ -165,6 +173,9 @@ def _scrub(text: str, at_line_start: bool) -> tuple[str, int]:
         indent, delimiter = match.group(1, 2)
         if delimiter is not None:
             return f"{indent}1{delimiter}"  # list numbering, renumbered
+        source = match.string
+        if keep and keep(match[0], source[: match.start()], source[match.end() :]):
+            return match[0]
         removed += 1
         return PLACEHOLDER
 
@@ -174,9 +185,22 @@ def _scrub(text: str, at_line_start: bool) -> tuple[str, int]:
     return _TOKEN.sub(replace, "x" + text)[1:], removed
 
 
-def scrub(text: str) -> tuple[str, int]:
+def beside_currency(before: str, after: str) -> bool:
+    """Whether a number is written as an amount of money, such as $5 or 5 dollars."""
+    prefix = before.translate(_FULLWIDTH).rstrip()[-12:]
+    word = re.search(r"[A-Za-z]+$", prefix)
+    follow = re.match(r"[ \t\xa0-]{0,3}([A-Za-z]+)", after.translate(_FULLWIDTH))
+    codes = re.compile(rf"(?:{_CURRENCY_NAMES}|cad|rub)", re.IGNORECASE)
+    return bool(
+        _MONEY_SYMBOL.search(prefix[-1:] + after.lstrip()[:1])
+        or (word and codes.fullmatch(word[0]))
+        or (follow and codes.fullmatch(follow[1]))
+    )
+
+
+def scrub(text: str, keep: Keep | None = None) -> tuple[str, int]:
     """Remove currency amounts from a whole answer. Returns the text and how many."""
-    guard = NumbersGuard()
+    guard = NumbersGuard(keep)
     clean = guard.feed(text) + guard.flush()
     return clean, guard.removed
 
@@ -184,7 +208,8 @@ def scrub(text: str) -> tuple[str, int]:
 class NumbersGuard:
     """Removes currency amounts from streamed text, whatever the chunk boundaries."""
 
-    def __init__(self) -> None:
+    def __init__(self, keep: Keep | None = None) -> None:
+        self._keep = keep
         self._buf = ""  # text not yet released
         self._money = False  # numbers are being removed
         self._section_level = 0  # ...to the next heading of this level or higher, if not 0
@@ -352,7 +377,7 @@ class NumbersGuard:
                 end = i  # the line may start with list numbering
             if end == i:
                 return None
-        clean, removed = _scrub(buf[i:end], self._at_line_start)
+        clean, removed = _scrub(buf[i:end], self._at_line_start, self._keep)
         self.removed += removed
         out.append(clean)
         self._released(buf[i:end])
