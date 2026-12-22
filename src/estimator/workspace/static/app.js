@@ -1,8 +1,9 @@
 import { assistantTools } from "./assistant.js";
 import { assemblyTools } from "./assembly.js";
 import { library } from "./references.js";
-import { jobHistory, lineKey } from "./history.js";
+import { draftKeys, jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
+import { cardFee, feeSetting, percentage, startingMarkup } from "./pricing.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
   String(value ?? "")
@@ -133,11 +134,26 @@ function openDraft(saved = {}) {
     .querySelectorAll("[data-field]")
     .forEach((el) => (el.value = current.document[el.dataset.field] ?? ""));
   $("more").hidden = !(current.document.address || current.document.notes);
+  drawCard();
   $("saved").textContent = current.id ? "Saved" : "";
   headings();
   draw();
   recalculate();
 }
+function drawCard() {
+  const chosen = current.document.card_fee,
+    fee = chosen || user.settings.card_fee;
+  $("byCard").checked = !!chosen;
+  $("byCard").disabled = !fee;
+  $("byCardNote").textContent = fee
+    ? "Adds " + fee.percent + "% of the " + (fee.base === "total" ? "total with tax" : "subtotal")
+    : "Set the card fee in Administration first";
+}
+$("byCard").onchange = (event) => {
+  current.document.card_fee = cardFee(user.settings, event.target.checked);
+  drawCard();
+  changed();
+};
 async function refreshList() {
   recent = await api("estimates");
   $("recent").innerHTML =
@@ -249,6 +265,9 @@ function renderTotals(pricing, error) {
   $("grand").textContent = money(total?.total);
   $("sub").textContent = money(total?.subtotal);
   $("tax").textContent = money(total?.tax);
+  $("feeRow").hidden = !d.card_fee;
+  $("fee").textContent = money(total?.card_fee);
+  if (d.card_fee) $("feelabel").textContent = "Card fee (" + d.card_fee.percent + "%)";
   $("taxlabel").textContent = "Sales tax (" + (d.tax_percent || "—") + "%)";
   const issues = [];
   if (!d.customer.trim()) issues.push("Enter the customer name");
@@ -488,6 +507,10 @@ function editLine(l) {
   if (manual) {
     $("override").oninput = () => ($("markup").value = "");
     $("markup").oninput = () => ($("override").value = "");
+    $("cost").onchange = () => {
+      const [cost, markup, price] = ["cost", "markup", "override"].map((id) => $(id).value.trim());
+      $("markup").value = startingMarkup(l, user.settings, { cost, markup, price });
+    };
   }
   $("applyLine").onclick = () => {
     if (manual) {
@@ -591,6 +614,23 @@ async function settings() {
       field("hourly", "Default labour rate ($/hr)", p.hourly_rate) +
       field("taxRate", "Default tax (%)", p.tax_percent) +
       "</div>" +
+      '<div class="pair">' +
+      field("markupRate", "Markup on special-order parts (%)", p.markup_percent, "Not set") +
+      field("cardRate", "Card fee (%)", p.card_fee?.percent, "No card fee") +
+      '</div><div class="pair"><label>Charge the card fee on<select id="cardBase">' +
+      [
+        ["total", "Total including sales tax"],
+        ["subtotal", "Subtotal before tax"],
+      ]
+        .map(
+          ([value, text]) =>
+            `<option value="${value}" ${p.card_fee?.base === value ? "selected" : ""}>${text}</option>`,
+        )
+        .join("") +
+      '</select></label><label class="choice"><input type="checkbox" id="cardTaxed" ' +
+      ((p.card_fee?.taxable ?? true) ? "checked" : "") +
+      ">Charge sales tax on the card fee</label></div>" +
+      "<p>The markup fills in when you enter a cost for a part that is not in your inventory. You can change it on any line. Tick “Customer pays by card” on an estimate to add the fee.</p>" +
       "<p>Defaults apply to new estimates. Current drafts and exports keep their rates.</p>" +
       assistant.settings(p, info) +
       '<button class="primary" data-act="preferences">Save settings</button>' +
@@ -639,7 +679,7 @@ async function inventory(button) {
   button.textContent = "Confirm import";
 }
 function missing(rows, doc, extra = []) {
-  const seen = new Set([...doc.lines, ...extra].map((item) => lineKey(item.description)));
+  const seen = draftKeys([...doc.lines, ...extra]);
   return rows
     .flatMap((row) =>
       row.unmatched.flatMap((description) => {
@@ -1028,6 +1068,8 @@ async function perform(action, b) {
           contact: $("contact").value,
           tax_percent: $("taxRate").value,
           hourly_rate: $("hourly").value || null,
+          markup_percent: percentage($("markupRate").value),
+          card_fee: feeSetting($("cardRate").value, $("cardBase").value, $("cardTaxed").checked),
           provider: $("provider").value,
           knowledge: $("knowledge").value,
           monthly_calls: $("cap").value,
@@ -1037,6 +1079,7 @@ async function perform(action, b) {
       );
       hideAI();
       if (!current.id && !current.dirty) openDraft();
+      drawCard();
       modal.close();
       message("Settings saved.");
       return;

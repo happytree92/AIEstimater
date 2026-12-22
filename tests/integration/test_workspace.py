@@ -1,5 +1,6 @@
 """Exercise the complete private draft/export contract with a temporary PostgreSQL database."""
 
+from decimal import ROUND_HALF_UP, Decimal
 from io import BytesIO
 from typing import Any
 
@@ -112,7 +113,7 @@ def test_saved_draft_revisions(app: TestClient, fresh_db: str) -> None:
             saved = conn.scalar(select(Export.snapshot).where(Export.revision == 1))
             assert saved
             assert saved["document"]["tax_percent"] == "5"
-            assert saved["pricing"]["engine_version"] == "manual-1"
+            assert saved["pricing"]["engine_version"] == "manual-2"
         engine.dispose()
 
 
@@ -882,6 +883,12 @@ def test_previous_settings_contract_after_save(app: TestClient, fresh_db: str) -
             assert old is not None
             assert set(old) == {"business", "contact", "tax_percent", "hourly_rate", "guidance"}
             assert old["business"] == "Demo"
+            # Earlier versions reject unknown keys, so pricing settings live apart.
+            assert set(db.scalar(select(Shop.assistant)) or ()) == {
+                "knowledge",
+                "provider",
+                "monthly_calls",
+            }
     finally:
         engine.dispose()
 
@@ -1381,3 +1388,42 @@ def test_draft_checks_respect_fees_and_vehicle(fresh_db: str) -> None:
         for route in ("/checks", "/suggest"):
             assert prompts(route, "Demo coupe") == [["Synthetic hose"]]
             assert prompts(route, "Sample truck") == []
+
+
+def test_markup_and_card_fee_settings(app: TestClient) -> None:
+    fee = {"percent": "2", "base": "total", "taxable": True}
+    with app as client:
+        login(client)
+        assert client.put(API + "/settings", json={"markup_percent": "20"}).status_code == 403
+        login(client, ADMIN)
+        assert client.get(API + "/start").json()["settings"]["card_fee"] is None
+        pricing = {"markup_percent": "12.5", "card_fee": fee}
+        client.put(API + "/settings", json=pricing).raise_for_status()
+        # A form that does not know these settings leaves them alone.
+        client.put(API + "/settings", json={"business": "Demo"}).raise_for_status()
+        login(client)
+        shown = client.get(API + "/start").json()["settings"]
+        assert {key: shown[key] for key in pricing} == pricing
+        for bad in ({"percent": "0"}, {"percent": "3%"}, {"percent": "2", "base": "other"}):
+            body = DOC | {"card_fee": bad}
+            assert client.post(API + "/estimates", json=body).status_code == 422
+
+        plain = client.post(API + "/estimates", json=DOC).json()
+        assert "card_fee" not in plain["document"]  # earlier versions can still open it
+        cash = client.post(API + "/calculate", json=DOC).json()["totals"]
+        saved = client.post(API + "/estimates", json=DOC | {"card_fee": fee}).json()
+        card = client.post(API + "/calculate", json=saved["document"]).json()["totals"]
+        assert card["subtotal"] == cash["subtotal"]
+        assert Decimal(card["card_fee"]) == (Decimal(cash["total"]) * 2 / 100).quantize(
+            Decimal("0.01"), ROUND_HALF_UP
+        )
+        # Changing the setting never alters an estimate that already has the fee.
+        login(client, ADMIN)
+        client.put(API + "/settings", json={"card_fee": None}).raise_for_status()
+        path = f"{API}/estimates/{saved['id']}"
+        assert client.get(path).json()["document"]["card_fee"] == fee
+        pdf = client.post(path + "/export", json={"generation": 1})
+        text = PdfReader(BytesIO(pdf.content)).pages[0].extract_text()
+        assert "Card fee (2%)" in text
+        assert card["total"] in text.replace(",", "")
+        assert "12.5" not in text

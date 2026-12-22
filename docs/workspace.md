@@ -57,6 +57,22 @@ context still requires review before sending. A copy starts a new thread.
 4. Reopen a draft to revise it. Each export preserves the PDF and the estimate
    as they stood then. Download earlier revisions from the history.
 
+### Markup and card fee
+
+An administrator sets these under **Administration**. Both start empty.
+
+- **Markup on special-order parts.** Open **Details** on a part or material that
+  is not in the inventory and enter your cost. The usual markup fills in. Change
+  it on any line, or enter a selling price instead. Neither the cost nor the
+  markup appears on the PDF.
+- **Card fee.** Set the percentage, whether it applies to the total with sales
+  tax or the subtotal, and whether the fee is taxed. Ask your accountant which
+  is right for you. On an estimate, tick **Customer pays by card** to add it.
+  The fee has its own row on screen and on the PDF.
+
+An estimate keeps the fee it was given. After changing the setting, untick and
+tick the box to use the new one.
+
 ## Estimating assistant
 
 Open **Estimating assistant** in a new or saved job. Opening saves the draft.
@@ -223,7 +239,7 @@ Close any open suggestion panels after changing approvals.
 This preview targets Linux and standard, text-based QuickBooks layouts.
 Wrapped text is rejoined within a page. A description that continues onto the
 next page is cut short, so check the last row of each page. Section subtotals
-are skipped. Pairs saved before 0.8.2 hold the item and description together.
+are skipped. Older pairs hold the item and description together.
 Choose **Reprocess stored PDFs** to separate them. Multiple final invoices, credits, OCR and
 replacement source files are unsupported. For extraction limits and data
 separation, see [ADR-0034](adr/0034-confirmed-job-history.md).

@@ -772,3 +772,13 @@ See ADR-0037 and D-078. No server deployment.
 - **Checks:** all twelve invented documents read exactly. Imported the parts
   list and two pairs in Chromium. Real documents are not tested here. The
   Owner will import them in the running app.
+
+## 2026-12-22 — Review of the reader, markup and card fee (agent)
+
+- **Reader:** three review rounds found no security problem and fourteen ways a
+  layout could be misread, dropped or compared wrongly. All are fixed, each
+  with a test. Uncertain values now stay blank and block saving. The last
+  three fixes followed the final round and were not reviewed again there.
+- **Settings:** added the markup and card fee (ADR-0038, migration 0009).
+  Checked in Chromium from the settings form to the exported PDF, and the
+  totals by hand. Invented numbers only.

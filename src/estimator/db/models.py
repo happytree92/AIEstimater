@@ -124,6 +124,8 @@ class Shop(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     preferences: Mapped[dict[str, Any]] = mapped_column(JSONB)
     assistant: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Markup and card fee. Earlier versions reject unknown keys in the columns above.
+    pricing: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class Part(Base):

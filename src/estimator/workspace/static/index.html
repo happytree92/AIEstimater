@@ -171,6 +171,7 @@
                 <div class="kicker">Estimate total</div>
                 <strong id="grand">—</strong>
                 <div><span>Subtotal</span><b id="sub">—</b></div>
+                <div id="feeRow" hidden><span id="feelabel">Card fee</span><b id="fee">—</b></div>
                 <div><span id="taxlabel">Sales tax</span><b id="tax">—</b></div>
               </section>
               <section class="panel rates">
@@ -190,6 +191,10 @@
                     inputmode="decimal"
                     placeholder="Required"
                 /></label>
+                <label class="choice"
+                  ><input type="checkbox" id="byCard" /><span
+                    >Customer pays by card<small id="byCardNote"></small></span
+                ></label>
               </section>
               <section class="panel check">
                 <div class="section-title">

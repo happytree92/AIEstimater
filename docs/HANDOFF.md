@@ -8,9 +8,10 @@ estimate priced from the shop's own records. The workspace is the back office.
 
 1. **Done: read the shop's documents** (D-083). Part numbers, full
    descriptions and units, tested on invented jobs only.
-2. **Next: price each kind of line** per D-082, with the source shown. Ask the
-   Owner first for the parts markup (one or several), the card fee percentage
-   and what it applies to, and the service price list.
+2. **In progress: price each kind of line** per D-082, with the source shown.
+   Done: markup and card fee settings (D-084, ADR-0038, migration 0009). Next:
+   the latest past price for a part that is not in the inventory. Ask the Owner
+   whether fixed-price work, such as an alignment, has a price list.
 3. **Then connect the chat** with the tools in plan §7.4. It must ask for the
    vehicle, because the shop's documents have no vehicle field.
 4. **Then a private trial** of about ten real jobs against today's process.
@@ -23,13 +24,14 @@ running app.
 
 Based on published 0.8.1. See D-079. History checks ignore invoice rows
 classified as fees and stay with the draft's vehicle. The first-start stack
-follows the release version. CI runs the offline estimate replay. No
-migration and no new dependency. Roll back to 0.8.1 if needed.
+follows the release version. CI runs the offline estimate replay. These
+fixes add no migration and no dependency. Roll back to 0.8.1 if needed.
 
 Next: the Owner merges the fixes, then the release PR. Check that the release
 PR changes both image lines in `compose.first-start.yaml` and the clone
 command in `docs/pilot.md`. Until it is released, a clone of v0.8.1 needs the
-generated Compose file. #39 edits the same first-start text in `README.md` and
+generated Compose file. The settings commit is a `feat:`, so release-please
+will propose 0.9.0 if everything on this branch merges together. #39 edits the same first-start text in `README.md` and
 `docs/pilot.md` and rewrites this file, so whichever merges second needs those
 lines reconciled. Its warning that the stack pins 0.7.0 is then out of date.
 

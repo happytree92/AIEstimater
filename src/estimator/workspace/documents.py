@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import Field, StrictBool
 
 from estimator.engine.preview import (
+    CardFee,
     Draft,
     Kind,
     Line,
@@ -29,6 +30,9 @@ class Preferences(Record):
     hourly_rate: Money | None = None
     guidance: Notes = ""
     knowledge: Notes = ""
+    # Suggested when a cost is entered on a part that is not in the inventory.
+    markup_percent: Percent | None = None
+    card_fee: CardFee | None = None
     provider: Literal["auto", "anthropic", "openai", "local"] = "auto"
     monthly_calls: int = Field(default=100, ge=0, le=10000)
 
@@ -85,6 +89,9 @@ class Document(Record):
     notes: Notes = ""
     tax_percent: Tax
     hourly_rate: Money | None = None
+    # Copied from the settings when chosen, so later changes never alter an estimate.
+    # Left out when unused, so earlier versions can still open the draft.
+    card_fee: CardFee | None = Field(default=None, exclude_if=lambda value: value is None)
     lines: tuple[Entry, ...] = Field(default=(), max_length=500)
 
     def calculate(self) -> Preview | None:
@@ -101,7 +108,12 @@ class Document(Record):
             for row in self.lines
         )
         return preview(
-            Draft(lines=lines, hourly_rate=self.hourly_rate, tax_percent=self.tax_percent)
+            Draft(
+                lines=lines,
+                hourly_rate=self.hourly_rate,
+                tax_percent=self.tax_percent,
+                card_fee=self.card_fee,
+            )
         )
 
     def ready(self) -> bool:

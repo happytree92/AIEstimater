@@ -135,8 +135,10 @@ async def start(
 async def update_settings(body: Preferences, db: DB) -> Preferences:
     # Keep the legacy JSON readable on rollback, including after an admin edit.
     separate = {"knowledge", "provider", "monthly_calls"}
+    pricing = {"markup_percent", "card_fee"}
     previous = await preferences(db)
-    body = body.model_copy(update=previous.model_dump(include=separate - body.model_fields_set))
+    kept = (separate | pricing) - body.model_fields_set
+    body = body.model_copy(update={key: getattr(previous, key) for key in kept})
     if (previous.guidance, previous.knowledge) != (body.guidance, body.knowledge):
         db.add(
             Event(
@@ -147,8 +149,9 @@ async def update_settings(body: Preferences, db: DB) -> Preferences:
     await db.merge(
         Shop(
             id=1,
-            preferences=body.model_dump(mode="json", exclude=separate),
+            preferences=body.model_dump(mode="json", exclude=separate | pricing),
             assistant=body.model_dump(mode="json", include=separate),
+            pricing=body.model_dump(mode="json", include=pricing),
         )
     )
     return body

@@ -1,7 +1,7 @@
 import { loadTemplate } from "../../src/estimator/workspace/static/assembly.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { draftNames, lineKey } from "../../src/estimator/workspace/static/history.js";
+import { draftKeys, draftNames, lineKey } from "../../src/estimator/workspace/static/history.js";
 
 test("compact minus signs survive draft checklist comparisons", () => {
   assert.notEqual(lineKey("Wheel ET 35"), lineKey("Wheel ET-35"));
@@ -11,8 +11,11 @@ test("compact minus signs survive draft checklist comparisons", () => {
 
 test("quantity hints find a draft line by either name", () => {
   const line = { code: "Belt", description: "Drive  belt" };
-  assert.deepEqual(draftNames(line), ["drive belt", "belt: drive belt"]);
+  assert.deepEqual(draftNames(line), ["drive belt", "belt: drive belt", "drive belt (belt)"]);
   assert.equal(draftNames({ description: "Hose" })[0], "hose");
+  const keys = draftKeys([{ code: "QVX-2", description: "Clutch kit" }]);
+  assert.ok(keys.has(lineKey("Clutch kit (QVX-2)")));
+  assert.ok(!keys.has(lineKey("Clutch kit (QVX-3)")));
 });
 
 test("history failure preserves the template while a failed revision stops reuse", async () => {
@@ -100,4 +103,39 @@ test("confirmed hours update the matched draft task without adding a line", () =
   assert.equal(next.lines[0].quantity, "10");
   assert.equal(next.lines[0].hours_confirmed, true);
   assert.equal(task.quantity, "4");
+});
+
+import {
+  cardFee,
+  feeSetting,
+  percentage,
+  startingMarkup,
+} from "../../src/estimator/workspace/static/pricing.js";
+
+test("the usual markup starts only an unpriced special-order part", () => {
+  const settings = { markup_percent: "12.5" };
+  const typed = { cost: "10", markup: "", price: "" };
+  assert.equal(startingMarkup({ kind: "part" }, settings, typed), "12.5");
+  assert.equal(startingMarkup({ kind: "part" }, {}, typed), "");
+  for (const line of [{ kind: "service" }, { kind: "part", catalogue_id: "1" }])
+    assert.equal(startingMarkup(line, settings, typed), "");
+  assert.equal(startingMarkup({ kind: "part" }, settings, { ...typed, markup: "5" }), "5");
+  assert.equal(startingMarkup({ kind: "part" }, settings, { ...typed, price: "9" }), "");
+});
+
+test("the card fee is copied, optional and never misread", () => {
+  const settings = { card_fee: { percent: "2", base: "total", taxable: true } };
+  const chosen = cardFee(settings, true);
+  settings.card_fee.percent = "9";
+  assert.equal(chosen.percent, "2");
+  assert.equal(cardFee(settings, false), null);
+  assert.equal(cardFee({}, true), null);
+  assert.deepEqual(feeSetting(" 3.5 ", "subtotal", false), {
+    percent: "3.5",
+    base: "subtotal",
+    taxable: false,
+  });
+  assert.equal(feeSetting("", "total", true), null);
+  assert.equal(feeSetting("0", "total", true), null);
+  for (const bad of ["3%", "abc", "-1", "3,5"]) assert.throws(() => percentage(bad), /percentages/);
 });

@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, model_validator
 
-ENGINE_VERSION = "manual-1"
+ENGINE_VERSION = "manual-2"
 CENT = Decimal("0.01")
 HUNDRED = Decimal(100)
 
@@ -62,9 +62,18 @@ class Line(Record):
         return self
 
 
+class CardFee(Record):
+    """A surcharge for paying by card, worked out from the rest of the estimate."""
+
+    percent: Annotated[Percent, Field(gt=0, le=100)]
+    base: Literal["total", "subtotal"] = "total"  # "total" includes sales tax
+    taxable: StrictBool = True
+
+
 class Draft(Record):
     tax_percent: Annotated[Percent, Field(le=100)]
     hourly_rate: Money | None = None
+    card_fee: CardFee | None = None
     lines: tuple[Line, ...] = Field(min_length=1, max_length=500)
 
     @model_validator(mode="after")
@@ -85,6 +94,7 @@ class PricedLine(Record):
 class Totals(Record):
     subtotal: Decimal
     taxable_subtotal: Decimal
+    card_fee: Decimal | None = Field(default=None, exclude_if=lambda value: value is None)
     tax: Decimal
     total: Decimal
 
@@ -143,7 +153,19 @@ def preview(draft: Draft) -> Preview:
             if source.taxable:
                 taxable += result.amount
         tax = _money(taxable * draft.tax_percent / HUNDRED)
+        fee = None
+        if draft.card_fee:
+            # The base never includes the fee itself, so there is nothing to solve for.
+            base = subtotal + tax if draft.card_fee.base == "total" else subtotal
+            fee = _money(base * draft.card_fee.percent / HUNDRED)
+            if draft.card_fee.taxable:
+                taxable += fee
+                tax = _money(taxable * draft.tax_percent / HUNDRED)
         totals = Totals(
-            subtotal=subtotal, taxable_subtotal=taxable, tax=tax, total=_money(subtotal + tax)
+            subtotal=subtotal,
+            taxable_subtotal=taxable,
+            card_fee=fee,
+            tax=tax,
+            total=_money(subtotal + (fee or 0) + tax),
         )
         return Preview(lines=lines, totals=totals)

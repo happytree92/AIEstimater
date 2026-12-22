@@ -68,7 +68,7 @@ def test_openai_replay_covers_the_component_review(tmp_path: Path) -> None:
     assert report["calls"] == 2 * len(JOBS)
     assert {row["component_review"] for row in report["results"]} == {"reviewed"}
     assert len(report["prompt_hashes"]) == 2
-    assert report["engine_version"] == "manual-1"
+    assert report["engine_version"] == "manual-2"
     # A replay never claims that a model answered.
     assert (report["mode"], report["served_models"]) == ("offline replay", [])
     # Evaluated components must be ones the workspace could really send.

@@ -36,7 +36,7 @@ class Turn(Record):
 async def preferences(db: AsyncSession) -> Preferences:
     row = await db.get(Shop, 1)
     return (
-        Preferences.model_validate(row.preferences | (row.assistant or {}))
+        Preferences.model_validate(row.preferences | (row.assistant or {}) | (row.pricing or {}))
         if row
         else Preferences()
     )

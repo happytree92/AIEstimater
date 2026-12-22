@@ -203,3 +203,10 @@ are returned. See the [matching limits](workspace.md#check-quantities-and-fitmen
 Without one, the work alone decides, as in earlier versions.
 `POST /suggest` applies the same filter with its required `vehicle`. In
 both, `unmatched` and `increases` omit invoice rows classified as `fee`.
+
+## Markup and card fee
+
+`PUT /settings` (admin) accepts `markup_percent` and `card_fee`, an object with
+`percent` (above 0, up to 100), `base` (`total` or `subtotal`) and `taxable`.
+Omitting either keeps its value and `null` clears it. A document may carry its
+own `card_fee`. Totals then include `card_fee`. The model never sets either.
