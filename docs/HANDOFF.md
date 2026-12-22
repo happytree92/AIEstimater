@@ -1,5 +1,22 @@
 # Handoff: start here
 
+## 0.8.2 fixes (in progress)
+
+Based on published 0.8.1. See D-079. History checks ignore invoice rows
+classified as fees and stay with the draft's vehicle. The first-start stack
+follows the release version. CI runs the offline estimate replay. No
+migration and no new dependency. Roll back to 0.8.1 if needed.
+
+Next: the Owner merges the fixes, then the release PR. Check that the release
+PR changes both image lines in `compose.first-start.yaml` and the clone
+command in `docs/pilot.md`. Until it is released, a clone of v0.8.1 needs the
+generated Compose file. #39 edits the same first-start text in `README.md` and
+`docs/pilot.md` and rewrites this file, so whichever merges second needs those
+lines reconciled. Its warning that the stack pins 0.7.0 is then out of date.
+
+Open for the Owner: whether the workspace replaces Open WebUI for 1.0
+(needs an ADR), and whether 0.9.0 becomes a measured pilot.
+
 ## 0.8.1 invoice review
 
 Based on published 0.8.0. See ADR-0037 and D-078. Reopen an unapproved

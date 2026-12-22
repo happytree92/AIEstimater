@@ -725,3 +725,20 @@ Started from published 0.8.0. Added private invoice classifications, local
 re-extraction, archived review editions, version checks and import fixes.
 Exercised the correction cycle with synthetic PDFs, PostgreSQL and Chromium.
 See ADR-0037 and D-078. No server deployment.
+
+## 2026-12-22 — 0.8.2 fixes (agent)
+
+- **Context:** the Owner asked for a review of the repository against the
+  plan, then approved three fixes for 0.8.2 (D-079).
+- **History checks:** invoice rows classified as fees no longer appear as
+  missing work, increased quantities or component evidence. `/checks` and
+  `/suggest` filter by vehicle before ranking, as the assistant already did.
+  No migration and no change to prices or approvals.
+- **First start:** `prebuilt.sh --first-start` exits 1 on tag v0.8.1, because
+  the stack still named 0.7.0. Checked with a stand-in for the registry.
+  release-please 17.12.0's own updater rewrote the two image lines and the
+  clone command, and nothing else, when run on the changed files.
+- **Evals:** CI now runs the offline replay. A deliberate pricing error in a
+  scratch copy made it exit 1.
+- **Checks:** the new tests fail on 0.8.1's source and pass on the change.
+  Synthetic data only. No live provider call, deployment or real records.
