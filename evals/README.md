@@ -16,8 +16,10 @@ produce a partial total. Each job must match every expected line with no
 extras and reproduce the expected total. Exit codes are 0 for success, 1 for
 failed cases and 2 for configuration errors.
 
-The Evals workflow runs the offline checks on manual dispatch or when a
-same-repository pull request receives the `run-evals` label.
+CI runs this replay on every pull request and push to `main`, in the same
+required job as the tests. A failed case fails the job. The Evals workflow
+repeats the offline checks on manual dispatch or when a same-repository pull
+request receives the `run-evals` label.
 
 ## Optional paid run
 
