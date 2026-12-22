@@ -39,4 +39,5 @@ Every significant decision is recorded here as an ADR (ADR-0001). To add one, co
 | [0033](0033-private-workspace.md) | Private drafts and frozen exports | Proposed |
 | [0034](0034-confirmed-job-history.md) | Confirm historical work before using it | Proposed |
 | [0035](0035-component-review.md) | Controlled component review | Accepted |
+| [0036](0036-service-research.md) | Service measurements for owner review | Accepted |
 | [0037](0037-invoice-reviews.md) | Correcting private invoice reviews | Accepted |

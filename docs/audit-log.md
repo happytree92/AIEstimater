@@ -725,3 +725,31 @@ Started from published 0.8.0. Added private invoice classifications, local
 re-extraction, archived review editions, version checks and import fixes.
 Exercised the correction cycle with synthetic PDFs, PostgreSQL and Chromium.
 See ADR-0037 and D-078. No server deployment.
+
+## 2026-12-22T10:51Z — Published 0.8.1 and prepared 0.9.0
+
+Three independent reviews covered the full invoice change. Fixed compact
+numeric and letter-prefixed references between passes. The final pass
+reported no issues. Merged #37 after CI and #38 after separate metadata
+review and CI. Verified v0.8.1 at 12fe649, both platform signatures, index
+signature and workflow provenance. The index digest is
+`sha256:0f7f54c847a70939ac6f4035949cf2aa42cc92e5a156773d154d758b8cc19ee1`.
+No deployment. Reran 498 Python tests, four JavaScript tests and three
+scripted estimates on the tag. Recorded the proposed 0.9.0 sequence,
+acceptance matrix and remaining 1.0 checks in plan-0.9.0.md.
+
+## 2026-12-22T12:06Z — Agent handoff
+
+Opened #39 at 0680e40 for the 0.9.0 plan. Its initial review and CI passed.
+Prepared a documentation update on the same branch after checking the
+published tag and current main at 12fe649. Replaced obsolete milestone
+instructions, distinguished the first-start image pin from the release
+tag and corrected the documented schema head. Recovered ADR-0036 and
+D-077 from the local service research branch. D-077 follows D-078 in the
+append-only register because it arrived separately.
+
+The local branch starts at v0.8.0 and ends at 21a3356. A verified private
+transfer bundle contains four commits. No service research code or bundle
+was added to the public tree. The last fixes await independent review and
+live validation. The integration could not read the moderate dependency
+alert detail. No release, deployment or production access in this update.
