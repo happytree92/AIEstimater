@@ -23,15 +23,21 @@ export function jobHistory({ api, show, field, esc, money, message }) {
     "</small></span><strong>" +
     money(row.variance) +
     "</strong>";
-  const table = (doc) =>
+  const categories = {
+    unknown: "Unclassified", part: "Part", material: "Material", hours: "Labour hours",
+    service: "Fixed service", fee: "Fee",
+  };
+  const labels = (doc, hours) => doc.categories ||
+    doc.invoice.lines.map((_, i) => hours.includes(i) ? "hours" : "unknown");
+  const table = (doc, kinds = []) =>
     "<div>" +
     doc.lines
       .map(
-        (line) =>
+        (line, i) =>
           '<div class="result"><span>' +
           esc(line.description) +
           "<small>Qty " +
-          esc(line.quantity) +
+          esc(line.quantity) + (kinds[i] ? " · " + esc(categories[kinds[i]]) : "") +
           "</small></span><strong>" +
           money(line.amount) +
           "</strong></div>",
@@ -63,26 +69,55 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       rows
         .map(
           (r) =>
-            `<button class="result"><span>${esc(r.label)}<small>${origin(r)} · ${esc(r.estimate)} → ${esc(r.invoice)}</small></span><strong>${esc(r.status)}</strong></button>`,
+            `<button class="result"><span>Pair #${r.id} · ${esc(r.label)}<small>${origin(r)} · ${esc(r.estimate)} → ${esc(r.invoice)}</small></span><strong>${esc(r.status)}</strong></button>`,
         )
         .join("") || "<p>No more pairs.</p>";
     [...box.children].forEach((button, i) => {
       if (!rows[i]) return;
       withErrors(button, async () => {
         const path = "approvals/" + rows[i].id;
-        const { pair, review } = await api(path);
+        const { pair, review, hours } = await api(path);
         if (!button.isConnected || !$("modal").open) return;
         show(
           "Review for reuse",
           `<button id="backQueue" class="text">← Invoice pairs</button>
         <h3>${esc(pair.label)}</h3><p>${origin(pair)} · ${esc(pair.status)}</p>
         <h3>Estimate ${esc(pair.estimate)} · ${money(review.estimate.total)}</h3>${table(review.estimate)}
-        <h3>Invoice ${esc(pair.invoice)} · ${money(review.invoice.total)}</h3>${table(review.invoice)}
+        <h3>Invoice ${esc(pair.invoice)} · ${money(review.invoice.total)}</h3>${table(review.invoice, labels(review, hours))}
         <p>${esc(review.note || "")}</p>
+        ${admin ? `<p>Pair #${pair.id} · version ${pair.version}</p>
+          ${pair.status === "approved" ? "<p>Withdraw approval first to revise this pair.</p>" :
+          '<button id="editPair">Correct lines or classifications</button><button id="readPair">Reprocess stored PDFs</button>'}
+          ${review.edition ? '<button id="previousPair">Earlier reviews</button><div id="olderReviews"></div>' : ""}` : ""}
         ${pair.status !== "approved" ? '<label class="choice"><input type="checkbox" id="acceptedPair">The customer accepted this estimate revision and I approve this final invoice for future jobs.</label><button class="primary" id="approvePair">Approve pair</button>' : ""}
         ${pair.status !== "rejected" ? '<button class="plain" id="rejectPair">' + (pair.status === "approved" ? "Withdraw approval" : "Reject pair") + "</button>" : ""}`,
         );
         withErrors($("backQueue"), () => approvals(admin, before));
+        const stored = "pairs/" + pair.id;
+        if ($("previousPair")) {
+          let cursor = "";
+          const older = $("previousPair");
+          withErrors(older, async () => {
+            const [past] = await api(stored + "/previous" + cursor);
+            if (!older.isConnected || !$("modal").open) return;
+            if (!past) { older.textContent = "No earlier reviews"; return; }
+            cursor = "?before=" + past.cursor;
+            const old = past.review;
+            $("olderReviews").innerHTML = `<h3>Archived version ${past.version} · ${esc(old.label)}</h3>
+              <p>${esc(past.created)} · ${esc(old.note)}</p>
+              <p>Estimate ${esc(old.estimate.ref)} · ${money(old.estimate.total)}</p>${table(old.estimate)}
+              <p>Invoice ${esc(old.invoice.ref)} · ${money(old.invoice.total)}</p>${table(old.invoice, labels(old, past.hours))}`;
+          });
+        }
+        async function revise(fresh) {
+          const back = $("backQueue");
+          const proposed = fresh ? await api(stored + "/extract?version=" + pair.version) : review;
+          if (!back.isConnected || !$("modal").open) return;
+          openReview({original: !pair.estimate_id}, proposed, () => approvals(admin, before),
+            {pair, review, kinds: labels(review, hours), fresh});
+        }
+        if ($("editPair")) withErrors($("editPair"), () => revise(false));
+        if ($("readPair")) withErrors($("readPair"), () => revise(true));
         async function decide(action) {
           if (action === "approve_pair" && !$("acceptedPair").checked)
             throw Error("Confirm both documents first.");
@@ -127,7 +162,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
         withErrors(button, async () => {
           const item = await api("comparisons/" + rows[i].id);
           const hoursPath = "comparisons/" + rows[i].id + "/hours";
-          const units = admin ? await api(hoursPath) : null;
+          const units = admin && !item.categories ? await api(hoursPath) : null;
           if (!button.isConnected || !$("modal").open) return;
           show(
             "Quoted vs. billed",
@@ -147,10 +182,11 @@ export function jobHistory({ api, show, field, esc, money, message }) {
                     " · " +
                     money(item[k].total) +
                     "</h3>" +
-                    table(item[k]),
+                    table(item[k], k === "invoice" ? item.categories : []),
                 )
                 .join("") +
               (item.note ? "<p>Review note · " + esc(item.note) + "</p>" : "") +
+              (admin && item.categories ? "<p>To change classifications, withdraw approval in Review invoice pairs.</p>" : "") +
               (units
                 ? `<details><summary>Confirm invoice labour hours</summary><p>Mark only quantities billed in hours. Parts and fixed fees must stay unchecked.</p>
               ${item.invoice.lines.map((line, j) => `<label class="choice"><input type="checkbox" data-hour="${j}" ${units.rows.includes(j) ? "checked" : ""}>${esc(line.description)} · ${esc(line.quantity)} h</label>`).join("")}
@@ -284,7 +320,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
           const parsed = await api("pairs", pair);
           if (!button.isConnected || !$("modal").open || a !== quote.value || b !== invoice.value)
             return;
-          review(pair, parsed, (confirmed) => {
+          openReview(pair, parsed, (confirmed) => {
             if (confirmed) {
               pending.delete(a);
               pending.delete(b);
@@ -320,10 +356,10 @@ export function jobHistory({ api, show, field, esc, money, message }) {
         est !== $("quotedFile")?.files[0]
       )
         return;
-      review(pair, parsed);
+      openReview(pair, parsed);
     });
   }
-  function entry(line = {}) {
+  function entry(line = {}, kind) {
     const col = (name, val, max) =>
       '<input aria-label="' +
       name +
@@ -339,7 +375,11 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       col("Description", line.description, 500) +
       col("Qty", line.quantity, 16) +
       col("Amount", line.amount, 14) +
-      '<button class="icon" aria-label="Remove row" type="button">×</button></div>'
+      '<button class="icon" aria-label="Remove row" type="button">×</button>' +
+      (kind ? `<select aria-label="Invoice classification">
+        ${Object.entries(categories).map(([value, label]) =>
+          `<option value="${value}" ${kind === value ? "selected" : ""}>${label}</option>`).join("")}</select>` : "") +
+      "</div>"
     );
   }
   const cents = (value) =>
@@ -364,12 +404,20 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       throw Error("The " + kind + " rows must add up to the printed subtotal.");
     return { ref, subtotal, total, lines };
   }
-  function review(pair, parsed, next) {
+  function openReview(pair, parsed, next, prior) {
     const locked = (k) => k === "estimate" && !pair.original;
     show(
       "Check extracted work",
       "<p>Compare every line and both totals with the originals. Correct any missing or wrapped text. Use invoice total before payments.</p>" +
-        field("jobLabel", "Vehicle and work performed", "", "Searchable job label") +
+        (prior ? `<details open><summary>Previous review · ${esc(prior.review.label)}</summary>
+          Estimate ${esc(prior.review.estimate.ref)} · ${money(prior.review.estimate.total)}
+          ${table(prior.review.estimate)}
+          Invoice ${esc(prior.review.invoice.ref)} · ${money(prior.review.invoice.total)}
+          ${table(prior.review.invoice, prior.kinds)}<p>${esc(prior.review.note)}</p></details>
+          <p>Saving archives the previous review and requires approval again. ${prior.fresh ?
+            "Fresh extraction starts with unclassified rows. Check prior corrections." : ""}</p>` : "") +
+        "<p>Choose Labour hours only when the invoice quantity is time. Leave uncertain rows unclassified.</p>" +
+        field("jobLabel", "Vehicle and work performed", prior?.review.label || "", "Searchable job label") +
         ["estimate", "invoice"]
           .map((k) => {
             const doc = parsed[k];
@@ -388,7 +436,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
                   '<div><div class="past-line"><small>Description</small><small>Qty</small><small>Amount</small></div><div id="' +
                   k +
                   'Rows">' +
-                  doc.lines.map(entry).join("") +
+                  doc.lines.map((line, i) => entry(line, k === "invoice" ? (prior && !prior.fresh ? prior.kinds[i] : "unknown") : null)).join("") +
                   '</div></div><button class="text" id="' +
                   k +
                   'Add">+ Add missing line</button><div class="pair">' +
@@ -403,20 +451,30 @@ export function jobHistory({ api, show, field, esc, money, message }) {
     for (const k of ["estimate", "invoice"]) {
       if (locked(k)) continue;
       const rows = $(k + "Rows");
-      $(k + "Add").onclick = () => rows.insertAdjacentHTML("beforeend", entry());
+      $(k + "Add").onclick = () => {
+        rows.insertAdjacentHTML("beforeend", entry({}, k === "invoice" ? "unknown" : null));
+        $("verified").checked = false;
+      };
       rows.onclick = (e) => {
-        if (e.target.closest("button")) e.target.closest(".past-line").remove();
+        if (e.target.closest("button")) {
+          e.target.closest(".past-line").remove();
+          $("verified").checked = false;
+        }
       };
     }
     const save = $("commitPair");
+    for (const el of $("modal").querySelectorAll("input:not(#verified), select, textarea"))
+      el.addEventListener("input", () => { if (save.isConnected) $("verified").checked = false; });
+    $("invoiceRows").oninput = () => { $("verified").checked = false; };
+    $("estimateRows")?.addEventListener("input", () => { $("verified").checked = false; });
     if (next) {
       save.insertAdjacentHTML(
         "afterend",
         '<button class="plain" id="skipPair">Back to queue</button>',
       );
-      $("skipPair").onclick = () => {
-        if (!save.disabled) next(false);
-      };
+      withErrors($("skipPair"), async () => {
+        if (!save.disabled) return next(false);
+      });
     }
     withErrors(save, async () => {
       const label = $("jobLabel").value.trim();
@@ -429,9 +487,13 @@ export function jobHistory({ api, show, field, esc, money, message }) {
         invoice: collect("invoice"),
         note: $("correction").value.trim(),
       };
-      const saved = await api("pairs", { ...pair, confirmation });
+      const types = Array.from($("invoiceRows").querySelectorAll("select"), (el) => el.value);
+      if (prior && !confirmation.note) throw Error("Enter a review note explaining the change.");
+      const saved = prior
+        ? await api("pairs/" + prior.pair.id, {version: prior.pair.version, confirmation, categories: types}, "PUT")
+        : await api("pairs", { ...pair, confirmation, categories: types });
       if (!save.isConnected || !$("modal").open) return;
-      if (next) next(true);
+      if (next) await next(true);
       else await list(true);
       message("Pending approval · Difference " + money(saved.variance));
     });

@@ -982,6 +982,10 @@ dialog h2 {
   align-items: center;
   margin-block: 6px;
 }
+.past-line select {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
 .past-line input {
   min-width: 0;
   padding-inline: 6px;

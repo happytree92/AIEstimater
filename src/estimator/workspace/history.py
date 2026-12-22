@@ -14,10 +14,11 @@ from fastapi import HTTPException
 from pydantic import Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from estimator.db.models import Export, Reconciliation
+from estimator.db.models import AssistantEvent, Export, Reconciliation
 from estimator.engine.preview import Money, Quantity, Record
 from estimator.workspace.documents import Notes
 from estimator.workspace.terms import PHRASES, vocabulary
@@ -53,7 +54,19 @@ class Confirmation(Record):
     note: Notes = ""
 
 
+type Categories = Annotated[
+    list[Literal["unknown", "part", "material", "hours", "service", "fee"]], Field(max_length=500)
+]
+
+
+def hours(categories: Categories, review: Confirmation) -> list[int]:
+    if len(categories) != len(review.invoice.lines):
+        raise HTTPException(422, "Choose a classification for each invoice row.")
+    return [i for i, kind in enumerate(categories) if kind == "hours"]
+
+
 class Pair(Record):
+    categories: Categories | None = None
     original: FileData | None = None
     estimate_id: int | None = Field(default=None, gt=0, le=2**63 - 1)
     revision: int | None = Field(default=None, gt=0, le=2**31 - 1)
@@ -85,7 +98,11 @@ def read(encoded: str, kind: str) -> tuple[bytes, dict[str, Any]]:
             check=True,
         )
         values: dict[str, Any] = json.loads(result.stdout)
-        if values.pop("kind") != kind or len(values.get("lines", [])) > 500:
+        if values.pop("kind") != kind:
+            raise HTTPException(
+                400, f"Wrong document type. Check the {kind} file or swap the PDFs."
+            )
+        if len(values.get("lines", [])) > 500:
             raise ValueError
         return source, values
     except ValueError, subprocess.SubprocessError:
@@ -146,7 +163,9 @@ async def reconcile(pair: Pair, db: AsyncSession) -> dict[str, Any]:
             )
         )
         if exists:
-            raise HTTPException(409, "An estimate or invoice is already paired.")
+            raise HTTPException(
+                409, f"Document already in pair #{exists}. Open Review invoice pairs to correct it."
+            )
         return {"estimate": quoted, "invoice": actual}
     if original is None and review.estimate != Reviewed.model_validate(quoted):
         raise HTTPException(409, "A frozen export cannot be changed.")
@@ -156,6 +175,10 @@ async def reconcile(pair: Pair, db: AsyncSession) -> dict[str, Any]:
     ):
         raise HTTPException(409, "Explain the correction before confirming this pair.")
     result = comparison(review)
+    indices = None
+    if pair.categories is not None:
+        indices = hours(pair.categories, review)
+        result["categories"] = pair.categories
     # ON CONFLICT also handles two admins confirming concurrently.
     key = await db.scalar(
         insert(Reconciliation)
@@ -168,6 +191,7 @@ async def reconcile(pair: Pair, db: AsyncSession) -> dict[str, Any]:
             estimate_hash=eh,
             invoice_ref=review.invoice.ref.casefold(),
             review=result,
+            hour_rows=indices,
         )
         .on_conflict_do_nothing()
         .returning(Reconciliation.id)
@@ -175,6 +199,70 @@ async def reconcile(pair: Pair, db: AsyncSession) -> dict[str, Any]:
     if key is None:
         raise HTTPException(409, "Document, invoice number or revision already paired.")
     return {"id": key, **result}
+
+
+class Correction(Record):
+    version: int = Field(ge=0)
+    confirmation: Confirmation
+    categories: Categories
+
+
+async def reopen(db: AsyncSession, key: int, version: int, *, lock: bool) -> Reconciliation:
+    row = await db.get(Reconciliation, key, with_for_update=lock)
+    if row is None:
+        raise HTTPException(404, "Pair not found.")
+    if row.decision != version or row.approved_chain is not None:
+        raise HTTPException(409, "Refresh the pair and withdraw any approval before correcting it.")
+    return row
+
+
+async def reparse(db: AsyncSession, key: int, version: int) -> dict[str, Any]:
+    row = await reopen(db, key, version, lock=False)
+
+    async def parse_pdf(data: bytes, kind: str) -> dict[str, Any]:
+        return (await run_in_threadpool(read, base64.b64encode(data).decode(), kind))[1]
+
+    return {
+        "estimate": await parse_pdf(row.original, "estimate")
+        if row.original is not None
+        else row.review["estimate"],
+        "invoice": await parse_pdf(row.invoice, "invoice"),
+    }
+
+
+async def correct(db: AsyncSession, key: int, body: Correction) -> dict[str, Any]:
+    row = await reopen(db, key, body.version, lock=True)
+    review = body.confirmation
+    if not review.note:
+        raise HTTPException(422, "Explain why you are revising this pair.")
+    if row.estimate_id is not None and review.estimate != Reviewed.model_validate(
+        row.review["estimate"]
+    ):
+        raise HTTPException(409, "A frozen export cannot be changed.")
+    indices = hours(body.categories, review)
+    db.add(
+        AssistantEvent(
+            estimate_id=row.estimate_id,
+            kind="pair_revision",
+            data={
+                "pair": key,
+                "version": row.decision,
+                "review": row.review,
+                "hours": row.hour_rows or [],
+            },
+        )
+    )
+    row.decision += 1
+    row.review = {**comparison(review), "categories": body.categories, "edition": row.decision}
+    row.hour_rows = indices
+    row.invoice_ref = review.invoice.ref.casefold()
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        raise HTTPException(
+            409, "Invoice number already paired. Check the original document."
+        ) from exc
+    return {"id": key, "variance": row.review["variance"], "version": row.decision}
 
 
 class Lookup(Record):
@@ -340,6 +428,7 @@ def rank(rows: list[JobRow], query: str, *, for_draft: bool, scope: str) -> list
                 score,
                 {
                     "id": key,
+                    "edition": review.get("edition", 0),
                     "label": review["label"],
                     "estimate_id": estimate_id,
                     "revision": revision,

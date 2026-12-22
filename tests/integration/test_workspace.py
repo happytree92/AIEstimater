@@ -1248,3 +1248,93 @@ def test_component_review(
         else:
             assert "unavailable" in data["turn"]["activity"]
         assert client.get(path.removesuffix("/conversation")).json() == doc
+
+
+def test_reprocess_and_reclassify(app: TestClient) -> None:
+    with app as client:
+        login(client, ADMIN)
+        path = API + "/pairs"
+        pair = {
+            "original": sample_pdf("Estimate", "TEST-Q", "45.00"),
+            "invoice": sample_pdf("Invoice", "TEST-I", "47.00"),
+        }
+        parsed = client.post(path, json=pair).json()
+        review = parsed | {"label": "Demo service", "verified": True}
+        payload = pair | {"confirmation": review, "categories": ["part", "fee"]}
+        assert client.post(path, json=payload | {"categories": ["part"]}).status_code == 422
+        saved = client.post(path, json=payload).json()
+        key = saved["id"]
+        edit = f"{path}/{key}"
+        decision = f"{API}/approvals/{key}"
+        assert client.post(path, json=pair).status_code == 409
+        assert client.get(edit + "/extract?version=0").json() == parsed
+        assert client.get(edit + "/previous").json() == []
+        change = {"version": 0, "confirmation": review, "categories": ["hours", "service"]}
+        assert client.put(edit, json=change).status_code == 422
+        review.update(note="Checked units", label="Demo repair")
+        login(client)
+        assert client.get(edit + "/extract?version=0").status_code == 403
+        assert client.get(edit + "/previous").status_code == 403
+        assert client.put(edit, json=change).status_code == 403
+        approve(client, key)
+        login(client, ADMIN)
+        change["version"] = 1
+        assert client.put(edit, json=change).status_code == 409
+        assert client.get(edit + "/extract?version=1").status_code == 409
+        client.put(decision, json={"version": 1, "action": "reject"}).raise_for_status()
+        assert client.put(edit, json=change).status_code == 409
+        change["version"] = 2
+        assert client.put(edit, json=change | {"categories": ["hours"]}).status_code == 422
+        assert client.put(edit, json=change).json()["variance"] == "2.00"
+        assert client.put(edit, json=change).status_code == 409
+        old = client.get(edit + "/previous").json()
+        assert len(old) == 1
+        assert old[0]["review"]["categories"] == ["part", "fee"]
+        assert old[0]["review"]["label"] == "Demo service"
+        assert client.get(edit + "/previous?before=" + str(old[0]["cursor"])).json() == []
+        assert client.get(edit + "/extract?version=3").json() == parsed
+        assert client.get(decision).json()["pair"]["status"] == "pending"
+        assert client.post(API + "/comparisons", json={}).json() == []
+        assert (
+            client.put(decision, json={"version": 2, "action": "approve_pair"}).status_code == 409
+        )
+        client.put(decision, json={"version": 3, "action": "approve_pair"}).raise_for_status()
+        units = f"{API}/comparisons/{key}/hours"
+        assert client.get(units).json() == {"rows": [0]}
+        assert client.put(units, json={"rows": []}).status_code == 409
+        result = client.post(API + "/comparisons", json={}).json()[0]
+        assert result["edition"] == 3
+        draft = {"generation": 0, "pairs": [key], "document": DOC}
+        assert client.post(API + "/from-history", json=draft).status_code == 409
+        draft["pairs"] = [{"id": key, "edition": 3}]
+        client.post(API + "/from-history", json=draft).raise_for_status()
+
+
+def test_reprocess_export_rejects_conflicts(app: TestClient) -> None:
+    with app as client:
+        login(client, ADMIN)
+        job = client.post(API + "/estimates", json=DOC).json()
+        path = API + "/pairs"
+        for revision in (1, 2):
+            client.post(
+                f"{API}/estimates/{job['id']}/export", json={"generation": revision}
+            ).raise_for_status()
+            pair = {
+                "estimate_id": job["id"],
+                "revision": revision,
+                "invoice": sample_pdf("Invoice", f"T-{revision}", "45.00"),
+            }
+            preview = client.post(path, json=pair).json()
+            review = preview | {"label": "Test export", "verified": True}
+            saved = client.post(path, json=pair | {"confirmation": review}).json()
+        edit = f"{path}/{saved['id']}"
+        assert client.get(edit + "/extract?version=0").json() == preview
+        body = {"version": 0, "categories": ["part", "part"], "confirmation": review}
+        review["note"] = "Test conflict"
+        review["invoice"]["ref"] = "T-1"
+        assert client.put(edit, json=body).status_code == 409
+        assert client.get(edit + "/previous").json() == []
+        review["invoice"]["ref"] = "T-2"
+        review["estimate"]["total"] = "1.00"
+        assert client.put(edit, json=body).status_code == 409
+        assert client.get(edit + "/extract?version=0").json()["estimate"]["total"] == "105.00"

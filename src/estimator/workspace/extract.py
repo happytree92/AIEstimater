@@ -9,8 +9,10 @@ from typing import Any
 from pypdf import PdfReader
 
 CURRENCY = r"\$\s*((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)\.[0-9]{2})"
-ROW = re.compile(r"^\d+\.\s+(.+?)\s+(\d+(?:\.\d+)?)\s+" + CURRENCY + r"\s+" + CURRENCY + "$")
-HEADER = re.compile(r"^(estimate|invoice)\s+(?:no\.?|number|#)\s*:?\s*(\S+)", re.I)
+ROW = re.compile(r"^\d+[.)]\s+(.+?)\s+(\d+(?:\.\d+)?)\s+" + CURRENCY + r"\s+" + CURRENCY + "$")
+HEADER = re.compile(
+    r"^(estimate|invoice)(?:\s+(?:no(?!tes?\b)\.?|number)|\s*#)\s*:?\s*([^.:\s]\S*)", re.I
+)
 
 
 def parse(text: str) -> dict[str, Any]:
@@ -20,11 +22,11 @@ def parse(text: str) -> dict[str, Any]:
         raise ValueError("Expected a single document number")
     kind, ref = refs.pop()
     data: dict[str, Any] = {"kind": kind, "ref": ref, "lines": []}
-    for name, label in [("subtotal", "subtotal"), ("total", "total")]:
+    for name, label in [("subtotal", r"sub[ -]?total"), ("total", "total")]:
         matches = [
             m[1].replace(",", "")
             for s in lines
-            if (m := re.fullmatch(label + r"\s+" + CURRENCY, s, re.I))
+            if (m := re.fullmatch(label + r"\s*:?\s*" + CURRENCY, s, re.I))
         ]
         data[name] = matches[0] if len(matches) == 1 else ""
     for line in lines:

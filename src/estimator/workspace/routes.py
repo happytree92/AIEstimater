@@ -521,6 +521,31 @@ async def pair_documents(body: evidence.Pair, db: DB) -> dict[str, Any]:
     return await evidence.reconcile(body, db)
 
 
+@private.get("/pairs/{key}/extract", dependencies=[Depends(admin)])
+async def reparse_pair(key: int, version: int, db: DB) -> dict[str, Any]:
+    return await evidence.reparse(db, key, version)
+
+
+@private.put("/pairs/{key}", dependencies=[Depends(admin)])
+async def revise_pair(key: int, body: evidence.Correction, db: DB) -> dict[str, Any]:
+    return await evidence.correct(db, key, body)
+
+
+@private.get("/pairs/{key}/previous", dependencies=[Depends(admin)])
+async def previous_reviews(key: int, db: DB, before: int | None = None) -> list[dict[str, Any]]:
+    rows = await db.execute(
+        select(Event.id, Event.created, Event.data)
+        .where(
+            Event.kind == "pair_revision",
+            Event.data["pair"].as_integer() == key,
+            Event.id < before if before is not None else Event.id > 0,
+        )
+        .order_by(Event.id.desc())
+        .limit(1)
+    )
+    return [dict(data, cursor=i, created=created) for i, created, data in rows]
+
+
 @private.post("/from-history")
 async def from_history(body: Save, db: DB) -> dict[str, Any]:
     if body.generation or not (body.template or body.pairs):
@@ -545,7 +570,7 @@ async def approval_review(key: int, db: DB) -> dict[str, Any]:
     row = await db.get(Reconciliation, key)
     if row is None:
         raise HTTPException(404, "Pair not found.")
-    return {"pair": approvals.summary(row), "review": row.review}
+    return {"pair": approvals.summary(row), "review": row.review, "hours": row.hour_rows or []}
 
 
 @private.put("/approvals/{key}")
@@ -706,7 +731,7 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
     public = body.public
     initial_proposal = None
     reviewed: dict[str, list[str]] = {}
-    reviewed_ids: list[int] = []
+    reviewed_ids: list[tuple[int, int]] = []
     status = "Local only"
     decisions = build.Decisions.model_validate(record.build or {})
     chain = approvals.chain(record)
@@ -731,7 +756,7 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
                         db, doc, body.message, proposals, decisions.include, chain
                     )
                     requested = project(initial, proposals.lookups)
-                    ids = [r["id"] for r in initial["comparisons"]]
+                    ids = [(r["id"], r["edition"]) for r in initial["comparisons"]]
                 status += " · no matching component categories"
                 if any(requested.values()):
                     try:
@@ -778,7 +803,7 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
         )
         if reviewed and (
             project(result, list(reviewed)) != reviewed
-            or reviewed_ids != [r["id"] for r in result["comparisons"]]
+            or reviewed_ids != [(r["id"], r["edition"]) for r in result["comparisons"]]
         ):
             raise HTTPException(409, "Evidence changed. Ask again.")
         scope = " ".join((doc.brief, decisions.include, body.message))

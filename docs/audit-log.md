@@ -718,3 +718,10 @@ Entry template:
   and grouped selections before applying changes.
 - Synthetic tests cover mixed vehicle history, irrelevant invoice lines,
   restricted provider inputs and the monthly cap. Live quality is open.
+
+## 2026-12-22T02:01Z — Invoice review release candidate
+
+Started from published 0.8.0. Added private invoice classifications, local
+re-extraction, archived review editions, version checks and import fixes.
+Exercised the correction cycle with synthetic PDFs, PostgreSQL and Chromium.
+See ADR-0037 and D-078. No server deployment.

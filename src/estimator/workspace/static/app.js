@@ -731,7 +731,7 @@ async function checkHistory() {
             description: items[el.dataset.past].description,
             quantity: null,
           }));
-        await saveHistory(doc, chosen, { pairs: rows.map((r) => r.id) });
+        await saveHistory(doc, chosen, { pairs: rows.map(({ id, edition }) => ({ id, edition })) });
       } catch (error) {
         message(error.message);
       } finally {

@@ -127,7 +127,7 @@ export function assemblyTools({
       try {
         await append(doc, items, {
           template: { estimate_id: source.estimate_id, revision: source.revision },
-          pairs: similar.map((r) => r.id),
+          pairs: similar.map(({ id, edition }) => ({ id, edition })),
         });
       } catch (error) {
         message(error.message);

@@ -111,3 +111,4 @@ Append new rows. Don't rewrite old ones: if a decision changes, add a row that s
 | D-074 | 2026-12-15 | Separate document verification from explicit pair approval. Reuse one approved outcome per chain. Retain private decision history and revision context. |
 | D-075 | 2026-12-15 | Give each branch a separate draft and share one invoice approval across the chain. Keep only owner-selected chat decisions as local matching instructions. |
 | D-076 | 2026-12-19 | The owner approved autonomous technical research and controlled OpenAI review of sanitized inventory and approved invoice descriptions. Use fixed component names, show provenance, group changes and keep pricing, raw records and approvals local. Reserve import work for 0.8.1. |
+| D-078 | 2026-12-22 | Follow the planned order. Ship invoice corrections and reprocessing in 0.8.1. Prepare 0.9.0 against the remaining pre-1.0 work after that. Keep service research separate. See ADR-0037. |

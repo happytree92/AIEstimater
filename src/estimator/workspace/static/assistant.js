@@ -293,7 +293,7 @@ export function assistantTools({
                   state,
                   after,
                   generation,
-                  result.comparisons.map((r) => r.id),
+                  result.comparisons.map(({ id, edition }) => ({ id, edition })),
                 ),
               );
             } catch (err) {
