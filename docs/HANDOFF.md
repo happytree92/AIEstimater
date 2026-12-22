@@ -14,7 +14,7 @@ They say "the customer is supplying the clutch" and the quote updates.
 | 1. Tools: find parts and past jobs, build and change a quote | Done (`src/estimator/tools/`) |
 | 2. The quote shown in the chat, with sources, and "needs your price" where unknown | Done |
 | 3. The conversation above, checked in the real Open WebUI on invented data | Done, with a scripted stand-in for the model |
-| 4. The same with a live model, then about ten real jobs by the Owner | **Next, on 0.9.1.** Invented data first. The Owner runs it on their own machine (D-086). Agents never use a live key or ask for one |
+| 4. The same with a live model, then about ten real jobs by the Owner | **Next, on 0.10.0.** Invented data first. The Owner runs it on their own machine (D-086). Agents never use a live key or ask for one |
 
 **Where to look:** the tools and their rules in `src/estimator/tools/quote.py`, the
 loop in `src/estimator/api/quote_chat.py`, the instructions in
@@ -35,6 +35,19 @@ changes and tests for the Owner's deployment. An outside audit then found that a
 number could land on the wrong line and that the model could still state amounts.
 **0.9.1 fixes those** (D-087). Do not use 0.9.0 for real quotes. #39 edits the same
 files as #40 and predates it.
+
+**0.10.0 adds the chat on OpenAI** (ADR-0040, D-088). The Owner has only an OpenAI key
+and deploys with Portainer, so test any stack change with that key alone.
+
+**Known gaps in reading one amount for two items** (last 0.9.1 check, none blocking).
+Start the next work on `meant.py` here, and run `STRANGERS` through
+`test_any_phrase_with_two_items_goes_nowhere` first:
+
+- An item that is not on the quote can be missed when it comes first: "my cost on the
+  slave cylinder and clutch kit is $900" and "need a slave cylinder and clutch kit, $900".
+- "The price I have for the clutch kit and flywheel is $900" goes on the flywheel.
+- Needless questions: "need the clutch replaced, 10 hours" and, for the front pads,
+  "need front and rear brake pads, $80 each".
 
 **Audit items still open, in its order:** chat evaluation cases that the Owner runs
 with a capped key, a rehearsed restore and rollback with basic alerts, then the
@@ -78,8 +91,7 @@ The same branch also starts 0.9.0's groundwork, tests and tooling only:
 - `evals/run.py` can run OpenAI with component review and write a JSON report
   (D-080). No live run has been made. Next, the Owner sets a capped
   `OPENAI_API_KEY_EVALS`, picks an exact dated model and runs it, then the
-  result goes in an ADR (ADR-0014). `compose.openai.yaml` still defaults to
-  the undated `gpt-4.1`.
+  result goes in an ADR (ADR-0014).
 
 Open for the Owner:
 

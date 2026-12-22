@@ -173,10 +173,12 @@ private .env.pilot file on the host. Never put credentials into chat or prompts.
 | OpenAI Responses with web search | `PILOT_OPENAI_KEY` | `compose.openai.yaml` |
 | Anthropic with web search | `PILOT_PROVIDER_KEY` | `compose.research.yaml` |
 
-For OpenAI use a model supporting Responses and web search. Override
-`PILOT_OPENAI_MODEL` if needed (default `gpt-4.1`). Anthropic uses the
-estimator profile and also enables the separate bearer-authenticated chat
-API. Only expose the workspace through the gateway.
+For OpenAI, also set `PILOT_OPENAI_MODEL` to a current model that supports the
+Responses API and web search, such as `gpt-6.2-sol`. The Compose file has no
+default. The application's own fallback is `gpt-4.1`, which OpenAI has announced
+it will shut down on 2027-01-14. Either provider also enables
+the separate bearer-authenticated chat API. Only expose the workspace, and the
+chat window in section 6, through the gateway.
 
 For example, enable OpenAI with the following commands. Substitute the other
 overlay or append `-f compose.research.yaml` to configure both. Use the same
@@ -209,26 +211,25 @@ from the private file. Use the same choice of files during upgrades.
 ## 6. The chat window
 
 [compose.chat.yaml](../compose.chat.yaml) adds Open WebUI, where users type a job
-and get a quote (ADR-0039). It needs an Anthropic key with its own spending
-limit. The workspace's monthly call limit does not cover the chat. This ends
-local-only mode and also enables Anthropic research in the workspace. Finish
-steps 1 to 4 first, and set the labour rate, tax and markup.
+and get a quote (ADR-0039). It runs on OpenAI or Anthropic (ADR-0040), with the
+key and Compose file from section 5. With both, the chat uses Anthropic. Set a
+spending limit on the key, because the workspace's monthly call limit does not
+cover the chat. The provider ends local-only mode. Finish steps 1 to 4 first, and
+set the labour rate, tax and markup.
 
-Put the key in `.env.pilot` as `PILOT_PROVIDER_KEY` with a private editor.
-Installations created before 0.9.0 also need a session secret:
+On OpenAI, every chat message, title and tag uses `PILOT_OPENAI_MODEL`. Installations created before 0.9.0 also need a session secret:
 
 ```sh
 grep -q '^PILOT_CHAT_SECRET=' .env.pilot || printf '\nPILOT_CHAT_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env.pilot
 ```
 
 Add the file to the same base file as your installation, and use this `pilot`
-function from then on. Keep any other file you already use, such as
-`-f compose.openai.yaml`, or that provider is turned off. When both providers
-are set up, the workspace's automatic choice becomes Anthropic. Pick OpenAI in
-Administration to keep it. The Open WebUI download is several gigabytes.
+function from then on. For Anthropic, use `compose.research.yaml` in place of
+`compose.openai.yaml`. Keep every provider file you use, or that provider is
+turned off. The Open WebUI download is several gigabytes.
 
 ```sh
-pilot() { docker compose --env-file .env.pilot -f compose.prebuilt.yaml -f compose.chat.yaml "$@"; }
+pilot() { docker compose --env-file .env.pilot -f compose.prebuilt.yaml -f compose.openai.yaml -f compose.chat.yaml "$@"; }
 pilot config -q
 pilot pull
 pilot up -d --no-build --pull never --wait --wait-timeout 300
@@ -246,7 +247,7 @@ publish the port on the LAN or internet. For a gateway, give the chat its own
 protected hostname, set `PILOT_CHAT_URL` to it, and route to
 `http://127.0.0.1:3000`, or `http://open-webui:8080` on the gateway network.
 
-Then follow [the tests for 0.9.1](upgrade-0.9.0.md#things-to-test).
+Then follow [the tests](upgrade-0.9.0.md#things-to-test).
 
 Quotes are in the PostgreSQL backup. Accounts and chats are not. Back them up
 separately, in the same terminal after the database backup below:

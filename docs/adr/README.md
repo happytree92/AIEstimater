@@ -42,3 +42,4 @@ Every significant decision is recorded here as an ADR (ADR-0001). To add one, co
 | [0037](0037-invoice-reviews.md) | Correcting private invoice reviews | Accepted |
 | [0038](0038-markup-and-card-fee.md) | Markup and card fee as shop settings | Accepted |
 | [0039](0039-chat-quote-tools.md) | The chat builds quotes with tools | Accepted |
+| [0040](0040-chat-on-openai.md) | The chat can run on OpenAI | Accepted |

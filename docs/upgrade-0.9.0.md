@@ -1,6 +1,6 @@
-# Upgrading from 0.8.x or 0.9.0 to 0.9.1
+# Upgrading from 0.8.x or 0.9.x to 0.10.0
 
-**Install 0.9.1, not 0.9.0.** In 0.9.0 a price could land on the wrong line, and
+**Install 0.10.0.** It is the first version whose chat runs on an OpenAI key. In 0.9.0 a price could land on the wrong line, and
 the assistant could state amounts of its own. Don't use 0.9.0 for real quotes.
 
 For the person or agent running the installation. Never paste keys, passwords,
@@ -9,6 +9,36 @@ the contents of `.env.pilot` or shop records into a chat, issue or log.
 **Not proven yet:** no live AI model has run this chat. The upgrade and the
 conversation were rehearsed with invented records and a scripted stand-in for
 the model. Treat the first live run as a test.
+
+## From 0.9.1 to 0.10.0
+
+There is no database change. Going back to 0.9.1 needs no restore.
+
+- **The chat runs on OpenAI or Anthropic** (ADR-0040). With only an OpenAI key it uses
+  `PILOT_OPENAI_MODEL`. With both keys it uses Anthropic.
+- **`compose.chat.yaml` no longer sets a provider key.** Use it together with
+  `compose.openai.yaml` or `compose.research.yaml`. Without one of them, the
+  application stays in local-only mode and the chat has no model.
+- **`PILOT_OPENAI_MODEL` is now required** by `compose.openai.yaml`. It used to fall back
+  to `gpt-4.1`, which OpenAI has announced it will shut down on 2027-01-14.
+- **An OpenAI key now also turns on the chat API** (`/v1/models` and
+  `/v1/chat/completions`), behind the internal key that only Open WebUI holds.
+
+### Stacks in Portainer or another manager
+
+The commands below assume a checkout with `.env.pilot`. If you paste a Compose file
+into a stack manager instead, make the same changes there:
+
+1. Back up first, with `pg_dump` in the database container.
+2. Change both `estimator` image tags to `0.10.0`. If those lines also have
+   `@sha256:…` or `@${PILOT_DIGEST}`, replace that digest with the one for 0.10.0 too,
+   because Docker follows the digest and ignores the tag. Leave the database alone.
+3. Copy the `open-webui` service and its volume from `compose.chat.yaml`. Put it on a
+   network the API is on, not on the database's.
+4. Set `ESTIMATOR_LOCAL_ONLY` to `"false"` on the API, with `ESTIMATOR_OPENAI_KEY` and
+   `ESTIMATOR_OPENAI_MODEL`.
+5. Add `PILOT_CHAT_SECRET`, a new random value from `openssl rand -hex 32`, and
+   `PILOT_CHAT_URL` if the chat is opened anywhere other than `http://localhost:3000`.
 
 ## From 0.9.0 to 0.9.1
 
@@ -53,10 +83,10 @@ These are the changes from 0.8.x. Existing totals stay the same.
    Drafts that use a card fee or came from the chat don't open in 0.8.x.
 2. **The chat needs an extra Compose file.** `compose.chat.yaml` adds Open WebUI.
    Without it you get the workspace only.
-3. **The chat ends local-only mode.** It needs an Anthropic key. What users type,
-   part names and past job labels go to Anthropic. The shop's stored prices do
-   not, but a price someone types does. The same key also turns on web research
-   in the workspace assistant.
+3. **The chat ends local-only mode.** It needs an OpenAI or Anthropic key. What users
+   type, part names and past job labels go to that provider. The shop's stored prices
+   do not, but a price someone types does. The same key also turns on web research in
+   the workspace assistant.
 4. **The workspace's monthly call limit does not cover the chat.** Set a spending
    limit on the key itself.
 5. **Markup and card fee start empty.** A part priced from your cost waits for a
@@ -88,7 +118,7 @@ Use the same base file as the current installation. The examples use
    ```sh
    pilot stop api
    git fetch --tags
-   git checkout v0.9.1
+   git checkout v0.10.0
    sh scripts/prebuilt.sh
    ```
 
@@ -157,6 +187,9 @@ quoted, and note what you had to correct and how long it took.
 
 ## Known limits
 
+- **One price for two parts:** the assistant asks what each costs. A few longer
+  sentences can still put the whole amount on one part, mostly when the other is not on
+  the quote. The quote shows your words beside every price. Read them before you send it.
 - Numbers must be written plainly, such as "$45.50 each" or "8.5 hours".
 - When you answer with only a number, such as "$40", the app can't tell which line
   you meant. The assistant chooses. Name the part to be sure.
