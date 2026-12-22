@@ -210,3 +210,13 @@ both, `unmatched` and `increases` omit invoice rows classified as `fee`.
 `percent` (above 0, up to 100), `base` (`total` or `subtotal`) and `taxable`.
 Omitting either keeps its value and `null` clears it. A document may carry its
 own `card_fee`. Totals then include `card_fee`. The model never sets either.
+
+## Quotes in the chat
+
+A profile that lists `tools` runs a tool loop behind `POST /v1/chat/completions`
+(ADR-0039). The response format is unchanged. The model's reply comes first,
+then the quote as a Markdown table drawn by the app. Quotes need the
+`X-OpenWebUI-Chat-Id` header, which Open WebUI sends when
+`ENABLE_FORWARD_USER_INFO_HEADERS` is on. A chat over the profile's
+`max_input_tokens` returns 400 with `context_length_exceeded`. Each model call
+writes its own `llm_calls` row with the same request ID.

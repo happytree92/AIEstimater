@@ -57,7 +57,7 @@ def block(number: int, doc: Document) -> str:
     rows = [
         f"{START}{number} · {cell(doc.vehicle)}",
         "",
-        "| | Item | Qty | Price | Amount | Where the price is from |",
+        "| | Item | Qty | Price | Amount | Price from |",
         "|---|---|---:|---:|---:|---|",
     ]
     waiting = []
@@ -68,14 +68,14 @@ def block(number: int, doc: Document) -> str:
         quantity = "" if line.quantity is None else f"{line.quantity.normalize():f}"
         rate = money(result.unit_price) if result else ""
         if line.kind == "labour":
-            quantity = f"{quantity} hr".strip()
+            quantity = f"{quantity} hr" if quantity else ""
             rate = f"{rate}/hr" if rate else ""
         if needs:
             amount = "**needs " + " and ".join(NEEDS[need] for need in needs) + "**"
             waiting.append(position)
         else:
             amount = money(result.amount if result else None)
-        source = line.source or ("Shop labour rate" if line.kind == "labour" else "")
+        source = line.source or ("Shop labour rate" if rate and line.kind == "labour" else "")
         if line.kind == "customer_supplied":
             source = "Customer supplies it"
         rows.append(

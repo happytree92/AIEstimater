@@ -782,3 +782,14 @@ See ADR-0037 and D-078. No server deployment.
 - **Settings:** added the markup and card fee (ADR-0038, migration 0009).
   Checked in Chromium from the settings form to the exported PDF, and the
   totals by hand. Invented numbers only.
+
+## 2026-12-22 — The chat window quote (agent)
+
+- **Context:** the Owner said the work was off track again and asked for the
+  founding goal: a chat that builds quotes. Approved as the only work (D-085).
+- **Built:** nine tools, the tool loop, the quote drawn under the reply, and
+  migration 0010 (ADR-0039). Profile and prompt version 2.
+- **Checked:** held the conversation in Open WebUI 0.14.0 in Chromium, against
+  the real API, database and engine, with invented records. The model was a
+  local stand-in for the Messages API. **No live model has been used**, so
+  ADR-0014's evaluation of the new prompt is still to do.

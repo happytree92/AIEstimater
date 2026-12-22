@@ -430,11 +430,13 @@ $("app").addEventListener("input", (e) => {
         });
       }
       l.kind = el.value;
+      delete l.source;
       draw();
     } else {
       l[key] =
         el.type === "checkbox" ? el.checked : key === "description" ? el.value : el.value || null;
       if (key === "unit_price") {
+        delete l.source; // the price no longer comes from where the chat found it
         l.markup_percent = null;
         el.placeholder = "Rate";
         row.querySelector("[data-basis]")?.remove();
@@ -535,6 +537,8 @@ function editLine(l) {
         (mark && !/^\d{1,4}(\.\d{1,4})?$/.test(mark))
       )
         return message("Check your amounts and markup.");
+      if ([cost, mark, price].some((n, i) => n !== [l.unit_cost, l.markup_percent, l.unit_price].map((v) => v ?? "")[i]))
+        delete l.source;
       Object.assign(l, {
         unit_cost: cost || null,
         markup_percent: mark || null,

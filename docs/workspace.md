@@ -73,6 +73,13 @@ An administrator sets these under **Administration**. Both start empty.
 An estimate keeps the fee it was given. After changing the setting, untick and
 tick the box to use the new one.
 
+## Quotes from the chat window
+
+Quotes started in Open WebUI appear in **Estimates** as ordinary drafts. Open
+one to make detailed edits, check fitment and export the PDF. The chat uses the
+inventory, approved jobs, labour rate, tax, markup and card fee set here. The
+chat always shows the latest saved version, including changes made here.
+
 ## Estimating assistant
 
 Open **Estimating assistant** in a new or saved job. Opening saves the draft.

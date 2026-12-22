@@ -2,7 +2,7 @@
 
 The schema lives in `src/estimator/db/models.py` and changes only through Alembic migrations in `src/estimator/db/migrations/versions/` (ADR-0021). This page grows with every migration (DEVELOPER_PLAN §12.1).
 
-**Current revision:** `0009`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
+**Current revision:** `0010`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
 
 ```mermaid
 erDiagram
@@ -197,6 +197,13 @@ their own column because earlier versions reject unknown keys in the others.
 Choosing the fee copies it into the draft, so a settings change never alters an
 estimate. Drafts without a fee have no `card_fee` key and still open in earlier
 versions. Drafts with one need this version. A downgrade drops these settings.
+
+## Chat quotes (migration 0010)
+
+`estimates.chat_ref` holds the Open WebUI chat ID that started a draft. The
+newest draft with that ID is the chat's current quote. A line's optional
+`source` says where the chat found its price. Editing the price in the
+workspace removes it. Earlier versions cannot open drafts that contain it.
 
 ## Revision branches (migration 0008)
 

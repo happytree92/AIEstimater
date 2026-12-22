@@ -194,7 +194,7 @@ def test_replace_the_clutch(shop: Shop) -> None:
     assert "How many hours should I use?" in reply
     assert "| 1 | Clutch kit (QVX-30110) | 1 | $680.00 | $680.00 | Parts list |" in reply
     assert "| 2 | Throwout bearing | 1 |  | **needs your price** |  |" in reply
-    assert "| 3 | Replace clutch |  hr" not in reply
+    assert "| 3 | Replace clutch | hr" not in reply
     assert "**needs the hours**" in reply
     assert "lines 2, 3 still need answers" in reply
     assert "Priced so far $680.00, before tax." in reply

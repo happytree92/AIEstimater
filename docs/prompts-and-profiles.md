@@ -32,10 +32,10 @@ Profiles load once at startup. To change one, edit it and restart `estimator-api
 | `effort` | `low` \| `medium` \| `high` \| `xhigh` \| `max` | yes | Thinking depth and spend. Replaces `temperature`, which the API now rejects. |
 | `refusal_fallback` | `none` \| `default` | no (`none`) | `default` lets the API retry a safety-classifier refusal on Anthropic's recommended model. Not available for Claude Haiku 5.5. |
 | `system_prompt` | path | yes | Relative to the config dir, and must stay inside it. |
-| `tools` | list of names | no (`[]`) | Each must be a registered tool. No tools exist until M5. |
-| `limits.max_tool_iterations` | integer 0–50 | yes | Tool-loop cap. Enforced from M5. |
+| `tools` | list of names | no (`[]`) | Each must be a registered tool (`estimator.tools`, ADR-0039). Any tool turns on the quote loop. |
+| `limits.max_tool_iterations` | integer 0–50 | yes | Tool rounds per reply. After the last one the model must answer. |
 | `limits.request_timeout_s` | number 0–600 | yes | Per-request timeout for the model call. |
-| `limits.max_input_tokens` | integer | yes | Input budget. Enforced from M5. |
+| `limits.max_input_tokens` | integer | yes | Input budget, checked in bytes for profiles with tools. |
 
 Unknown keys are errors, so an outdated field such as `temperature` fails at startup instead of when a user sends a message.
 

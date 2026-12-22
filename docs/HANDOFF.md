@@ -11,10 +11,19 @@ They say "the customer is supplying the clutch" and the quote updates.
 
 | Step | State |
 |---|---|
-| 1. Tools: find parts and past jobs, build and change a quote | In progress |
-| 2. The quote shown in the chat, with sources, and "needs your price" where unknown | In progress |
-| 3. The conversation above, checked in the real Open WebUI on invented data | To do |
-| 4. The same with a live model, then about ten real jobs by the Owner | To do |
+| 1. Tools: find parts and past jobs, build and change a quote | Done (`src/estimator/tools/`) |
+| 2. The quote shown in the chat, with sources, and "needs your price" where unknown | Done |
+| 3. The conversation above, checked in the real Open WebUI on invented data | Done, with a scripted stand-in for the model |
+| 4. The same with a live model, then about ten real jobs by the Owner | **Next.** Needs an Anthropic key with a spend limit |
+
+**Where to look:** the tools and their rules in `src/estimator/tools/quote.py`, the
+loop in `src/estimator/api/quote_chat.py`, the instructions in
+`prompts/estimator.v2.md`, the whole conversation as a test in
+`tests/integration/test_quote_chat.py`, the design in ADR-0039.
+
+**Known limits:** the model's judgement is untested. A user must state numbers
+plainly. Two-word makes can miss past jobs. The deploy repository's own profile
+must list the tools before production has them.
 
 **In scope:** what those four steps need. **On hold until step 4 is done:** any
 new workspace screen or feature, service research (`feat/technical-estimates`),
