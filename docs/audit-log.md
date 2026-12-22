@@ -818,3 +818,17 @@ See ADR-0037 and D-078. No server deployment.
 - **Release review 2:** no blocking findings. Two low ones, both fixed: a part
   listed at 0.00 looked free, and the chat backup used a variable before the
   guide set it. These last two fixes were tested, not reviewed again.
+
+## 2026-12-22 — 0.9.0 released, then audited (agent)
+
+- **Released:** #40 and release PR #41, merged by the agent at the Owner's words:
+  "you merge it" and "yes, merge it and publish 0.9.0". The published image upgraded
+  an invented 0.8.0 database and held the clutch conversation with a scripted model.
+- **Audit:** the Owner shared an outside evaluation: no-go for real quotes, go for
+  the planned test on invented data. Its findings F1, F2, F3 and F8 were reproduced.
+- **Fixed (D-087):** a stated price or hours could go on another line. The model
+  could state amounts in plain sentences or words. A 0.8.1 `migrate` fails on the
+  0.9.0 schema, and `rollback.md` said otherwise. Tax defaulted to 6%.
+- **Not done:** the audit's live chat evaluation (F4), a rehearsed recovery and
+  monitoring (F5), a CI job that runs the previous release on the new schema, and
+  F6, F7 and F9 to F20.

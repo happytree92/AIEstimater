@@ -98,7 +98,7 @@ function blank() {
     vehicle: "",
     notes: "",
     brief: "",
-    tax_percent: user.settings.tax_percent,
+    tax_percent: user.settings.tax_percent ?? "",
     hourly_rate: user.settings.hourly_rate,
     lines: [],
   };
@@ -629,7 +629,7 @@ async function settings() {
       "</textarea></label>" +
       '<div class="pair">' +
       field("hourly", "Default labour rate ($/hr)", p.hourly_rate) +
-      field("taxRate", "Default tax (%)", p.tax_percent) +
+      field("taxRate", "Default tax (%)", p.tax_percent ?? "") +
       "</div>" +
       '<div class="pair">' +
       field("markupRate", "Markup on special-order parts (%)", p.markup_percent, "Not set") +

@@ -1,6 +1,5 @@
 """Persist incomplete drafts, but only export fully priced documents."""
 
-from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import Field, StrictBool
@@ -26,7 +25,9 @@ Tax = Annotated[Percent, Field(le=100)]
 class Preferences(Record):
     business: Short = ""
     contact: Notes = ""
-    tax_percent: Tax = Decimal("6")
+    # No default: a wrong rate would look right on a quote. Left out while unset, so that
+    # earlier versions can still read the settings.
+    tax_percent: Tax | None = Field(default=None, exclude_if=lambda value: value is None)
     hourly_rate: Money | None = None
     guidance: Notes = ""
     knowledge: Notes = ""

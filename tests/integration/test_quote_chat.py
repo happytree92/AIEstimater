@@ -217,7 +217,9 @@ def test_replace_the_clutch(shop: Shop) -> None:
         "I added the clutch kit, a throwout bearing and labour. How many hours should I use?",
     )
     assert "How many hours should I use?" in reply
-    assert "| 1 | Clutch kit (QVX-30110) | 1 | $680.00 | $680.00 | Parts list |" in reply
+    # The parts list's own name is shown for what it charges.
+    kit = "Clutch kit with release bearing (QVX-30110)"
+    assert f"| 1 | {kit} | 1 | $680.00 | $680.00 | Parts list |" in reply
     assert "| 2 | Throwout bearing | 1 |  | **needs your price** |  |" in reply
     assert "| 3 | Replace clutch | hr" not in reply
     assert "**needs the hours**" in reply
@@ -249,7 +251,7 @@ def test_replace_the_clutch(shop: Shop) -> None:
         "Done. The labour stays the same.",
         stream=True,
     )
-    assert "| 1 | Clutch kit (QVX-30110) | 1 | $0.00 | $0.00 | Customer supplies it |" in reply
+    assert f"| 1 | {kit} | 1 | $0.00 | $0.00 | Customer supplies it |" in reply
     assert "**Total $1,155.00**" in reply
 
     # The same quote is waiting in the workspace.
@@ -360,12 +362,12 @@ def test_a_price_for_several_is_never_multiplied(shop: Shop) -> None:
     """ "4 plugs for $48" must not become 4 x $48."""
     seen: list[dict[str, Any]] = []
 
-    def price(words: str) -> list[Call]:
-        return [("set_price", {"line": "L1", "words": words, "meaning": "selling_price"})]
+    def price(words: str, meaning: str = "selling_price") -> list[Call]:
+        return [("set_price", {"line": "L1", "words": words, "meaning": meaning})]
 
     build = [job(), add(new("part", "Spark plugs", "4"))]
     shop.say("I got 4 plugs for $48, 2015 Mustang GT", build, "Is that for all four?")
-    shop.say("Plugs cost $48", price("$48"), noting(seen, "What does one cost?"))
+    shop.say("Plugs cost $48", price("$48", "supplier_cost"), noting(seen, "And one?"))
     assert "price of one" in seen[0]["error"]
     reply = shop.say("$12 each", price("$12 each"), "Done.")
     assert "| 4 | $12.00 | $48.00 | You wrote “$12 each” |" in reply
@@ -417,7 +419,7 @@ def test_one_number_of_hours_is_never_charged_twice(shop: Shop) -> None:
         ("set_hours", {"line": "L2", "words": "10 hours"}),
     ]
     reply = shop.say("As I said", [lines], set_both, "How should I split them?")
-    assert "$1,000.00" in reply
+    assert "$1,000.00" not in reply
     assert "| 2 | Replace front brakes |" in reply
     assert "Not finished" in reply
     split: list[Call] = [
@@ -440,6 +442,10 @@ def test_a_quote_picks_up_settings_it_was_waiting_for(shop: Shop) -> None:
             db.execute(text("DELETE FROM shop_settings"))
     finally:
         engine.dispose()
+    seen: list[dict[str, Any]] = []
+    shop.say("Pilot bearing, 2015 Mustang GT", [job()], noting(seen, "The tax rate is not set."))
+    assert "No sales tax rate is set" in seen[0]["error"]
+    settings()
     build = [job(), add(new("part", "Pilot bearing"), new("labour", "Fit bearing", ""))]
     shop.say("Pilot bearing, 2015 Mustang GT", build, "What does it cost you?")
     given: list[Call] = [
@@ -457,6 +463,69 @@ def test_a_quote_picks_up_settings_it_was_waiting_for(shop: Shop) -> None:
     reply = shop.say("Show it again", [("show_quote", {})], "Here it is.")
     assert "$50.00" in reply, "values the quote already has stay as they were"
     assert "$1,000.00" in reply
+
+
+def four_lines(shop: Shop) -> None:
+    lines = [new("part", "Clutch kit"), new("part", "Flywheel")]
+    lines += [new("labour", "Replace clutch", ""), new("labour", "Front brake job", "")]
+    shop.say("Clutch and brakes, 2015 Mustang GT", [job(), add(*lines)], "What do they cost?")
+
+
+@pytest.mark.parametrize(
+    ("said", "call", "problem"),
+    [
+        ("The flywheel costs me $300", ("L1", "$300", "supplier_cost"), "about Flywheel"),
+        ("The clips cost me $3 each", ("L1", "$3 each", "supplier_cost"), "talking about “clip”"),
+        ("It costs me $40", ("L2", "$40", "selling_price"), "called that a cost"),
+        ("We sell it at $40", ("L2", "$40", "supplier_cost"), "called that a selling price"),
+        ("Flywheel and clutch kit cost me $900", ("L1", "$900", "supplier_cost"), "more than one"),
+        ("Use 10 hours for the clutch", ("L4", "10 hours"), "about Replace clutch"),
+        ("Brakes and clutch, 10 hours", ("L4", "10 hours"), "how to split"),
+    ],
+)
+def test_a_number_only_fits_the_line_it_was_for(
+    shop: Shop, said: str, call: tuple[str, ...], problem: str
+) -> None:
+    four_lines(shop)
+    seen: list[dict[str, Any]] = []
+    line, words, *meaning = call
+    values = {"line": line, "words": words} | ({"meaning": meaning[0]} if meaning else {})
+    wrong: list[Call] = [("set_price" if meaning else "set_hours", values)]
+    reply = shop.say(said, wrong, noting(seen, "Which one is that for?"))
+    assert problem in seen[0]["error"]
+    assert START not in reply, "nothing changed"
+
+
+def test_a_number_is_accepted_on_the_line_it_was_for(shop: Shop) -> None:
+    four_lines(shop)
+    right: list[Call] = [
+        ("set_price", {"line": "L2", "words": "costs me $300", "meaning": "supplier_cost"}),
+        ("set_price", {"line": "L1", "words": "sell the kit at $450", "meaning": "selling_price"}),
+        ("set_hours", {"line": "L3", "words": "10 hours for the clutch"}),
+        ("set_hours", {"line": "L4", "words": "2 hours for the brakes"}),
+    ]
+    said = "The flywheel costs me $300, sell the kit at $450. 10 hours for the clutch and "
+    reply = shop.say(said + "2 hours for the brakes", right, "Done.")
+    # 450 + 300 x 1.25 + 12 x 100 = 2025, plus 10 % tax.
+    assert "**Total $2,227.50**" in reply
+
+
+def test_a_part_must_be_the_part_it_is_called(shop: Shop) -> None:
+    seen: list[dict[str, Any]] = []
+    wrong = [job(), add(new("part", "Oil filter", part_id="7001"))]
+    reply = shop.say("Oil filter, 2015 Mustang GT", wrong, noting(seen, "Which filter?"))
+    assert "not “Oil filter”" in seen[0]["error"]
+    assert "680" not in reply
+
+
+def test_a_quantity_nobody_gave_is_pointed_out(shop: Shop) -> None:
+    three = [job(), add(new("part", "Clutch kit", "3", part_id="7001"))]
+    reply = shop.say("One clutch kit, 2015 Mustang GT", three, "Added.")
+    assert "**Check the quantity on line 1.** You did not give it." in reply
+    change: list[Call] = [
+        ("change_line", {"line": "L1", "action": "set_quantity", "quantity": "2"})
+    ]
+    assert "Check the quantity" not in shop.say("Make it two", change, "Done.")
 
 
 def test_only_the_newest_price_counts(shop: Shop) -> None:
@@ -629,8 +698,8 @@ def test_past_jobs_give_prices_and_hours_to_confirm(shop: Shop) -> None:
         lines += [new("labour", "Replace clutch", quantity="", past_line=f"{key}.1")]
         # Neither wording nor a labour row may lend its price to a part.
         lines += [new("part", "Clutch kit", past_line=f"{key}.0")]
-        lines += [new("part", "Flywheel", past_line=f"{key}.1")]
-        return [job(), add(*lines)]
+        lines += [new("part", "Clutch cable", past_line=f"{key}.1")]
+        return [job(), add(*lines), add(new("part", "Flywheel", past_line=f"{key}.2"))]
 
     reply = shop.say(
         "Clutch on a 2015 Mustang GT",
@@ -641,7 +710,8 @@ def test_past_jobs_give_prices_and_hours_to_confirm(shop: Shop) -> None:
     assert f"| $10.00 | $10.00 | Last charged on {CAR} clutch |" in reply
     assert "| 11 hr | $100.00/hr | **needs you to confirm the hours** | Hours from" in reply
     assert "| 3 | Clutch kit | 1 |  | **needs your price** |" in reply
-    assert "| 4 | Flywheel | 1 |  | **needs your price** |" in reply
+    assert "| 4 | Clutch cable | 1 |  | **needs your price** |" in reply
+    assert "Flywheel" not in reply, "a past bearing is not a flywheel"
     assert "Priced so far $10.00" in reply, "unconfirmed hours never count"
 
     # Withdrawn records stop at once, even for a reference the model already holds.

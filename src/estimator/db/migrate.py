@@ -17,6 +17,7 @@ from collections.abc import Sequence
 
 from alembic import command
 from alembic.config import Config
+from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 
@@ -63,7 +64,26 @@ def migration_status(current: str | None, head: str, known: frozenset[str]) -> s
     return None
 
 
+def current_revision(database_url: str) -> str | None:
+    engine = create_engine(database_url)
+    try:
+        with engine.connect() as connection:
+            return MigrationContext.configure(connection).get_current_revision()
+    finally:
+        engine.dispose()
+
+
 def upgrade(database_url: str, revision: str = "head") -> None:
+    """Apply migrations. After a rollback the schema is newer than this code: leave it alone.
+
+    Alembic fails on a revision it doesn't know, which would stop a rolled-back API from
+    starting. Revisions are numbered, so only a higher number counts as newer.
+    """
+    if revision == "head":
+        current, head = current_revision(database_url), head_revision()
+        if current is not None and current not in known_revisions() and current > head:
+            print(f"schema {current} is newer than this version ({head}): nothing to migrate")
+            return
     command.upgrade(alembic_config(database_url), revision)
 
 

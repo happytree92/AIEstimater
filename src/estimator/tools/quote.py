@@ -18,8 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from estimator.db.models import Estimate, Part
 from estimator.engine.preview import CENT, Kind, Record
 from estimator.observability.logging import get_logger
+from estimator.tools.meant import names, same_item, wrong_line, wrong_meaning
 from estimator.tools.render import block, missing, price
-from estimator.tools.stated import stated_hours, stated_price
+from estimator.tools.stated import About, numbers, stated_hours, stated_price
 from estimator.workspace import approvals, build, history
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
@@ -234,6 +235,8 @@ class Toolbox:
         self._show = False
         self.results: list[str] = []
         self.hours: set[str] = set()  # hours from records or the quote, which it may repeat
+        self.names: list[str] = []  # names it may repeat, with the numbers in them
+        self.counts: set[tuple[str, str]] = set()  # such as ("4", "plug")
         self._handlers: dict[
             str,
             tuple[type[Record], Callable[[AsyncSession, Any], Coroutine[Any, Any, dict[str, Any]]]],
@@ -297,7 +300,10 @@ class Toolbox:
             return None
         async with self._sessions() as db:
             record = await self._current(db)
-            return block(record.id, Document.model_validate(record.document)) if record else None
+            if record is None:
+                return None
+            doc = Document.model_validate(record.document)
+            return block(record.id, doc, numbers(self._said))
 
     # --- Quote storage -------------------------------------------------------------
 
@@ -351,6 +357,13 @@ class Toolbox:
         self.hours |= {
             f"{ln.quantity:f}" for ln in doc.lines if ln.kind == "labour" and ln.quantity
         }
+        self.names += [doc.vehicle, *(line.description for line in doc.lines)]
+        self.counts |= {
+            (f"{line.quantity:f}", word)
+            for line in doc.lines
+            if line.kind != "labour" and line.quantity is not None
+            for word in names(line.description)
+        }
         lines = []
         for line in doc.lines:
             needs = missing(line, priced.get(line.line_id))
@@ -385,6 +398,7 @@ class Toolbox:
             if hits or whole in names:
                 ranked.append((whole not in names, -hits, part.lookup, part))
         ranked.sort(key=lambda row: row[:3])
+        self.names += [clean(row[3].details["description"]) for row in ranked[:8]]
         return {
             "parts": [
                 {
@@ -448,6 +462,11 @@ class Toolbox:
         record = None if body.new_quote else await self._current(db, lock=True)
         if record is None:
             prefs = await preferences(db)
+            if prefs.tax_percent is None:
+                raise ToolError(
+                    "No sales tax rate is set, so a quote can't start. Tell the user that an "
+                    "administrator must enter it in the workspace under Administration."
+                )
             doc = Document(
                 brief=body.work,
                 customer=body.customer,
@@ -485,6 +504,9 @@ class Toolbox:
         for index, line in enumerate(added):
             if line.hours_confirmed:
                 self._unused_hours(line.source, (*doc.lines, *added[:index]))
+                about = self._hours(body.lines[index].hours_words)[2]
+                others = [other for other in (*doc.lines, *added) if other is not line]
+                self._belongs(wrong_line(about, line, others, doc.vehicle))
         return self._save(record, doc.model_copy(update={"lines": (*doc.lines, *added)}))
 
     async def _line(self, db: AsyncSession, line_id: str, new: NewLine) -> Entry:
@@ -497,7 +519,7 @@ class Toolbox:
         if new.kind == "labour":
             values["unit"] = "hr"
             if new.hours_words:
-                hours, words = self._hours(new.hours_words)
+                hours, words, _ = self._hours(new.hours_words)
                 values |= {"quantity": hours, "hours_confirmed": True, "source": words}
             elif new.past_line:
                 line, label, kind = await self._past_line(db, new.past_line)
@@ -519,10 +541,21 @@ class Toolbox:
             part = await db.get(Part, new.part_id)
             if part is None:
                 raise ToolError("That part_id is not in the parts list. Search again.")
+            item = [part.details[key] for key in ("description", "name", "sku")]
+            if not same_item(new.description, *item):
+                raise ToolError(
+                    f"That part_id is “{clean(item[0] or item[1])}”, not “{new.description}”. "
+                    "Search for the right part, or add the line without a part_id."
+                )
             return await self._listed(db, part.details)
         if not new.past_line:
             return {}
         line, _, kind = await self._past_line(db, new.past_line)
+        if not same_item(new.description, line["description"], line.get("item", "")):
+            raise ToolError(
+                f"That past_line is “{clean(line['description'])}”, not “{new.description}”. "
+                "Use the matching one, or leave it empty."
+            )
         code = history.part_number(line)
         if not code or kind not in ("part", "material", "unknown"):
             return {}  # wording alone never carries a price from one job to another
@@ -560,6 +593,9 @@ class Toolbox:
             "unit_cost": cost,
             "source": "Parts list",
         }
+        if details["description"]:
+            # The shop's own name for what is being charged, not the model's.
+            values["description"] = details["description"]
         if price is None:
             prefs: Preferences = await preferences(db)
             values["markup_percent"] = prefs.markup_percent if cost else None
@@ -610,8 +646,11 @@ class Toolbox:
         line = self._find(doc, body.line)
         if line.kind in ("labour", "customer_supplied"):
             raise ToolError("Labour uses the shop rate, and customer-supplied parts have no price.")
-        amount, words, each = self._price(body.words, line.description)
-        if not each and any(words in other.source for other in doc.lines if other is not line):
+        amount, words, each, about = self._price(body.words, line.description)
+        others = [other for other in doc.lines if other is not line]
+        self._belongs(wrong_line(about, line, others, doc.vehicle, each=each))
+        self._belongs(wrong_meaning(about, body.meaning))
+        if not each and any(words in other.source for other in others):
             # "$900 for the kit and flywheel" can't be charged on both.
             raise ToolError("Another line already uses that price. Ask what each one costs.")
         if line.quantity != 1 and not each:
@@ -641,8 +680,10 @@ class Toolbox:
         line = self._find(doc, body.line)
         if line.kind != "labour":
             raise ToolError("That line is not labour.")
-        hours, words = self._hours(body.words)
-        self._unused_hours(words, [other for other in doc.lines if other is not line])
+        hours, words, about = self._hours(body.words)
+        others = [other for other in doc.lines if other is not line]
+        self._unused_hours(words, others)
+        self._belongs(wrong_line(about, line, others, doc.vehicle))
         update = {"quantity": hours, "hours_confirmed": True, "source": words}
         return self._save(record, self._replace(doc, line, line.model_copy(update=update)))
 
@@ -660,20 +701,26 @@ class Toolbox:
         self._show = True
         return self._state(record.id, doc)
 
-    def _price(self, words: str, line: str) -> tuple[Decimal, str, bool]:
-        """A price the user wrote, the words shown beside it, and whether it is for each."""
+    def _price(self, words: str, line: str) -> tuple[Decimal, str, bool, About]:
+        """A price the user wrote, the words shown beside it, whether for each, and the topic."""
         try:
-            value, quoted, each = stated_price(words, self._said, line)
+            value, quoted, each, about = stated_price(words, self._said, line)
         except ValueError as exc:
             raise ToolError(str(exc)) from None
-        return *self._shown(value, quoted), each
+        return *self._shown(value, quoted), each, about
 
-    def _hours(self, words: str) -> tuple[Decimal, str]:
-        """Hours the user wrote, and the words shown beside them. The model only says where."""
+    def _hours(self, words: str) -> tuple[Decimal, str, About]:
+        """Hours the user wrote, the words shown beside them, and what they were about."""
         try:
-            return self._shown(*stated_hours(words, self._said))
+            value, quoted, about = stated_hours(words, self._said)
         except ValueError as exc:
             raise ToolError(str(exc)) from None
+        return *self._shown(value, quoted), about
+
+    @staticmethod
+    def _belongs(problem: str | None) -> None:
+        if problem:
+            raise ToolError(problem)
 
     @staticmethod
     def _unused_hours(words: str, others: Sequence[Entry]) -> None:

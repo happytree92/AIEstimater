@@ -3,6 +3,7 @@
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
+from alembic.util.exc import CommandError
 from sqlalchemy import create_engine, inspect, text
 
 from estimator.db import migrate
@@ -59,6 +60,31 @@ def test_models_match_migrations(fresh_db: str) -> None:
         engine.dispose()
     assert diff == [], "a model changed without a migration"
     assert version == migrate.head_revision()
+
+
+def test_an_earlier_version_starts_on_a_newer_schema(
+    fresh_db: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The rollback in docs/runbooks/rollback.md: this version's `migrate`, a later schema."""
+    engine = create_engine(fresh_db)
+    try:
+        with engine.begin() as db:
+            db.execute(text("UPDATE alembic_version SET version_num = '9999'"))
+        monkeypatch.setenv("ESTIMATOR_DATABASE_URL", fresh_db)
+        assert migrate.main(["upgrade"]) == 0
+        assert "nothing to migrate" in capsys.readouterr().out
+        assert migrate.current_revision(fresh_db) == "9999"
+        assert (
+            migrate.migration_status("9999", migrate.head_revision(), migrate.known_revisions())
+            is None
+        )
+        # An unknown revision that is not newer is damage, not a rollback.
+        with engine.begin() as db:
+            db.execute(text("UPDATE alembic_version SET version_num = '0000'"))
+        with pytest.raises(CommandError, match="0000"):
+            migrate.main(["upgrade"])
+    finally:
+        engine.dispose()
 
 
 def test_command_line_upgrade_and_current(fresh_db: str, monkeypatch: pytest.MonkeyPatch) -> None:

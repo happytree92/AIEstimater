@@ -40,11 +40,17 @@ Option 3.
   other wording is refused and the user is asked again. The words on both sides
   must be on a short list too. Three review rounds showed that listing bad forms
   instead always missed some. A line with more than one item takes a price only
-  if the user wrote "each", and changing its quantity asks for the price again. The quote shows the user's
-  words as the source. Labour hours count only this way. Hours from a past job
-  are a suggestion and stay unpriced.
+  if the user wrote "each", and changing its quantity asks for the price again.
+  The quote shows the user's words as the source. Labour hours count only this
+  way. Hours from a past job are a suggestion and stay unpriced.
+- **The number must fit the line** (0.9.1, D-087). If the words around it name
+  another line, several lines or something not on the quote, the app refuses. The
+  same goes for "costs me" used as a selling price, or the reverse. A part or past
+  item must share a word or part number with the name it is given, and a part from
+  the parts list is shown under the shop's own name for it.
 - **Quantities** of parts may come from the model, as the plan allows. They are
-  shown on the quote for the user to check.
+  shown on the quote for the user to check. The quote points out a quantity the
+  user never wrote.
 - **The model never sees the shop's prices.** Tool results say "priced" or what
   is missing. Quotes shown earlier are cut out of the chat history, including in
   title and tag requests. It does see part names, job labels and what users type.
@@ -52,7 +58,9 @@ Option 3.
 - **The quote** is drawn by code below the reply, from stored data. Amounts the
   model writes are removed, even ones the user typed. So are hours nobody gave,
   tables, and anything imitating the quote. Part numbers and phrases such as
-  "2015 Mustang" survive. Names the model gives to lines can't contain amounts.
+  "2015 Mustang" survive. From 0.9.1 every number goes, in digits or words, unless
+  the app knows it. Known numbers also include those inside item names, quantities
+  on the quote and given hours. Small number words such as "two questions" stay. Names the model gives to lines can't contain amounts.
 - **Storage:** the chat's ID links to an ordinary draft (`estimates.chat_ref`,
   migration 0010), so the workspace can open, edit and export it.
 - **Limits:** the profile caps tool rounds, total time and input size. A failed

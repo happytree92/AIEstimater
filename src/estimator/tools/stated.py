@@ -10,7 +10,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, NamedTuple
 
 type Kind = Literal["money", "hours", "bare", "odd"]
 
@@ -283,12 +283,61 @@ def _context(message: str, tokens: list[_Token], stated: _Stated) -> str:
     return message[tokens[first].start : tokens[last].end]
 
 
+_BREAKS = {",", ";", ".", "!", "?", "(", ")", "-", "\u2013", "\u2014", "and", "but", "then", "plus"}
+
+
+class About(NamedTuple):
+    """What the user was talking about. Text about another price or hours is left out."""
+
+    beside: str  # the words right around the number
+    paired: str  # what comes before "and", as in "the flywheel and the kit cost $900"
+    sentence: str
+    message: str
+
+
+def _about(message: str, tokens: list[_Token], stated: _Stated) -> About:
+    clauses: list[tuple[int, int, bool]] = []  # first and last token, and whether it is ours
+    start = 0
+    for index in range(len(tokens) + 1):
+        inside = stated.first <= index <= stated.last
+        if index < len(tokens) and (tokens[index].text not in _BREAKS or inside):
+            continue
+        if index > start:
+            clauses.append((start, index - 1, start <= stated.first < index))
+        start = index + 1
+    first, last = _sentence(tokens, stated)
+
+    def text(left: int, right: int) -> str:
+        return message[tokens[left].start : tokens[right].end]
+
+    def counted(left: int, right: int) -> bool:
+        """Whether a clause has its own price or hours."""
+        span = range(left, right + 1)
+        return any(_read(tokens, i).kind in ("money", "hours") for i in span if tokens[i].numeric)
+
+    beside, paired, sentence, anywhere = "", "", [], []
+    for position, (left, right, ours) in enumerate(clauses):
+        if ours:
+            beside = text(left, right)
+            before = clauses[position - 1][:2] if position else None
+            if before and tokens[left - 1].text == "and" and before[1] == left - 2:
+                paired = "" if counted(*before) else text(*before)
+        elif counted(left, right):
+            continue
+        anywhere.append(text(left, right))
+        if first <= left < last:
+            sentence.append(text(left, right))
+    return About(beside, paired, " , ".join(sentence), " , ".join(anywhere))
+
+
 def _names(line: str) -> frozenset[str]:
     return frozenset(re.findall(r"[a-z]{3,}", line.casefold()))
 
 
-def stated_price(words: str, messages: Sequence[str], line: str = "") -> tuple[Decimal, str, bool]:
-    """A price the user wrote for `line`, their words, and whether they said it is for each."""
+def stated_price(
+    words: str, messages: Sequence[str], line: str = ""
+) -> tuple[Decimal, str, bool, About]:
+    """A price the user wrote for `line`, their words, whether it is for each, and the topic."""
     stated, tokens, latest, message = _find(words, messages)
     # "2015" is a model year. A price like that needs a currency sign.
     year = 1950 <= stated.value <= 2050 and stated.value == stated.value.to_integral_value()
@@ -298,15 +347,30 @@ def stated_price(words: str, messages: Sequence[str], line: str = "") -> tuple[D
     if not plain or not _fits(tokens, stated, _names(line)):
         raise ValueError(f"That is not one clear price for one item. {_ASK}$45.50 each.")
     each = [token.text for token in tokens[stated.last + 1 : stated.last + 2]]
-    return stated.value, _context(message, tokens, stated), each in (["each"], ["ea"], ["apiece"])
+    return (
+        stated.value,
+        _context(message, tokens, stated),
+        each in (["each"], ["ea"], ["apiece"]),
+        _about(message, tokens, stated),
+    )
 
 
-def stated_hours(words: str, messages: Sequence[str]) -> tuple[Decimal, str]:
-    """Labour hours the user wrote, with their words. Raises ValueError."""
+def stated_hours(words: str, messages: Sequence[str]) -> tuple[Decimal, str, About]:
+    """Labour hours the user wrote, with their words and the topic. Raises ValueError."""
     stated, tokens, latest, message = _find(words, messages)
     plain = stated.kind == "hours" or (
         stated.kind == "bare" and latest and _short_answer(tokens, stated)
     )
     if not plain or stated.value > 500 or not _fits(tokens, stated, frozenset()):
         raise ValueError(f"That is not one clear number of hours. {_ASK}8.5 hours.")
-    return stated.value, _context(message, tokens, stated)
+    return stated.value, _context(message, tokens, stated), _about(message, tokens, stated)
+
+
+def numbers(messages: Sequence[str]) -> set[Decimal]:
+    """Every number the user wrote, to tell which quantities they never mentioned."""
+    return {
+        token.value
+        for message in messages
+        for token in _tokens(_plain(message))
+        if token.value is not None
+    }

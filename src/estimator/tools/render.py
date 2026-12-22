@@ -1,6 +1,7 @@
 """Draw the quote for the chat. Every amount comes from the pricing engine."""
 
 import re
+from collections.abc import Set
 from decimal import Decimal
 
 from estimator.engine.preview import PricedLine, Totals
@@ -67,7 +68,8 @@ def cell(text: str) -> str:
     return re.sub(r"([\\`*_\[\]<>|#~!])", r"\\\1", " ".join(text.split()))
 
 
-def block(number: int, doc: Document) -> str:
+def block(number: int, doc: Document, stated: Set[Decimal] = frozenset()) -> str:
+    """`stated` holds the numbers the user wrote. Any other quantity is pointed out."""
     priced, totals, subtotal = price(doc)
     rows = [
         f"{START}{number} · {cell(doc.vehicle)}",
@@ -76,6 +78,11 @@ def block(number: int, doc: Document) -> str:
         "|---|---|---:|---:|---:|---|",
     ]
     waiting = []
+    guessed = [
+        str(position)
+        for position, line in enumerate(doc.lines, 1)
+        if line.kind != "labour" and line.quantity not in (None, 1, *stated)
+    ]
     for position, line in enumerate(doc.lines, 1):
         result = priced.get(line.line_id)
         needs = missing(line, result)
@@ -113,5 +120,7 @@ def block(number: int, doc: Document) -> str:
             else f"**Not finished:** lines {lines} still need answers."
         )
         rows.append(f"Priced so far {money(subtotal)}, before tax.")
+    if guessed:
+        rows += ["", f"**Check the quantity on line {', '.join(guessed)}.** You did not give it."]
     rows += ["", "Check that each part fits before you send this.", "", END]
     return "\n".join(rows)

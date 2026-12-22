@@ -881,7 +881,8 @@ def test_previous_settings_contract_after_save(app: TestClient, fresh_db: str) -
         with engine.connect() as db:
             old = db.scalar(select(Shop.preferences))
             assert old is not None
-            assert set(old) == {"business", "contact", "tax_percent", "hourly_rate", "guidance"}
+            # An unset tax rate is left out, because earlier versions cannot read a null one.
+            assert set(old) == {"business", "contact", "hourly_rate", "guidance"}
             assert old["business"] == "Demo"
             # Earlier versions reject unknown keys, so pricing settings live apart.
             assert set(db.scalar(select(Shop.assistant)) or ()) == {
