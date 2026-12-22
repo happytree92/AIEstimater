@@ -39,6 +39,16 @@ def clean(text: str) -> str:
         ("2015 is the total.", 1),
         ("Order 9 spark plugs.", 1),
         ("Line 450 of the budget.", 1),
+        ("Sales tax is six percent.", 1),
+        ("The plugs run twelve each.", 1),
+        ("Oil is nine a quart.", 1),
+        ("Usually eight to ten hours.", 1),
+        ("It takes about an hour.", 1),
+        ("That is a two-day job.", 1),
+        ("The total is five.", 1),
+        ("It is **14** hours.", 1),
+        ("The price is 5.0.", 1),
+        ("It is $5.0L.", 1),
     ],
 )
 def test_unknown_numbers_are_removed(text: str, numbers: int) -> None:
@@ -46,7 +56,8 @@ def test_unknown_numbers_are_removed(text: str, numbers: int) -> None:
     assert result.count("(see the quote)") == numbers, result
     left = result.replace("(see the quote)", "")
     assert not any(c.isnumeric() for c in left), result
-    for word in ("hundred", "fourteen", "eighteen", "fifty", "grand", "twelve", "hour"):
+    words = ("hundred", "fourteen", "eighteen", "fifty", "grand", "twelve", "eight", "six", "five")
+    for word in (*words, "nine", "hour"):
         assert word not in left, result
 
 
@@ -60,6 +71,12 @@ def test_unknown_numbers_are_removed(text: str, numbers: int) -> None:
         "1. Confirm the hours.\n2. Give me the bearing price.",
         "Line 2 still needs a price, and lines 3 and 4 need hours.",
         "One more question: is the customer paying by card?",
+        "Does it have the 5.0L V8 or the 2.3L EcoBoost? The 5.0 V8 needs a different kit.",
+        "Is it the 6-speed or the 10-speed, and DOT 3 or DOT 4?",
+        "Is your 2015 a GT?",
+        "Is it an F-150 with the 4x4 and 3.5 liter engine?",
+        "I used **10** hours.",
+        "They take one each.",
     ],
 )
 def test_known_numbers_and_plain_words_stay(text: str) -> None:

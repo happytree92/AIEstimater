@@ -237,6 +237,7 @@ class Toolbox:
         self.hours: set[str] = set()  # hours from records or the quote, which it may repeat
         self.names: list[str] = []  # names it may repeat, with the numbers in them
         self.counts: set[tuple[str, str]] = set()  # such as ("4", "plug")
+        self.has_quote = False
         self._handlers: dict[
             str,
             tuple[type[Record], Callable[[AsyncSession, Any], Coroutine[Any, Any, dict[str, Any]]]],
@@ -357,6 +358,7 @@ class Toolbox:
         self.hours |= {
             f"{ln.quantity:f}" for ln in doc.lines if ln.kind == "labour" and ln.quantity
         }
+        self.has_quote = True
         self.names += [doc.vehicle, *(line.description for line in doc.lines)]
         self.counts |= {
             (f"{line.quantity:f}", word)
@@ -559,6 +561,8 @@ class Toolbox:
         code = history.part_number(line)
         if not code or kind not in ("part", "material", "unknown"):
             return {}  # wording alone never carries a price from one job to another
+        # The invoice's own name for what was charged, not the model's.
+        known = {"code": line["item"], "description": clean(line["description"])}
         listed = [
             details
             for details in await db.scalars(select(Part.details))
@@ -575,11 +579,11 @@ class Toolbox:
                     continue
                 each = amount / quantity
                 if each != each.quantize(CENT):
-                    return {"code": line["item"]}  # no exact price each, so ask
+                    return known  # no exact price each, so ask
                 source = f"Last charged on {review['label']}"[:160]
                 price = {"unit_price": each.quantize(CENT), "source": source}
-                return {"code": line["item"], **price}
-        return {"code": line["item"]}
+                return known | price
+        return known
 
     async def _listed(self, db: AsyncSession, details: dict[str, Any]) -> dict[str, Any]:
         # Parts priced on each invoice are often listed at 0.00. That is not a price.

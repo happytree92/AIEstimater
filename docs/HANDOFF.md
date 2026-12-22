@@ -9,14 +9,14 @@ Last updated: 2026-12-22.
 **Current step: 1, numbers you can trust.**
 
 - **0.9.0 is released.** The chat builds a quote from the parts list and approved past jobs, and the workspace exports the PDF. An audit found wrong-line prices and made-up amounts. **Don't use 0.9.0 for real quotes.**
-- **0.9.1 is in PR #42** (D-087). It fixes those, the rollback failure and the 6 % default tax. It needs a full independent review, the Owner's merge and the release PR.
+- **0.9.1 is in PR #42** (D-087). It fixes those, the rollback failure and the 6 % default tax. One full review is done and its findings are fixed. D-069 asks for a second before it is published.
 - **No real AI model has run the chat.** Every test uses a scripted stand-in.
 
 Where to look: `src/estimator/tools/` (what the chat can do to a quote), `src/estimator/api/quote_chat.py` (the loop), `prompts/estimator.v2.md` (the instructions), `tests/integration/test_quote_chat.py` (whole conversations), ADR-0039 and ADR-0041 (the design).
 
 ## 2. Next action
 
-1. **Finish step 1:** review #42, then the Owner merges it and the 0.9.1 release PR.
+1. **Finish step 1:** the second review of #42, then the Owner merges it and the 0.9.1 release PR.
    The Owner then takes a first look with a real model on invented records. They hold a test sheet and will share the filled-in tables. Turn each problem into a sample job.
 2. **Start step 2** with the sample jobs, so that every later change is scored. At least 15 invented jobs with the expected parts, hours, total and a limit on messages. They run offline in CI with a scripted model, and the Owner runs them live. Agents never use a live key or ask for one (D-086). The live run feeds the keep, trim or rebuild checkpoint in `GOAL.md`.
 3. **Then build ADR-0041:** suggested hours and prices, marked and counted, and accepted in ordinary words. Today "yes", "go with 11 hours" and "yes 11 hours is fine" are all refused.

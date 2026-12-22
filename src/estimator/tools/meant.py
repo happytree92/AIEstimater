@@ -3,10 +3,12 @@
 `stated.py` proves that the user wrote a number. This proves what it was for. The model
 picks the line, so "the flywheel costs me $300" must not price the clutch kit. If the words
 name another line, or something the quote doesn't have, the app refuses and the user is asked.
+A bare number always works, so a refusal never traps the user.
 """
 
 import re
 from collections.abc import Sequence
+from itertools import pairwise
 
 from estimator.tools.stated import About
 from estimator.workspace.documents import Entry
@@ -24,17 +26,27 @@ _NEUTRAL = {
     *("time", "hour", "hours", "hrs", "dollar", "dollars", "bucks", "cad", "usd", "tax", "plus"),
     *("shop", "supplier", "vendor", "dealer", "wholesale", "retail", "list", "customer", "from"),
     *("now", "but", "also", "here", "new", "total", "same", "book", "rate", "all", "not", "out"),
+    *("i'd", "i'll", "it'll", "we'll", "whole", "entire", "complete", "everything", "do", "itself"),
+    *("replace", "install", "fit", "swap", "remove", "change", "charging", "going", "today"),
     *("two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"),
     *("thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"),
-    *("twenty", "half", "quarter"),
-    *("i'd", "i'll", "it'll", "we'll", "whole", "entire", "complete", "everything", "do"),
-    *("replace", "install", "fit", "swap", "remove", "change"),
-    *("which", "what", "how", "much", "many", "per", "quote", "charging", "going", "today"),
+    *("twenty", "half", "quarter", "pair", "couple", "both", "dozen", "some", "any", "other"),
+    *("which", "what", "how", "much", "many", "per", "quote", "quoted", "there", "then", "than"),
+    # Hedges and everyday verbs.
+    *("figure", "figured", "probably", "maybe", "guess", "reckon", "believe", "roughly", "approx"),
+    *("approximately", "actually", "really", "basically", "usually", "normally", "sure", "fine"),
+    *("good", "well", "like", "want", "want's", "wants", "looking", "looks", "seems", "comes"),
+    *("came", "run", "runs", "ran", "ended", "works", "order", "ordered", "found", "listed"),
+    *("been", "being", "had", "when", "where", "since", "because", "until", "after", "again"),
+    # Says where a part came from, not which one it is.
+    *("oem", "aftermarket", "genuine", "stock", "factory", "original", "used", "reman"),
 }
-_VERBS = {"is", "are", "was", "were", "has", "have", "cost", "costs"}
-_COST = {"cost", "costs", "costing", "wholesale", "supplier", "vendor", "buy", "bought"}
-_PAY = {"pay", "pays", "paid", "paying"}
-_SELL = {"sell", "sells", "selling", "charge", "charges", "charging", "retail"}
+_VERBS = {"is", "are", "was", "were", "has", "have", "cost", "costs", "will", "needs"}
+_OURS = {"me", "us", "we", "our", "my", "i", "i'm", "we're"}
+_COST = {"cost", "costs", "costing", "pay", "pays", "paid", "paying", "charge", "charges"}
+_SOURCE = {"supplier", "vendor", "dealer", "wholesale"}
+_SELL = {"sell", "sells", "selling", "retail"}
+_CUSTOMER = {"customer", "customers", "client"}
 
 
 def _words(text: str) -> list[str]:
@@ -42,16 +54,21 @@ def _words(text: str) -> list[str]:
 
 
 def _stem(word: str) -> str:
+    word = word.removesuffix("'s")
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 4 and word.endswith(("ches", "shes", "sses", "xes")):
+        return word[:-2]
     return word[:-1] if len(word) > 3 and word.endswith("s") and not word.endswith("ss") else word
+
+
+def _item(word: str) -> bool:
+    return len(word) > 2 and not word.isdigit() and word not in _NEUTRAL
 
 
 def names(text: str) -> set[str]:
     """The words that identify an item, such as {"clutch", "kit"}."""
-    return {
-        _stem(word)
-        for word in _words(text)
-        if len(word) > 2 and not word.isdigit() and word not in _NEUTRAL
-    }
+    return {_stem(word) for word in _words(text) if _item(word)}
 
 
 def _code(text: str) -> str:
@@ -84,6 +101,31 @@ def _named(text: str, line: Entry, *, rival: bool = False) -> set[str]:
     return found
 
 
+def _other_item(text: str, line: Entry, known: set[str]) -> set[str]:
+    """Words for an item that only shares a word with this line, such as a clutch cable.
+
+    English names an item last: "flywheel bolts" are bolts, "LUK clutch kit" is a clutch kit.
+    """
+    ours = names(line.description)
+    mine = _named(text, line)
+    extra = names(text) - ours - known
+    if not mine or not extra or _code(line.code) in mine:
+        return set()
+    if names(_head(line.description)) - mine:
+        return extra  # each has its own word: "clutch cable" and "clutch kit"
+    words = _words(text)
+    after = {
+        _stem(second)
+        for first, second in pairwise(words)
+        if _stem(first) in ours and _stem(second) in extra
+    }
+    # "The bolts for the flywheel cost me": the item comes before "for".
+    lead, found, rest = text.partition("#")[0].partition(" for ")
+    if found and names(lead) & extra and _named(rest, line):
+        after |= names(lead) & extra
+    return after
+
+
 def wrong_line(
     about: About, line: Entry, others: Sequence[Entry], vehicle: str, *, each: bool = False
 ) -> str | None:
@@ -95,26 +137,33 @@ def wrong_line(
     plain = not names(line.description)  # such as "Labour", which any words can fit
     split = "how to split the hours" if line.kind == "labour" else "what each one costs"
     shared = f"Those words name more than one line. Ask {split}."
-    pair = names(about.paired)
-    if pair and not each and not pair <= names(line.description) | names(vehicle):
-        # "The flywheel and the kit cost $900", but not "the flywheel is here and the kit ..."
-        alone = not _VERBS & set(_words(about.paired))
-        if alone and any(pair <= names(other.description) for other in alike):
-            return shared
-    for distance, text in enumerate((about.beside, about.sentence, about.message)):
+    beside, known = about.beside, names(vehicle)
+    joined = [
+        clause for clause in (*about.before, *about.after) if not _VERBS & set(_words(clause))
+    ]
+    if each and about.before:
+        beside = " ".join((*about.before, beside))  # "the seal and the bearing are $40 each"
+        known |= {word for other in alike for word in names(other.description)}
+    elif any(
+        (pair := names(clause) - names(vehicle))
+        and not pair <= names(line.description)
+        and any(pair <= names(other.description) for other in alike)
+        for clause in joined
+    ):
+        return shared  # "the flywheel and the kit cost $900", "10 hours for the clutch and brakes"
+    for distance, text in enumerate((beside, about.sentence, about.message)):
         mine = _named(text, line)
         # Right beside the number any line's name counts. Further away, only rivals for it.
         near = not (mine or distance or plain)
-        rivals = [*alike, *(o for o in others if near and o not in alike)]
-        for other in rivals:
+        for other in (*alike, *(o for o in others if near and o not in alike)):
             theirs = _named(text, other, rival=True)
             if not theirs or theirs < mine:
                 continue
             if not mine or theirs > mine:
                 return f"Those words are about {other.description}. Use that line, or ask."
             if theirs != mine:
-                if each:
-                    continue  # "the seal and the bearing are $40 each"
+                if each and about.before and not distance:
+                    continue
                 return shared
             # "The kit" fits both kits. A full name, or the only one still waiting, settles it.
             full = mine >= names(line.description)
@@ -126,34 +175,48 @@ def wrong_line(
             if _waiting(line) and not _waiting(other):
                 continue
             return "Those words fit more than one line. Ask which one they mean."
+        if not distance and not plain:
+            unknown = names(text) - names(vehicle)
+            if unknown := _other_item(text, line, known) if mine else unknown:
+                return (
+                    f"The user was talking about “{' '.join(sorted(unknown))}”, which may not be "
+                    "this line. Ask for this line's number, and to reply with just the number."
+                )
         if mine:
             return None
-        if not distance and not plain and (unknown := names(text) - names(vehicle)):
-            return (
-                f"The user was talking about “{' '.join(sorted(unknown))}”, which does not match "
-                "this line. Ask them for this line's number by name."
-            )
     return None
+
+
+def _kinds(text: str, *, answer: bool = False) -> set[str]:
+    """Whether words describe what the shop pays, what the customer pays, or it is unclear."""
+    words = set(_words(text))
+    paying = words & _COST
+    if words & _CUSTOMER and paying:
+        return {"selling_price"}  # "the customer pays", "the cost to the customer"
+    if words & _SOURCE:
+        # "The dealer charges $300" is a cost. "Dealer retail is $300" could be either.
+        return {"unclear"} if "retail" in words else {"supplier_cost"}
+    if (words & {"me", "us"} and paying) or (words & _OURS and paying - {"charge", "charges"}):
+        return {"supplier_cost"}  # "costs me", "they charge us", "we pay", "my cost"
+    if words & _SELL or paying & {"charge", "charges"}:
+        return {"selling_price"}
+    if paying & {"cost", "costs", "costing"}:
+        # "The alignment costs $120" could be either. As an answer, "cost" is clear.
+        return {"supplier_cost" if answer else "unclear"}
+    return set()
 
 
 def wrong_meaning(about: About, meaning: str) -> str | None:
     """Why "my cost" can't be used as a selling price, or the reverse."""
+    ask = (
+        "Ask the user whether that is what the shop pays or what the customer pays, and to say "
+        "“my cost” or “selling price”."
+    )
     for text in (about.beside, about.sentence):
-        words = set(_words(text))
-        sells = bool(words & _SELL) or ("customer" in words and bool(words & _PAY))
-        costs = bool(words & _COST) or (bool(words & _PAY) and "customer" not in words)
-        if sells and costs:
-            return "Those words mention both cost and selling price. Ask which one it is."
-        if costs and meaning == "selling_price":
-            return (
-                "The user called that a cost. Use supplier_cost, or ask them to write the "
-                "selling price."
-            )
-        if sells and meaning == "supplier_cost":
-            return (
-                "The user called that a selling price. Use selling_price, or ask them to write "
-                "what the shop pays."
-            )
-        if sells or costs:
-            return None
+        found = _kinds(text)
+        if not found:
+            continue
+        if "unclear" in found:
+            found = _kinds(about.reply, answer=True) or found
+        return None if found == {meaning} else f"The user's words don't say it is that. {ask}"
     return None

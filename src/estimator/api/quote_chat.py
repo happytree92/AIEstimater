@@ -61,6 +61,7 @@ class QuoteRun(ChatRun):
             hours=tools.hours,
             names=tools.names,
             counts=tools.counts,
+            instead="(see the quote)" if tools.has_quote else "(number left out)",
         )
         self.numbers_removed += removed
         return text

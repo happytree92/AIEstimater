@@ -40,7 +40,7 @@ One step at a time, in order. [HANDOFF](docs/HANDOFF.md) says which step is curr
 
 | Step | Done when |
 |---|---|
-| **1. Numbers you can trust** (0.9.1) | No number lands on the wrong line, the AI's sentences contain no made-up amounts, and a rolled-back version starts. Released. |
+| **1. Numbers you can trust** (0.9.1) | No number lands on the wrong line, the AI's sentences contain no made-up amounts, and a rolled-back version starts. 0.9.1 is published. |
 | **2. A full quote first, by talking** | The first quote is full, with suggestions marked. Ordinary replies work. At least 15 invented jobs are scored on parts, hours, total and number of messages. The Owner has run them with a real AI model. |
 | **3. The PDF in the chat** | Accepting the quote gives a PDF there, with no second sign-in. The Owner has approved its look on an invented quote. |
 | **4. The shop's own history** | Hundreds of past quotes and invoices load in one go from QuickBooks Online exports. The owner checks only the doubtful ones. Before any real record goes in: access limits, data retention, a one-page threat model and a rehearsed restore. |

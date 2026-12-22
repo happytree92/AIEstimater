@@ -246,7 +246,7 @@ publish the port on the LAN or internet. For a gateway, give the chat its own
 protected hostname, set `PILOT_CHAT_URL` to it, and route to
 `http://127.0.0.1:3000`, or `http://open-webui:8080` on the gateway network.
 
-Then follow [the tests for 0.9.0](upgrade-0.9.0.md#things-to-test).
+Then follow [the tests for 0.9.1](upgrade-0.9.0.md#things-to-test).
 
 Quotes are in the PostgreSQL backup. Accounts and chats are not. Back them up
 separately, in the same terminal after the database backup below:
@@ -263,7 +263,7 @@ stack as above.
 
 ## Backup, restore and upgrades
 
-For 0.9.0 read the [upgrade notes](upgrade-0.9.0.md) first.
+For 0.9.x read the [upgrade notes](upgrade-0.9.0.md) first.
 
 Back up before imports and upgrades and on a regular schedule. Keep the
 database dump, the matching private settings and Git revision encrypted
