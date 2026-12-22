@@ -215,8 +215,15 @@ JOINS += ["{} along with the {}", "{} with the {}", "{} and also the {}", "{} (a
 JOINS += ["{} and then the {}", "{} + {}"]
 ENDINGS = ["", " should do it", " should cover it", " should be enough", " please", " all in"]
 ENDINGS += [" total", " in total", " altogether", " for everything", ", that's it", " I think"]
-EXTRA_PRICE = ("Need a {}: $40", "I need the {}, $40", "It is $40 for the {}", "$40 covers the {}")
-EXTRA_TIME = ("The {} will take 10 hours", "It needs 10 hours for the {}", "Put 10 hours on the {}")
+EXTRA_PRICE = ["Need a {}: $40", "I need the {}, $40", "It is $40 for the {}"]
+EXTRA_PRICE += [f"{who} cost on the {{}} is $40" for who in ("Dealer", "Shop", "Supplier")]
+EXTRA_PRICE += ["Need a {}: my cost is $40", "What I pay for the {} is $40", "$40 covers the {}"]
+EXTRA_PRICE += ["The price for the {} is $40", "Need a {}, it costs me $40", "Cost of the {}: $40"]
+EXTRA_PRICE += ["Price on the {} is $40"]
+EXTRA_TIME = ["The {} will take 10 hours", "It needs 10 hours for the {}", "Put 10 hours on the {}"]
+EXTRA_TIME += ["Need a {}: labour is 10 hours", "Labour on the {} is 10 hours"]
+EXTRA_TIME += ["Book time for the {} is 10 hours", "Labour for the {}: 10 hours"]
+EXTRA_TIME += ["The {} takes 10 hours", "The {} is 10 hours"]
 
 
 @pytest.mark.parametrize("join", JOINS)
