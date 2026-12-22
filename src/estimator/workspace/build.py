@@ -72,6 +72,10 @@ async def confirm_hours(db: AsyncSession, key: int, body: Hours) -> Hours:
     row = await db.get(Reconciliation, key, with_for_update=True)
     if not row or row.approved_chain is None:
         raise HTTPException(404, "Pair not found.")
+    if "categories" in row.review:
+        raise HTTPException(
+            409, "Withdraw approval and edit classifications in Review invoice pairs."
+        )
     if any(i < 0 or i >= len(row.review["invoice"]["lines"]) for i in body.rows):
         raise HTTPException(400, "Choose a valid invoice row.")
     row.hour_rows = sorted(set(body.rows))

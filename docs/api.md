@@ -172,3 +172,19 @@ The workspace conversation POST accepts an optional boolean
 call for sanitized inventory and approved invoice categories. The response
 includes `turn.activity`, `turn.reviewed` and per-item `reasons`. Older
 turns may omit these fields. The approval and generation checks still apply.
+
+## Invoice review editions
+
+Admin requests under the workspace API can supply an invoice `categories`
+array to `POST /pairs` with confirmation. Use one entry per invoice line.
+Valid values are `unknown`, `part`, `material`, `hours`, `service` and `fee`.
+
+- `GET /pairs/{key}/extract?version=N` previews the original documents.
+- `PUT /pairs/{key}` accepts the current version, categories and a complete
+  confirmation with a nonempty note. Withdraw approval before editing.
+- `GET /pairs/{key}/previous` returns one archived review. Pass its cursor
+  as `before` for the next older review. These three endpoints require admin.
+
+Use the version from approval detail. Refresh on 409. Suggestions include
+an edition. Submit `pairs` as objects containing `id` and `edition` for
+draft creation and updates. A legacy integer denotes the original edition.

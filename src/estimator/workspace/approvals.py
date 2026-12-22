@@ -1,6 +1,6 @@
 """Local owner decisions on immutable estimate and invoice pairs."""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
 from pydantic import Field
@@ -33,7 +33,11 @@ def summary(row: Reconciliation) -> dict[str, Any]:
     return {
         "id": row.id,
         "version": row.decision,
-        "status": "approved" if row.approved_chain else "rejected" if row.decision else "pending",
+        "status": "approved"
+        if row.approved_chain
+        else "pending"
+        if row.decision == row.review.get("edition", 0)
+        else "rejected",
         "estimate_id": row.estimate_id,
         "revision": row.revision,
         "label": row.review["label"],
@@ -88,13 +92,21 @@ class Template(Record):
     revision: int = Field(gt=0, le=2**31 - 1)
 
 
+class PairSource(Record):
+    id: int = Field(gt=0, le=2**63 - 1)
+    edition: int = Field(ge=0)
+
+
 class Sources(Record):
     template: Template | None = None
-    pairs: list[int] = Field(default_factory=list, max_length=50)
+    pairs: list[Annotated[int, Field(gt=0, le=2**63 - 1)] | PairSource] = Field(
+        default_factory=list, max_length=50
+    )
 
 
 async def recheck(db: AsyncSession, sources: Sources) -> None:
-    keys = list(sources.pairs)
+    requested = [PairSource(id=p, edition=0) if isinstance(p, int) else p for p in sources.pairs]
+    keys = [p.id for p in requested]
     if sources.template:
         key = await db.scalar(
             select(Reconciliation.id).where(
@@ -106,11 +118,12 @@ async def recheck(db: AsyncSession, sources: Sources) -> None:
             raise HTTPException(409, "Template unavailable. Refresh suggestions.")
         keys.append(key)
     if keys:
-        rows = await db.scalars(
-            select(Reconciliation.id)
+        rows = await db.execute(
+            select(Reconciliation.id, Reconciliation.review["edition"].as_integer())
             .where(Reconciliation.id.in_(keys), Reconciliation.approved_chain.is_not(None))
             .order_by(Reconciliation.id)
             .with_for_update(read=True)
         )
-        if set(rows) != set(keys):
+        current = {key: edition or 0 for key, edition in rows}
+        if set(current) != set(keys) or any(current[p.id] != p.edition for p in requested):
             raise HTTPException(409, "History changed. Refresh suggestions before adding work.")

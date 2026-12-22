@@ -188,3 +188,10 @@ def test_local_history_score_hides_sibling_exports_and_current_invoice() -> None
     assert measure([a, c])["suggested"] == 0
     repeated = job(6, None, "F", "Gearbox", ["Gearbox", "Gearbox"])
     assert measure([a, repeated])["added"] == 1
+
+
+def test_quickbooks_header_and_subtotal_variants() -> None:
+    parsed = parse("Invoice#DEMO\n1) Test bolt 2 $1.00 $2.00\nSub Total: $2.00\nTotal: $2.00")
+    assert parsed["ref"] == "DEMO"
+    assert parsed["total"] == parsed["subtotal"] == "2.00"
+    assert parsed["lines"] == [{"description": "Test bolt", "quantity": "2", "amount": "2.00"}]

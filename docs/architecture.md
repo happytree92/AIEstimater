@@ -90,3 +90,7 @@ The public research pass may request inventory and approved history tools.
 The workspace filters those sources locally. A separate OpenAI pass can
 review fixed component names without web tools. See ADR-0035. A changed
 evidence set invalidates the refined answer. Pricing stays in the engine.
+
+Invoice reprocessing reuses the bounded local reader. A preview makes no
+writes. Correction and approval serialize on the reconciliation row.
+Archived reviews remain in private events outside retrieval. See ADR-0037.

@@ -1,6 +1,19 @@
 # Handoff: start here
 
-## 0.8.0 release candidate
+## 0.8.1 invoice review
+
+Based on published 0.8.0. See ADR-0037 and D-078. Reopen an unapproved
+pair from the review queue. Reprocessing reuses the stored PDFs. Check
+the previous review, classification reset, stale tabs and explicit approval
+with synthetic fixtures. No migration. Keep older writers offline because
+they ignore editions and can change hour rows independently.
+
+Verify the release tag, signed image index and both architectures after
+publication. Prepare 0.9.0 from plan §10 and chat-plan next. The technical
+estimates branch remains separate and needs review and live validation.
+No deployment. Reserve ADR-0036 and D-077 for that branch.
+
+## 0.8.0
 
 Base 0.7.1. The owner approved autonomous public research and restricted
 OpenAI access to relevant inventory and approved invoice descriptions.
@@ -10,8 +23,7 @@ before applying selections. No migration. Roll back to 0.7.1 if needed.
 
 Run the synthetic conversation and budget checks with PostgreSQL. Verify
 the signed image index and provenance after publication. Live provider
-quality and private quoting time remain unmeasured. Next scope for 0.8.1
-is invoice reclassification, reprocessing and imports. No server deployment.
+quality and private quoting time remain unmeasured.  No server deployment.
 
 ## Earlier milestones
 

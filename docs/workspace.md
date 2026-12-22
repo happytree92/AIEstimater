@@ -124,7 +124,7 @@ Review selected line descriptions for private information before export.
 
 ### Labor recommendations and sourcing
 
-In **Job history** an administrator can open an approved pair and mark
+For older pairs without classifications an administrator can mark
 invoice rows where quantity represents hours. Save the units. Clear a
 checkbox and save again to correct a classification. These labels leave the
 original invoice and reviewed amounts intact.
@@ -195,9 +195,24 @@ before approving a replacement. Withdrawal removes future lookup and reuse.
 It does not erase saved lines, previous conversations or exported documents.
 Close any open suggestion panels after changing approvals.
 
+### Correct or reprocess a pair
+
+1. In **Job history → Review invoice pairs**, open the pair. If approved,
+   withdraw approval first. This immediately stops reuse.
+2. As administrator, choose **Correct lines or classifications** to keep
+   previous edits or **Reprocess stored PDFs** to run extraction again.
+   Compare the new rows with the previous review. Reprocessing starts with
+   unclassified rows. Closing without saving leaves the last review intact.
+3. Mark only quantities billed in hours as **Labour hours**. Use **Fixed
+   service** for flat charges. Leave uncertain rows unclassified. Other
+   categories document the review and never set prices. Enter a reason,
+   verify both documents and save. A conflict requires refreshing the pair.
+4. Check **Earlier reviews** for the previous values. Approve the new
+   review separately. Refresh any open suggestions before using them.
+
 This preview targets Linux and standard, text-based QuickBooks layouts.
 Review line wrapping manually. Multiple final invoices, credits, OCR and
-changes to confirmed pairs are unsupported. For extraction limits and data
+replacement source files are unsupported. For extraction limits and data
 separation, see [ADR-0034](adr/0034-confirmed-job-history.md).
 
 ## Check quantities and fitment

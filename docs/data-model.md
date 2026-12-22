@@ -161,7 +161,11 @@ append-only. Keep private backups before any downgrade below 0004.
 ## Approval and revision context (migration 0007)
 
 A reconciliation with no approved chain is ineligible for reuse. Decision
-version zero means pending. A later version with no chain means rejected.
+version equal to the current review edition means pending. The original
+edition is zero. A later decision with no chain means rejected. Each
+correction records the previous JSON and hour indices as a private
+`pair_revision` event. Active JSON carries the new edition and ordered
+invoice categories. The current invoice reference remains unique.
 The unique nullable chain stores an app job ID or a normalized import
 reference in separate namespaces. Each decision also appends an event in
 the same transaction. The owner and administrator share decision access.

@@ -4,6 +4,8 @@ A self-hosted automotive estimating assistant. The [estimate workspace](docs/wor
 
 The assistant groups proposed changes and labels local evidence. Optional OpenAI component review can use a second call without web access. See [data boundaries](docs/workspace.md#data-boundaries).
 
+Admins can [correct invoice classifications and reprocess stored PDFs](docs/workspace.md#correct-or-reprocess-a-pair) before approving reuse.
+
 ## First deployment
 
 Use the **[Docker pilot guide](docs/pilot.md)** and [first-start stack](compose.first-start.yaml) for a private shop trial.
