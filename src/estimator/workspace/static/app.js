@@ -3,7 +3,7 @@ import { assemblyTools } from "./assembly.js";
 import { library } from "./references.js";
 import { draftKeys, jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
-import { cardFee, feeSetting, percentage, startingMarkup } from "./pricing.js";
+import { cardFee, feeSetting, feeTyped, percentage, startingMarkup } from "./pricing.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
   String(value ?? "")
@@ -149,8 +149,19 @@ function drawCard() {
     ? "Adds " + fee.percent + "% of the " + (fee.base === "total" ? "total with tax" : "subtotal")
     : "Set the card fee in Administration first";
 }
-$("byCard").onchange = (event) => {
-  current.document.card_fee = cardFee(user.settings, event.target.checked);
+$("byCard").onchange = async (event) => {
+  const state = current,
+    chosen = event.target.checked;
+  try {
+    // The fee may have changed since this page was opened.
+    if (chosen) user.settings = (await api("start")).settings;
+  } catch (error) {
+    message(error.message);
+    if (current === state) drawCard();
+    return;
+  }
+  if (current !== state) return;
+  state.document.card_fee = cardFee(user.settings, chosen);
   drawCard();
   changed();
 };
@@ -284,6 +295,7 @@ function renderTotals(pricing, error) {
         " before tax",
     );
   if (error) issues.push(error);
+  if (d.card_fee && feeTyped(d.lines)) issues.push("Card fee added twice? Check the fee lines");
   const seen = new Set();
   d.lines.forEach((line, i) => {
     const row = $("lines").children[i],

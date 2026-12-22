@@ -10,6 +10,10 @@ export const startingMarkup = (line, settings, { cost, markup, price }) =>
 export const cardFee = (settings, byCard) =>
   byCard && settings.card_fee ? { ...settings.card_fee } : null;
 
+// A fee line typed by hand would be charged on top of the calculated one.
+export const feeTyped = (lines) =>
+  lines.some((line) => line.kind === "fee" && /\bcard\b/i.test(line.description + " " + line.code));
+
 // Blank means not set. Anything else must be a plain percentage, never silently dropped.
 export function percentage(text) {
   const value = text.trim();

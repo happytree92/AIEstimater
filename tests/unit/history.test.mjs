@@ -108,6 +108,7 @@ test("confirmed hours update the matched draft task without adding a line", () =
 import {
   cardFee,
   feeSetting,
+  feeTyped,
   percentage,
   startingMarkup,
 } from "../../src/estimator/workspace/static/pricing.js";
@@ -135,6 +136,8 @@ test("the card fee is copied, optional and never misread", () => {
     base: "subtotal",
     taxable: false,
   });
+  assert.ok(feeTyped([{ kind: "fee", description: "Card processing fee" }]));
+  assert.ok(!feeTyped([{ kind: "fee", description: "Disposal" }, { kind: "part", description: "Card" }]));
   assert.equal(feeSetting("", "total", true), null);
   assert.equal(feeSetting("0", "total", true), null);
   for (const bad of ["3%", "abc", "-1", "3,5"]) assert.throws(() => percentage(bad), /percentages/);
