@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from estimator.db.models import Estimate, Part
 from estimator.engine.preview import CENT, Kind, Record
 from estimator.observability.logging import get_logger
+from estimator.orchestrator.numbers_guard import scrub
 from estimator.tools.render import block, missing, price
 from estimator.tools.stated import stated_hours, stated_price
 from estimator.workspace import approvals, build, history
@@ -196,6 +197,15 @@ SCHEMAS: dict[str, dict[str, Any]] = {
 }
 
 
+_AMOUNT = re.compile(r"[$€£¥]|\d[ \t-]*(?:hours?|hrs?|h)\b", re.I)
+
+
+def no_amounts(*texts: str) -> None:
+    """The model names things. It can't put a price or hours into the quote as a name."""
+    if any(_AMOUNT.search(text) or scrub(text)[1] for text in texts):
+        raise ToolError("Leave prices and hours out of names. Use set_price or set_hours.")
+
+
 def clean(text: str) -> str:
     """Drop anything shaped like a VIN, phone number or email from a shop record."""
     return IDENTIFIER.sub("[removed]", text)
@@ -258,14 +268,19 @@ class Toolbox:
         """The chat's quote as the model may see it, to start each reply with."""
         if self._sessions is None or self._chat is None:
             return None
-        async with self._sessions() as db:
-            record = await self._current(db)
-            if record is None:
-                return None
-            state = self._state(record.id, Document.model_validate(record.document))
-            text = json.dumps(state, ensure_ascii=False)
-            self.results.append(text)
-            return text
+        try:
+            async with self._sessions() as db:
+                record = await self._current(db)
+                if record is None:
+                    return None
+                state = self._state(record.id, Document.model_validate(record.document))
+        except (SQLAlchemyError, ValueError) as exc:
+            # The chat can still answer. A tool call reports the problem if one is needed.
+            log.error("current_quote_unavailable", error=type(exc).__name__)
+            return None
+        text = json.dumps(state, ensure_ascii=False)
+        self.results.append(text)
+        return text
 
     async def quote_block(self) -> str | None:
         """The quote to show under this reply, if a tool changed it or was asked to show it."""
@@ -402,6 +417,7 @@ class Toolbox:
     # --- Changes -------------------------------------------------------------------
 
     async def _set_job(self, db: AsyncSession, body: SetJob) -> dict[str, Any]:
+        no_amounts(body.vehicle, body.work, body.customer)
         if self._chat is None:
             raise ToolError("Quotes need the chat window to send its chat ID. Tell the user.")
         record = None if body.new_quote else await self._current(db, lock=True)
@@ -432,6 +448,7 @@ class Toolbox:
         return self._save(record, doc)
 
     async def _add_lines(self, db: AsyncSession, body: AddLines) -> dict[str, Any]:
+        no_amounts(*(line.description for line in body.lines))
         record, doc = await self._open(db)
         if len(doc.lines) + len(body.lines) > 200:
             raise ToolError("A quote holds up to 200 lines.")
@@ -496,10 +513,11 @@ class Toolbox:
                 if history.part_number(row) != code or not quantity or not amount:
                     continue
                 each = amount / quantity
-                if each == each.quantize(CENT):
-                    source = f"Last charged on {review['label']}"[:160]
-                    price = {"unit_price": each.quantize(CENT), "source": source}
-                    return {"code": line["item"], **price}
+                if each != each.quantize(CENT):
+                    return {"code": line["item"]}  # no exact price each, so ask
+                source = f"Last charged on {review['label']}"[:160]
+                price = {"unit_price": each.quantize(CENT), "source": source}
+                return {"code": line["item"], **price}
         return {"code": line["item"]}
 
     async def _listed(self, db: AsyncSession, details: dict[str, Any]) -> dict[str, Any]:

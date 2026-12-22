@@ -1,5 +1,7 @@
 """Numbers are read from the user's own words, or refused (ADR-0039)."""
 
+from collections.abc import Callable, Sequence
+from contextlib import suppress
 from decimal import Decimal
 
 import pytest
@@ -7,99 +9,128 @@ import pytest
 from estimator.tools.render import END, SHOWN, START, hide_quotes, no_imitations
 from estimator.tools.stated import stated_hours, stated_price
 
+type Reader = Callable[[str, Sequence[str]], tuple[Decimal, str]]
 
-@pytest.mark.parametrize(
-    ("said", "words", "value"),
-    [
-        ("Use 10 hours please", "10 hours", "10"),
-        ("Use 10 hours please", "Use 10 hours", "10"),
-        ("about 1.5 hrs", "1.5 hrs", "1.5"),
-        ("8 and a half hours", "8 and a half hours", "8.5"),
-        ("two and a half hours", "two and a half hours", "2.5"),
-        ("Two hours", "two hours", "2"),
-        ("The bearing costs me $40 and use 10 hours", "10 hours", "10"),
-        ("12", "12", "12"),
-        ("12 should do it", "12", "12"),
-    ],
-)
-def test_hours(said: str, words: str, value: str) -> None:
-    assert stated_hours(words, ["Clutch on a 2015 Mustang", said])[0] == Decimal(value)
+
+def readings(read: Reader, said: str, *earlier: str) -> set[Decimal]:
+    """Every value the app would accept, whichever of the user's words the model quotes."""
+    words, found = said.split(), set()
+    for first in range(len(words)):
+        for last in range(first, len(words)):
+            for quote in {" ".join(words[first : last + 1]), words[first].strip("$.,")}:
+                with suppress(ValueError):
+                    found.add(read(quote, [*earlier, said])[0])
+    return found
 
 
 @pytest.mark.parametrize(
-    ("said", "words"),
+    ("said", "value"),
     [
-        ("forty five hours", "forty five hours"),
-        ("forty five hours", "five hours"),
-        ("8 to ten hours", "8 to ten hours"),
-        ("8 to ten hours", "ten hours"),
-        ("8-10 hours", "10 hours"),
-        ("8 1/2 hours", "8 1/2 hours"),
-        ("8 1/2 hours", "8"),
-        ("8\u00bd hours", "8\u00bd hours"),
-        ("8 and a half hours", "8"),
-        ("8 and a quarter hours", "8 and a quarter hours"),
-        ("30 minutes", "30 minutes"),
-        ("30 minutes", "30"),
-        ("2 days", "2 days"),
-        ("10 hours 30 minutes", "10 hours"),
-        ("a dozen hours", "a dozen hours"),
-        ("$40", "$40"),
-        ("the bearing is $40, two people", "40"),
-        ("2015 Mustang", "2015"),
-        ("Use 10 hours", "12 hours"),
-        ("Use 100 hours", "10 hours"),
-        ("Use hours", "hours"),
-        ("Use 10 hours", " ."),
+        ("Use 10 hours please", "10"),
+        ("about 1.5 hrs", "1.5"),
+        ("8hrs", "8"),
+        ("1.5h on this one", "1.5"),
+        ("8 and a half hours", "8.5"),
+        ("two and a half hours", "2.5"),
+        ("Two hours", "2"),
+        ("The bearing costs me $40 and use 10 hours", "10"),
+        ("$40 and 10 hours", "10"),
+        ("12", "12"),
+        ("12 should do it", "12"),
+        ("Let's say 12.", "12"),
+        # Refused, whatever the model quotes.
+        ("forty five hours", None),
+        ("8 to ten hours", None),
+        ("8-10 hours", None),
+        ("8 hours to 10 hours", None),
+        ("between 8 and 10 hours", None),
+        ("8 or 9 hours", None),
+        ("8 1/2 hours", None),
+        ("8\u00bd hours", None),
+        ("8 and a quarter hours", None),
+        ("30 minutes", None),
+        ("2 days", None),
+        ("10 hours 30 minutes", None),
+        ("1 hour and 30 minutes", None),
+        ("1 hour, 30 minutes", None),
+        ("a dozen hours", None),
+        ("not 10 hours", None),
+        ("under 10 hours", None),
+        ("10 hours less", None),
+        ("$40", None),
+        ("the bearing is $40, two people", None),
+        ("How many hours for a 2015 Mustang", None),
+        ("Add 4 spark plugs", None),
+        ("QVX-30110", None),
+        ("9999 hours", None),
     ],
 )
-def test_unclear_hours_are_refused(said: str, words: str) -> None:
-    with pytest.raises(ValueError, match=r".+"):
-        stated_hours(words, [said])
+def test_hours(said: str, value: str | None) -> None:
+    expected = set() if value is None else {Decimal(value)}
+    assert readings(stated_hours, said, "Clutch on a 2015 Mustang, 3 of them") == expected
 
 
 @pytest.mark.parametrize(
-    ("said", "words", "value"),
+    ("said", "value"),
     [
-        ("The bearing costs me $40 and use 10 hours", "bearing costs me $40", "40"),
-        ("$1,250.50 for the kit", "$1,250.50", "1250.50"),
-        ("It is 450 dollars.", "450 dollars", "450"),
-        ("The kit was 450", "450", "450"),
-        ("The kit was $2015", "$2015", "2015"),
+        ("The bearing costs me $40 and use 10 hours", "40"),
+        ("$1,250.50 for the kit", "1250.50"),
+        ("It is 450 dollars.", "450"),
+        ("The kit was 450", "450"),
+        ("The kit was $2015", "2015"),
+        ("$40 each", "40"),
+        ("$40 plus tax", "40"),
+        ("twenty dollars", "20"),
+        # Refused, whatever the model quotes.
+        ("The clips are 45 cents each", None),
+        ("$40-$60", None),
+        ("$40-60", None),
+        ("$40 to $60", None),
+        ("between $40 and $60", None),
+        ("one hundred dollars", None),
+        ("five hundred dollars", None),
+        ("$2 hundred", None),
+        ("$1.5k", None),
+        ("40% off", None),
+        ("$40 off", None),
+        ("not $40", None),
+        ("was $40 now $45", None),
+        ("$80 for 2", None),
+        ("$80 for both", None),
+        ("$80 for the pair", None),
+        ("$120 per hour", None),
+        ("$120/hr", None),
+        ("Replace the clutch on a 2015 Mustang GT", None),
+        ("10 hours", None),
+        ("I have 3 of them and 2 more", None),
+        ("Add 4 spark plugs", None),
+        ("part QVX-30110", None),
+        ("$ later", None),
     ],
 )
-def test_prices(said: str, words: str, value: str) -> None:
-    amount, quoted = stated_price(words, ["Clutch on a 2016 Mustang", said])
-    assert amount == Decimal(value)
-    assert quoted == words.casefold()
+def test_prices(said: str, value: str | None) -> None:
+    expected = set() if value is None else {Decimal(value)}
+    assert readings(stated_price, said, "Clutch on a 2016 Mustang, 3 of them") == expected
 
 
-@pytest.mark.parametrize(
-    ("said", "words"),
-    [
-        ("one hundred dollars", "one hundred dollars"),
-        ("one hundred dollars", "one"),
-        ("five hundred dollars", "five hundred dollars"),
-        ("$2 hundred", "$2 hundred"),
-        ("$2 hundred", "$2"),
-        ("$1.5k", "$1.5"),
-        ("$450", "$45"),
-        ("$4.50", "$4"),
-        ("40% off", "40"),
-        ("cost $40, sell $60", "cost $40, sell $60"),
-        ("$40-60", "$40"),
-        ("Replace the clutch on a 2015 Mustang GT", "2015"),
-        ("10 hours", "10 hours"),
-        ("I have 3 of them and 2 more", "3"),
-    ],
-)
-def test_unclear_prices_are_refused(said: str, words: str) -> None:
-    with pytest.raises(ValueError, match=r".+"):
-        stated_price(words, [said])
+def test_two_clear_prices_need_the_words_beside_each() -> None:
+    said = ["The bearing costs $40, the seal is $25"]
+    assert stated_price("bearing costs $40", said)[0] == 40
+    assert stated_price("seal is $25", said)[0] == 25
+    with pytest.raises(ValueError, match="exactly one number"):
+        stated_price(said[0], said)
 
 
-def test_an_old_bare_number_is_not_a_price() -> None:
-    with pytest.raises(ValueError, match="not clear"):
+def test_the_quote_shows_the_users_words_not_the_models_choice() -> None:
+    said = "I think the throwout bearing costs me $40 from the dealer in town"
+    assert stated_price("$40", [said])[1] == "throwout bearing costs me $40 from the dealer"
+
+
+def test_words_must_be_the_users_and_a_bare_number_must_be_fresh() -> None:
+    for words, said in (("12 hours", "Use 10 hours"), ("10 hours", "Use 100 hours"), (" .", "10")):
+        with pytest.raises(ValueError, match=r".+"):
+            stated_hours(words, [said])
+    with pytest.raises(ValueError, match="not one clear price"):
         stated_price("450", ["The kit was 450", "What about the seal?"])
 
 

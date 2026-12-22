@@ -21,19 +21,30 @@ from estimator.orchestrator.llm import ProviderError, ProviderErrorKind, Usage
 from estimator.orchestrator.numbers_guard import PLACEHOLDER, NumbersGuard, scrub
 from estimator.tools.quote import Toolbox
 from estimator.tools.render import no_imitations
-from estimator.tools.stated import MONEY
+from estimator.tools.stated import CURRENCY
 
 log = get_logger(__name__)
 
 
 _NUMBER = r"\d+(?:,\d{3})*(?:\.\d+)?"
-_HOURS = re.compile(rf"(?<![\w.,-])({_NUMBER})[ \t-]*(?:hours?|hrs?|h)\b", re.I)
-_TOKEN = re.compile(r"[^\s|*_`()\[\]\"\u201c\u201d]+")
+# "14 hours", "12-14 hours", "14 labour hours", "12 to 14 hrs"
+_HOURS = re.compile(
+    rf"(?<![\w.,])(?:{_NUMBER}\s*(?:-|\u2013|to|or)\s*)?{_NUMBER}"
+    r"[ \t-]*(?:[a-z]+[ \t-]+){0,2}(?:hours?|hrs?|h)\b",
+    re.I,
+)
+_EACH = re.compile(_NUMBER)
+_TOKEN = re.compile(r"[^\s|*_`()\[\]{}\":,;\u201c\u201d]+")
 _MASK = 0xE000  # private-use characters stand in for text that must survive the guard
 
 
 def _words(text: str) -> list[str]:
-    return [word.strip(".,;:!?'").casefold() for word in _TOKEN.findall(text)]
+    found = (word.strip(".!?'").casefold() for word in _TOKEN.findall(text))
+    return [word for word in found if word]
+
+
+def _is_year(word: str) -> bool:
+    return re.fullmatch(r"(?:19|20)\d\d", word) is not None
 
 
 class QuoteRun(ChatRun):
@@ -65,46 +76,46 @@ class QuoteRun(ChatRun):
         return size > self.profile.spec.limits.max_input_tokens
 
     def _filter(self, text: str) -> str:
-        """Remove amounts and hours the model made up, and anything posing as the quote.
+        """Remove amounts and hours the model wrote, and anything posing as the quote.
 
-        In text about money every number goes, except inside a part number or a phrase such
-        as "2015 Mustang" that the user or the shop's records wrote. A number with a currency
-        sign always goes: the quote shows amounts, the model does not.
+        In text about money every number goes. Only three things stay: part numbers from the
+        records or the user, a model year before the word that followed it there, and hours
+        that the user or the records gave. The quote shows amounts, the model never does.
         """
         known = [_words(source) for source in (*self._said, *self._tools.results)]
         names = {word for words in known for word in words if re.search(r"[a-z]", word)}
-        phrases = {pair for words in known for pair in pairwise(words)}
+        years = {pair for words in known for pair in pairwise(words) if _is_year(pair[0])}
         hours = self._tools.hours | {
-            found.replace(",", "") for said in self._said for found in _HOURS.findall(said)
+            found
+            for said in self._said
+            for match in _HOURS.finditer(said)
+            for found in _EACH.findall(match[0])
         }
+        kept: list[str] = []
 
-        phrases |= {(value, unit) for value in hours for unit in ("hour", "hours", "hr", "hrs")}
+        def keep(value: str) -> str:
+            kept.append(value)
+            return chr(_MASK + len(kept) - 1)
 
         def hour(match: re.Match[str]) -> str:
-            return match[0] if match[1].replace(",", "") in hours else PLACEHOLDER
+            given = all(number in hours for number in _EACH.findall(match[0]))
+            return keep(match[0]) if given else PLACEHOLDER
+
+        def name(match: re.Match[str]) -> str:
+            word = match[0].strip(".!?'").casefold()
+            following = _TOKEN.search(text, match.end())
+            pair = (word, (following[0] if following else "").strip(".!?'").casefold())
+            coded = re.search(r"[a-z]", word) and re.search(r"\d", word) and word in names
+            signed = set(CURRENCY) & set(match[0] + text[: match.start()].rstrip()[-1:])
+            return keep(match[0]) if (coded or pair in years) and not signed else match[0]
 
         text = _HOURS.sub(hour, no_imitations(text))
-        invented = text.count(PLACEHOLDER)
-        kept: list[str] = []
-        parts = [(m.start(), m.end(), m[0]) for m in _TOKEN.finditer(text)]
-        masked, last = "", 0
-        for index, (start, end, token) in enumerate(parts):
-            word = token.strip(".,;:!?'").casefold()
-            following = parts[index + 1][2] if index + 1 < len(parts) else ""
-            pair = (word, following.strip(".,;:!?'").casefold())
-            safe = re.search(r"\d", word) and (
-                (re.search(r"[a-z]", word) and word in names)
-                or (re.fullmatch(_NUMBER, word) and pair in phrases and not MONEY.search(pair[1]))
-            )
-            if safe and not MONEY.search(token) and not MONEY.search(text[:start][-2:]):
-                masked += text[last:start] + chr(_MASK + len(kept))
-                kept.append(token)
-                last = end
-        clean, removed = scrub(masked + text[last:])
-        for index, token in enumerate(kept):
-            clean = clean.replace(chr(_MASK + index), token)
-        self.numbers_removed += removed + invented
-        return clean.replace(PLACEHOLDER, "(see the quote)").strip()
+        self.numbers_removed += text.count(PLACEHOLDER)
+        text, removed = scrub(_TOKEN.sub(name, text))
+        self.numbers_removed += removed
+        for index, value in enumerate(kept):
+            text = text.replace(chr(_MASK + index), value)
+        return text.replace(PLACEHOLDER, "(see the quote)").strip()
 
     async def text_deltas(self) -> AsyncIterator[str]:
         shown = False

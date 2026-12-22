@@ -12,12 +12,12 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text, update
 
 from estimator.api.app import create_app
 from estimator.api.services import build_services
 from estimator.db import migrate
-from estimator.db.models import Estimate
+from estimator.db.models import Estimate, Reconciliation
 from estimator.observability.llm_calls import CallStatus
 from estimator.orchestrator.llm import (
     Final,
@@ -110,6 +110,7 @@ class Shop:
     def __init__(self, client: TestClient, script: Script, recorder: MemoryRecorder) -> None:
         self.client, self.script, self.recorder = client, script, recorder
         self.history: list[dict[str, str]] = []
+        self.database = ""
 
     def say(
         self, text: str, *steps: Step, chat: str | None = "chat-1", stream: bool = False
@@ -150,22 +151,26 @@ def shop(fresh_db: str) -> Iterator[Shop]:
         client.post(
             API + "/inventory", json={"content": parts_csv(), "confirm": True}
         ).raise_for_status()
-        yield Shop(client, script, recorder)
+        shop = Shop(client, script, recorder)
+        shop.database = fresh_db
+        yield shop
 
 
-def past_clutch_job(shop: Shop, ref: str = "PAST", bearing: str = "10.00") -> int:
+def past_clutch_job(
+    shop: Shop, ref: str = "PAST", bearing: str = "10.00", quantity: str = "1"
+) -> int:
     """An approved job: hours, a coded bearing that is not in the parts list, and a fee."""
     rows = [
         ("Clutch kit", "Clutch kit", "1", "10.00", "part"),
         ("Shop labour", "Replace clutch", "11", "10.00", "hours"),
-        ("PB-77", "Pilot bearing", "1", bearing, "part"),
+        ("PB-77", "Pilot bearing", quantity, bearing, "part"),
         ("Card fee", "Card fee", "1", "5.00", "fee"),
     ]
 
     def document(name: str, chosen: Sequence[tuple[str, ...]]) -> dict[str, Any]:
         lines = [
-            {"item": item, "description": text, "quantity": quantity, "amount": amount}
-            for item, text, quantity, amount, _ in chosen
+            {"item": item, "description": name, "quantity": count, "amount": amount}
+            for item, name, count, amount, _ in chosen
         ]
         total = str(sum(Decimal(line["amount"]) for line in lines))
         return {"ref": name, "subtotal": total, "total": total, "lines": lines}
@@ -232,9 +237,10 @@ def test_replace_the_clutch(shop: Shop) -> None:
         "Both are in. Is the customer supplying anything?",
     )
     # 680 + 40 x 1.25 + 10 x 100 = 1730, plus 10 % tax.
-    source = "You wrote “bearing costs me $40”, plus markup"
+    source = "You wrote “the bearing costs me $40 and use 10”, plus markup"
     assert f"| 2 | Throwout bearing | 1 | $50.00 | $50.00 | {source} |" in reply
-    assert "| 3 | Replace clutch | 10 hr | $100.00/hr | $1,000.00 | You wrote “10 hours” |" in reply
+    source = "You wrote “$40 and use 10 hours”"
+    assert f"| 3 | Replace clutch | 10 hr | $100.00/hr | $1,000.00 | {source} |" in reply
     assert "**Total $1,903.00**" in reply
 
     reply = shop.say(
@@ -289,7 +295,7 @@ def test_model_written_amounts_never_reach_the_user(shop: Shop) -> None:
     past_clutch_job(shop)
     build = [job(), add(new("part", "Clutch kit", part_id="7001"))]
     reply = shop.say(
-        "Clutch kit for my 2015 Mustang GT, my cost was $40",
+        "Clutch kit for my 2015 Mustang GT, my cost was 40 plus tax",
         [("find_past_jobs", {"work": "Replace clutch", "vehicle": CAR})],
         build,
         "The total is $748.",
@@ -305,6 +311,10 @@ def test_model_written_amounts_never_reach_the_user(shop: Shop) -> None:
         ("The total is 2015", "2015"),
         ("The price is $11.", "11"),  # hours on the past job
         ("I suggest 14 hours.", "14"),
+        ("This usually takes 12-14 hours.", "12"),
+        ("Book time is 14 labour hours.", "14"),
+        ("The kit is 40 plus tax", "40"),
+        ("The total is 10.", "10"),
     ):
         prose = shop.say("And?", [("show_quote", {})], written).split(START)[0]
         assert gone not in prose, written
@@ -327,6 +337,41 @@ def test_a_free_part_on_an_old_invoice_has_no_price(shop: Shop) -> None:
     reuse = [job(), add(new("part", "Pilot bearing", past_line=f"{free}.2"))]
     reply = shop.say("Bearing, 2015 Mustang GT", reuse, "Added.")
     assert "| 1 | Pilot bearing (PB-77) | 1 |  | **needs your price** |" in reply
+
+
+def test_only_the_newest_price_counts(shop: Shop) -> None:
+    """An inexact newest price asks the user. It never falls back to an older one."""
+    past_clutch_job(shop, "OLD", "10.00")
+    engine = create_engine(shop.database)
+    try:
+        with engine.begin() as db:  # one approval per job, so give the older pair its own chain
+            db.execute(update(Reconciliation).values(approved_chain="import:other"))
+    finally:
+        engine.dispose()
+    newest = past_clutch_job(shop, "NEW", "10.00", quantity="3")
+    reuse = [job(), add(new("part", "Pilot bearing", past_line=f"{newest}.2"))]
+    reply = shop.say("Bearing, 2015 Mustang GT", reuse, "Added.")
+    assert "| 1 | Pilot bearing (PB-77) | 1 |  | **needs your price** |" in reply
+
+
+def test_ordinary_part_names_are_accepted(shop: Shop) -> None:
+    names = ("DOT 4 brake fluid", "5W-30 engine oil", "3 inch downpipe", "8.8 rear axle seals")
+    lines = [new("part", name) for name in names]
+    reply = shop.say("Parts, 2015 Mustang GT", [job(), add(*lines)], "Ok.")
+    assert all(name in reply for name in names)
+
+
+def test_the_chat_still_answers_without_its_records(shop: Shop) -> None:
+    engine = create_engine(shop.database)
+    try:
+        with engine.begin() as db:
+            db.execute(text("ALTER TABLE estimates RENAME TO hidden"))
+        seen: list[dict[str, Any]] = []
+        assert shop.say("Hello", "Hello.") == "Hello."
+        assert shop.say("Quote", [job()], noting(seen, "Not now.")) == "Not now."
+        assert "not available right now" in seen[0]["error"]
+    finally:
+        engine.dispose()
 
 
 def test_every_reply_starts_from_the_current_quote(shop: Shop) -> None:
@@ -409,6 +454,10 @@ def test_a_downgrade_leaves_drafts_the_earlier_version_can_open(shop: Shop, fres
             ("add_lines", {"lines": [new("part", "Kit") | {"unit_price": "5"}]}),
             "Check these fields",
         ),
+        ("Go", ("add_lines", {"lines": [new("service", "Alignment, about $120")]}), "out of names"),
+        ("Go", ("add_lines", {"lines": [new("service", "Clutch (14 hours)")]}), "out of names"),
+        ("Go", ("add_lines", {"lines": [new("fee", "Total cost 450")]}), "out of names"),
+        ("Go", job(vehicle="2015 Mustang $900"), "out of names"),
         ("Go", ("run_sql", {"query": "select 1"}), "does not exist"),
     ],
 )
