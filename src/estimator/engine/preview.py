@@ -11,7 +11,7 @@ CENT = Decimal("0.01")
 HUNDRED = Decimal(100)
 
 
-def _decimal(value: object) -> Decimal:
+def exact_decimal(value: object) -> Decimal:
     # JSON numbers may already have lost precision before validation.
     if isinstance(value, Decimal):
         return value
@@ -20,11 +20,15 @@ def _decimal(value: object) -> Decimal:
     raise ValueError("Use a non-negative decimal string")
 
 
-Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2), BeforeValidator(_decimal)]
-Quantity = Annotated[
-    Decimal, Field(gt=0, max_digits=12, decimal_places=4), BeforeValidator(_decimal)
+Money = Annotated[
+    Decimal, Field(ge=0, max_digits=12, decimal_places=2), BeforeValidator(exact_decimal)
 ]
-Percent = Annotated[Decimal, Field(ge=0, max_digits=8, decimal_places=4), BeforeValidator(_decimal)]
+Quantity = Annotated[
+    Decimal, Field(gt=0, max_digits=12, decimal_places=4), BeforeValidator(exact_decimal)
+]
+Percent = Annotated[
+    Decimal, Field(ge=0, max_digits=8, decimal_places=4), BeforeValidator(exact_decimal)
+]
 Kind = Literal["part", "labour", "service", "material", "fee", "customer_supplied"]
 Basis = Literal["owner", "cost_plus", "hourly_rate", "customer_supplied"]
 Issue = Literal["confirm_hours", "enter_hourly_rate", "enter_price", "enter_markup"]

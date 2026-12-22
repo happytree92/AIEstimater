@@ -189,6 +189,10 @@ Use the version from approval detail. Refresh on 409. Suggestions include
 an edition. Submit `pairs` as objects containing `id` and `edition` for
 draft creation and updates. A legacy integer denotes the original edition.
 
+Each estimate and invoice line has `description`, `quantity`, `amount` and an
+optional `item` (up to 160 characters): the printed item name or part number.
+Quantity may be zero. Lines saved earlier have no `item`.
+
 ## Workspace history checks
 
 `POST /checks` accepts `query`, `scope` and an optional `vehicle` (up to

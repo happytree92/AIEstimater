@@ -36,7 +36,9 @@ export function jobHistory({ api, show, field, esc, money, message }) {
         (line, i) =>
           '<div class="result"><span>' +
           esc(line.description) +
-          "<small>Qty " +
+          "<small>" +
+          (line.item && line.item !== line.description ? esc(line.item) + " · " : "") +
+          "Qty " +
           esc(line.quantity) + (kinds[i] ? " · " + esc(categories[kinds[i]]) : "") +
           "</small></span><strong>" +
           money(line.amount) +
@@ -372,6 +374,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       '">';
     return (
       '<div class="past-line">' +
+      col("Item", line.item, 160) +
       col("Description", line.description, 500) +
       col("Qty", line.quantity, 16) +
       col("Amount", line.amount, 14) +
@@ -388,12 +391,13 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       : null;
   function collect(kind) {
     const lines = Array.from($(kind + "Rows").children, (el) => {
-      const [description, quantity, amount] = [...el.querySelectorAll("input")].map((input) =>
+      const [item, description, quantity, amount] = [...el.querySelectorAll("input")].map((input) =>
         input.value.trim(),
       );
-      if (!description || !(Number(quantity) > 0) || cents(amount) === null)
+      // A quote may hold a zero-quantity placeholder for work not priced yet.
+      if (!description || !quantity || !(Number(quantity) >= 0) || cents(amount) === null)
         throw Error("Check the " + kind + " descriptions, quantities and amounts.");
-      return { description, quantity, amount };
+      return { item, description, quantity, amount };
     });
     const ref = $(kind + "Ref").value.trim(),
       subtotal = $(kind + "Sub").value.trim(),
@@ -433,7 +437,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
                   " · Frozen revision</p>" +
                   table(doc)
                 : field(k + "Ref", "Document number", doc.ref) +
-                  '<div><div class="past-line"><small>Description</small><small>Qty</small><small>Amount</small></div><div id="' +
+                  '<div><div class="past-line"><small>Item or part number</small><small>Description</small><small>Qty</small><small>Amount</small></div><div id="' +
                   k +
                   'Rows">' +
                   doc.lines.map((line, i) => entry(line, k === "invoice" ? (prior && !prior.fresh ? prior.kinds[i] : "unknown") : null)).join("") +

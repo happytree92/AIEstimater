@@ -145,7 +145,9 @@ A confirmed pair includes an original estimate PDF or a composite reference
 to an exported revision, the invoice PDF, SHA-256 fingerprints, a normalized
 invoice number, confirmation timestamp and reviewed JSON. The JSON records
 the searchable job label, correction note, both sets of lines and totals,
-and signed difference (invoice minus estimate). Unique constraints prevent
+and signed difference (invoice minus estimate). Each line keeps the printed
+item name or part number apart from its description. Lines saved before 0.8.2
+have no `item`. Unique constraints prevent
 reuse of identical documents, invoice numbers and exported revisions.
 Unconfirmed previews do not create rows. A downgrade below 0003 removes
 this evidence. Back up the database before any downgrade.

@@ -25,7 +25,12 @@ def test_total_before_payment_and_page_break() -> None:
     assert data["kind"] == "invoice"
     assert data["total"] == "1010.00"
     assert data["subtotal"] == "1002.50"
-    assert data["lines"][1] == {"description": "Test sleeve", "quantity": "0.5", "amount": "2.50"}
+    assert data["lines"][1] == {
+        "item": "",
+        "description": "Test sleeve",
+        "quantity": "0.5",
+        "amount": "2.50",
+    }
 
 
 def test_ambiguity_needs_manual_review() -> None:
@@ -195,7 +200,9 @@ def test_quickbooks_header_and_subtotal_variants() -> None:
     parsed = parse("Invoice#DEMO\n1) Test bolt 2 $1.00 $2.00\nSub Total: $2.00\nTotal: $2.00")
     assert parsed["ref"] == "DEMO"
     assert parsed["total"] == parsed["subtotal"] == "2.00"
-    assert parsed["lines"] == [{"description": "Test bolt", "quantity": "2", "amount": "2.00"}]
+    assert parsed["lines"] == [
+        {"item": "", "description": "Test bolt", "quantity": "2", "amount": "2.00"}
+    ]
 
 
 @pytest.mark.parametrize(

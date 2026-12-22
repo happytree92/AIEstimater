@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
-from pydantic import Field, model_validator
+from pydantic import BeforeValidator, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from estimator.db.models import AssistantEvent, Export, Reconciliation
-from estimator.engine.preview import Money, Quantity, Record
+from estimator.engine.preview import Money, Record, exact_decimal
 from estimator.workspace.documents import Notes
 from estimator.workspace.terms import PHRASES, vocabulary
 
@@ -27,9 +27,17 @@ type FileData = Annotated[str, Field(min_length=1, max_length=6_666_668)]
 type Label = Annotated[str, Field(min_length=1, max_length=160)]
 
 
+# A quote can hold a zero-quantity placeholder for work that is not priced yet.
+type BilledQuantity = Annotated[
+    Decimal, Field(ge=0, max_digits=12, decimal_places=4), BeforeValidator(exact_decimal)
+]
+
+
 class HistoricalLine(Record):
+    # The item name printed on the document. For stock it is the part number.
+    item: str = Field(default="", max_length=160)
     description: str = Field(min_length=1, max_length=500)
-    quantity: Quantity
+    quantity: BilledQuantity
     amount: Money
 
 
@@ -125,6 +133,7 @@ def exported(row: Export) -> dict[str, Any]:
         "total": pricing["totals"]["total"],
         "lines": [
             {
+                "item": line.get("code", ""),
                 "quantity": line["quantity"],
                 "description": line["description"],
                 "amount": price["amount"],
@@ -289,6 +298,25 @@ def description_key(text: str) -> str:
     return re.sub(r"(?<!\S)kit-(?=[0-9])", "kit ", " ".join(text.lower().split()))
 
 
+def part_number(line: dict[str, Any]) -> str:
+    """The item name when it looks like a catalogue code, such as QVX-30110."""
+    item = str(line.get("item", "")).strip()
+    return item.casefold() if re.fullmatch(r"(?=.*\d)\S+", item) else ""
+
+
+def title(line: dict[str, Any]) -> str:
+    """Readable wording. Item names in words carry meaning that a part number does not."""
+    item, description = str(line.get("item", "")).strip(), str(line["description"])
+    if not item or part_number(line) or item.casefold() == description.casefold():
+        return description
+    return f"{item}: {description}"
+
+
+def wording(line: dict[str, Any]) -> str:
+    """Everything printed on the row, for searching."""
+    return f"{line.get('item', '')} {line['description']}".strip()
+
+
 def billed_work(review: dict[str, Any]) -> list[dict[str, Any]]:
     """Invoice rows that can prompt new work. A fee on another job is never evidence of scope."""
     lines: list[dict[str, Any]] = review["invoice"]["lines"]
@@ -299,12 +327,14 @@ def billed_work(review: dict[str, Any]) -> list[dict[str, Any]]:
 
 def unmatched(review: dict[str, Any]) -> list[str]:
     """A wording difference is a review prompt, never proof of extra scope."""
-    seen = {description_key(row["description"]) for row in review["estimate"]["lines"]}
+    quoted = review["estimate"]["lines"]
+    seen = {description_key(title(row)) for row in quoted}
+    codes = {part_number(row) for row in quoted} - {""}
     output = []
     for row in billed_work(review):
-        label = row["description"]
+        label = title(row)
         key = description_key(label)
-        if key and key not in seen:
+        if key and key not in seen and part_number(row) not in codes:
             seen.add(key)
             output.append(label)
     return output
@@ -316,7 +346,7 @@ def increases(review: dict[str, Any]) -> list[dict[str, str]]:
     def totals(rows: list[dict[str, Any]]) -> dict[str, Decimal]:
         result: dict[str, Decimal] = {}
         for row in rows:
-            key = " ".join(row["description"].casefold().split())
+            key = " ".join(title(row).casefold().split())
             result[key] = result.get(key, Decimal(0)) + Decimal(row["quantity"])
         return result
 
@@ -442,9 +472,7 @@ def rank(rows: list[JobRow], query: str, *, for_draft: bool, scope: str) -> list
     candidates = []
     for key, estimate_id, revision, review in rows:
         descriptions = [
-            line["description"]
-            for kind in ("estimate", "invoice")
-            for line in review[kind]["lines"]
+            wording(line) for kind in ("estimate", "invoice") for line in review[kind]["lines"]
         ]
         label = tokens(vocabulary(review["label"])) | tokens(review["label"])
         description = " ".join([*descriptions, *(vocabulary(item) for item in descriptions)])
@@ -453,7 +481,7 @@ def rank(rows: list[JobRow], query: str, *, for_draft: bool, scope: str) -> list
         if work:
             overlap = work & work_terms(review["label"])
             for row in review["estimate"]["lines"]:
-                overlap.update(work & work_terms(row["description"]))
+                overlap.update(work & work_terms(wording(row)))
         if work and not overlap:
             continue
         score = 2 * len(terms & label) + len(terms & tokens(description)) + 3 * len(overlap)
@@ -527,10 +555,10 @@ def measure(rows: list[JobRow]) -> dict[str, int]:
         if not others:
             continue
         tested += 1
-        scope = " ".join(line["description"] for line in original["lines"])
+        scope = " ".join(wording(line) for line in original["lines"])
         examples = rank(others, scope, for_draft=True, scope=scope)
         covered += int(bool(examples))
-        quoted = {description_key(line["description"]) for line in original["lines"]}
+        quoted = {description_key(title(line)) for line in original["lines"]}
         prompts: dict[str, None] = {}
         for example in examples:
             for description in example["unmatched"]:

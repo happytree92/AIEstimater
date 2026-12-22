@@ -259,8 +259,8 @@ async def local(
             {
                 name
                 for line in invoices[row["id"]]
-                if evidence.relevant(scope, line["description"])
-                for name in evidence.components(line["description"])
+                if evidence.relevant(scope, history.wording(line))
+                for name in evidence.components(history.wording(line))
             }
         )
         row["unmatched"] = [line for line in row["unmatched"] if evidence.relevant(scope, line)]

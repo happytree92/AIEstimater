@@ -174,6 +174,10 @@ Keep them and all backups outside Git. Customer share links are unavailable.
    and work. Confirm descriptions, quantities, line amounts, subtotals and
    totals. Use the invoice total before payments. Correct extraction errors
    and explain changes. An exported estimate stays frozen.
+   The item name or part number has its own field, apart from the description.
+   When a document prints no description, the item name fills both. If the two
+   columns run together, the item is left blank for you to enter. A quote may
+   keep a zero-quantity line for work that was not priced yet.
 3. Confirm once. This saves original evidence and reviewed fields in the
    private database. Preview alone does not save anything. Duplicate invoices
    and repeated use of one revision are blocked.
@@ -213,7 +217,10 @@ Close any open suggestion panels after changing approvals.
    review separately. Refresh any open suggestions before using them.
 
 This preview targets Linux and standard, text-based QuickBooks layouts.
-Review line wrapping manually. Multiple final invoices, credits, OCR and
+Wrapped text is rejoined within a page. A description that continues onto the
+next page is cut short, so check the last row of each page. Section subtotals
+are skipped. Pairs saved before 0.8.2 hold the item and description together.
+Choose **Reprocess stored PDFs** to separate them. Multiple final invoices, credits, OCR and
 replacement source files are unsupported. For extraction limits and data
 separation, see [ADR-0034](adr/0034-confirmed-job-history.md).
 
@@ -282,6 +289,10 @@ Related terms appear with the matching job. Always check the application
 and original documentation. A search match never substitutes a part number,
 rewrites invoice descriptions or supplies a price.
 
+A matching part number on the quote means the invoice line is not new work,
+even when its description changed. Item names in words, such as Flywheel
+resurface, are shown and searched together with the description.
+
 ## Testing history suggestions
 
 After confirming at least two different estimates with final invoices, open
@@ -310,7 +321,9 @@ It cannot tell you how often a future quote will be right.
 - **Find parts** ranks exact SKU and name matches first. Search by code,
   name or description, then use **Show more** beyond 40 matches. Select a
   row to stage it. Change its quantity, search again and add the selection
-  together. The draft opens a warning for repeated part numbers. Confirm
+  together. The import reads units from selling notes such as "sold by the
+  quart" in the description or SKU. Anything else is listed as `ea`, so check
+  items sold as sets or pairs. The draft opens a warning for repeated part numbers. Confirm
   current availability with the supplier. Inventory import previews count
   omitted IDs so you can check old inventory. Omitted items remain usable.
 - **Job templates** searches approved exported revisions by vehicle, job brief or

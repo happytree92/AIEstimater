@@ -977,7 +977,7 @@ dialog h2 {
 }
 .past-line {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(45px, 14%) minmax(74px, 21%) 28px;
+  grid-template-columns: minmax(0, 0.6fr) minmax(0, 1fr) minmax(42px, 10%) minmax(74px, 17%) 28px;
   gap: 6px;
   align-items: center;
   margin-block: 6px;
@@ -993,6 +993,16 @@ dialog h2 {
 }
 .past-line small {
   color: var(--muted);
+}
+/* Part numbers and wording must be readable in full while checking a document. */
+@media (max-width: 560px) {
+  .past-line {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px;
+    margin-block: 14px;
+  }
+  .past-line :is(input, small):nth-of-type(-n + 2) {
+    grid-column: 1 / -1;
+  }
 }
 #fitment summary {
   cursor: pointer;
