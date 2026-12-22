@@ -195,3 +195,12 @@ def test_quickbooks_header_and_subtotal_variants() -> None:
     assert parsed["ref"] == "DEMO"
     assert parsed["total"] == parsed["subtotal"] == "2.00"
     assert parsed["lines"] == [{"description": "Test bolt", "quantity": "2", "amount": "2.00"}]
+
+
+@pytest.mark.parametrize(
+    ("header", "ref"), [("Invoice No123", "123"), ("Estimate Number456", "456")]
+)
+def test_reprocess_compact_document_numbers(header: str, ref: str) -> None:
+    assert parse(header)["ref"] == ref
+    with pytest.raises(ValueError, match="single document"):
+        parse("Invoice notes")

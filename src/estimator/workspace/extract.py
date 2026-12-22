@@ -10,7 +10,9 @@ from pypdf import PdfReader
 
 CURRENCY = r"\$\s*((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)\.[0-9]{2})"
 ROW = re.compile(r"^\d+[.)]\s+(.+?)\s+(\d+(?:\.\d+)?)\s+" + CURRENCY + r"\s+" + CURRENCY + "$")
-HEADER = re.compile(r"^(estimate|invoice)\s*(?:no\b\.?|number\b|#)\s*:?\s*([^.:\s]\S*)", re.I)
+HEADER = re.compile(
+    r"^(estimate|invoice)\s*(?:no(?=\b|\d)\.?|number(?=\b|\d)|#)\s*:?\s*([^.:\s]\S*)", re.I
+)
 
 
 def parse(text: str) -> dict[str, Any]:
