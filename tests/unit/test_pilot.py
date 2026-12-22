@@ -34,11 +34,12 @@ def test_pilot_starts_locally_without_research() -> None:
 
 def test_chat_window_joins_the_pilot() -> None:
     chat = yaml.safe_load((ROOT / "compose.chat.yaml").read_text())
-    api, webui = chat["services"]["api"], chat["services"]["open-webui"]
-    research = yaml.safe_load((ROOT / "compose.research.yaml").read_text())
-    settings = research["services"]["api"]["environment"]
-    assert api["environment"].keys() == settings.keys()
-    assert api["environment"]["ANTHROPIC_API_KEY"].startswith("${PILOT_PROVIDER_KEY:?")
+    assert set(chat["services"]) == {"open-webui"}, "either provider's file can go with it"
+    webui = chat["services"]["open-webui"]
+    openai = yaml.safe_load((ROOT / "compose.openai.yaml").read_text())
+    settings = openai["services"]["api"]["environment"]
+    assert settings["ESTIMATOR_LOCAL_ONLY"] == "false"
+    assert settings["ESTIMATOR_OPENAI_KEY"].startswith("${PILOT_OPENAI_KEY:?")
     assert webui["ports"] == ["127.0.0.1:${PILOT_CHAT_PORT:-3000}:8080"]
     assert webui["networks"] == ["gateway"], "the chat has no route to the database"
 

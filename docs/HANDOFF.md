@@ -36,6 +36,9 @@ number could land on the wrong line and that the model could still state amounts
 **0.9.1 fixes those** (D-087). Do not use 0.9.0 for real quotes. #39 edits the same
 files as #40 and predates it.
 
+**0.10.0 adds the chat on OpenAI** (ADR-0040, D-088). The Owner has only an OpenAI key
+and deploys with Portainer, so test any stack change with that key alone.
+
 **Audit items still open, in its order:** chat evaluation cases that the Owner runs
 with a capped key, a rehearsed restore and rollback with basic alerts, then the
 fitment check on chat parts, customer names sent to the provider, login limits and

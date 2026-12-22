@@ -846,3 +846,12 @@ See ADR-0037 and D-078. No server deployment.
 - **Not done:** the audit's live chat evaluation (F4), a rehearsed recovery and
   monitoring (F5), a CI job that runs the previous release on the new schema, and
   F6, F7 and F9 to F20.
+
+## 2026-12-22 — The chat on OpenAI (agent)
+
+- **Missed earlier:** the Owner has only an OpenAI key, and the chat was built for
+  Anthropic. They said so when shown a Portainer stack that asked for both (D-088).
+- **Built:** `openai_llm.py`, chosen when there is no Anthropic key (ADR-0040).
+- **Checked:** requests and tool schemas against the official `openai` 3.74.1 types,
+  and the clutch conversation in Open WebUI 0.14.0 with only an OpenAI key set. The
+  model was a local stand-in. **No live model has been used.**
