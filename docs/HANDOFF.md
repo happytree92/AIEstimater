@@ -39,6 +39,16 @@ files as #40 and predates it.
 **0.10.0 adds the chat on OpenAI** (ADR-0040, D-088). The Owner has only an OpenAI key
 and deploys with Portainer, so test any stack change with that key alone.
 
+**Known gaps in reading one amount for two items** (last 0.9.1 check, none blocking).
+Start the next work on `meant.py` here, and run `STRANGERS` through
+`test_any_phrase_with_two_items_goes_nowhere` first:
+
+- An item that is not on the quote can be missed when it comes first: "my cost on the
+  slave cylinder and clutch kit is $900" and "need a slave cylinder and clutch kit, $900".
+- "The price I have for the clutch kit and flywheel is $900" goes on the flywheel.
+- Needless questions: "need the clutch replaced, 10 hours" and, for the front pads,
+  "need front and rear brake pads, $80 each".
+
 **Audit items still open, in its order:** chat evaluation cases that the Owner runs
 with a capped key, a rehearsed restore and rollback with basic alerts, then the
 fitment check on chat parts, customer names sent to the provider, login limits and

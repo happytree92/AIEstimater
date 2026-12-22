@@ -187,6 +187,9 @@ quoted, and note what you had to correct and how long it took.
 
 ## Known limits
 
+- **One price for two parts:** the assistant asks what each costs. A few longer
+  sentences can still put the whole amount on one part, mostly when the other is not on
+  the quote. The quote shows your words beside every price. Read them before you send it.
 - Numbers must be written plainly, such as "$45.50 each" or "8.5 hours".
 - When you answer with only a number, such as "$40", the app can't tell which line
   you meant. The assistant chooses. Name the part to be sure.
