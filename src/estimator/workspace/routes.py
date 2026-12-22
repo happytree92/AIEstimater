@@ -2,7 +2,6 @@
 
 import csv
 import hmac
-import json
 import secrets
 import time
 from collections.abc import AsyncIterator
@@ -42,7 +41,7 @@ from estimator.workspace.catalogue import normalize, read_catalogue
 from estimator.workspace.documents import Document, Preferences
 from estimator.workspace.evidence import components, project, relevant
 from estimator.workspace.pdf import render
-from estimator.workspace.suggest import Brief, resolve
+from estimator.workspace.suggest import Brief, resolve, review_payload
 
 ROOT = "/workspace"
 STATIC = Path(__file__).parent / "static"
@@ -136,8 +135,10 @@ async def start(
 async def update_settings(body: Preferences, db: DB) -> Preferences:
     # Keep the legacy JSON readable on rollback, including after an admin edit.
     separate = {"knowledge", "provider", "monthly_calls"}
+    pricing = {"markup_percent", "card_fee"}
     previous = await preferences(db)
-    body = body.model_copy(update=previous.model_dump(include=separate - body.model_fields_set))
+    kept = (separate | pricing) - body.model_fields_set
+    body = body.model_copy(update={key: getattr(previous, key) for key in kept})
     if (previous.guidance, previous.knowledge) != (body.guidance, body.knowledge):
         db.add(
             Event(
@@ -148,8 +149,9 @@ async def update_settings(body: Preferences, db: DB) -> Preferences:
     await db.merge(
         Shop(
             id=1,
-            preferences=body.model_dump(mode="json", exclude=separate),
+            preferences=body.model_dump(mode="json", exclude=separate | pricing),
             assistant=body.model_dump(mode="json", include=separate),
+            pricing=body.model_dump(mode="json", include=pricing),
         )
     )
     return body
@@ -591,7 +593,9 @@ async def comparisons(body: evidence.Lookup, db: DB) -> list[dict[str, Any]]:
 
 @private.post("/checks")
 async def checks(body: evidence.DraftLookup, db: DB) -> list[dict[str, Any]]:
-    return await evidence.matches(db, body.query, for_draft=True, scope=body.scope)
+    return await evidence.matches(
+        db, body.query, for_draft=True, scope=body.scope, vehicle=body.vehicle
+    )
 
 
 @private.get("/comparisons/{key}")
@@ -764,12 +768,7 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
                             request,
                             brief,
                             public,
-                            synthesis=json.dumps(
-                                {
-                                    "initial": proposals.model_dump(exclude={"lookups"}),
-                                    "components": requested,
-                                }
-                            ),
+                            synthesis=review_payload(proposals, requested),
                         )
                     except HTTPException as error:
                         if error.status_code not in (400, 429, 502, 504):
@@ -928,7 +927,11 @@ async def suggest(body: Brief, request: Request) -> dict[str, Any]:
             "items": await resolve(db, proposals),
             "questions": proposals.questions,
             "comparisons": await evidence.matches(
-                db, body.vehicle + " " + body.brief, for_draft=True, scope=body.brief
+                db,
+                body.vehicle + " " + body.brief,
+                for_draft=True,
+                scope=body.brief,
+                vehicle=body.vehicle,
             ),
             "sources": sources,
         }

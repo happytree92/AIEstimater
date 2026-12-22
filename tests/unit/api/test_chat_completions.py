@@ -24,6 +24,7 @@ from tests.conftest import (
     final,
     make_app,
     make_services,
+    plain_config,
     write_profile,
 )
 
@@ -32,6 +33,7 @@ def setup(
     llm: FakeLlm | None = None, **settings: Any
 ) -> tuple[TestClient, FakeLlm, MemoryRecorder]:
     services = make_services(llm)
+    settings.setdefault("config_dir", plain_config())  # the tool loop has its own tests
     assert isinstance(services.llm, FakeLlm)
     assert isinstance(services.recorder, MemoryRecorder)
     return TestClient(make_app(services, **settings)), services.llm, services.recorder
@@ -83,7 +85,7 @@ def test_non_streaming_completion_is_recorded() -> None:
         "numbers_removed": 0,
     }
     assert "temperature" not in call.request
-    assert call.request["timeout_s"] == 120
+    assert call.request["timeout_s"] == 240
     assert call.ttft_ms is not None
 
 

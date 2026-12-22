@@ -105,7 +105,9 @@ def test_build_request_uses_profile_values_only() -> None:
     params = request.provider_params()
     assert params["messages"] == [{"role": "user", "content": "Hi"}]
     assert params["fallbacks"] == "default"
-    assert not {"temperature", "tools", "seed", "top_p"} & params.keys()
+    assert not {"temperature", "seed", "top_p"} & params.keys()
+    assert [tool["name"] for tool in params["tools"]] == list(profile.spec.tools)
+    assert "function" not in str(params["tools"]), "the client's tools are ignored"
 
 
 def test_tasks_profile_has_no_fallback() -> None:

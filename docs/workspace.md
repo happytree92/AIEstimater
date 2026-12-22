@@ -57,6 +57,29 @@ context still requires review before sending. A copy starts a new thread.
 4. Reopen a draft to revise it. Each export preserves the PDF and the estimate
    as they stood then. Download earlier revisions from the history.
 
+### Markup and card fee
+
+An administrator sets these under **Administration**. Both start empty.
+
+- **Markup on special-order parts.** Open **Details** on a part or material that
+  is not in the inventory and enter your cost. The usual markup fills in. Change
+  it on any line, or enter a selling price instead. Neither the cost nor the
+  markup appears on the PDF.
+- **Card fee.** Set the percentage, whether it applies to the total with sales
+  tax or the subtotal, and whether the fee is taxed. Ask your accountant which
+  is right for you. On an estimate, tick **Customer pays by card** to add it.
+  The fee has its own row on screen and on the PDF.
+
+An estimate keeps the fee it was given. After changing the setting, untick and
+tick the box to use the new one.
+
+## Quotes from the chat window
+
+Quotes started in Open WebUI appear in **Estimates** as ordinary drafts. Open
+one to make detailed edits, check fitment and export the PDF. The chat uses the
+inventory, approved jobs, labour rate, tax, markup and card fee set here. The
+chat always shows the latest saved version, including changes made here.
+
 ## Estimating assistant
 
 Open **Estimating assistant** in a new or saved job. Opening saves the draft.
@@ -174,6 +197,14 @@ Keep them and all backups outside Git. Customer share links are unavailable.
    and work. Confirm descriptions, quantities, line amounts, subtotals and
    totals. Use the invoice total before payments. Correct extraction errors
    and explain changes. An exported estimate stays frozen.
+   The item name or part number has its own field, apart from the description.
+   When a document prints no description, the item name fills both. If the two
+   columns run together, the item is left blank for you to enter. A quote may
+   keep a zero-quantity line for work that was not priced yet.
+   A quantity is filled in only when quantity times rate gives the amount.
+   Rows with something missing stay in the list with blanks, and cannot be
+   saved until you complete them. **Check** notes above the rows name text under
+   a row that was left out. A no-charge line may need its quantity entered.
 3. Confirm once. This saves original evidence and reviewed fields in the
    private database. Preview alone does not save anything. Duplicate invoices
    and repeated use of one revision are blocked.
@@ -204,14 +235,19 @@ Close any open suggestion panels after changing approvals.
    Compare the new rows with the previous review. Reprocessing starts with
    unclassified rows. Closing without saving leaves the last review intact.
 3. Mark only quantities billed in hours as **Labour hours**. Use **Fixed
-   service** for flat charges. Leave uncertain rows unclassified. Other
-   categories document the review and never set prices. Enter a reason,
+   service** for flat charges. Mark shop charges as **Fee**. A fee never
+   appears as missing work or an increased quantity on another job. Leave
+   uncertain rows unclassified. They still prompt a check. Other categories
+   document the review. No category sets a price. Enter a reason,
    verify both documents and save. A conflict requires refreshing the pair.
 4. Check **Earlier reviews** for the previous values. Approve the new
    review separately. Refresh any open suggestions before using them.
 
 This preview targets Linux and standard, text-based QuickBooks layouts.
-Review line wrapping manually. Multiple final invoices, credits, OCR and
+Wrapped text is rejoined within a page. A description that continues onto the
+next page is cut short, so check the last row of each page. Section subtotals
+are skipped. Older pairs hold the item and description together.
+Choose **Reprocess stored PDFs** to separate them. Multiple final invoices, credits, OCR and
 replacement source files are unsupported. For extraction limits and data
 separation, see [ADR-0034](adr/0034-confirmed-job-history.md).
 
@@ -254,7 +290,15 @@ pages to the provider. Keep private material out of the external job brief.
 
 When a brief is present, the draft check looks for words from the work
 in the job label or original quoted lines. A vehicle match or a word
-that appears only in the final invoice is insufficient. Matching uses
+that appears only in the final invoice is insufficient. When the draft
+names a vehicle, the pair's job label must match it. A pair
+labelled without a vehicle is skipped, so correct the label if an expected
+job is missing. The check looks for the word after the make, so write
+two-word makes the same way in both places. It compares the make only when
+that word is a body style such as coupe or truck, so two makes that share a
+model name can match. Check the job label shown with each prompt.
+**Job history** searches every vehicle. A draft without a vehicle matches on the work alone, except
+in the assistant, which needs one to suggest past work. Matching uses
 words and simple plurals. Different names for the same component can
 miss. Try another term in **Job history** for a broader search.
 
@@ -272,6 +316,11 @@ Related terms appear with the matching job. Always check the application
 and original documentation. A search match never substitutes a part number,
 rewrites invoice descriptions or supplies a price.
 
+A matching part number on the quote means the invoice line is not new work,
+even when its description changed. The same description with a different part
+number is shown as a change. Item names in words, such as Flywheel
+resurface, are shown and searched together with the description.
+
 ## Testing history suggestions
 
 After confirming at least two different estimates with final invoices, open
@@ -283,6 +332,8 @@ For each job, the check uses the original quoted descriptions as a stand-in
 for the work request. It excludes the job itself and other revisions of the
 same app estimate or imports with the same estimate reference. It compares
 up to 20 distinct suggestions against the additions on the withheld invoice.
+Rows classified as fees are left out of both sides. The check matches on
+work only and does not apply the vehicle filter used in a draft.
 
 - **Invoice additions anticipated** shows how many actual additions were suggested.
 - **Suggestions that appeared on the invoice** shows how many suggestions were billed.
@@ -298,7 +349,9 @@ It cannot tell you how often a future quote will be right.
 - **Find parts** ranks exact SKU and name matches first. Search by code,
   name or description, then use **Show more** beyond 40 matches. Select a
   row to stage it. Change its quantity, search again and add the selection
-  together. The draft opens a warning for repeated part numbers. Confirm
+  together. The import reads units from selling notes such as "sold by the
+  quart" in the description or SKU. Anything else is listed as `ea`, so check
+  items sold as sets or pairs. The draft opens a warning for repeated part numbers. Confirm
   current availability with the supplier. Inventory import previews count
   omitted IDs so you can check old inventory. Omitted items remain usable.
 - **Job templates** searches approved exported revisions by vehicle, job brief or

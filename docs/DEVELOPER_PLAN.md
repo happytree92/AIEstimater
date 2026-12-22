@@ -523,6 +523,11 @@ Revert the version-bump commit in the deploy repo. Thanks to expand/contract, ve
 
 ## 10. Milestones
 
+**Current order (D-081, D-085, 2026-12-22): M5 comes first.** Connect the Open
+WebUI chat to the shop's records and pricing before any further workspace
+feature. [HANDOFF](HANDOFF.md) holds the scope and progress. The list below is
+the earlier order, kept for reference.
+
 **Delivery order proposed 2026-12-14 (D-059, ADR-0032).** Validate M3
 separately. Pull manual pricing forward. Keep the existing API and chat
 available. The milestone numbers below remain historical references.

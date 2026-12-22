@@ -188,3 +188,35 @@ Valid values are `unknown`, `part`, `material`, `hours`, `service` and `fee`.
 Use the version from approval detail. Refresh on 409. Suggestions include
 an edition. Submit `pairs` as objects containing `id` and `edition` for
 draft creation and updates. A legacy integer denotes the original edition.
+
+Each estimate and invoice line has `description`, `quantity`, `amount` and an
+optional `item` (up to 160 characters): the printed item name or part number.
+Quantity may be zero. Lines saved earlier have no `item`.
+A preview can return blank quantities or amounts, and `check`, a list of notes
+for the review. `check` is ignored and never stored if you send it back.
+
+## Workspace history checks
+
+`POST /checks` accepts `query`, `scope` and an optional `vehicle` (up to
+160 characters). With a vehicle, only approved pairs whose label matches it
+are returned. See the [matching limits](workspace.md#check-quantities-and-fitment).
+Without one, the work alone decides, as in earlier versions.
+`POST /suggest` applies the same filter with its required `vehicle`. In
+both, `unmatched` and `increases` omit invoice rows classified as `fee`.
+
+## Markup and card fee
+
+`PUT /settings` (admin) accepts `markup_percent` and `card_fee`, an object with
+`percent` (above 0, up to 100), `base` (`total` or `subtotal`) and `taxable`.
+Omitting either keeps its value and `null` clears it. A document may carry its
+own `card_fee`. Totals then include `card_fee`. The model never sets either.
+
+## Quotes in the chat
+
+A profile that lists `tools` runs a tool loop behind `POST /v1/chat/completions`
+(ADR-0039). The response format is unchanged. The model's reply comes first,
+then the quote as a Markdown table drawn by the app. Quotes need the
+`X-OpenWebUI-Chat-Id` header, which Open WebUI sends when
+`ENABLE_FORWARD_USER_INFO_HEADERS` is on. A chat over the profile's
+`max_input_tokens` returns 400 with `context_length_exceeded`. Each model call
+writes its own `llm_calls` row with the same request ID.

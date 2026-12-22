@@ -2,7 +2,7 @@
 
 The schema lives in `src/estimator/db/models.py` and changes only through Alembic migrations in `src/estimator/db/migrations/versions/` (ADR-0021). This page grows with every migration (DEVELOPER_PLAN §12.1).
 
-**Current revision:** `0002`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
+**Current revision:** `0010`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
 
 ```mermaid
 erDiagram
@@ -95,13 +95,23 @@ IDs, output and engine version together when adding revision storage.
 The result records which rule supplied each price. Historical inference
 and statistical provenance are out of scope for manual inputs.
 
-For `manual-1`, use decimal strings. Percentages are percentage points.
+For `manual-2`, use decimal strings. Percentages are percentage points.
 Quantity is positive with up to four decimal places. Money is nonnegative
 with two decimal places at most. Use round-half-up to cents, first on
 cost times (1 + markup / 100), then on each quantity times its unit price.
 Sum the rounded taxable lines and round the tax once. Total is subtotal
 plus tax. Reject amounts outside NUMERIC(12,2). Missing and zero differ.
 No provisional hours contribute to a total without confirmation.
+
+### Card fee (added in `manual-2`)
+
+An estimate may carry a card fee: a percentage, a base (`total`, the subtotal
+plus sales tax, or `subtotal`) and whether the fee itself is taxed. Work out
+sales tax first, then the fee on the chosen base, rounded once to cents. The
+base never includes the fee. If the fee is taxed, add it to the taxable amount
+and work out sales tax again. The total is subtotal plus fee plus tax. The
+subtotal stays the sum of the lines. Without a card fee, results match
+`manual-1`.
 
 ## Workspace (0002)
 
@@ -125,6 +135,7 @@ erDiagram
     shop_settings {
         int id PK
         jsonb preferences
+        jsonb pricing "markup and card fee (0009)"
     }
     catalogue {
         text external_id PK
@@ -145,7 +156,9 @@ A confirmed pair includes an original estimate PDF or a composite reference
 to an exported revision, the invoice PDF, SHA-256 fingerprints, a normalized
 invoice number, confirmation timestamp and reviewed JSON. The JSON records
 the searchable job label, correction note, both sets of lines and totals,
-and signed difference (invoice minus estimate). Unique constraints prevent
+and signed difference (invoice minus estimate). Each line keeps the printed
+item name or part number apart from its description. Older lines have no
+`item`. Unique constraints prevent
 reuse of identical documents, invoice numbers and exported revisions.
 Unconfirmed previews do not create rows. A downgrade below 0003 removes
 this evidence. Back up the database before any downgrade.
@@ -176,6 +189,23 @@ identify the most recent export, generation, scope changes, evidence IDs
 and schema versions. External turns additionally record requested and served
 model information when available, profile version and a prompt fingerprint.
 These fields do not enter the customer PDF or provider context.
+
+## Pricing settings (migration 0009)
+
+`shop_settings.pricing` holds the default markup and the card fee. They have
+their own column because earlier versions reject unknown keys in the others.
+Choosing the fee copies it into the draft, so a settings change never alters an
+estimate. Drafts without a fee have no `card_fee` key and still open in earlier
+versions. Drafts with one need this version. A downgrade drops these settings.
+
+## Chat quotes (migration 0010)
+
+`estimates.chat_ref` holds the Open WebUI chat ID that started a draft. The
+newest draft with that ID is the chat's current quote. A line's optional
+`source` says where the chat found its price. Editing the price in the
+workspace removes it. Earlier versions cannot open drafts or exports that contain
+it, so a downgrade below 0010 removes it from both. The downgrade also drops the chat links for
+good: after upgrading again, an existing chat starts a new quote.
 
 ## Revision branches (migration 0008)
 

@@ -1,6 +1,7 @@
 """Synthetic text documents only. Never embed private PDF contents."""
 
 from io import BytesIO
+from typing import Any
 
 import pytest
 from reportlab.pdfgen.canvas import Canvas
@@ -24,7 +25,12 @@ def test_total_before_payment_and_page_break() -> None:
     assert data["kind"] == "invoice"
     assert data["total"] == "1010.00"
     assert data["subtotal"] == "1002.50"
-    assert data["lines"][1] == {"description": "Test sleeve", "quantity": "0.5", "amount": "2.50"}
+    assert data["lines"][1] == {
+        "item": "",
+        "description": "Test sleeve",
+        "quantity": "0.5",
+        "amount": "2.50",
+    }
 
 
 def test_ambiguity_needs_manual_review() -> None:
@@ -194,7 +200,9 @@ def test_quickbooks_header_and_subtotal_variants() -> None:
     parsed = parse("Invoice#DEMO\n1) Test bolt 2 $1.00 $2.00\nSub Total: $2.00\nTotal: $2.00")
     assert parsed["ref"] == "DEMO"
     assert parsed["total"] == parsed["subtotal"] == "2.00"
-    assert parsed["lines"] == [{"description": "Test bolt", "quantity": "2", "amount": "2.00"}]
+    assert parsed["lines"] == [
+        {"item": "", "description": "Test bolt", "quantity": "2", "amount": "2.00"}
+    ]
 
 
 @pytest.mark.parametrize(
@@ -211,3 +219,90 @@ def test_reprocess_compact_document_numbers(header: str, ref: str) -> None:
     assert parse(header)["ref"] == ref
     with pytest.raises(ValueError, match="single document"):
         parse("Invoice notes")
+
+
+def classified(label: str, categories: list[str] | None) -> dict[str, Any]:
+    """One quoted item, then a fee and a part that only the invoice has."""
+
+    def line(description: str, quantity: str = "1") -> dict[str, str]:
+        return {"description": description, "quantity": quantity, "amount": "10.00"}
+
+    review: dict[str, Any] = {
+        "label": label,
+        "estimate": {"ref": "Q", "total": "20", "lines": [line("Clutch kit"), line("Disposal")]},
+        "invoice": {
+            "ref": "I",
+            "total": "50",
+            "lines": [
+                line("Clutch kit", "2"),
+                line("Disposal", "3"),
+                line("Clutch handling charge"),
+                line("Pilot bearing"),
+            ],
+        },
+        "variance": "30",
+    }
+    if categories is not None:
+        review["categories"] = categories
+    return review
+
+
+def test_classified_fees_never_prompt_new_work() -> None:
+    from estimator.workspace.history import increases
+
+    review = classified("Coupe clutch", ["part", "fee", "fee", "part"])
+    assert unmatched(review) == ["Pilot bearing"]
+    assert [row["description"] for row in increases(review)] == ["clutch kit"]
+    # A pair without classifications, or with undecided rows, keeps every prompt.
+    for undecided in (None, ["unknown"] * 4):
+        review = classified("Coupe clutch", undecided)
+        assert unmatched(review) == ["Clutch handling charge", "Pilot bearing"]
+        assert [row["description"] for row in increases(review)] == ["clutch kit", "disposal"]
+
+
+def test_draft_history_stays_with_the_vehicle() -> None:
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from estimator.workspace.history import matches
+
+    db = AsyncMock()
+    # Three better-ranked jobs on another vehicle must not crowd out the right one.
+    db.execute.return_value = [
+        *((i, None, None, classified("2019 Osprey truck clutch", None)) for i in range(2, 5)),
+        (1, None, None, classified("2015 Falcon coupe clutch", None)),
+    ]
+
+    def found(vehicle: str) -> list[int]:
+        query = "2015 Falcon coupe replace clutch"
+        rows = matches(db, query, for_draft=True, scope="replace clutch", vehicle=vehicle)
+        return [row["id"] for row in asyncio.run(rows)]
+
+    assert found("2015 Falcon coupe") == [1]
+    assert found("2019 Osprey truck") == [2, 3, 4]
+    assert found("2019 Falcon coupe") == []
+    # Without a vehicle there is nothing to compare, so the work alone decides.
+    assert len(found("  ")) == 3
+
+
+@pytest.mark.parametrize(
+    ("vehicle", "label", "same"),
+    [
+        ("2015 Falcon coupe", "2015 Falcon coupe clutch", True),
+        ("Falcon coupe", "2015 Falcon coupe clutch", True),
+        ("2015 Falcon coupe", "2016 Falcon coupe clutch", False),
+        ("Falcon coupe", "Osprey coupe clutch", False),
+        ("Osprey F-150", "Osprey F150 brakes", True),
+        ("2015", "2015 Falcon coupe clutch", False),
+        ("Falcon coupe", "Clutch", False),
+        # Known limit: the second word is read as the model, so spell two-word makes alike.
+        ("Osprey-West C300", "Osprey C300 brakes", False),
+        ("Osprey West C300", "Osprey West D400 brakes", True),
+        # Known limit: the make counts only when the next word is a body style.
+        ("Osprey 1500", "Falcon 1500 brakes", True),
+    ],
+)
+def test_vehicle_rule_and_its_known_limits(vehicle: str, label: str, same: bool) -> None:
+    from estimator.workspace.history import vehicle_overlap
+
+    assert vehicle_overlap(vehicle, label) is same

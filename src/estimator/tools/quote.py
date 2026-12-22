@@ -1,0 +1,700 @@
+"""What the chat can do to a quote (DEVELOPER_PLAN §7.4, ADR-0039).
+
+Results name parts, jobs and what is still missing. They never contain a price, so the
+model can't repeat or change one. The quote itself is drawn by `render.block`.
+"""
+
+import json
+import re
+from collections.abc import Callable, Coroutine, Sequence
+from decimal import Decimal
+from typing import Annotated, Any, Literal
+
+from pydantic import Field, ValidationError
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from estimator.db.models import Estimate, Part
+from estimator.engine.preview import CENT, Kind, Record
+from estimator.observability.logging import get_logger
+from estimator.tools.render import block, missing, price
+from estimator.tools.stated import stated_hours, stated_price
+from estimator.workspace import approvals, build, history
+from estimator.workspace.assistant import preferences
+from estimator.workspace.catalogue import normalize
+from estimator.workspace.documents import Document, Entry, Preferences, Short
+from estimator.workspace.suggest import IDENTIFIER
+
+log = get_logger(__name__)
+
+type Text = Annotated[str, Field(min_length=1, max_length=500)]
+type LineId = Annotated[str, Field(min_length=1, max_length=64)]
+
+
+YOU_WROTE = "You wrote "
+
+
+class ToolError(Exception):
+    """The model can fix this or tell the user. The message goes back to it."""
+
+
+class FindParts(Record):
+    query: Annotated[str, Field(min_length=1, max_length=160)]
+
+
+class FindPastJobs(Record):
+    work: Text
+    vehicle: Short
+
+
+class SetJob(Record):
+    vehicle: Annotated[str, Field(min_length=1, max_length=160)]
+    work: Annotated[str, Field(min_length=1, max_length=1200)]
+    customer: Short
+    new_quote: bool
+
+
+class NewLine(Record):
+    kind: Kind
+    description: Text
+    quantity: Annotated[str, Field(max_length=16)]
+    part_id: Short
+    past_line: Annotated[str, Field(max_length=40)]
+    hours_words: Annotated[str, Field(max_length=200)]
+
+
+class AddLines(Record):
+    lines: list[NewLine] = Field(min_length=1, max_length=40)
+
+
+class ChangeLine(Record):
+    line: LineId
+    action: Literal["remove", "customer_supplies", "set_quantity"]
+    quantity: Annotated[str, Field(max_length=16)]
+
+
+class SetPrice(Record):
+    line: LineId
+    words: Annotated[str, Field(min_length=1, max_length=200)]
+    meaning: Literal["supplier_cost", "selling_price"]
+
+
+class SetHours(Record):
+    line: LineId
+    words: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class SetCardPayment(Record):
+    by_card: bool
+
+
+class ShowQuote(Record):
+    pass
+
+
+def _text(description: str, **extra: Any) -> dict[str, Any]:
+    return {"type": "string", "description": description, **extra}
+
+
+def _tool(name: str, description: str, **properties: Any) -> dict[str, Any]:
+    return {
+        "name": name,
+        "description": description,
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": properties,
+            "required": list(properties),
+            "additionalProperties": False,
+        },
+    }
+
+
+_LINE = _text("The line's ID, such as L2, from the latest quote result.")
+_KINDS = ["part", "labour", "service", "material", "fee", "customer_supplied"]
+_NEW_LINE = {
+    "type": "object",
+    "properties": {
+        "kind": _text(
+            "part, material (fluids and consumables), labour (hours at the shop rate), service "
+            "(fixed-price work such as an alignment), fee, or customer_supplied.",
+            enum=_KINDS,
+        ),
+        "description": _text("Short name of the part or work. No prices."),
+        "quantity": _text("How many, such as 1 or 2.5. Empty for labour or if unknown."),
+        "part_id": _text("The part_id from find_parts for exactly this part, else empty."),
+        "past_line": _text("The past_line from find_past_jobs for exactly this item, else empty."),
+        "hours_words": _text("Labour only: the user's exact words giving the hours, else empty."),
+    },
+    "required": ["kind", "description", "quantity", "part_id", "past_line", "hours_words"],
+    "additionalProperties": False,
+}
+SCHEMAS: dict[str, dict[str, Any]] = {
+    tool["name"]: tool
+    for tool in (
+        _tool(
+            "find_parts",
+            "Search the shop's parts list by part number or name. Use it before adding a part or "
+            "material. The first results match best, but a shared word is not proof of fit.",
+            query=_text("A part number, or one or two words such as clutch kit."),
+        ),
+        _tool(
+            "find_past_jobs",
+            "Find the shop's approved past jobs for similar work, with the items and hours that "
+            "were billed and what was added after quoting. Use it once at the start of a quote.",
+            work=_text("The work, such as replace clutch."),
+            vehicle=_text("Year, make and model."),
+        ),
+        _tool(
+            "set_job",
+            "Start the quote for this chat, or correct its vehicle, work or customer. Call it "
+            "before adding lines.",
+            vehicle=_text("Year, make and model, with engine or trim if known."),
+            work=_text("The work the user asked for, in a few words."),
+            customer=_text("The customer's name if the user gave it, else empty."),
+            new_quote={
+                "type": "boolean",
+                "description": "True only to start a separate quote for a different job.",
+            },
+        ),
+        _tool(
+            "add_lines",
+            "Add parts, materials, labour, services or fees. The app prices each line.",
+            lines={"type": "array", "items": _NEW_LINE, "description": "The lines to add."},
+        ),
+        _tool(
+            "change_line",
+            "Remove a line, mark that the customer supplies the part, or set a quantity.",
+            line=_LINE,
+            action=_text("What to do.", enum=["remove", "customer_supplies", "set_quantity"]),
+            quantity=_text("The new quantity for set_quantity, else empty."),
+        ),
+        _tool(
+            "set_price",
+            "Use a price the user gave for one item. You never pass the number: quote the user's "
+            "exact words and the app reads it. If they gave a total for several, a discount or "
+            "a change to a price, ask for the price of one instead.",
+            line=_LINE,
+            words=_text("The few exact words the user wrote around the one number."),
+            meaning=_text(
+                "supplier_cost if it is what the shop pays (the app adds the markup), or "
+                "selling_price if it is what the customer pays. Ask if unclear.",
+                enum=["supplier_cost", "selling_price"],
+            ),
+        ),
+        _tool(
+            "set_hours",
+            "Set the total labour hours the user gave for this line. Quote the user's exact words "
+            "and the app reads the number. If they gave a change, or hours for each of several, "
+            "ask for the total hours instead.",
+            line=_LINE,
+            words=_text("The few exact words the user wrote around the one number."),
+        ),
+        _tool(
+            "set_card_payment",
+            "Add or remove the shop's card fee.",
+            by_card={"type": "boolean", "description": "True if the customer pays by card."},
+        ),
+        _tool("show_quote", "Show the current quote again without changing it."),
+    )
+}
+
+
+_AMOUNT = re.compile(
+    r"[$€£¥]|\d[ \t-]*(?:[a-z]+[ \t]+)?(?:hours?|hrs?)\b|\d[ \t]*(?:dollars?|bucks?|usd|cad)\b"
+    r"|\b(?:costs?|prices?|priced|totals?)\b\D{0,12}\d",
+    re.I,
+)
+
+
+def no_amounts(*texts: str) -> None:
+    """The model names things. It can't put a price or hours into the quote as a name."""
+    if any(_AMOUNT.search(text) for text in texts):
+        raise ToolError("Leave prices and hours out of names. Use set_price or set_hours.")
+
+
+def clean(text: str) -> str:
+    """Drop anything shaped like a VIN, phone number or email from a shop record."""
+    return IDENTIFIER.sub("[removed]", text)
+
+
+class Toolbox:
+    """Runs the tools for one chat request, one at a time."""
+
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession] | None,
+        chat_ref: str | None,
+        said: Sequence[str],
+    ) -> None:
+        self._sessions = sessions
+        self._chat = chat_ref
+        self._said = said
+        self._show = False
+        self.results: list[str] = []
+        self.hours: set[str] = set()  # hours from records or the quote, which it may repeat
+        self._handlers: dict[
+            str,
+            tuple[type[Record], Callable[[AsyncSession, Any], Coroutine[Any, Any, dict[str, Any]]]],
+        ] = {
+            "find_parts": (FindParts, self._find_parts),
+            "find_past_jobs": (FindPastJobs, self._find_past_jobs),
+            "set_job": (SetJob, self._set_job),
+            "add_lines": (AddLines, self._add_lines),
+            "change_line": (ChangeLine, self._change_line),
+            "set_price": (SetPrice, self._set_price),
+            "set_hours": (SetHours, self._set_hours),
+            "set_card_payment": (SetCardPayment, self._set_card_payment),
+            "show_quote": (ShowQuote, self._show_quote),
+        }
+
+    async def run(self, name: str, payload: object) -> tuple[str, bool]:
+        """The result for the model, and whether it is an error. Never raises for bad input."""
+        error = "This tool does not exist."
+        if name in self._handlers:
+            model, handler = self._handlers[name]
+            try:
+                if self._sessions is None:
+                    raise ToolError("The shop's records are not available.")
+                body = model.model_validate(payload)
+                async with self._sessions.begin() as db:
+                    result = json.dumps(await handler(db, body), ensure_ascii=False)
+                self.results.append(result)
+                return result, False
+            except ToolError as exc:
+                error = str(exc)
+            except ValidationError as exc:
+                fields = sorted({".".join(map(str, e["loc"])) or "input" for e in exc.errors()})
+                error = "Check these fields: " + ", ".join(fields)
+            except SQLAlchemyError as exc:
+                log.error("tool_storage_error", tool=name, error=type(exc).__name__)
+                error = "The shop's records are not available right now."
+        return error, True
+
+    async def current(self) -> str | None:
+        """The chat's quote as the model may see it, to start each reply with."""
+        if self._sessions is None or self._chat is None:
+            return None
+        try:
+            async with self._sessions() as db:
+                record = await self._current(db)
+                if record is None:
+                    return None
+                doc = await self._filled(db, Document.model_validate(record.document))
+                state = self._state(record.id, doc)
+        except (SQLAlchemyError, ValueError) as exc:
+            # The chat can still answer. A tool call reports the problem if one is needed.
+            log.error("current_quote_unavailable", error=type(exc).__name__)
+            return None
+        text = json.dumps(state, ensure_ascii=False)
+        self.results.append(text)
+        return text
+
+    async def quote_block(self) -> str | None:
+        """The quote to show under this reply, if a tool changed it or was asked to show it."""
+        if not self._show or self._sessions is None:
+            return None
+        async with self._sessions() as db:
+            record = await self._current(db)
+            return block(record.id, Document.model_validate(record.document)) if record else None
+
+    # --- Quote storage -------------------------------------------------------------
+
+    async def _current(self, db: AsyncSession, *, lock: bool = False) -> Estimate | None:
+        if self._chat is None:
+            return None
+        newest = (
+            select(Estimate)
+            .where(Estimate.chat_ref == self._chat)
+            .order_by(Estimate.id.desc())
+            .limit(1)
+        )
+        found: Estimate | None = await db.scalar(newest.with_for_update() if lock else newest)
+        return found
+
+    async def _open(self, db: AsyncSession) -> tuple[Estimate, Document]:
+        record = await self._current(db, lock=True)
+        if record is None:
+            raise ToolError("There is no quote yet. Call set_job first.")
+        return record, await self._filled(db, Document.model_validate(record.document))
+
+    @staticmethod
+    async def _filled(db: AsyncSession, doc: Document) -> Document:
+        """Settings the quote was waiting for, once they exist. Values it has never change."""
+        prefs = await preferences(db)
+        lines = tuple(
+            line.model_copy(update={"markup_percent": prefs.markup_percent})
+            if line.kind not in ("labour", "customer_supplied")
+            and line.unit_cost is not None
+            and line.unit_price is None
+            and line.markup_percent is None
+            else line
+            for line in doc.lines
+        )
+        rate = prefs.hourly_rate if doc.hourly_rate is None else doc.hourly_rate
+        return doc.model_copy(update={"lines": lines, "hourly_rate": rate})
+
+    def _save(self, record: Estimate, doc: Document) -> dict[str, Any]:
+        try:
+            state = self._state(record.id, doc)
+        except ValueError:
+            raise ToolError("An amount is too large. Check the quantity or price.") from None
+        record.document = doc.model_dump(mode="json")
+        record.generation += 1
+        self._show = True
+        return state
+
+    def _state(self, number: int, doc: Document) -> dict[str, Any]:
+        """The quote as the model sees it: no prices, only what is settled or missing."""
+        priced, totals, _ = price(doc)
+        self.hours |= {
+            f"{ln.quantity:f}" for ln in doc.lines if ln.kind == "labour" and ln.quantity
+        }
+        lines = []
+        for line in doc.lines:
+            needs = missing(line, priced.get(line.line_id))
+            lines.append(
+                {
+                    "line": line.line_id,
+                    "kind": line.kind,
+                    "description": clean(line.description),
+                    "part_number": clean(line.code),
+                    "quantity": None if line.quantity is None else f"{line.quantity:f}",
+                    "status": "needs " + ", ".join(needs) if needs else "priced",
+                }
+            )
+        return {
+            "quote": number,
+            "vehicle": clean(doc.vehicle),
+            "work": clean(doc.brief),
+            "lines": lines,
+            "card_fee": doc.card_fee is not None,
+            "finished": totals is not None,
+        }
+
+    # --- Lookups -------------------------------------------------------------------
+
+    async def _find_parts(self, db: AsyncSession, body: FindParts) -> dict[str, Any]:
+        words = [word for word in map(normalize, body.query.split()) if len(word) > 1]
+        whole = normalize(body.query)
+        ranked = []
+        for part in await db.scalars(select(Part)):
+            names = {normalize(part.details["name"]), normalize(part.details["sku"])}
+            hits = sum(word in part.lookup for word in words)
+            if hits or whole in names:
+                ranked.append((whole not in names, -hits, part.lookup, part))
+        ranked.sort(key=lambda row: row[:3])
+        return {
+            "parts": [
+                {
+                    "part_id": part.external_id,
+                    "part_number": clean(part.details["sku"] or part.details["name"]),
+                    "description": clean(part.details["description"]),
+                    "unit": part.details["unit"],
+                    "all_words_match": -hits == len(words),
+                }
+                for _, hits, _, part in ranked[:8]
+            ]
+        }
+
+    async def _past(self, db: AsyncSession) -> list[history.JobRow]:
+        """Approved jobs only, newest import first, never this quote's own chain."""
+        record = await self._current(db)
+        return await history.records(
+            db, exclude_chain=approvals.chain(record) if record is not None else None
+        )
+
+    async def _find_past_jobs(self, db: AsyncSession, body: FindPastJobs) -> dict[str, Any]:
+        rows = await self._past(db)
+        same = [row for row in rows if history.vehicle_overlap(body.vehicle, row[3]["label"])]
+        reviews = {key: review for key, _, _, review in rows}
+        jobs = []
+        for candidates, matches in ((same, True), ([r for r in rows if r not in same], False)):
+            query = f"{body.vehicle} {body.work}"
+            for found in history.rank(candidates, query, for_draft=True, scope=body.work):
+                review = reviews[found["id"]]
+                kinds = review.get("categories") or ["unknown"] * len(review["invoice"]["lines"])
+                items = [
+                    {
+                        "past_line": f"{found['id']}.{index}",
+                        "kind": kind,
+                        "item": clean(line.get("item", "")),
+                        "description": clean(line["description"]),
+                        "quantity": line["quantity"],
+                    }
+                    for index, (line, kind) in enumerate(
+                        zip(review["invoice"]["lines"], kinds, strict=True)
+                    )
+                    if kind != "fee"
+                ]
+                self.hours |= {item["quantity"] for item in items if item["kind"] == "hours"}
+                jobs.append(
+                    {
+                        "job": clean(found["label"]),
+                        "same_vehicle": matches,
+                        "billed": items[:40],
+                        "added_after_quoting": [clean(text) for text in found["unmatched"][:12]],
+                    }
+                )
+        return {"jobs": jobs[:3]}
+
+    # --- Changes -------------------------------------------------------------------
+
+    async def _set_job(self, db: AsyncSession, body: SetJob) -> dict[str, Any]:
+        no_amounts(body.vehicle, body.work, body.customer)
+        if self._chat is None:
+            raise ToolError("Quotes need the chat window to send its chat ID. Tell the user.")
+        record = None if body.new_quote else await self._current(db, lock=True)
+        if record is None:
+            prefs = await preferences(db)
+            doc = Document(
+                brief=body.work,
+                customer=body.customer,
+                vehicle=body.vehicle,
+                tax_percent=prefs.tax_percent,
+                hourly_rate=prefs.hourly_rate,
+            )
+            record = Estimate(generation=0, revision=0, chat_ref=self._chat, document={})
+            await build.identities(db, record, doc)
+            db.add(record)
+            record.document = doc.model_dump(mode="json")
+            await db.flush()
+        else:
+            old = await self._filled(db, Document.model_validate(record.document))
+            doc = old.model_copy(
+                update={
+                    "brief": body.work,
+                    "vehicle": body.vehicle,
+                    "customer": body.customer or old.customer,
+                }
+            )
+            await build.identities(db, record, doc)
+        return self._save(record, doc)
+
+    async def _add_lines(self, db: AsyncSession, body: AddLines) -> dict[str, Any]:
+        no_amounts(*(line.description for line in body.lines))
+        record, doc = await self._open(db)
+        if len(doc.lines) + len(body.lines) > 200:
+            raise ToolError("A quote holds up to 200 lines.")
+        taken = [int(m[1]) for line in doc.lines if (m := re.fullmatch(r"L(\d+)", line.line_id))]
+        first = max(taken, default=0) + 1
+        added = [
+            await self._line(db, f"L{first + offset}", new) for offset, new in enumerate(body.lines)
+        ]
+        for index, line in enumerate(added):
+            if line.hours_confirmed:
+                self._unused_hours(line.source, (*doc.lines, *added[:index]))
+        return self._save(record, doc.model_copy(update={"lines": (*doc.lines, *added)}))
+
+    async def _line(self, db: AsyncSession, line_id: str, new: NewLine) -> Entry:
+        values: dict[str, Any] = {
+            "line_id": line_id,
+            "kind": new.kind,
+            "description": new.description,
+            "taxable": True,
+        }
+        if new.kind == "labour":
+            values["unit"] = "hr"
+            if new.hours_words:
+                hours, words = self._hours(new.hours_words)
+                values |= {"quantity": hours, "hours_confirmed": True, "source": words}
+            elif new.past_line:
+                line, label, kind = await self._past_line(db, new.past_line)
+                if kind == "hours":
+                    # A starting point only. It counts once the user gives the hours.
+                    values |= {"quantity": line["quantity"], "source": f"Hours from {label}"}
+        else:
+            values["quantity"] = new.quantity.strip() or None
+            if new.kind in ("part", "material"):
+                values |= await self._known_price(db, new)
+        try:
+            return Entry.model_validate(values)
+        except ValidationError:
+            raise ToolError(f"Check the quantity and name of “{new.description[:60]}”.") from None
+
+    async def _known_price(self, db: AsyncSession, new: NewLine) -> dict[str, Any]:
+        """The shop's own price: the parts list first, then the last invoice for the same part."""
+        if new.part_id:
+            part = await db.get(Part, new.part_id)
+            if part is None:
+                raise ToolError("That part_id is not in the parts list. Search again.")
+            return await self._listed(db, part.details)
+        if not new.past_line:
+            return {}
+        line, _, kind = await self._past_line(db, new.past_line)
+        code = history.part_number(line)
+        if not code or kind not in ("part", "material", "unknown"):
+            return {}  # wording alone never carries a price from one job to another
+        listed = [
+            details
+            for details in await db.scalars(select(Part.details))
+            if code in (details["name"].strip().casefold(), details["sku"].strip().casefold())
+        ]
+        if len(listed) == 1:
+            return await self._listed(db, listed[0])
+        # The newest real charge for this part, whichever job the model picked. A free one,
+        # such as a part the customer supplied, says nothing about its price.
+        for _, _, _, review in await self._past(db):
+            for row in history.billed_work(review):
+                quantity, amount = Decimal(row["quantity"]), Decimal(row["amount"])
+                if history.part_number(row) != code or not quantity or not amount:
+                    continue
+                each = amount / quantity
+                if each != each.quantize(CENT):
+                    return {"code": line["item"]}  # no exact price each, so ask
+                source = f"Last charged on {review['label']}"[:160]
+                price = {"unit_price": each.quantize(CENT), "source": source}
+                return {"code": line["item"], **price}
+        return {"code": line["item"]}
+
+    async def _listed(self, db: AsyncSession, details: dict[str, Any]) -> dict[str, Any]:
+        # Parts priced on each invoice are often listed at 0.00. That is not a price.
+        price, cost = (v if v and Decimal(v) else None for v in (details["price"], details["cost"]))
+        values = {
+            "code": details["sku"] or details["name"],
+            "unit": details["unit"],
+            "taxable": details["taxable"],
+            "catalogue_id": details["external_id"],
+            "unit_price": price,
+            "unit_cost": cost,
+            "source": "Parts list",
+        }
+        if price is None:
+            prefs: Preferences = await preferences(db)
+            values["markup_percent"] = prefs.markup_percent if cost else None
+            values["source"] = "Parts list cost plus markup" if cost else ""
+        return values
+
+    async def _past_line(self, db: AsyncSession, ref: str) -> tuple[dict[str, Any], str, str]:
+        """An approved invoice line, checked again now in case approval was withdrawn."""
+        match = re.fullmatch(r"(\d{1,18})\.(\d{1,3})", ref)
+        for key, _, _, review in await self._past(db) if match else []:
+            lines = review["invoice"]["lines"]
+            if match and key == int(match[1]) and int(match[2]) < len(lines):
+                kinds = review.get("categories") or ["unknown"] * len(lines)
+                index = int(match[2])
+                return lines[index], review["label"], kinds[index]
+        raise ToolError("That past_line is not available. Search past jobs again.")
+
+    async def _change_line(self, db: AsyncSession, body: ChangeLine) -> dict[str, Any]:
+        record, doc = await self._open(db)
+        line = self._find(doc, body.line)
+        if body.action == "remove":
+            return self._save(record, self._replace(doc, line, None))
+        if body.action == "customer_supplies":
+            if line.kind not in ("part", "material", "customer_supplied"):
+                raise ToolError("Only a part or material can be customer supplied.")
+            values = {
+                **line.model_dump(include={"line_id", "description", "code", "unit", "taxable"}),
+                "quantity": line.quantity or Decimal(1),
+                "kind": "customer_supplied",
+            }
+            return self._save(record, self._replace(doc, line, Entry.model_validate(values)))
+        if line.kind == "labour":
+            raise ToolError("Use set_hours for labour.")
+        try:
+            changed = Entry.model_validate(line.model_dump() | {"quantity": body.quantity.strip()})
+        except ValidationError:
+            raise ToolError("Give a quantity above zero, such as 2 or 2.5.") from None
+        if line.source.startswith(YOU_WROTE) and not re.search(
+            r"\b(?:each|ea|apiece)\b", line.source
+        ):
+            # That price was for the old quantity. Ask again instead of multiplying it.
+            blank = {"unit_price": None, "unit_cost": None, "markup_percent": None, "source": ""}
+            changed = changed.model_copy(update=blank)
+        return self._save(record, self._replace(doc, line, changed))
+
+    async def _set_price(self, db: AsyncSession, body: SetPrice) -> dict[str, Any]:
+        record, doc = await self._open(db)
+        line = self._find(doc, body.line)
+        if line.kind in ("labour", "customer_supplied"):
+            raise ToolError("Labour uses the shop rate, and customer-supplied parts have no price.")
+        amount, words, each = self._price(body.words, line.description)
+        if not each and any(words in other.source for other in doc.lines if other is not line):
+            # "$900 for the kit and flywheel" can't be charged on both.
+            raise ToolError("Another line already uses that price. Ask what each one costs.")
+        if line.quantity != 1 and not each:
+            # "4 plugs for $48" is not $48 each. Only the user can say which it is.
+            raise ToolError(
+                "This line has more than one. Ask the user for the price of one, written "
+                "with each, such as $12 each."
+            )
+        update: dict[str, Any] = {
+            "unit_price": amount,
+            "unit_cost": None,
+            "markup_percent": None,
+            "source": words,
+        }
+        if body.meaning == "supplier_cost":
+            prefs = await preferences(db)
+            update |= {
+                "unit_price": None,
+                "unit_cost": amount,
+                "markup_percent": prefs.markup_percent,
+                "source": f"{words}, plus markup"[:160],
+            }
+        return self._save(record, self._replace(doc, line, line.model_copy(update=update)))
+
+    async def _set_hours(self, db: AsyncSession, body: SetHours) -> dict[str, Any]:
+        record, doc = await self._open(db)
+        line = self._find(doc, body.line)
+        if line.kind != "labour":
+            raise ToolError("That line is not labour.")
+        hours, words = self._hours(body.words)
+        self._unused_hours(words, [other for other in doc.lines if other is not line])
+        update = {"quantity": hours, "hours_confirmed": True, "source": words}
+        return self._save(record, self._replace(doc, line, line.model_copy(update=update)))
+
+    async def _set_card_payment(self, db: AsyncSession, body: SetCardPayment) -> dict[str, Any]:
+        record, doc = await self._open(db)
+        fee = (await preferences(db)).card_fee if body.by_card else None
+        if body.by_card and fee is None:
+            raise ToolError("No card fee is set. An administrator can add it in the workspace.")
+        return self._save(record, doc.model_copy(update={"card_fee": fee}))
+
+    async def _show_quote(self, db: AsyncSession, body: ShowQuote) -> dict[str, Any]:
+        record, doc = await self._open(db)
+        if doc.model_dump(mode="json") != record.document:
+            return self._save(record, doc)  # a setting it was waiting for has arrived
+        self._show = True
+        return self._state(record.id, doc)
+
+    def _price(self, words: str, line: str) -> tuple[Decimal, str, bool]:
+        """A price the user wrote, the words shown beside it, and whether it is for each."""
+        try:
+            value, quoted, each = stated_price(words, self._said, line)
+        except ValueError as exc:
+            raise ToolError(str(exc)) from None
+        return *self._shown(value, quoted), each
+
+    def _hours(self, words: str) -> tuple[Decimal, str]:
+        """Hours the user wrote, and the words shown beside them. The model only says where."""
+        try:
+            return self._shown(*stated_hours(words, self._said))
+        except ValueError as exc:
+            raise ToolError(str(exc)) from None
+
+    @staticmethod
+    def _unused_hours(words: str, others: Sequence[Entry]) -> None:
+        """ "Clutch and brakes, 10 hours" must not become 10 hours on both."""
+        if any(other.kind == "labour" and words == other.source for other in others):
+            raise ToolError("Another labour line already uses those hours. Ask how to split them.")
+
+    @staticmethod
+    def _shown(value: Decimal, quoted: str) -> tuple[Decimal, str]:
+        if not 0 < value < 10_000_000 or value != value.quantize(CENT):
+            raise ToolError("Ask for an amount above zero with at most two decimals.")
+        return value, f"{YOU_WROTE}\u201c{quoted}\u201d"[:140]
+
+    @staticmethod
+    def _find(doc: Document, line_id: str) -> Entry:
+        for line in doc.lines:
+            if line.line_id == line_id:
+                return line
+        raise ToolError("There is no line with that ID. Use an ID from the latest quote result.")
+
+    @staticmethod
+    def _replace(doc: Document, old: Entry, new: Entry | None) -> Document:
+        lines = [new if line is old else line for line in doc.lines]
+        return doc.model_copy(update={"lines": tuple(line for line in lines if line is not None)})

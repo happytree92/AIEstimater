@@ -54,7 +54,7 @@ sequenceDiagram
   OW-->>U: streamed answer
 ```
 
-From M5, the API runs a tool loop between the model and the pricing engine, and appends an engine-rendered estimate block (DEVELOPER_PLAN §3.2). The numbers guard then strips only numbers that don't match the engine output (§7.4).
+The `estimator` profile runs a tool loop between the model, the shop's records and the pricing engine. The app then draws the quote under the reply (DEVELOPER_PLAN §3.2, ADR-0039). The model never receives the shop's prices, and the numbers guard removes amounts and hours the model made up.
 
 ## Code map
 

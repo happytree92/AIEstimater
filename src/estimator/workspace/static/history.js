@@ -6,6 +6,17 @@ export const lineKey = (text) =>
     .replace(/\s+/g, " ")
     .replace(/(^| )kit-(?=[0-9])/g, "$1kit ");
 
+// History names a line by its description, as "item: description" when the item is words, or
+// as "description (part number)" when only the part changed.
+const names = ({ code = "", description }) => [
+  description,
+  code + ": " + description,
+  description + " (" + code + ")",
+];
+export const draftNames = (line) =>
+  names(line).map((text) => text.trim().replace(/\s+/g, " ").toLowerCase());
+export const draftKeys = (lines) => new Set(lines.flatMap(names).map(lineKey));
+
 // Keep unconfirmed PDFs confined to the open review. Do not use browser storage.
 export function jobHistory({ api, show, field, esc, money, message }) {
   const $ = (id) => document.getElementById(id);
@@ -36,7 +47,9 @@ export function jobHistory({ api, show, field, esc, money, message }) {
         (line, i) =>
           '<div class="result"><span>' +
           esc(line.description) +
-          "<small>Qty " +
+          "<small>" +
+          (line.item && line.item !== line.description ? esc(line.item) + " · " : "") +
+          "Qty " +
           esc(line.quantity) + (kinds[i] ? " · " + esc(categories[kinds[i]]) : "") +
           "</small></span><strong>" +
           money(line.amount) +
@@ -215,9 +228,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
     function quantities(row) {
       return row.increases
         .map((change) => {
-          const matches = lines.filter(
-            (l) => l.description.trim().replace(/\s+/g, " ").toLowerCase() === change.description,
-          );
+          const matches = lines.filter((l) => draftNames(l).includes(change.description));
           const current =
             matches.map((l) => l.quantity || "pending").join(" + ") || "no matching line";
           return (
@@ -372,7 +383,8 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       '">';
     return (
       '<div class="past-line">' +
-      col("Description", line.description, 500) +
+      col("Item", line.item, 160) +
+      `<textarea aria-label="Description" placeholder="Description" maxlength="500" rows="${Math.min(6, Math.ceil((line.description || "").length / 26) || 1)}">${esc(line.description)}</textarea>` +
       col("Qty", line.quantity, 16) +
       col("Amount", line.amount, 14) +
       '<button class="icon" aria-label="Remove row" type="button">×</button>' +
@@ -388,12 +400,13 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       : null;
   function collect(kind) {
     const lines = Array.from($(kind + "Rows").children, (el) => {
-      const [description, quantity, amount] = [...el.querySelectorAll("input")].map((input) =>
-        input.value.trim(),
+      const [item, description, quantity, amount] = [...el.querySelectorAll("input, textarea")].map((input) =>
+        input.value.trim().replace(/\s+/g, " "),
       );
-      if (!description || !(Number(quantity) > 0) || cents(amount) === null)
-        throw Error("Check the " + kind + " descriptions, quantities and amounts.");
-      return { description, quantity, amount };
+      // A quote may hold a zero-quantity placeholder for work not priced yet.
+      if (!description || !quantity || !(Number(quantity) >= 0) || cents(amount) === null)
+        throw Error("Check the " + kind + " rows. Fill in any blank description, quantity or amount.");
+      return { item, description, quantity, amount };
     });
     const ref = $(kind + "Ref").value.trim(),
       subtotal = $(kind + "Sub").value.trim(),
@@ -425,6 +438,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
               "<h3>" +
               (k === "estimate" ? "Estimate" : "Invoice") +
               "</h3>" +
+              (doc.check || []).map((note) => '<p class="hint">Check · ' + esc(note) + "</p>").join("") +
               (locked(k)
                 ? "<p>" +
                   esc(doc.ref) +
@@ -433,7 +447,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
                   " · Frozen revision</p>" +
                   table(doc)
                 : field(k + "Ref", "Document number", doc.ref) +
-                  '<div><div class="past-line"><small>Description</small><small>Qty</small><small>Amount</small></div><div id="' +
+                  '<div><div class="past-line"><small>Item or part number</small><small>Description</small><small>Qty</small><small>Amount</small></div><div id="' +
                   k +
                   'Rows">' +
                   doc.lines.map((line, i) => entry(line, k === "invoice" ? (prior && !prior.fresh ? prior.kinds[i] : "unknown") : null)).join("") +

@@ -281,6 +281,15 @@ def test_review_waits_for_current_non_private_candidate() -> None:
     assert "deny_matches" in packet["run"]
 
 
+def test_ci_replays_synthetic_estimates_without_credentials() -> None:
+    path = WORKFLOWS_DIR / "ci.yml"
+    steps = load(path)["jobs"]["checks"]["steps"]
+    replay = next(s for s in steps if s.get("run") == "uv run --locked python -m evals.run")
+    assert "if" not in replay
+    assert "continue-on-error" not in replay
+    assert "secrets." not in path.read_text(encoding="utf-8")
+
+
 def test_evaluations_run_offline_only() -> None:
     path = WORKFLOWS_DIR / "evals.yml"
     workflow = path.read_text(encoding="utf-8")

@@ -10,6 +10,21 @@ from pydantic import Field, ValidationError
 from estimator.engine.preview import Money, Record
 from estimator.workspace.documents import Short
 
+# "Sold by the quart" and similar notes. The CSV has no unit column.
+UNITS = {
+    "ft": r"foot|feet|ft",
+    "qt": r"quarts?|qt",
+    "gal": r"gallons?|gal",
+    "bottle": r"bottles?",
+    "pair": r"pairs?",
+    "set": r"sets?",
+}
+UNIT = re.compile(
+    r"\b(?:by|per|(?:sold|priced) (?:by|in|as|per))\s+(?:(?:the|a|an)\s+)?(?:"
+    + "|".join(f"(?P<{unit}>{words})" for unit, words in UNITS.items())
+    + r")\b",
+    re.I,
+)
 HEADERS = {"QuickBooks Item ID", "Item Name", "Sales Price", "Taxable"}
 
 
@@ -26,6 +41,14 @@ class Product(Record):
 
 def normalize(value: str) -> str:
     return re.sub(r"[^a-z0-9]", "", value.casefold())
+
+
+def unit(*notes: str) -> str:
+    """The first stated unit. Otherwise "ea", which still needs checking for sets and pairs."""
+    for note in notes:
+        if match := UNIT.search(note):
+            return str(match.lastgroup)
+    return "ea"
 
 
 def read_catalogue(content: str) -> list[dict[str, Any]]:
@@ -55,9 +78,7 @@ def read_catalogue(content: str) -> list[dict[str, Any]]:
                     "name": clean["Item Name"],
                     "sku": clean.get("SKU", ""),
                     "description": description,
-                    "unit": "ft"
-                    if re.search(r"\b(?:by the foot|per foot|per ft)\b", description, re.I)
-                    else "ea",
+                    "unit": unit(description, clean.get("SKU", "")),
                     "price": clean["Sales Price"] or None,
                     "cost": clean.get("Purchase Cost") or None,
                     "taxable": tax in ("yes", "true"),

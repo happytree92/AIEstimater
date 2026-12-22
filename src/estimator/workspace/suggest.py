@@ -91,6 +91,13 @@ class Suggestions(Record):
     questions: list[Short] = Field(default_factory=list, max_length=12)
 
 
+def review_payload(initial: Suggestions, components: dict[str, list[str]]) -> str:
+    """The second request's input. Fixed component names only, never private records."""
+    return json.dumps(
+        {"initial": initial.model_dump(exclude={"lookups"}), "components": components}
+    )
+
+
 async def research(
     services: Services,
     profile: Profile,

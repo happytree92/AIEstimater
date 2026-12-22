@@ -36,7 +36,7 @@ class Turn(Record):
 async def preferences(db: AsyncSession) -> Preferences:
     row = await db.get(Shop, 1)
     return (
-        Preferences.model_validate(row.preferences | (row.assistant or {}))
+        Preferences.model_validate(row.preferences | (row.assistant or {}) | (row.pricing or {}))
         if row
         else Preferences()
     )
@@ -246,21 +246,21 @@ async def local(
             checks.append(f"Line {i} · {line.description[:60]} — " + ", ".join(flags))
     rows = await history.records(db, exclude_chain=exclude_chain)
     matches = history.rank(
-        [r for r in rows if evidence.vehicle_overlap(doc.vehicle, r[3]["label"])],
+        [r for r in rows if history.vehicle_overlap(doc.vehicle, r[3]["label"])],
         doc.vehicle + " " + scope,
         for_draft=True,
         scope=scope,
     )
     if items:
         checks.append("Inventory candidates are wording matches. Confirm fitment before export.")
-    invoices = {key: review["invoice"]["lines"] for key, _, _, review in rows}
+    invoices = {key: history.billed_work(review) for key, _, _, review in rows}
     for row in matches:
         row["components"] = sorted(
             {
                 name
                 for line in invoices[row["id"]]
-                if evidence.relevant(scope, line["description"])
-                for name in evidence.components(line["description"])
+                if evidence.relevant(scope, history.wording(line))
+                for name in evidence.components(history.wording(line))
             }
         )
         row["unmatched"] = [line for line in row["unmatched"] if evidence.relevant(scope, line)]

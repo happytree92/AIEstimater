@@ -725,3 +725,96 @@ Started from published 0.8.0. Added private invoice classifications, local
 re-extraction, archived review editions, version checks and import fixes.
 Exercised the correction cycle with synthetic PDFs, PostgreSQL and Chromium.
 See ADR-0037 and D-078. No server deployment.
+
+## 2026-12-22 — 0.8.2 fixes (agent)
+
+- **Context:** the Owner asked for a review of the repository against the
+  plan, then approved three fixes for 0.8.2 (D-079).
+- **History checks:** invoice rows classified as fees no longer appear as
+  missing work, increased quantities or component evidence. `/checks` and
+  `/suggest` filter by vehicle before ranking, as the assistant already did.
+  No migration and no change to prices or approvals.
+- **First start:** `prebuilt.sh --first-start` exits 1 on tag v0.8.1, because
+  the stack still named 0.7.0. Checked with a stand-in for the registry.
+  release-please 17.12.0's own updater rewrote the two image lines and the
+  clone command, and nothing else, when run on the changed files.
+- **Evals:** CI now runs the offline replay. A deliberate pricing error in a
+  scratch copy made it exit 1.
+- **Checks:** the new tests fail on 0.8.1's source and pass on the change.
+  Synthetic data only. No live provider call, deployment or real records.
+
+## 2026-12-22 — Retrieval boundary and OpenAI evaluation (agent)
+
+- **Context:** the Owner approved the anonymous identity (D-002) for this
+  clone and the upload of 0.8.2, then asked for the next commit.
+- **External action:** pushed `claude/focused-bardeen-6yefe2` at `fb5ec01`
+  after two independent reviews. Each had one low finding, both addressed.
+  The last correction, to wording and one test case, followed the second.
+- **Boundary:** added tests that follow one pair through its whole life.
+  Removing any of six gates makes them fail. They found no leak through
+  approval. They did show that hour rows on an approved, unclassified pair
+  can change without a new edition. Left for the Owner (HANDOFF).
+- **Evals:** added OpenAI, component review and JSON reports (D-080). Offline
+  replay and mocked responses only. No live call and no key used.
+
+## 2026-12-22 — Direction reset and document reading (agent)
+
+- **Context:** the Owner stopped other work, asked how far the project had
+  moved from the original request and confirmed the answer: the chat was never
+  connected to past jobs and pricing (D-081). A separate chat reviewed the
+  shop's records and returned a summary without records. That summary stays
+  out of the repository. Only its invented test jobs are used here.
+- **Reader:** item names and part numbers are separate from descriptions,
+  wrapped text is rejoined, rows split by a page break are read, section
+  subtotals are skipped and zero-quantity quote lines can be saved. History
+  checks compare part numbers before wording. No migration.
+- **Parts list:** units come from selling notes such as "sold by the quart".
+- **Checks:** all twelve invented documents read exactly. Imported the parts
+  list and two pairs in Chromium. Real documents are not tested here. The
+  Owner will import them in the running app.
+
+## 2026-12-22 — Review of the reader, markup and card fee (agent)
+
+- **Reader:** three review rounds found no security problem and fourteen ways a
+  layout could be misread, dropped or compared wrongly. All are fixed, each
+  with a test. Uncertain values now stay blank and block saving. The last
+  three fixes followed the final round and were not reviewed again there.
+- **Settings:** added the markup and card fee (ADR-0038, migration 0009).
+  Checked in Chromium from the settings form to the exported PDF, and the
+  totals by hand. Invented numbers only.
+
+## 2026-12-22 — The chat window quote (agent)
+
+- **Context:** the Owner said the work was off track again and asked for the
+  founding goal: a chat that builds quotes. Approved as the only work (D-085).
+- **Built:** nine tools, the tool loop, the quote drawn under the reply, and
+  migration 0010 (ADR-0039). Profile and prompt version 2.
+- **Checked:** held the conversation in Open WebUI 0.14.0 in Chromium, against
+  the real API, database and engine, with invented records. The model was a
+  local stand-in for the Messages API. **No live model has been used**, so
+  ADR-0014's evaluation of the new prompt is still to do.
+- **Reviews:** four rounds, one more than the usual limit, to confirm a fix the
+  Owner was told would be checked. Blocked each time on wording that could be
+  misread as a price or hours. The reader changed from refusing known bad forms
+  to accepting a short list, and a line with several items now needs "each".
+  The findings of the last round are fixed but were not reviewed again.
+
+## 2026-12-22 — Preparing 0.9.0 (agent)
+
+- **Found:** the installable stacks had no chat window. Added
+  `compose.chat.yaml`, a session secret in `scripts/pilot-init.sh`, a guide
+  section and [upgrade notes](upgrade-0.9.0.md) with tests (D-086).
+- **Rehearsed:** 0.8.0 from its published image with invented records, a backup,
+  then this branch with the chat file. Migrations 0009 and 0010 ran under the
+  owner role, the earlier estimate, PDF and approved pair opened, and the clutch
+  conversation built a quote. Chats and accounts survived a new container.
+- **Not covered:** the new code ran on the 0.8.0 image layers, and PostgreSQL ran
+  on the host, because Docker Hub refused downloads. CI builds the real image.
+  The backup was restored into a second database. No live model.
+- **Release review 1:** nothing blocking, five findings, all fixed. One number of
+  hours could be used on two labour lines. A quote waiting for a markup or
+  labour rate did not pick it up. Editing hours in the workspace kept the old
+  source. The guide dropped an OpenAI file. The downgrade missed exports.
+- **Release review 2:** no blocking findings. Two low ones, both fixed: a part
+  listed at 0.00 looked free, and the chat backup used a variable before the
+  guide set it. These last two fixes were tested, not reviewed again.

@@ -1,5 +1,93 @@
 # Handoff: start here
 
+## Current build: the chat window quote. Only this.
+
+The Owner approved this on 2026-12-22 (D-085): "yes, build the chat window
+quote, and only that". Read this section first and stay inside it.
+
+**Goal.** In the Open WebUI chat, someone types "Replace the clutch on a 2015
+Mustang GT" and gets an itemized quote priced from the shop's own records.
+They say "the customer is supplying the clutch" and the quote updates.
+
+| Step | State |
+|---|---|
+| 1. Tools: find parts and past jobs, build and change a quote | Done (`src/estimator/tools/`) |
+| 2. The quote shown in the chat, with sources, and "needs your price" where unknown | Done |
+| 3. The conversation above, checked in the real Open WebUI on invented data | Done, with a scripted stand-in for the model |
+| 4. The same with a live model, then about ten real jobs by the Owner | **After 0.9.0.** The Owner runs it on their own machine (D-086). Agents never use a live key or ask for one |
+
+**Where to look:** the tools and their rules in `src/estimator/tools/quote.py`, the
+loop in `src/estimator/api/quote_chat.py`, the instructions in
+`prompts/estimator.v2.md`, the whole conversation as a test in
+`tests/integration/test_quote_chat.py`, the design in ADR-0039.
+
+**Review status:** four rounds on 2026-12-22 found wording that put a wrong price
+or hours on a quote. Two full release reviews of #40 (D-069) followed. The second
+found nothing blocking. All findings are fixed with tests. When adding wording to `stated.py`, add it to the accept lists and to
+`tests/unit/test_stated.py`. Never add a new form without a test.
+
+**Known limits:** the model's judgement is untested. A user must state numbers
+plainly. Two-word makes can miss past jobs. The deploy repository's own profile
+must list the tools before production has them.
+
+**Release 0.9.0:** the Owner asked for #40 and work on it until 0.9.0 is out. The
+[upgrade notes](upgrade-0.9.0.md) hold the changes and tests for the Owner's
+deployment. `compose.chat.yaml` adds the chat window to a pilot installation.
+The Owner merges #40 and then the release PR. #39 edits the same files and needs
+reconciling afterwards. Its plan for 0.9.0 predates this one.
+
+**In scope:** what those four steps need. **On hold until step 4 is done:** any
+new workspace screen or feature, service research (`feat/technical-estimates`),
+more providers, price lists, browser enrollment, accounting links, refactoring.
+If something else looks worth doing, write it under "Later" and carry on.
+
+**Rules that shape it.** The model never supplies a price, and labour hours count
+only when the user said them (plan §7.4, ADR-0039). The model sees part and job
+names, never the shop's prices. Real records stay out of this repository and out
+of coding sessions.
+
+**Later:** a price list for fixed-price work, invoices without a matching
+estimate, invoice dates, the hour-row gap listed below.
+
+## 0.8.2 fixes (released as part of 0.9.0)
+
+Based on published 0.8.1. See D-079. History checks ignore invoice rows
+classified as fees and stay with the draft's vehicle. The first-start stack
+follows the release version. CI runs the offline estimate replay. These
+fixes add no migration and no dependency. Roll back to 0.8.1 if needed.
+
+Next: the Owner merges the fixes, then the release PR. Check that the release
+PR changes both image lines in `compose.first-start.yaml` and the clone
+command in `docs/pilot.md`. Until it is released, a clone of v0.8.1 needs the
+generated Compose file. The settings commit is a `feat:`, so release-please
+will propose 0.9.0 if everything on this branch merges together. #39 edits the same first-start text in `README.md` and
+`docs/pilot.md` and rewrites this file, so whichever merges second needs those
+lines reconciled. Its warning that the stack pins 0.7.0 is then out of date.
+
+The same branch also starts 0.9.0's groundwork, tests and tooling only:
+
+- `tests/integration/test_retrieval_boundary.py` follows one pair through
+  pending, rejection, approval, withdrawal, correction and reapproval in
+  every place that reuses history. This covers step 1 of the plan in #39.
+- `evals/run.py` can run OpenAI with component review and write a JSON report
+  (D-080). No live run has been made. Next, the Owner sets a capped
+  `OPENAI_API_KEY_EVALS`, picks an exact dated model and runs it, then the
+  result goes in an ADR (ADR-0014). `compose.openai.yaml` still defaults to
+  the undated `gpt-4.1`.
+
+Open for the Owner:
+
+- Changing hour rows on an approved pair without classifications does not
+  change its edition, so a proposal opened earlier can still be saved with
+  the old hours. Recommended: advance the edition, which makes open proposals
+  refresh and keeps the approval. The alternative is to require approval
+  again. Default until answered: unchanged. Only an admin can do this, and
+  the owner still confirms hours.
+- **Check history** and `/suggest` list any unquoted line from a matching job,
+  such as wiper blades on a clutch job. The assistant filters by scope and can
+  hide plausible work, such as a pilot bearing for "Replace clutch".
+  Recommended: keep both until real use shows which error costs more.
+
 ## 0.8.1 invoice review
 
 Based on published 0.8.0. See ADR-0037 and D-078. Reopen an unapproved

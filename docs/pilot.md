@@ -20,13 +20,15 @@ Use a private directory. Use a published release tag for a repeatable install.
 Record the Git revision with each backup. Use a clean shell without existing
 `PILOT_*` or `COMPOSE_PROJECT_NAME` overrides.
 
+<!-- x-release-please-start-version -->
 ```sh
-git clone --branch v0.7.0 https://github.com/happytree92/AIEstimater.git AIEstimator
+git clone --branch v0.8.1 https://github.com/happytree92/AIEstimater.git AIEstimator
 cd AIEstimator
 git rev-parse HEAD
 docker compose version
 sh scripts/pilot-init.sh
 ```
+<!-- x-release-please-end -->
 
 The initializer creates a mode-600, Git-ignored `.env.pilot` and refuses
 to replace it. Back it up separately in a password manager. Open it in a
@@ -38,10 +40,13 @@ values in the file alone will break access to an existing database.
 
 ## 2. Start and verify
 
-### First start with the published 0.7.0 stack
+### First start with the published stack
 
 For an empty installation use [compose.first-start.yaml](../compose.first-start.yaml)
-with the private file created in step 1. This is a standalone Docker Compose
+with the private file created in step 1. Its image version must match the
+checked-out release tag. Tags v0.7.1 to v0.8.1 shipped a stack for 0.7.0, so
+this path fails there. Use the generated Compose file below for those tags.
+This is a standalone Docker Compose
 stack for Linux x86-64 and ARM64. Use a fresh host or check that no existing
 `estimator-pilot` project or data volume is present first. The first command checks both architectures and pins the image index
 digest in the private settings file. The stack starts in local-only mode.
@@ -201,7 +206,64 @@ billing, availability or response quality. To switch back, run the base
 `pilot up` command in step 2 and confirm local mode. Remove the unused key
 from the private file. Use the same choice of files during upgrades.
 
+## 6. The chat window
+
+[compose.chat.yaml](../compose.chat.yaml) adds Open WebUI, where users type a job
+and get a quote (ADR-0039). It needs an Anthropic key with its own spending
+limit. The workspace's monthly call limit does not cover the chat. This ends
+local-only mode and also enables Anthropic research in the workspace. Finish
+steps 1 to 4 first, and set the labour rate, tax and markup.
+
+Put the key in `.env.pilot` as `PILOT_PROVIDER_KEY` with a private editor.
+Installations created before 0.9.0 also need a session secret:
+
+```sh
+grep -q '^PILOT_CHAT_SECRET=' .env.pilot || printf '\nPILOT_CHAT_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env.pilot
+```
+
+Add the file to the same base file as your installation, and use this `pilot`
+function from then on. Keep any other file you already use, such as
+`-f compose.openai.yaml`, or that provider is turned off. When both providers
+are set up, the workspace's automatic choice becomes Anthropic. Pick OpenAI in
+Administration to keep it. The Open WebUI download is several gigabytes.
+
+```sh
+pilot() { docker compose --env-file .env.pilot -f compose.prebuilt.yaml -f compose.chat.yaml "$@"; }
+pilot config -q
+pilot pull
+pilot up -d --no-build --pull never --wait --wait-timeout 300
+curl -fsS http://127.0.0.1:3000/health
+```
+
+With `compose.pilot.yaml`, run `pilot pull postgres open-webui` and
+`pilot build migrate` instead of `pilot pull`.
+
+Open `http://localhost:3000` on this host and create the first account at once.
+**The first account becomes the administrator.** Later sign-ups wait for that
+person's approval, and also need access to the Estimator model in Open WebUI's
+admin settings. Create the first account before connecting a gateway. Never
+publish the port on the LAN or internet. For a gateway, give the chat its own
+protected hostname, set `PILOT_CHAT_URL` to it, and route to
+`http://127.0.0.1:3000`, or `http://open-webui:8080` on the gateway network.
+
+Then follow [the tests for 0.9.0](upgrade-0.9.0.md#things-to-test).
+
+Quotes are in the PostgreSQL backup. Accounts and chats are not. Back them up
+separately, in the same terminal after the database backup below:
+
+```sh
+pilot stop open-webui
+pilot cp open-webui:/app/backend/data "${backup_dir:?run the database backup below first}/chat"
+pilot start open-webui
+```
+
+To restore them on a new host, run `pilot create open-webui`, then
+`pilot cp "$backup_dir/chat/." open-webui:/app/backend/data`, then start the
+stack as above.
+
 ## Backup, restore and upgrades
+
+For 0.9.0 read the [upgrade notes](upgrade-0.9.0.md) first.
 
 Back up before imports and upgrades and on a regular schedule. Keep the
 database dump, the matching private settings and Git revision encrypted

@@ -1,5 +1,6 @@
 """Exercise the complete private draft/export contract with a temporary PostgreSQL database."""
 
+from decimal import ROUND_HALF_UP, Decimal
 from io import BytesIO
 from typing import Any
 
@@ -112,7 +113,7 @@ def test_saved_draft_revisions(app: TestClient, fresh_db: str) -> None:
             saved = conn.scalar(select(Export.snapshot).where(Export.revision == 1))
             assert saved
             assert saved["document"]["tax_percent"] == "5"
-            assert saved["pricing"]["engine_version"] == "manual-1"
+            assert saved["pricing"]["engine_version"] == "manual-2"
         engine.dispose()
 
 
@@ -370,6 +371,8 @@ def test_pair_local_review_and_duplicate_handling(app: TestClient) -> None:
         assert client.get(API + "/comparisons/9999").status_code == 404
         record = client.get(API + f"/comparisons/{saved['id']}").json()
         assert record["note"] == review["note"]
+        assert preview["invoice"]["check"]  # this layout has no column headings
+        assert "check" not in record["invoice"]
         assert "original" not in record
         assert (
             client.put(decision, json={"version": 1, "action": "reject"}).json()["status"]
@@ -880,6 +883,12 @@ def test_previous_settings_contract_after_save(app: TestClient, fresh_db: str) -
             assert old is not None
             assert set(old) == {"business", "contact", "tax_percent", "hourly_rate", "guidance"}
             assert old["business"] == "Demo"
+            # Earlier versions reject unknown keys, so pricing settings live apart.
+            assert set(db.scalar(select(Shop.assistant)) or ()) == {
+                "knowledge",
+                "provider",
+                "monthly_calls",
+            }
     finally:
         engine.dispose()
 
@@ -1338,3 +1347,83 @@ def test_reprocess_export_rejects_conflicts(app: TestClient) -> None:
         review["estimate"]["total"] = "1.00"
         assert client.put(edit, json=body).status_code == 409
         assert client.get(edit + "/extract?version=0").json()["estimate"]["total"] == "105.00"
+
+
+def test_draft_checks_respect_fees_and_vehicle(fresh_db: str) -> None:
+    from estimator.api.services import build_services
+    from tests.conftest import FakeLlm, MemoryRecorder, final
+
+    settings = make_settings(database_url=fresh_db, workspace_password=OWNER, admin_password=ADMIN)
+    services = build_services(settings)
+    services.llm = FakeLlm(['{"items":[],"answer":"Check the hose."}', final()])
+    services.recorder = MemoryRecorder()
+    with TestClient(create_app(settings, services)) as client:
+        login(client, ADMIN)
+        path = API + "/pairs"
+        pair = {
+            "original": sample_pdf("Estimate", "FEE-Q", "45.00"),
+            "invoice": sample_pdf("Invoice", "FEE-I", "47.00"),
+        }
+        review = client.post(path, json=pair).json()
+        review |= {"label": "Demo coupe hose", "verified": True, "note": "Synthetic wording"}
+        # Neither description is on the invoice, so both invoice rows look like added work.
+        review["estimate"]["lines"][0]["description"] = "Hose assembly"
+        review["estimate"]["lines"][1]["description"] = "Adapter"
+        body = pair | {"confirmation": review, "categories": ["part", "fee"]}
+        approve(client, client.post(path, json=body).json()["id"])
+        login(client)
+
+        def prompts(route: str, vehicle: str) -> list[list[str]]:
+            shared = {"vehicle": vehicle}
+            if route == "/checks":
+                shared |= {"query": vehicle + " fit hose", "scope": "fit hose"}
+            else:
+                shared |= {"brief": "fit hose"}
+            response = client.post(API + route, json=shared)
+            response.raise_for_status()
+            result = response.json()
+            rows = result if route == "/checks" else result["comparisons"]
+            return [row["unmatched"] for row in rows]
+
+        for route in ("/checks", "/suggest"):
+            assert prompts(route, "Demo coupe") == [["Synthetic hose"]]
+            assert prompts(route, "Sample truck") == []
+
+
+def test_markup_and_card_fee_settings(app: TestClient) -> None:
+    fee = {"percent": "2", "base": "total", "taxable": True}
+    with app as client:
+        login(client)
+        assert client.put(API + "/settings", json={"markup_percent": "20"}).status_code == 403
+        login(client, ADMIN)
+        assert client.get(API + "/start").json()["settings"]["card_fee"] is None
+        pricing = {"markup_percent": "12.5", "card_fee": fee}
+        client.put(API + "/settings", json=pricing).raise_for_status()
+        # A form that does not know these settings leaves them alone.
+        client.put(API + "/settings", json={"business": "Demo"}).raise_for_status()
+        login(client)
+        shown = client.get(API + "/start").json()["settings"]
+        assert {key: shown[key] for key in pricing} == pricing
+        for bad in ({"percent": "0"}, {"percent": "3%"}, {"percent": "2", "base": "other"}):
+            body = DOC | {"card_fee": bad}
+            assert client.post(API + "/estimates", json=body).status_code == 422
+
+        plain = client.post(API + "/estimates", json=DOC).json()
+        assert "card_fee" not in plain["document"]  # earlier versions can still open it
+        cash = client.post(API + "/calculate", json=DOC).json()["totals"]
+        saved = client.post(API + "/estimates", json=DOC | {"card_fee": fee}).json()
+        card = client.post(API + "/calculate", json=saved["document"]).json()["totals"]
+        assert card["subtotal"] == cash["subtotal"]
+        assert Decimal(card["card_fee"]) == (Decimal(cash["total"]) * 2 / 100).quantize(
+            Decimal("0.01"), ROUND_HALF_UP
+        )
+        # Changing the setting never alters an estimate that already has the fee.
+        login(client, ADMIN)
+        client.put(API + "/settings", json={"card_fee": None}).raise_for_status()
+        path = f"{API}/estimates/{saved['id']}"
+        assert client.get(path).json()["document"]["card_fee"] == fee
+        pdf = client.post(path + "/export", json={"generation": 1})
+        text = PdfReader(BytesIO(pdf.content)).pages[0].extract_text()
+        assert "Card fee (2%)" in text
+        assert card["total"] in text.replace(",", "")
+        assert "12.5" not in text

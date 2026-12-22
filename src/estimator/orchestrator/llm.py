@@ -22,12 +22,15 @@ REFUSAL_FALLBACK_BETA = "server-side-fallback-2026-07-01"
 class LlmRequest:
     model: str
     system: str
-    messages: list[dict[str, str]]  # [{"role": "user" | "assistant", "content": text}]
+    # [{"role": "user" | "assistant", "content": text, or content blocks in a tool loop}]
+    messages: list[dict[str, Any]]
     max_tokens: int
     effort: str
     refusal_fallback: bool
     timeout_s: float
     research: bool = False
+    tools: tuple[dict[str, Any], ...] = ()
+    allow_tools: bool = True  # False asks for a final answer without any more tool calls
 
     def provider_params(self) -> dict[str, Any]:
         """Keyword arguments for `messages.stream`, also stored in `llm_calls`."""
@@ -38,6 +41,11 @@ class LlmRequest:
             "messages": self.messages,
             "output_config": {"effort": self.effort},
         }
+        if self.tools:
+            params["tools"] = list(self.tools)
+            params["tool_choice"] = {"type": "auto" if self.allow_tools else "none"}
+            # Each step of the loop repeats everything before it.
+            params["cache_control"] = {"type": "ephemeral"}
         if self.research:
             params["tools"] = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 3}]
         if self.refusal_fallback:
@@ -62,6 +70,12 @@ class LlmResult:
     usage: Usage = field(default_factory=Usage)
     sources: tuple[str, ...] = ()
     search_calls: int | None = None
+    # The whole reply as content blocks, to send back unchanged with tool results.
+    content: tuple[dict[str, Any], ...] = ()
+
+    @property
+    def tool_calls(self) -> list[dict[str, Any]]:
+        return [block for block in self.content if block.get("type") == "tool_use"]
 
 
 @dataclass(frozen=True)
@@ -157,6 +171,9 @@ class AnthropicLlmClient:
             LlmResult(
                 stop_reason=message.stop_reason,
                 sources=tuple(sources),
+                content=tuple(block.to_dict(mode="json") for block in message.content)
+                if request.tools
+                else (),
                 served_model=message.model,
                 provider_request_id=request_id,
                 usage=Usage(

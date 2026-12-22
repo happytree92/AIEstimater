@@ -13,6 +13,7 @@ from estimator.orchestrator.profiles import (
     RefusalFallback,
     profile_hash,
 )
+from estimator.tools import TOOL_NAMES
 from tests.conftest import REPO_ROOT, profile_data, write_profile
 
 
@@ -23,7 +24,7 @@ def test_repository_examples_load() -> None:
     assert chat.spec.model == "claude-sonnet-5-5"
     assert chat.spec.effort is Effort.MEDIUM
     assert chat.spec.refusal_fallback is RefusalFallback.DEFAULT
-    assert chat.spec.tools == ()
+    assert set(chat.spec.tools) == TOOL_NAMES
     assert chat.system_prompt_text.startswith("You are Estimator")
     assert len(chat.sha256) == 64
     tasks = registry.profiles["estimator-tasks"]

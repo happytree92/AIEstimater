@@ -118,9 +118,14 @@ def render(
             ]
         ),
     )
+    fee = []
+    if doc.card_fee and total.card_fee is not None:
+        label = f"Card fee ({doc.card_fee.percent}%)"
+        fee = [[paragraph(label, right=True), paragraph(money(total.card_fee), right=True)]]
     sums = Table(
         [
             [paragraph("Subtotal", right=True), paragraph(money(total.subtotal), right=True)],
+            *fee,
             [
                 paragraph(f"Sales tax ({doc.tax_percent}%)", right=True),
                 paragraph(money(total.tax), right=True),

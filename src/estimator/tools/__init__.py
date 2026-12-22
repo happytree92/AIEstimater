@@ -1,4 +1,18 @@
-"""Tool registry: each tool is a JSON schema plus a typed handler (M5).
+"""The fixed set of things the chat model may ask for (DEVELOPER_PLAN §7.4, ADR-0039).
 
-Tools never accept a monetary value from the model (DEVELOPER_PLAN §7.4).
+Tools never accept a price from the model. Handlers live in `quote.py`.
 """
+
+TOOL_NAMES: frozenset[str] = frozenset(
+    {
+        "find_parts",
+        "find_past_jobs",
+        "set_job",
+        "add_lines",
+        "change_line",
+        "set_price",
+        "set_hours",
+        "set_card_payment",
+        "show_quote",
+    }
+)

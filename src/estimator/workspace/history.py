@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
-from pydantic import Field, model_validator
+from pydantic import BeforeValidator, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from estimator.db.models import AssistantEvent, Export, Reconciliation
-from estimator.engine.preview import Money, Quantity, Record
+from estimator.engine.preview import Money, Record, exact_decimal
 from estimator.workspace.documents import Notes
 from estimator.workspace.terms import PHRASES, vocabulary
 
@@ -27,9 +27,17 @@ type FileData = Annotated[str, Field(min_length=1, max_length=6_666_668)]
 type Label = Annotated[str, Field(min_length=1, max_length=160)]
 
 
+# A quote can hold a zero-quantity placeholder for work that is not priced yet.
+type BilledQuantity = Annotated[
+    Decimal, Field(ge=0, max_digits=12, decimal_places=4), BeforeValidator(exact_decimal)
+]
+
+
 class HistoricalLine(Record):
+    # The item name printed on the document. For stock it is the part number.
+    item: str = Field(default="", max_length=160)
     description: str = Field(min_length=1, max_length=500)
-    quantity: Quantity
+    quantity: BilledQuantity
     amount: Money
 
 
@@ -38,6 +46,8 @@ class Reviewed(Record):
     total: Money
     subtotal: Money
     lines: list[HistoricalLine] = Field(min_length=1, max_length=500)
+    # Reader notes from the preview. Accepted when a preview is sent back, never stored.
+    check: list[str] = Field(default_factory=list, max_length=600, exclude=True)
 
     @model_validator(mode="after")
     def check_sum(self) -> Reviewed:
@@ -125,6 +135,7 @@ def exported(row: Export) -> dict[str, Any]:
         "total": pricing["totals"]["total"],
         "lines": [
             {
+                "item": line.get("code", ""),
                 "quantity": line["quantity"],
                 "description": line["description"],
                 "amount": price["amount"],
@@ -132,6 +143,11 @@ def exported(row: Export) -> dict[str, Any]:
             for line, price in zip(snapshot["document"]["lines"], pricing["lines"], strict=True)
         ],
     }
+
+
+def printed(document: dict[str, Any]) -> dict[str, Any]:
+    """The values read from a document, without the reader's notes for the review."""
+    return {key: value for key, value in document.items() if key != "check"}
 
 
 def comparison(review: Confirmation) -> dict[str, Any]:
@@ -170,8 +186,8 @@ async def reconcile(pair: Pair, db: AsyncSession) -> dict[str, Any]:
     if original is None and review.estimate != Reviewed.model_validate(quoted):
         raise HTTPException(409, "A frozen export cannot be changed.")
     if not review.note and (
-        review.invoice.model_dump(mode="json") != actual
-        or review.estimate.model_dump(mode="json") != quoted
+        review.invoice.model_dump(mode="json") != printed(actual)
+        or review.estimate.model_dump(mode="json") != printed(quoted)
     ):
         raise HTTPException(409, "Explain the correction before confirming this pair.")
     result = comparison(review)
@@ -271,6 +287,7 @@ class Lookup(Record):
 
 class DraftLookup(Lookup):
     scope: str = Field(default="", max_length=1200)
+    vehicle: str = Field(default="", max_length=160)
 
 
 def tokens(text: str) -> set[str]:
@@ -288,12 +305,58 @@ def description_key(text: str) -> str:
     return re.sub(r"(?<!\S)kit-(?=[0-9])", "kit ", " ".join(text.lower().split()))
 
 
+def part_number(line: dict[str, Any]) -> str:
+    """The item name when it looks like a catalogue code, such as QVX-30110."""
+    item = str(line.get("item", "")).strip()
+    return item.casefold() if re.fullmatch(r"(?=.*\d)\S+", item) else ""
+
+
+def title(line: dict[str, Any]) -> str:
+    """Readable wording. Item names in words carry meaning that a part number does not."""
+    item, description = str(line.get("item", "")).strip(), str(line["description"])
+    if not item or part_number(line) or item.casefold() == description.casefold():
+        return description
+    return f"{item}: {description}"
+
+
+def wording(line: dict[str, Any]) -> str:
+    """Everything printed on the row, for searching."""
+    return f"{line.get('item', '')} {line['description']}".strip()
+
+
+def billed_work(review: dict[str, Any]) -> list[dict[str, Any]]:
+    """Invoice rows that can prompt new work. A fee on another job is never evidence of scope."""
+    lines: list[dict[str, Any]] = review["invoice"]["lines"]
+    # Reviews saved before classifications existed have no categories.
+    kinds = review.get("categories") or ["unknown"] * len(lines)
+    return [line for line, kind in zip(lines, kinds, strict=True) if kind != "fee"]
+
+
+def counterpart(row: dict[str, Any], quoted: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The quoted line for the same thing: by part number if both have one, else by wording."""
+    code, key = part_number(row), description_key(title(row))
+    if code:
+        for line in quoted:
+            if part_number(line) == code:
+                return line
+    alike = [line for line in quoted if description_key(title(line)) == key]
+    unnumbered = [line for line in alike if not part_number(line)]
+    # Different part numbers are different parts, whatever the wording.
+    return next(iter(unnumbered if code else unnumbered + alike), None)
+
+
 def unmatched(review: dict[str, Any]) -> list[str]:
     """A wording difference is a review prompt, never proof of extra scope."""
-    seen = {description_key(row["description"]) for row in review["estimate"]["lines"]}
+    quoted = review["estimate"]["lines"]
+    wordings = {description_key(title(row)) for row in quoted}
+    seen = set()
     output = []
-    for row in review["invoice"]["lines"]:
-        label = row["description"]
+    for row in billed_work(review):
+        if counterpart(row, quoted):
+            continue
+        label = title(row)
+        if description_key(label) in wordings:
+            label += f" ({row['item'].strip()})"  # same wording, different part
         key = description_key(label)
         if key and key not in seen:
             seen.add(key)
@@ -303,20 +366,26 @@ def unmatched(review: dict[str, Any]) -> list[str]:
 
 def increases(review: dict[str, Any]) -> list[dict[str, str]]:
     """Group repeated lines, retaining punctuation that can affect part dimensions."""
+    lines = review["estimate"]["lines"]
 
-    def totals(kind: str) -> dict[str, Decimal]:
-        result: dict[str, Decimal] = {}
-        for row in review[kind]["lines"]:
-            key = " ".join(row["description"].casefold().split())
-            result[key] = result.get(key, Decimal(0)) + Decimal(row["quantity"])
-        return result
+    def key(line: dict[str, Any]) -> str:
+        return part_number(line) or description_key(title(line))
 
-    quoted = totals("estimate")
-    billed = totals("invoice")
+    def add(totals: dict[str, Decimal], line: dict[str, Any], quantity: str) -> None:
+        totals[key(line)] = totals.get(key(line), Decimal(0)) + Decimal(quantity)
+
+    names = {key(line): " ".join(title(line).casefold().split()) for line in reversed(lines)}
+    quoted: dict[str, Decimal] = {}
+    billed: dict[str, Decimal] = {}
+    for line in lines:
+        add(quoted, line, line["quantity"])
+    for row in billed_work(review):
+        if line := counterpart(row, lines):
+            add(billed, line, row["quantity"])
     return [
-        {"description": key, "quoted": str(quoted[key]), "billed": str(quantity)}
-        for key, quantity in billed.items()
-        if key in quoted and quantity > quoted[key]
+        {"description": names[name], "quoted": str(quoted[name]), "billed": str(quantity)}
+        for name, quantity in billed.items()
+        if quantity > quoted[name]
     ]
 
 
@@ -353,6 +422,30 @@ def work_terms(text: str) -> set[str]:
     }
 
 
+def vehicle_overlap(vehicle: str, label: str) -> bool:
+    """Require a model hint for specific vehicles. A shared year alone is insufficient."""
+
+    def words(value: str) -> list[str]:
+        return re.findall(r"[a-z0-9]+", re.sub(r"(?<=[a-z])-(?=\d)", "", value.lower()))
+
+    terms = words(vehicle)
+    target = words(label)
+    years = {v for v in terms if re.fullmatch(r"(19|20)\d\d", v)}
+    if years and any(re.fullmatch(r"(19|20)\d\d", v) for v in target) and years.isdisjoint(target):
+        return False
+    # The common input is [year] make model [trim]. For a single model,
+    # retain the first token. Do not infer a vehicle from the job title alone.
+    names = [v for v in terms if v not in years]
+    if not names:
+        return False
+    model = names[1] if len(names) > 1 else names[0]
+    return model in target and (
+        len(names) == 1
+        or names[0] in target
+        or model not in {"coupe", "sedan", "truck", "van", "wagon", "suv", "pickup", "hatchback"}
+    )
+
+
 type JobRow = tuple[int, int | None, int | None, dict[str, Any]]
 SAMPLE = 50
 
@@ -386,11 +479,14 @@ async def matches(
     *,
     for_draft: bool = False,
     scope: str = "",
+    vehicle: str = "",
     exclude_chain: str | None = None,
 ) -> list[dict[str, Any]]:
-    return rank(
-        await records(db, exclude_chain=exclude_chain), query, for_draft=for_draft, scope=scope
-    )
+    rows = await records(db, exclude_chain=exclude_chain)
+    if vehicle.strip():
+        # Filter before ranking so another vehicle cannot use up the few examples shown.
+        rows = [row for row in rows if vehicle_overlap(vehicle, row[3]["label"])]
+    return rank(rows, query, for_draft=for_draft, scope=scope)
 
 
 def rank(rows: list[JobRow], query: str, *, for_draft: bool, scope: str) -> list[dict[str, Any]]:
@@ -406,9 +502,7 @@ def rank(rows: list[JobRow], query: str, *, for_draft: bool, scope: str) -> list
     candidates = []
     for key, estimate_id, revision, review in rows:
         descriptions = [
-            line["description"]
-            for kind in ("estimate", "invoice")
-            for line in review[kind]["lines"]
+            wording(line) for kind in ("estimate", "invoice") for line in review[kind]["lines"]
         ]
         label = tokens(vocabulary(review["label"])) | tokens(review["label"])
         description = " ".join([*descriptions, *(vocabulary(item) for item in descriptions)])
@@ -417,7 +511,7 @@ def rank(rows: list[JobRow], query: str, *, for_draft: bool, scope: str) -> list
         if work:
             overlap = work & work_terms(review["label"])
             for row in review["estimate"]["lines"]:
-                overlap.update(work & work_terms(row["description"]))
+                overlap.update(work & work_terms(wording(row)))
         if work and not overlap:
             continue
         score = 2 * len(terms & label) + len(terms & tokens(description)) + 3 * len(overlap)
@@ -491,10 +585,10 @@ def measure(rows: list[JobRow]) -> dict[str, int]:
         if not others:
             continue
         tested += 1
-        scope = " ".join(line["description"] for line in original["lines"])
+        scope = " ".join(wording(line) for line in original["lines"])
         examples = rank(others, scope, for_draft=True, scope=scope)
         covered += int(bool(examples))
-        quoted = {description_key(line["description"]) for line in original["lines"]}
+        quoted = {description_key(title(line)) for line in original["lines"]}
         prompts: dict[str, None] = {}
         for example in examples:
             for description in example["unmatched"]:

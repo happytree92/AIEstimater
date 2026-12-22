@@ -3,7 +3,7 @@ export async function loadTemplate(api, doc, row) {
   const scope = doc.brief.trim() || row.brief.trim();
   const query = (doc.vehicle + " " + scope).trim();
   try {
-    const similar = scope ? await api("checks", { query, scope }) : [];
+    const similar = scope ? await api("checks", { query, scope, vehicle: doc.vehicle }) : [];
     return { lines, similar, warning: "" };
   } catch {
     return {

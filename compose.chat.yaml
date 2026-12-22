@@ -1,0 +1,53 @@
+# Adds the chat window (Open WebUI) and its model access. See docs/pilot.md §6.
+# Combine with your base file: compose.first-start.yaml, compose.prebuilt.yaml or compose.pilot.yaml.
+services:
+  api:
+    environment:
+      ESTIMATOR_LOCAL_ONLY: "false"
+      ANTHROPIC_API_KEY: ${PILOT_PROVIDER_KEY:?set the Anthropic key privately}
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:v0.14.0@sha256:91698f9fdb11b70a07db780f95a1d4dd06ffdfa36a0830424bb0ff4312e12c10
+    restart: unless-stopped
+    # Same settings as compose.yaml, explained in docs/open-webui.md. A test keeps them equal.
+    environment:
+      ENABLE_PERSISTENT_CONFIG: "false"
+      WEBUI_SECRET_KEY: ${PILOT_CHAT_SECRET:?see docs/pilot.md section 6}
+      WEBUI_URL: ${PILOT_CHAT_URL:-http://localhost:3000}
+      # The only model connection: the estimator API. Open WebUI holds no provider key.
+      ENABLE_OPENAI_API: "true"
+      OPENAI_API_BASE_URLS: http://api:8000/v1
+      OPENAI_API_KEYS: ${PILOT_API:?required}
+      ENABLE_OLLAMA_API: "false"
+      DEFAULT_MODELS: estimator
+      SYSTEM_MODEL_EXTERNAL: estimator-tasks
+      ENABLE_TITLE_GENERATION: "true"
+      ENABLE_TAGS_GENERATION: "true"
+      ENABLE_FOLLOW_UP_GENERATION: "true"
+      ENABLE_AUTOCOMPLETE_GENERATION: "false"
+      ENABLE_SEARCH_QUERY_GENERATION: "false"
+      ENABLE_RETRIEVAL_QUERY_GENERATION: "false"
+      # Links each chat to its quote. Quotes do not work without it.
+      ENABLE_FORWARD_USER_INFO_HEADERS: "true"
+      DEFAULT_MODEL_METADATA: '{"capabilities":{"builtin_tools":false}}'
+      ENABLE_PLUGINS: "false"
+      ENABLE_CODE_EXECUTION: "false"
+      ENABLE_CODE_INTERPRETER: "false"
+      ENABLE_WEB_SEARCH: "false"
+      ENABLE_IMAGE_GENERATION: "false"
+      ENABLE_COMMUNITY_SHARING: "false"
+      OFFLINE_MODE: "true"
+      # The first account becomes the administrator. Later ones wait for approval.
+      ENABLE_SIGNUP: "true"
+      DEFAULT_USER_ROLE: pending
+    volumes:
+      # Accounts and chats, in Open WebUI's own SQLite file. Quotes stay in PostgreSQL.
+      - chat:/app/backend/data
+    depends_on:
+      api:
+        condition: service_healthy
+    ports: ["127.0.0.1:${PILOT_CHAT_PORT:-3000}:8080"]
+    networks: [gateway]
+
+volumes:
+  chat: {}

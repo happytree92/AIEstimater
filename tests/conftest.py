@@ -1,7 +1,10 @@
 """Shared test helpers. Everything here is synthetic (DEVELOPER_PLAN §2.2)."""
 
 from collections.abc import AsyncIterator, Sequence
+from functools import cache
 from pathlib import Path
+from shutil import copytree
+from tempfile import mkdtemp
 from typing import Any
 
 import pytest
@@ -40,6 +43,19 @@ def make_settings(**overrides: Any) -> Settings:
     }
     values.update(overrides)
     return Settings(**values)
+
+
+@cache
+def plain_config() -> Path:
+    """The repository's profiles, with an `estimator` that has no tools."""
+    root = Path(mkdtemp(prefix="estimator-plain-"))
+    for name in ("profiles", "prompts"):
+        copytree(REPO_ROOT / name, root / name)
+    path = root / "profiles" / "estimator.yaml"
+    values = yaml.safe_load(path.read_text())
+    values["tools"] = []
+    path.write_text(yaml.safe_dump(values))
+    return root
 
 
 class MemoryRecorder:

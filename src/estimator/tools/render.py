@@ -1,0 +1,117 @@
+"""Draw the quote for the chat. Every amount comes from the pricing engine."""
+
+import re
+from decimal import Decimal
+
+from estimator.engine.preview import PricedLine, Totals
+from estimator.workspace.documents import Document, Entry
+
+START = "### Quote #"
+END = "_Saved as a draft. The app worked out every amount._"
+# A quote in the chat history holds prices, which the model must not see.
+_WHOLE = re.compile(re.escape(START) + r"\d+.*?" + re.escape(END), re.S)
+_REST = re.compile(re.escape(START) + r"\d+.*\Z", re.S)
+_TABLE = re.compile(re.escape(START) + r"\d+[^\n]*(?:\n[ \t]*(?:\|[^\n]*)?(?=\n|\Z))*")
+SHOWN = "[The quote was shown here.]"
+
+NEEDS = {
+    "enter_price": "your price",
+    "enter_markup": "a markup in Administration",
+    "enter_hourly_rate": "a labour rate in Administration",
+    "confirm_hours": "you to confirm the hours",
+    "quantity": "a quantity",
+    "hours": "the hours",
+}
+
+
+def hide_quotes(text: str, *, by_user: bool) -> str:
+    """Take quotes out of an earlier message. A user's own words after one are kept."""
+    text = _WHOLE.sub(SHOWN, text)
+    return (_TABLE if by_user else _REST).sub(SHOWN, text)
+
+
+def no_imitations(text: str) -> str:
+    """Drop anything in the model's reply that could pass for the app's own quote."""
+    text = _REST.sub("", _WHOLE.sub("", text)).replace(END, "")
+    lines = [
+        line
+        for line in text.splitlines()
+        if not re.match(r"\s*\|", line) and not re.match(r"\s*#+.*\bquote\b", line, re.I)
+    ]
+    return "\n".join(lines).strip()
+
+
+def price(doc: Document) -> tuple[dict[str, PricedLine], Totals | None, Decimal]:
+    """Priced lines by ID, the totals if every line is ready, and the subtotal so far."""
+    counted = tuple(line for line in doc.lines if line.quantity is not None)
+    result = doc.model_copy(update={"lines": counted}).calculate()
+    priced = {line.line_id: line for line in result.lines} if result else {}
+    complete = result is not None and len(counted) == len(doc.lines)
+    subtotal = sum((line.amount for line in priced.values() if line.amount is not None), Decimal(0))
+    return priced, result.totals if result and complete else None, subtotal
+
+
+def missing(line: Entry, priced: PricedLine | None) -> list[str]:
+    """What stops this line from being priced, in the order to ask for it."""
+    if priced is None:
+        return ["hours" if line.kind == "labour" else "quantity"]
+    return list(priced.issues)
+
+
+def money(value: Decimal | None) -> str:
+    return "" if value is None else f"${value:,.2f}"
+
+
+def cell(text: str) -> str:
+    """Plain text for one table cell. Records can hold characters that Markdown acts on."""
+    return re.sub(r"([\\`*_\[\]<>|#~!])", r"\\\1", " ".join(text.split()))
+
+
+def block(number: int, doc: Document) -> str:
+    priced, totals, subtotal = price(doc)
+    rows = [
+        f"{START}{number} · {cell(doc.vehicle)}",
+        "",
+        "| | Item | Qty | Price | Amount | Price from |",
+        "|---|---|---:|---:|---:|---|",
+    ]
+    waiting = []
+    for position, line in enumerate(doc.lines, 1):
+        result = priced.get(line.line_id)
+        needs = missing(line, result)
+        name = cell(line.description) + (f" ({cell(line.code)})" if line.code else "")
+        quantity = "" if line.quantity is None else f"{line.quantity.normalize():f}"
+        rate = money(result.unit_price) if result else ""
+        if line.kind == "labour":
+            quantity = f"{quantity} hr" if quantity else ""
+            rate = f"{rate}/hr" if rate else ""
+        if needs:
+            amount = "**needs " + " and ".join(NEEDS[need] for need in needs) + "**"
+            waiting.append(position)
+        else:
+            amount = money(result.amount if result else None)
+        source = line.source or ("Shop labour rate" if rate and line.kind == "labour" else "")
+        if line.kind == "customer_supplied":
+            source = "Customer supplies it"
+        rows.append(
+            f"| {position} | {name} | {cell(quantity)} | {rate} | {amount} | {cell(source)} |"
+        )
+    if not doc.lines:
+        rows.append("| | Nothing added yet | | | | |")
+    rows.append("")
+    if totals:
+        rows.append(f"Subtotal {money(totals.subtotal)}  ")
+        if totals.card_fee is not None and doc.card_fee:
+            rows.append(f"Card fee ({doc.card_fee.percent}%) {money(totals.card_fee)}  ")
+        rows.append(f"Sales tax ({doc.tax_percent}%) {money(totals.tax)}  ")
+        rows.append(f"**Total {money(totals.total)}**")
+    elif doc.lines:
+        lines = ", ".join(map(str, waiting))
+        rows.append(
+            f"**Not finished:** line {lines} still needs an answer."
+            if len(waiting) == 1
+            else f"**Not finished:** lines {lines} still need answers."
+        )
+        rows.append(f"Priced so far {money(subtotal)}, before tax.")
+    rows += ["", "Check that each part fits before you send this.", "", END]
+    return "\n".join(rows)

@@ -118,6 +118,15 @@ class ChatRun:
     def text(self) -> str:
         return "".join(self.parts)
 
+    def guard(self) -> NumbersGuard | None:
+        """Filters streamed text. None if `text_deltas` already yields filtered text."""
+        return NumbersGuard()
+
+    def content(self) -> str:
+        """The whole answer for a client that does not stream."""
+        text, self.numbers_removed = scrub(self.text)
+        return text
+
     @property
     def refused(self) -> bool:
         return self.result is not None and self.result.stop_reason == "refusal"
@@ -263,7 +272,13 @@ async def _sse(run: ChatRun, first: str | None, rest: AsyncIterator[str]) -> Asy
     model = run.body.model
     role_sent = False
     finished = False
-    guard = NumbersGuard()
+    guard = run.guard()
+
+    def feed(text: str) -> str:
+        return guard.feed(text) if guard else text
+
+    def flush() -> str:
+        return guard.flush() if guard else ""
 
     def content(text: str) -> str:
         """A content chunk; the first one also carries the role."""
@@ -276,12 +291,12 @@ async def _sse(run: ChatRun, first: str | None, rest: AsyncIterator[str]) -> Asy
         return content(f"\n\n{text}" if role_sent else text)
 
     try:
-        if first is not None and (safe := guard.feed(first)):
+        if first is not None and (safe := feed(first)):
             yield content(safe)
         async for text in rest:
-            if safe := guard.feed(text):
+            if safe := feed(text):
                 yield content(safe)
-        if tail := guard.flush():
+        if tail := flush():
             yield content(tail)
         if run.refused:
             yield note(REFUSAL_NOTE)
@@ -295,7 +310,7 @@ async def _sse(run: ChatRun, first: str | None, rest: AsyncIterator[str]) -> Asy
         finished = True
     except ProviderError as exc:
         run.fail(exc)
-        if tail := guard.flush():
+        if tail := flush():
             yield content(tail)
         yield f"data: {json.dumps(_provider_error(exc).body())}\n\n"
         yield "data: [DONE]\n\n"
@@ -313,13 +328,14 @@ async def _sse(run: ChatRun, first: str | None, rest: AsyncIterator[str]) -> Asy
             exc_type=type(exc).__name__,
             profile_id=run.profile.id,
         )
-        if tail := guard.flush():
+        if tail := flush():
             yield content(tail)
         yield f"data: {json.dumps(internal_error_body(run.request_id))}\n\n"
         yield "data: [DONE]\n\n"
         finished = True
     finally:
-        run.numbers_removed = guard.removed
+        if guard:
+            run.numbers_removed = guard.removed
         # Closed before [DONE]: the client disconnected (task cancelled, or the
         # generator closed later by the event loop).
         if not finished and run.status is CallStatus.OK:
@@ -344,7 +360,11 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Res
     except NoUserMessageError as exc:
         raise OpenAIError(400, str(exc), param="messages", code="invalid_request") from exc
 
-    run = ChatRun(
+    # Imported here because it builds on ChatRun.
+    from estimator.api.quote_chat import QuoteRun
+
+    kind = QuoteRun if profile.spec.tools else ChatRun
+    run = kind(
         request=request, body=body, profile=profile, llm_request=llm_request, services=services
     )
     deltas = run.text_deltas()
@@ -375,7 +395,7 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Res
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
-    content, run.numbers_removed = scrub(run.text)
+    content = run.content()
     await run.record()
     if run.refused:
         content = f"{content}\n\n{REFUSAL_NOTE}" if content else REFUSAL_NOTE
