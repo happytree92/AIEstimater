@@ -312,6 +312,7 @@ def test_model_written_amounts_never_reach_the_user(shop: Shop) -> None:
         ("The price is $11.", "11"),  # hours on the past job
         ("I suggest 14 hours.", "14"),
         ("This usually takes 12-14 hours.", "12"),
+        ("The shop rate is $11 per hour.", "11"),
         ("Book time is 14 labour hours.", "14"),
         ("The kit is 40 plus tax", "40"),
         ("The total is 10.", "10"),
@@ -339,6 +340,32 @@ def test_a_free_part_on_an_old_invoice_has_no_price(shop: Shop) -> None:
     assert "| 1 | Pilot bearing (PB-77) | 1 |  | **needs your price** |" in reply
 
 
+def test_a_price_for_several_is_never_multiplied(shop: Shop) -> None:
+    """ "4 plugs for $48" must not become 4 x $48."""
+    seen: list[dict[str, Any]] = []
+
+    def price(words: str) -> list[Call]:
+        return [("set_price", {"line": "L1", "words": words, "meaning": "selling_price"})]
+
+    build = [job(), add(new("part", "Spark plugs", "4"))]
+    shop.say("I got 4 plugs for $48, 2015 Mustang GT", build, "Is that for all four?")
+    shop.say("The plugs are $48", price("$48"), noting(seen, "What does one cost?"))
+    assert "price of one" in seen[0]["error"]
+    reply = shop.say("$12 each", price("$12 each"), "Done.")
+    assert "| 4 | $12.00 | $48.00 | You wrote “$12 each” |" in reply
+    change: list[Call] = [
+        ("change_line", {"line": "L1", "action": "set_quantity", "quantity": "8"})
+    ]
+    assert "| 8 | $12.00 | $96.00 |" in shop.say("Make it 8", change, "Done.")
+
+    shop.say("And a seal", [add(new("part", "Seal"))], "What does it cost?")
+    single = [("set_price", {"line": "L2", "words": "$30", "meaning": "selling_price"})]
+    assert "| $30.00 | $30.00 |" in shop.say("It is $30", single, "Done.")
+    more: list[Call] = [("change_line", {"line": "L2", "action": "set_quantity", "quantity": "2"})]
+    reply = shop.say("Two seals", more, "Is $30 for one?")
+    assert "| 2 | Seal | 2 |  | **needs your price** |" in reply
+
+
 def test_only_the_newest_price_counts(shop: Shop) -> None:
     """An inexact newest price asks the user. It never falls back to an older one."""
     past_clutch_job(shop, "OLD", "10.00")
@@ -355,9 +382,18 @@ def test_only_the_newest_price_counts(shop: Shop) -> None:
 
 
 def test_ordinary_part_names_are_accepted(shop: Shop) -> None:
-    names = ("DOT 4 brake fluid", "5W-30 engine oil", "3 inch downpipe", "8.8 rear axle seals")
+    names = (
+        "Camaro RS 2015 badge",
+        "225/45R17 94H tire",
+        "DOT 4 brake fluid",
+        "5W-30 engine oil",
+        "3 inch downpipe",
+        "8.8 rear axle seals",
+    )
     lines = [new("part", name) for name in names]
-    reply = shop.say("Parts, 2015 Mustang GT", [job(), add(*lines)], "Ok.")
+    car = "2015 Chevrolet Camaro RS"
+    reply = shop.say(f"Parts for a {car}", [job(vehicle=car), add(*lines)], "Ok.")
+    assert f"· {car}" in reply
     assert all(name in reply for name in names)
 
 

@@ -30,14 +30,17 @@ Option 3.
   `change_line`, `set_price`, `set_hours`, `set_card_payment`, `show_quote`.
   They are a fixed list with strict schemas. None has a field for an amount.
 - **Prices** come from the parts list by exact part, then the newest approved
-  invoice that charged an exact price for the same part number, else the user. Services, fees and unknown
+  invoice that charged for the same part number. If that charge gives no exact
+  price each, the user is asked, never an older invoice. Services, fees and unknown
   parts always wait for the user. Labour uses the shop rate.
 - **Numbers from the user:** the model passes the exact words. Code checks that
   the user wrote them in this chat and reads the number from the user's whole
   message. It accepts a short list of plain forms: `$40`, `40 dollars`,
   `10 hours`, `two and a half hours`, or a short answer with one number. All
-  other wording is refused and the user is asked again. Two review rounds showed
-  that listing bad forms instead always missed some. The quote shows the user's
+  other wording is refused and the user is asked again. The words on both sides
+  must be on a short list too. Three review rounds showed that listing bad forms
+  instead always missed some. A line with more than one item takes a price only
+  if the user wrote "each", and changing its quantity asks for the price again. The quote shows the user's
   words as the source. Labour hours count only this way. Hours from a past job
   are a suggestion and stay unpriced.
 - **Quantities** of parts may come from the model, as the plan allows. They are

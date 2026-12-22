@@ -2,8 +2,8 @@
 
 The model points at the words. This code reads the user's whole message around them and
 accepts only a few plain forms: `$40`, `40 dollars`, `10 hours`, `two and a half hours`, or
-a short answer holding a single number. Everything else is refused, so the model asks the
-user instead of the app guessing. New wording is refused until it is added on purpose.
+a short answer holding a single number. The words on both sides must also be on a short
+list. Everything else is refused, so the model asks the user instead of the app guessing.
 """
 
 import re
@@ -35,14 +35,61 @@ _JOINS = {
     *("about", "around", "maybe", "then", "now", "another", "-", "\u2013", "\u2014", "/", ",", "+"),
     *("&", "~", "(", ")", "cent", "cents", *CURRENCY, *_MONEY, *_HOURS),
 }
-_BEFORE = {  # "not 10 hours", "under $40", "at least 8 hours"
-    *("not", "never", "no", "isn't", "wasn't", "don't", "doesn't", "can't", "won't", "than"),
-    *("under", "over", "below", "above", "least", "most", "max", "minus", "without"),
+# The words allowed right beside a number. Any other neighbour means "ask".
+_STOPS = {".", "!", "?", ";", ":", ",", "(", ")"}
+_BEFORE = _STOPS | {
+    *(
+        "is",
+        "was",
+        "are",
+        "were",
+        "it's",
+        "its",
+        "that's",
+        "they're",
+        "cost",
+        "costs",
+        "costing",
+        "me",
+        "us",
+    ),
+    *("at", "use", "say", "charge", "charges", "about", "and", "price", "labour", "labor", "="),
 }
-_AFTER = {"off", "less", "more", "extra", "discount", "discounted", "total", "altogether", "each"}
-_ANSWER = {  # what may follow a lone number in a short answer
-    *(".", "!", ",", "please", "each", "for", "should", "sounds", "is", "it", "ok", "okay"),
-    *("thanks", "works", "will"),
+_AFTER = _STOPS | {
+    *(
+        "each",
+        "ea",
+        "apiece",
+        "please",
+        "and",
+        "of",
+        "on",
+        "for",
+        "from",
+        "to",
+        "plus",
+        "my",
+        "cost",
+    ),
+    *("thanks", "ok", "okay"),
+}
+_AFTER_HOURS = (_AFTER - {"each", "ea", "apiece", "cost", "plus"}) | {"labour", "labor", "total"}
+_AFTER_BARE = _AFTER | {"should", "sounds", "is", "it", "works", "will"}
+# Anywhere in the same sentence, these turn a number into something else.
+_NEGATED = {"not", "never", "without", "instead", "than", "cannot"}
+_CHANGED = {
+    *("old", "previous", "last", "if"),
+    *("add", "more", "extra", "another", "less", "lower", "off", "reduce", "cut", "drop", "knock"),
+    *("raise", "increase", "minus", "under", "over", "below", "above", "least", "most", "max"),
+}
+# Anywhere in the message, these mean that a number in it may be out of date.
+_REVISED = {
+    *("actually", "correction", "sorry", "wait", "scratch", "rather", "instead", "old"),
+    *("previous", "previously", "last", "used", "originally", "before", "was", "were", "now"),
+}
+_NOT_A_PRICE = {
+    *("total", "altogether", "budget", "deposit", "discount", "credit", "refund", "rate"),
+    *("both", "all", "everything", "together", "set", "pair", "sides"),
 }
 _TOKEN = re.compile(
     r"(?P<number>(?<![\w.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?!\w|[.,]\d))"
@@ -112,6 +159,10 @@ def _read(tokens: list[_Token], at: int) -> _Stated:
             break
     signed = bool(word(at - 1)) and word(at - 1) in CURRENCY
     unit = word(last + 1)
+    if unit and unit in CURRENCY:  # "40$"
+        if signed or (last + 2 < len(tokens) and tokens[last + 2].numeric):
+            return _Stated(value, "odd", at, at)
+        return _Stated(value, "money", at, last + 1)
     kind: Kind = "bare"
     if signed or unit in _MONEY:
         kind = "odd" if unit in _HOURS else "money"
@@ -125,7 +176,7 @@ def _read(tokens: list[_Token], at: int) -> _Stated:
 
 
 def _spoiled(tokens: list[_Token], stated: _Stated) -> bool:
-    """Whether other words change the number: a range, a sum, minutes, "not", "off"."""
+    """Whether another number belongs with this one: a range, a sum, minutes."""
     for index, step in ((stated.first - 1, -1), (stated.last + 1, 1)):
         while 0 <= index < len(tokens):
             token = tokens[index]
@@ -138,17 +189,56 @@ def _spoiled(tokens: list[_Token], stated: _Stated) -> bool:
             if token.text not in _JOINS:
                 break
             index += step
-    before = {token.text for token in tokens[max(0, stated.first - 3) : stated.first]}
-    after = [token.text for token in tokens[stated.last + 1 : stated.last + 4]]
-    if before & _BEFORE or (after and after[0] in _AFTER - {"each"}):
-        return True
-    if stated.kind == "money" and after:
-        # An hourly rate, or one price for several.
-        rate = after[0] in ("per", "/", "an", "a") and bool(set(after[1:2]) & _HOURS)
-        several = after[0] == "for" and bool({"both", "all", "set", "two", "pair"} & set(after))
-        counted = after[0] == "for" and any(t.numeric for t in tokens[stated.last + 2 :][:1])
-        return rate or several or counted
     return False
+
+
+def _sentence(tokens: list[_Token], stated: _Stated) -> tuple[int, int]:
+    ends = {".", "!", "?", ";"}
+    first = next((i + 1 for i in range(stated.first - 1, -1, -1) if tokens[i].text in ends), 0)
+    last = next(
+        (i for i in range(stated.last + 1, len(tokens)) if tokens[i].text in ends), len(tokens)
+    )
+    return first, last
+
+
+def _fits(tokens: list[_Token], stated: _Stated, names: frozenset[str]) -> bool:
+    """Whether the sentence plainly states this number, and nothing else about it.
+
+    `names` are the words of the line it is for, so "bearing $40" fits a bearing.
+    """
+    before = tokens[stated.first - 1].text if stated.first else "."
+    after = tokens[stated.last + 1].text if stated.last + 1 < len(tokens) else "."
+    allowed = {"hours": _AFTER_HOURS, "money": _AFTER, "bare": _AFTER_BARE}[str(stated.kind)]
+    everything = [token.text for token in tokens]
+    numbers = sum(token.numeric for token in tokens)
+    if numbers > 1 and _REVISED & set(everything):
+        return False  # "$450. Actually make that $425"
+    if any(
+        a == "plus" and b != "tax" for a, b in zip(everything, [*everything[1:], ""], strict=True)
+    ):
+        return False
+    if before not in _BEFORE | names or after not in allowed or _spoiled(tokens, stated):
+        return False
+    first, last = _sentence(tokens, stated)
+    if last < len(tokens) and tokens[last].text == "?":
+        return False
+    words = [token.text for token in tokens[first:last]]
+    # "No, 10 hours" corrects a number. "no 10 hours" does not.
+    refused = any(
+        word in _NEGATED | _CHANGED
+        or word.endswith("n't")
+        or (word == "no" and words[index + 1 : index + 2] != [","])
+        for index, word in enumerate(words)
+    )
+    if refused:
+        return False
+    if stated.kind == "hours":
+        return not {"side", "sides", "per"} & set(words)
+    several = "for" in after and any(
+        token.numeric or re.search(r"[^s]s$", token.text)
+        for token in tokens[stated.last + 2 : last]
+    )
+    return not (_NOT_A_PRICE & set(words) or several)
 
 
 def _find(words: str, messages: Sequence[str]) -> tuple[_Stated, list[_Token], bool, str]:
@@ -178,14 +268,8 @@ def _find(words: str, messages: Sequence[str]) -> tuple[_Stated, list[_Token], b
 
 def _short_answer(tokens: list[_Token], stated: _Stated) -> bool:
     """Such as "10", "The kit was 450" or "12 should do it"."""
-    after = tokens[stated.last + 1].text if stated.last + 1 < len(tokens) else "."
-    before = tokens[stated.first - 1].text if stated.first else ""
-    return (
-        len(tokens) <= 8
-        and sum(token.numeric for token in tokens) == 1 + (stated.last > stated.first)
-        and after in _ANSWER
-        and before not in ("-", "/", "#", ".", ",")
-    )
+    numbers = sum(token.numeric for token in tokens)
+    return len(tokens) <= 8 and numbers == 1 + (stated.last > stated.first)
 
 
 def _context(message: str, tokens: list[_Token], stated: _Stated) -> str:
@@ -194,25 +278,30 @@ def _context(message: str, tokens: list[_Token], stated: _Stated) -> str:
     return message[tokens[first].start : tokens[last].end]
 
 
-def stated_price(words: str, messages: Sequence[str]) -> tuple[Decimal, str]:
-    """A price the user wrote, with their words. Raises ValueError."""
+def _names(line: str) -> frozenset[str]:
+    return frozenset(re.findall(r"[a-z]{3,}", line.casefold()))
+
+
+def stated_price(words: str, messages: Sequence[str], line: str = "") -> tuple[Decimal, str, bool]:
+    """A price the user wrote for `line`, their words, and whether they said it is for each."""
     stated, tokens, latest, message = _find(words, messages)
     # "2015" is a model year. A price like that needs a currency sign.
     year = 1950 <= stated.value <= 2050 and stated.value == stated.value.to_integral_value()
     plain = stated.kind == "money" or (
         stated.kind == "bare" and latest and not year and _short_answer(tokens, stated)
     )
-    if not plain or _spoiled(tokens, stated):
+    if not plain or not _fits(tokens, stated, _names(line)):
         raise ValueError(f"That is not one clear price for one item. {_ASK}$45.50 each.")
-    return stated.value, _context(message, tokens, stated)
+    each = [token.text for token in tokens[stated.last + 1 : stated.last + 2]]
+    return stated.value, _context(message, tokens, stated), each in (["each"], ["ea"], ["apiece"])
 
 
-def stated_hours(words: str, messages: Sequence[str]) -> tuple[Decimal, str]:
+def stated_hours(words: str, messages: Sequence[str], line: str = "") -> tuple[Decimal, str]:
     """Labour hours the user wrote, with their words. Raises ValueError."""
     stated, tokens, latest, message = _find(words, messages)
     plain = stated.kind == "hours" or (
         stated.kind == "bare" and latest and _short_answer(tokens, stated)
     )
-    if not plain or stated.value > 500 or _spoiled(tokens, stated):
+    if not plain or stated.value > 500 or not _fits(tokens, stated, _names(line)):
         raise ValueError(f"That is not one clear number of hours. {_ASK}8.5 hours.")
     return stated.value, _context(message, tokens, stated)

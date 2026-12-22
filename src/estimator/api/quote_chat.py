@@ -30,7 +30,7 @@ _NUMBER = r"\d+(?:,\d{3})*(?:\.\d+)?"
 # "14 hours", "12-14 hours", "14 labour hours", "12 to 14 hrs"
 _HOURS = re.compile(
     rf"(?<![\w.,])(?:{_NUMBER}\s*(?:-|\u2013|to|or)\s*)?{_NUMBER}"
-    r"[ \t-]*(?:[a-z]+[ \t-]+){0,2}(?:hours?|hrs?|h)\b",
+    r"[ \t-]*(?:(?!(?:per|an|a)\b)[a-z]+[ \t-]+){0,2}(?:hours?|hrs?|h)\b",
     re.I,
 )
 _EACH = re.compile(_NUMBER)
@@ -98,7 +98,8 @@ class QuoteRun(ChatRun):
             return chr(_MASK + len(kept) - 1)
 
         def hour(match: re.Match[str]) -> str:
-            given = all(number in hours for number in _EACH.findall(match[0]))
+            signed = set(CURRENCY) & set(match.string[: match.start()].rstrip()[-1:])
+            given = not signed and all(n in hours for n in _EACH.findall(match[0]))
             return keep(match[0]) if given else PLACEHOLDER
 
         def name(match: re.Match[str]) -> str:

@@ -18,7 +18,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from estimator.db.models import Estimate, Part
 from estimator.engine.preview import CENT, Kind, Record
 from estimator.observability.logging import get_logger
-from estimator.orchestrator.numbers_guard import scrub
 from estimator.tools.render import block, missing, price
 from estimator.tools.stated import stated_hours, stated_price
 from estimator.workspace import approvals, build, history
@@ -31,6 +30,9 @@ log = get_logger(__name__)
 
 type Text = Annotated[str, Field(min_length=1, max_length=500)]
 type LineId = Annotated[str, Field(min_length=1, max_length=64)]
+
+
+YOU_WROTE = "You wrote "
 
 
 class ToolError(Exception):
@@ -170,8 +172,9 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         ),
         _tool(
             "set_price",
-            "Use a price the user gave. You never pass the number: quote the user's exact words "
-            "and the app reads it.",
+            "Use a price the user gave for one item. You never pass the number: quote the user's "
+            "exact words and the app reads it. If they gave a total for several, a discount or "
+            "a change to a price, ask for the price of one instead.",
             line=_LINE,
             words=_text("The few exact words the user wrote around the one number."),
             meaning=_text(
@@ -197,12 +200,16 @@ SCHEMAS: dict[str, dict[str, Any]] = {
 }
 
 
-_AMOUNT = re.compile(r"[$€£¥]|\d[ \t-]*(?:hours?|hrs?|h)\b", re.I)
+_AMOUNT = re.compile(
+    r"[$€£¥]|\d[ \t-]*(?:[a-z]+[ \t]+)?(?:hours?|hrs?)\b|\d[ \t]*(?:dollars?|bucks?|usd|cad)\b"
+    r"|\b(?:costs?|prices?|priced|totals?)\b\D{0,12}\d",
+    re.I,
+)
 
 
 def no_amounts(*texts: str) -> None:
     """The model names things. It can't put a price or hours into the quote as a name."""
-    if any(_AMOUNT.search(text) or scrub(text)[1] for text in texts):
+    if any(_AMOUNT.search(text) for text in texts):
         raise ToolError("Leave prices and hours out of names. Use set_price or set_hours.")
 
 
@@ -469,7 +476,7 @@ class Toolbox:
         if new.kind == "labour":
             values["unit"] = "hr"
             if new.hours_words:
-                hours, words = self._number(stated_hours, new.hours_words)
+                hours, words = self._hours(new.hours_words, new.description)
                 values |= {"quantity": hours, "hours_confirmed": True, "source": words}
             elif new.past_line:
                 line, label, kind = await self._past_line(db, new.past_line)
@@ -567,6 +574,12 @@ class Toolbox:
             changed = Entry.model_validate(line.model_dump() | {"quantity": body.quantity.strip()})
         except ValidationError:
             raise ToolError("Give a quantity above zero, such as 2 or 2.5.") from None
+        if line.source.startswith(YOU_WROTE) and not re.search(
+            r"\b(?:each|ea|apiece)\b", line.source
+        ):
+            # That price was for the old quantity. Ask again instead of multiplying it.
+            blank = {"unit_price": None, "unit_cost": None, "markup_percent": None, "source": ""}
+            changed = changed.model_copy(update=blank)
         return self._save(record, self._replace(doc, line, changed))
 
     async def _set_price(self, db: AsyncSession, body: SetPrice) -> dict[str, Any]:
@@ -574,7 +587,13 @@ class Toolbox:
         line = self._find(doc, body.line)
         if line.kind in ("labour", "customer_supplied"):
             raise ToolError("Labour uses the shop rate, and customer-supplied parts have no price.")
-        amount, words = self._number(stated_price, body.words)
+        amount, words, each = self._price(body.words, line.description)
+        if line.quantity != 1 and not each:
+            # "4 plugs for $48" is not $48 each. Only the user can say which it is.
+            raise ToolError(
+                "This line has more than one. Ask the user for the price of one, written "
+                "with each, such as $12 each."
+            )
         update: dict[str, Any] = {
             "unit_price": amount,
             "unit_cost": None,
@@ -596,7 +615,7 @@ class Toolbox:
         line = self._find(doc, body.line)
         if line.kind != "labour":
             raise ToolError("That line is not labour.")
-        hours, words = self._number(stated_hours, body.words)
+        hours, words = self._hours(body.words, line.description)
         update = {"quantity": hours, "hours_confirmed": True, "source": words}
         return self._save(record, self._replace(doc, line, line.model_copy(update=update)))
 
@@ -612,17 +631,26 @@ class Toolbox:
         self._show = True
         return self._state(record.id, doc)
 
-    def _number(
-        self, read: Callable[[str, Sequence[str]], tuple[Decimal, str]], words: str
-    ) -> tuple[Decimal, str]:
-        """A number the user wrote, and the words shown beside it. The model only says where."""
+    def _price(self, words: str, line: str) -> tuple[Decimal, str, bool]:
+        """A price the user wrote, the words shown beside it, and whether it is for each."""
         try:
-            value, quoted = read(words, self._said)
+            value, quoted, each = stated_price(words, self._said, line)
         except ValueError as exc:
             raise ToolError(str(exc)) from None
+        return *self._shown(value, quoted), each
+
+    def _hours(self, words: str, line: str) -> tuple[Decimal, str]:
+        """Hours the user wrote, and the words shown beside them. The model only says where."""
+        try:
+            return self._shown(*stated_hours(words, self._said, line))
+        except ValueError as exc:
+            raise ToolError(str(exc)) from None
+
+    @staticmethod
+    def _shown(value: Decimal, quoted: str) -> tuple[Decimal, str]:
         if not 0 < value < 10_000_000 or value != value.quantize(CENT):
             raise ToolError("Ask for an amount above zero with at most two decimals.")
-        return value, f"You wrote \u201c{quoted}\u201d"[:140]
+        return value, f"{YOU_WROTE}\u201c{quoted}\u201d"[:140]
 
     @staticmethod
     def _find(doc: Document, line_id: str) -> Entry:

@@ -3,13 +3,14 @@
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
 from estimator.tools.render import END, SHOWN, START, hide_quotes, no_imitations
 from estimator.tools.stated import stated_hours, stated_price
 
-type Reader = Callable[[str, Sequence[str]], tuple[Decimal, str]]
+type Reader = Callable[[str, Sequence[str]], tuple[Any, ...]]
 
 
 def readings(read: Reader, said: str, *earlier: str) -> set[Decimal]:
@@ -63,6 +64,27 @@ def readings(read: Reader, said: str, *earlier: str) -> set[Decimal]:
         ("Add 4 spark plugs", None),
         ("QVX-30110", None),
         ("9999 hours", None),
+        ("No, 10 hours", "10"),
+        ("10 hours total", "10"),
+        ("labour is 10 hours.", "10"),
+        ("10 hours to fit it", "10"),
+        ("no 10 hours", None),
+        ("add 2 hours for the rusted bolts", None),
+        ("2 more hours", None),
+        ("1.5 hours per side", None),
+        ("2 hours each side", None),
+        ("2 hours a side", None),
+        ("it shouldn't take 10 hours", None),
+        ("don't charge the full 10 hours", None),
+        ("please do not under any circumstances use 10 hours", None),
+        ("10 hours is too much", None),
+        ("last time it took 10 hours", None),
+        ("10 hours. Plus 2 hours for the exhaust", None),
+        ("10 hours if the bolts are rusted", None),
+        ("10 hours - no wait, 9 hours", None),
+        ("is it 10 hours?", None),
+        ("half an hour", None),
+        ("10 hours of labour", "10"),
     ],
 )
 def test_hours(said: str, value: str | None) -> None:
@@ -106,6 +128,33 @@ def test_hours(said: str, value: str | None) -> None:
         ("Add 4 spark plugs", None),
         ("part QVX-30110", None),
         ("$ later", None),
+        ("40$", "40"),
+        ("No, $45", "45"),
+        ("The bearing is $40 from the dealer", "40"),
+        ("I got 4 plugs for $48", None),
+        ("rotors, 2 for $80", None),
+        ("$48 for the 8 plugs", None),
+        ("$48 for the plugs", None),
+        ("lower the price by $20", None),
+        ("$450 minus 10%", None),
+        ("take 10% off the $450", None),
+        ("$20 more", None),
+        ("The total is $450", None),
+        ("My budget is $450", None),
+        ("The deposit was $100", None),
+        ("Our rate is $120", None),
+        ("$40 a pair", None),
+        ("$450 plus shipping", None),
+        ("is $40 ok?", None),
+        ("kit costs $450. Actually make that $425", None),
+        ("the old price was $450, it is $475", None),
+        ("the old price was $450", None),
+        ("$450 or best offer", None),
+        ("if it's $450 skip it", None),
+        ("The customer wants to pay $450", None),
+        ("$450 is what we charged last year", None),
+        ("They're $12 ea", "12"),
+        ("cost me 450 bucks", "450"),
     ],
 )
 def test_prices(said: str, value: str | None) -> None:
@@ -116,9 +165,20 @@ def test_prices(said: str, value: str | None) -> None:
 def test_two_clear_prices_need_the_words_beside_each() -> None:
     said = ["The bearing costs $40, the seal is $25"]
     assert stated_price("bearing costs $40", said)[0] == 40
+    assert stated_price("$40", ["They are $40 each"])[2] is True
+    assert stated_price("$40", ["It is $40"])[2] is False
     assert stated_price("seal is $25", said)[0] == 25
     with pytest.raises(ValueError, match="exactly one number"):
         stated_price(said[0], said)
+
+
+def test_the_name_of_the_line_may_come_right_before_its_price() -> None:
+    said = ["bearing $40, seal $25"]
+    assert stated_price("$40", said, "Throwout bearing")[0] == 40
+    assert stated_price("seal $25", said, "Rear main seal")[0] == 25
+    for words, line in (("$25", "Throwout bearing"), ("$40", "Rear main seal"), ("$40", "")):
+        with pytest.raises(ValueError, match="not one clear price"):
+            stated_price(words, said, line)
 
 
 def test_the_quote_shows_the_users_words_not_the_models_choice() -> None:
