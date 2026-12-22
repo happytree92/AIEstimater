@@ -14,6 +14,7 @@ import re
 import time
 import uuid
 from collections.abc import AsyncGenerator, AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -217,7 +218,7 @@ class ChatRun:
             profile_id=self.profile.id,
             profile_version=spec.version,
             profile_hash=self.profile.sha256,
-            model_id=spec.model,
+            model_id=self.llm_request.model,
             served_model=result.served_model if result else None,
             provider_request_id=result.provider_request_id if result else None,
             user_ref=self.user_ref,
@@ -359,6 +360,8 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Res
         llm_request = build_request(profile, body.messages)
     except NoUserMessageError as exc:
         raise OpenAIError(400, str(exc), param="messages", code="invalid_request") from exc
+    if services.chat_model:
+        llm_request = replace(llm_request, model=services.chat_model, refusal_fallback=False)
 
     # Imported here because it builds on ChatRun.
     from estimator.api.quote_chat import QuoteRun
