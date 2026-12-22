@@ -206,6 +206,18 @@ def test_rows_survive_other_number_headings(number: str) -> None:
         assert data["check"] == []
 
 
+def test_numbers_printed_in_the_item_column() -> None:
+    """No layout may come back empty without an explanation."""
+    heading = "Item   Description                             Qty"
+    data = table(
+        "1.     Clutch kit                              1       $5.00   $5.00", heading=heading
+    )
+    assert fields(data) == [("", "Clutch kit", "1", "5.00")]
+    assert table("Nothing numbered here")["check"] == [
+        "Page 1: no rows could be read from the table."
+    ]
+
+
 def test_everything_left_out_is_named() -> None:
     data = table(
         "1.  " + cells("Flywheel", "Machine work", "1", "$5.00", "$5.00"),
@@ -297,7 +309,8 @@ def test_history_compares_part_numbers_before_wording() -> None:
     assert increases(changed) == []
     # An exact part number wins over an earlier line that only shares the wording.
     mixed = [line("", "Clutch kit"), line("QVX-2", "Clutch kit")]
-    assert increases(pair(mixed, mixed)) == []
+    for same in (mixed, mixed[::-1]):
+        assert increases(pair(same, same)) == []
     # Without a part number on one side, the wording decides.
     unnumbered = pair([line("", "Clutch kit")], [line("QVX-2", "Clutch kit", "2")])
     assert unmatched(unnumbered) == []

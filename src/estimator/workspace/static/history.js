@@ -6,11 +6,16 @@ export const lineKey = (text) =>
     .replace(/\s+/g, " ")
     .replace(/(^| )kit-(?=[0-9])/g, "$1kit ");
 
-// History names a line by its description, or as "item: description" when the item is words.
+// History names a line by its description, as "item: description" when the item is words, or
+// as "description (part number)" when only the part changed.
+const names = ({ code = "", description }) => [
+  description,
+  code + ": " + description,
+  description + " (" + code + ")",
+];
 export const draftNames = (line) =>
-  [line.description, (line.code || "") + ": " + line.description].map((text) =>
-    text.trim().replace(/\s+/g, " ").toLowerCase(),
-  );
+  names(line).map((text) => text.trim().replace(/\s+/g, " ").toLowerCase());
+export const draftKeys = (lines) => new Set(lines.flatMap(names).map(lineKey));
 
 // Keep unconfirmed PDFs confined to the open review. Do not use browser storage.
 export function jobHistory({ api, show, field, esc, money, message }) {

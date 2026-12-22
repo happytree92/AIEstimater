@@ -21,7 +21,8 @@ ROW = re.compile(
 PRICED = re.compile(r"(.*?)\s+" + CURRENCY + r"\s+" + CURRENCY + r"\s*")
 NUMBERED = re.compile(r"\s*\d+[.)](?:\s+|$)")
 TABLE = re.compile(
-    r"\s*(?:(?:#|no\.?|line(?: no\.?)?)\s+)?(\S.*?)\s{2,}(description)\s+(qty|quantity)\b",
+    r"\s*(?:(?P<number>#|no\.?|line(?: no\.?)?)\s+)?(?P<item>\S.*?)\s{2,}"
+    r"(?P<text>description)\s+(?P<quantity>qty|quantity)\b",
     re.I,
 )
 ITEM = re.compile(
@@ -40,11 +41,7 @@ class Columns(NamedTuple):
     description: int
     quantity: int
     named: bool  # one recognised item column comes before the description
-
-    @property
-    def number(self) -> int:
-        """Row numbers start left of this. Unfamiliar first columns may hold the number."""
-        return self.item - 1 if self.named else self.item + 2
+    number: int  # row numbers start left of this
 
 
 class Row:
@@ -139,8 +136,11 @@ def rows(pages: list[str]) -> tuple[list[dict[str, str]], list[str]]:
                 continue
             at = len(line) - len(line.lstrip())
             if m := TABLE.match(line):
-                named = ITEM.fullmatch(m[1]) is not None
-                columns = Columns(m.start(1), m.start(2), m.start(3), named)
+                item = m.start("item")
+                named = ITEM.fullmatch(m["item"]) is not None
+                # Without a heading of their own, row numbers sit in the first column.
+                limit = item - 1 if m["number"] and named else item + 2
+                columns = Columns(item, m.start("text"), m.start("quantity"), named, limit)
                 current = None
             elif columns is not None and at >= columns.quantity - 1:
                 current = None  # the totals
@@ -181,6 +181,8 @@ def rows(pages: list[str]) -> tuple[list[dict[str, str]], list[str]]:
             check.append(
                 f"Page {number}: no column headings. Enter part numbers and any wrapped text."
             )
+        elif columns is not None and len(found) == before:
+            check.append(f"Page {number}: no rows could be read from the table.")
         elif columns is not None and not columns.named:
             check.append(f"Page {number}: unfamiliar columns. Enter the part numbers.")
     if pending:

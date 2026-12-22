@@ -339,10 +339,10 @@ def counterpart(row: dict[str, Any], quoted: list[dict[str, Any]]) -> dict[str, 
         for line in quoted:
             if part_number(line) == code:
                 return line
-    for line in quoted:
-        if not (code and part_number(line)) and description_key(title(line)) == key:
-            return line
-    return None
+    alike = [line for line in quoted if description_key(title(line)) == key]
+    unnumbered = [line for line in alike if not part_number(line)]
+    # Different part numbers are different parts, whatever the wording.
+    return next(iter(unnumbered if code else unnumbered + alike), None)
 
 
 def unmatched(review: dict[str, Any]) -> list[str]:
