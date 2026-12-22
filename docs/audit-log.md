@@ -742,3 +742,17 @@ See ADR-0037 and D-078. No server deployment.
   scratch copy made it exit 1.
 - **Checks:** the new tests fail on 0.8.1's source and pass on the change.
   Synthetic data only. No live provider call, deployment or real records.
+
+## 2026-12-22 — Retrieval boundary and OpenAI evaluation (agent)
+
+- **Context:** the Owner approved the anonymous identity (D-002) for this
+  clone and the upload of 0.8.2, then asked for the next commit.
+- **External action:** pushed `claude/focused-bardeen-6yefe2` at `fb5ec01`
+  after two independent reviews. Each had one low finding, both addressed.
+  The last correction, to wording and one test case, followed the second.
+- **Boundary:** added tests that follow one pair through its whole life.
+  Removing any of six gates makes them fail. They found no leak through
+  approval. They did show that hour rows on an approved, unclassified pair
+  can change without a new edition. Left for the Owner (HANDOFF).
+- **Evals:** added OpenAI, component review and JSON reports (D-080). Offline
+  replay and mocked responses only. No live call and no key used.

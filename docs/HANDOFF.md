@@ -14,8 +14,31 @@ generated Compose file. #39 edits the same first-start text in `README.md` and
 `docs/pilot.md` and rewrites this file, so whichever merges second needs those
 lines reconciled. Its warning that the stack pins 0.7.0 is then out of date.
 
-Open for the Owner: whether the workspace replaces Open WebUI for 1.0
-(needs an ADR), and whether 0.9.0 becomes a measured pilot.
+The same branch also starts 0.9.0's groundwork, tests and tooling only:
+
+- `tests/integration/test_retrieval_boundary.py` follows one pair through
+  pending, rejection, approval, withdrawal, correction and reapproval in
+  every place that reuses history. This covers step 1 of the plan in #39.
+- `evals/run.py` can run OpenAI with component review and write a JSON report
+  (D-080). No live run has been made. Next, the Owner sets a capped
+  `OPENAI_API_KEY_EVALS`, picks an exact dated model and runs it, then the
+  result goes in an ADR (ADR-0014). `compose.openai.yaml` still defaults to
+  the undated `gpt-4.1`.
+
+Open for the Owner:
+
+- Whether the workspace replaces Open WebUI for 1.0 (needs an ADR), and
+  whether 0.9.0 becomes a measured pilot.
+- Changing hour rows on an approved pair without classifications does not
+  change its edition, so a proposal opened earlier can still be saved with
+  the old hours. Recommended: advance the edition, which makes open proposals
+  refresh and keeps the approval. The alternative is to require approval
+  again. Default until answered: unchanged. Only an admin can do this, and
+  the owner still confirms hours.
+- **Check history** and `/suggest` list any unquoted line from a matching job,
+  such as wiper blades on a clutch job. The assistant filters by scope and can
+  hide plausible work, such as a pilot bearing for "Replace clutch".
+  Recommended: keep both until real use shows which error costs more.
 
 ## 0.8.1 invoice review
 
