@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/happytree92/AIEstimater/compare/v0.9.1...v0.10.0) (2026-12-22)
+
+
+### Features
+
+* run the chat on OpenAI ([#43](https://github.com/happytree92/AIEstimater/issues/43)) ([e2227c4](https://github.com/happytree92/AIEstimater/commit/e2227c4b711779adbe0e31dab472e481e3eedd70))
+
 ## [0.9.1](https://github.com/happytree92/AIEstimater/compare/v0.9.0...v0.9.1) (2026-12-22)
 
 
