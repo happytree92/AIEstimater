@@ -21,10 +21,9 @@ loop in `src/estimator/api/quote_chat.py`, the instructions in
 `prompts/estimator.v2.md`, the whole conversation as a test in
 `tests/integration/test_quote_chat.py`, the design in ADR-0039.
 
-**Review status:** four rounds on 2026-12-22, each of which found wording that put
-a wrong price or hours on a quote. All findings are fixed with tests. The last
-fixes (hours for each of several, one price for two parts) have not been
-reviewed. When adding wording to `stated.py`, add it to the accept lists and to
+**Review status:** four rounds on 2026-12-22 found wording that put a wrong price
+or hours on a quote. Two full release reviews of #40 (D-069) followed. The second
+found nothing blocking. All findings are fixed with tests. When adding wording to `stated.py`, add it to the accept lists and to
 `tests/unit/test_stated.py`. Never add a new form without a test.
 
 **Known limits:** the model's judgement is untested. A user must state numbers

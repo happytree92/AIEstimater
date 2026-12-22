@@ -17,7 +17,7 @@ from sqlalchemy import create_engine, select, text, update
 from estimator.api.app import create_app
 from estimator.api.services import build_services
 from estimator.db import migrate
-from estimator.db.models import Estimate, Export, Reconciliation
+from estimator.db.models import Estimate, Export, Part, Reconciliation
 from estimator.observability.llm_calls import CallStatus
 from estimator.orchestrator.llm import (
     Final,
@@ -338,6 +338,22 @@ def test_a_free_part_on_an_old_invoice_has_no_price(shop: Shop) -> None:
     reuse = [job(), add(new("part", "Pilot bearing", past_line=f"{free}.2"))]
     reply = shop.say("Bearing, 2015 Mustang GT", reuse, "Added.")
     assert "| 1 | Pilot bearing (PB-77) | 1 |  | **needs your price** |" in reply
+
+
+def test_a_part_listed_at_zero_has_no_price(shop: Shop) -> None:
+    engine = create_engine(shop.database)
+    try:
+        with engine.begin() as db:
+            part = db.execute(select(Part).where(Part.external_id == "7001")).one()
+            free = part.details | {"price": "0.00", "cost": "0.00"}
+            db.execute(update(Part).where(Part.external_id == "7001").values(details=free))
+    finally:
+        engine.dispose()
+    build = [job(), add(new("part", "Clutch kit", part_id="7001"))]
+    reply = shop.say("Kit, 2015 Mustang GT", build, "What does the kit cost?")
+    assert "**needs your price**" in reply
+    assert "Not finished" in reply
+    assert "| $0.00 |" not in reply
 
 
 def test_a_price_for_several_is_never_multiplied(shop: Shop) -> None:

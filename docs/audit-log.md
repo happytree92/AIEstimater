@@ -815,3 +815,6 @@ See ADR-0037 and D-078. No server deployment.
   hours could be used on two labour lines. A quote waiting for a markup or
   labour rate did not pick it up. Editing hours in the workspace kept the old
   source. The guide dropped an OpenAI file. The downgrade missed exports.
+- **Release review 2:** no blocking findings. Two low ones, both fixed: a part
+  listed at 0.00 looked free, and the chat backup used a variable before the
+  guide set it. These last two fixes were tested, not reviewed again.

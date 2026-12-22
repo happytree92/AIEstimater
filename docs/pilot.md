@@ -249,11 +249,11 @@ protected hostname, set `PILOT_CHAT_URL` to it, and route to
 Then follow [the tests for 0.9.0](upgrade-0.9.0.md#things-to-test).
 
 Quotes are in the PostgreSQL backup. Accounts and chats are not. Back them up
-separately, into the same private directory:
+separately, in the same terminal after the database backup below:
 
 ```sh
 pilot stop open-webui
-pilot cp open-webui:/app/backend/data "$backup_dir/chat"
+pilot cp open-webui:/app/backend/data "${backup_dir:?run the database backup below first}/chat"
 pilot start open-webui
 ```
 

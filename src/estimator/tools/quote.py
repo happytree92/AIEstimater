@@ -549,19 +549,21 @@ class Toolbox:
         return {"code": line["item"]}
 
     async def _listed(self, db: AsyncSession, details: dict[str, Any]) -> dict[str, Any]:
+        # Parts priced on each invoice are often listed at 0.00. That is not a price.
+        price, cost = (v if v and Decimal(v) else None for v in (details["price"], details["cost"]))
         values = {
             "code": details["sku"] or details["name"],
             "unit": details["unit"],
             "taxable": details["taxable"],
             "catalogue_id": details["external_id"],
-            "unit_price": details["price"],
-            "unit_cost": details["cost"],
+            "unit_price": price,
+            "unit_cost": cost,
             "source": "Parts list",
         }
-        if details["price"] is None:
+        if price is None:
             prefs: Preferences = await preferences(db)
-            values["markup_percent"] = prefs.markup_percent if details["cost"] else None
-            values["source"] = "Parts list cost plus markup" if details["cost"] else ""
+            values["markup_percent"] = prefs.markup_percent if cost else None
+            values["source"] = "Parts list cost plus markup" if cost else ""
         return values
 
     async def _past_line(self, db: AsyncSession, ref: str) -> tuple[dict[str, Any], str, str]:
