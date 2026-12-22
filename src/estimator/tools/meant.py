@@ -61,6 +61,7 @@ _NEUTRAL = {
 _WORK = {"replacement", "installation", "removal", "install", "job", "work", "labour", "labor"}
 _VERBS = {"is", "are", "was", "were", "has", "have", "cost", "costs", "will", "need"}
 _VERBS |= {"needs", "want", "wants", "should", "would"}
+_SHORT_IS = {"here's", "it's", "that's", "there's", "they're"}
 _OURS = {"me", "us", "we", "our", "my", "i", "i'm", "we're"}
 _COST = {"cost", "costs", "costing", "pay", "pays", "paid", "paying", "charge", "charges"}
 _PAY = {"pay", "pays", "paid", "paying"}
@@ -153,15 +154,26 @@ def _other_item(text: str, line: Entry, known: set[str]) -> set[str]:
     return after
 
 
-def _statement(text: str) -> bool:
-    """Whether a clause says something by itself, such as "the flywheel is here"."""
-    words = _words(text)
-    for before, word in pairwise(["", *words]):
-        if word in ("cost", "costs") and before in {"", "my", "our", "the", "your", "a", "its"}:
-            continue  # "my cost on the flywheel" says nothing yet
-        if word in _VERBS or word in {"here's", "it's", "that's", "there's", "they're"}:
-            return True
-    return False
+def _verb_at(words: list[str]) -> int | None:
+    """Where a clause without a number has its verb. "Cost" in one is a noun: "dealer cost on"."""
+    for index, word in enumerate(words):
+        if word in _VERBS - {"cost", "costs"}:
+            return index
+        if word in _SHORT_IS and words[index + 1 : index + 2] not in (["with"], ["for"]):
+            return index
+    return None
+
+
+def _complete(beside: str, line: Entry) -> bool:
+    """Whether the number's clause stands alone: the item, then a verb, then the number.
+
+    "The kit costs me $40" does. "10 hours for the clutch" and "kit: my cost is $40" don't.
+    """
+    lead = beside.partition("#")[0]
+    words = re.findall(r"[a-z0-9]+(?:'[a-z]+)?|:", lead.casefold())
+    ours = names(line.description)
+    last = max((i for i, word in enumerate(words) if _stem(word) in ours), default=len(words))
+    return bool({*words[last + 1 : last + 2]} & (_VERBS | {"runs", "takes"}))
 
 
 def wrong_line(
@@ -179,12 +191,11 @@ def wrong_line(
     shared = f"Those words name more than one line. Ask {split}."
     beside, car = about.beside, names(vehicle)
     known = set(car)
-    # "The flywheel is here and the kit costs me $40" is two statements. In "10 hours for the
-    # clutch and brakes should do it" the verb belongs to both, so neither clause stands alone.
-    lead = beside.partition("#")[0]
-    apart = {c for c in about.before if _statement(c) and _statement(beside)}
-    if _statement(lead) and _named(lead, line):
-        apart |= {c for c in about.after if _statement(c)}
+    # "The flywheel is here and the kit costs me $40" is two statements, if each stands alone.
+    # In "10 hours for the clutch and brakes should do it" the number belongs to both.
+    apart: set[str] = set()
+    if _complete(beside, line):
+        apart = {c for c in (*about.before, *about.after) if _verb_at(_words(c)) is not None}
     coupled = [clause for clause in about.coupled if clause not in apart]
     if line.kind not in ("part", "material"):
         known |= _WORK
@@ -195,7 +206,7 @@ def wrong_line(
             "That seems to include the work. Ask what this item costs on its own, and to reply "
             "with just the number."
         )
-    together = [clause for clause in about.before if clause not in apart]
+    together = [clause for clause in about.before if _verb_at(_words(clause)) is None]
     if each and together:
         beside = " ".join((*together, beside))  # "the seal and the bearing are $40 each"
         known |= {word for other in alike for word in names(other.description)}
@@ -210,10 +221,16 @@ def wrong_line(
                 continue
             if any(pair & names(other.description) - ours for other in alike):
                 return shared  # "the flywheel and the kit cost $900"
-            if clause not in coupled or len(_words(clause)) > 5 or _statement(clause):
+            if clause not in coupled or len(_words(clause)) > 5:
+                continue
+            if _named(clause, line):
+                if _other_item(clause, line, known):  # "LUK clutch kit" is still the kit
+                    return f"Those words also name something else. Ask {split}."
                 continue
             here = beside if _words(beside) else " ".join(about.coupled)
-            if _named(here, line) and pair - covered - ours:
+            words = _words(clause)
+            subject = names(" ".join(words[: _verb_at(words)]))  # "exhaust" in "exhaust should do"
+            if _named(here, line) and subject - covered - ours:
                 return f"Those words also name something that is not on this line. Ask {split}."
     for distance, text in enumerate((beside, about.sentence, about.message)):
         mine = _named(text, line)
