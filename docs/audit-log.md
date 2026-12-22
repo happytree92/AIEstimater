@@ -798,3 +798,16 @@ See ADR-0037 and D-078. No server deployment.
   misread as a price or hours. The reader changed from refusing known bad forms
   to accepting a short list, and a line with several items now needs "each".
   The findings of the last round are fixed but were not reviewed again.
+
+## 2026-12-22 — Preparing 0.9.0 (agent)
+
+- **Found:** the installable stacks had no chat window. Added
+  `compose.chat.yaml`, a session secret in `scripts/pilot-init.sh`, a guide
+  section and [upgrade notes](upgrade-0.9.0.md) with tests (D-086).
+- **Rehearsed:** 0.8.0 from its published image with invented records, a backup,
+  then this branch with the chat file. Migrations 0008 to 0010 ran under the
+  owner role, the earlier estimate, PDF and approved pair opened, and the clutch
+  conversation built a quote. Chats and accounts survived a new container.
+- **Not covered:** the new code ran on the 0.8.0 image layers, and PostgreSQL ran
+  on the host, because Docker Hub refused downloads. CI builds the real image.
+  The backup was restored into a second database. No live model.

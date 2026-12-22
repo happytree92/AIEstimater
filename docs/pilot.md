@@ -206,7 +206,57 @@ billing, availability or response quality. To switch back, run the base
 `pilot up` command in step 2 and confirm local mode. Remove the unused key
 from the private file. Use the same choice of files during upgrades.
 
+## 6. The chat window
+
+[compose.chat.yaml](../compose.chat.yaml) adds Open WebUI, where users type a job
+and get a quote (ADR-0039). It needs an Anthropic key with its own spending
+limit. The workspace's monthly call limit does not cover the chat. This ends
+local-only mode and also enables Anthropic research in the workspace. Finish
+steps 1 to 4 first, and set the labour rate, tax and markup.
+
+Put the key in `.env.pilot` as `PILOT_PROVIDER_KEY` with a private editor.
+Installations created before 0.9.0 also need a session secret:
+
+```sh
+grep -q '^PILOT_CHAT_SECRET=' .env.pilot || printf '\nPILOT_CHAT_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env.pilot
+```
+
+Add the file to the same base file as your installation, and use this `pilot`
+function from then on. The Open WebUI download is several gigabytes.
+
+```sh
+pilot() { docker compose --env-file .env.pilot -f compose.prebuilt.yaml -f compose.chat.yaml "$@"; }
+pilot config -q
+pilot pull
+pilot up -d --no-build --pull never --wait --wait-timeout 300
+curl -fsS http://127.0.0.1:3000/health
+```
+
+With `compose.pilot.yaml`, run `pilot pull postgres open-webui` and
+`pilot build migrate` instead of `pilot pull`.
+
+Open `http://localhost:3000` on this host and create the first account at once.
+**The first account becomes the administrator.** Later sign-ups wait for that
+person's approval, and also need access to the Estimator model in Open WebUI's
+admin settings. Create the first account before connecting a gateway. Never
+publish the port on the LAN or internet. For a gateway, give the chat its own
+protected hostname, set `PILOT_CHAT_URL` to it, and route to
+`http://127.0.0.1:3000`, or `http://open-webui:8080` on the gateway network.
+
+Then follow [the tests for 0.9.0](upgrade-0.9.0.md#things-to-test).
+
+Quotes are in the PostgreSQL backup. Accounts and chats are not. Back them up
+separately, into the same private directory:
+
+```sh
+pilot stop open-webui
+pilot cp open-webui:/app/backend/data "$backup_dir/chat"
+pilot start open-webui
+```
+
 ## Backup, restore and upgrades
+
+For 0.9.0 read the [upgrade notes](upgrade-0.9.0.md) first.
 
 Back up before imports and upgrades and on a regular schedule. Keep the
 database dump, the matching private settings and Git revision encrypted

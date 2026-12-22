@@ -32,6 +32,31 @@ def test_pilot_starts_locally_without_research() -> None:
     assert research["ANTHROPIC_API_KEY"].startswith("${PILOT_PROVIDER_KEY:?")
 
 
+def test_chat_window_joins_the_pilot() -> None:
+    chat = yaml.safe_load((ROOT / "compose.chat.yaml").read_text())
+    api, webui = chat["services"]["api"], chat["services"]["open-webui"]
+    research = yaml.safe_load((ROOT / "compose.research.yaml").read_text())
+    settings = research["services"]["api"]["environment"]
+    assert api["environment"].keys() == settings.keys()
+    assert api["environment"]["ANTHROPIC_API_KEY"].startswith("${PILOT_PROVIDER_KEY:?")
+    assert webui["ports"] == ["127.0.0.1:${PILOT_CHAT_PORT:-3000}:8080"]
+    assert webui["networks"] == ["gateway"], "the chat has no route to the database"
+
+    dev = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]["open-webui"]
+    assert webui["image"] == dev["image"]
+    own = {"WEBUI_SECRET_KEY", "WEBUI_URL", "OPENAI_API_BASE_URLS", "OPENAI_API_KEYS"}
+    shared = {k: v for k, v in webui["environment"].items() if k not in own}
+    assert shared == {
+        k: v for k, v in dev["environment"].items() if k not in own | {"DATABASE_URL"}
+    }
+    names = (ROOT / "scripts/pilot-init.sh").read_text()
+    for value in (
+        webui["environment"]["WEBUI_SECRET_KEY"],
+        webui["environment"]["OPENAI_API_KEYS"],
+    ):
+        assert value.removeprefix("${PILOT_").split(":")[0] in names
+
+
 def test_first_start_uses_pilot_services_with_published_images() -> None:
     expected = yaml.safe_load((ROOT / "compose.pilot.yaml").read_text())
     del expected["services"]["migrate"]["build"]

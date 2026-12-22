@@ -14,7 +14,7 @@ They say "the customer is supplying the clutch" and the quote updates.
 | 1. Tools: find parts and past jobs, build and change a quote | Done (`src/estimator/tools/`) |
 | 2. The quote shown in the chat, with sources, and "needs your price" where unknown | Done |
 | 3. The conversation above, checked in the real Open WebUI on invented data | Done, with a scripted stand-in for the model |
-| 4. The same with a live model, then about ten real jobs by the Owner | **Next.** Needs an Anthropic key with a spend limit |
+| 4. The same with a live model, then about ten real jobs by the Owner | **After 0.9.0.** The Owner runs it on their own machine (D-086). Agents never use a live key or ask for one |
 
 **Where to look:** the tools and their rules in `src/estimator/tools/quote.py`, the
 loop in `src/estimator/api/quote_chat.py`, the instructions in
@@ -31,6 +31,12 @@ reviewed. When adding wording to `stated.py`, add it to the accept lists and to
 plainly. Two-word makes can miss past jobs. The deploy repository's own profile
 must list the tools before production has them.
 
+**Release 0.9.0:** the Owner asked for #40 and work on it until 0.9.0 is out. The
+[upgrade notes](upgrade-0.9.0.md) hold the changes and tests for the Owner's
+deployment. `compose.chat.yaml` adds the chat window to a pilot installation.
+The Owner merges #40 and then the release PR. #39 edits the same files and needs
+reconciling afterwards. Its plan for 0.9.0 predates this one.
+
 **In scope:** what those four steps need. **On hold until step 4 is done:** any
 new workspace screen or feature, service research (`feat/technical-estimates`),
 more providers, price lists, browser enrollment, accounting links, refactoring.
@@ -44,7 +50,7 @@ of coding sessions.
 **Later:** a price list for fixed-price work, invoices without a matching
 estimate, invoice dates, the hour-row gap listed below.
 
-## 0.8.2 fixes (in progress)
+## 0.8.2 fixes (released as part of 0.9.0)
 
 Based on published 0.8.1. See D-079. History checks ignore invoice rows
 classified as fees and stay with the draft's vehicle. The first-start stack
