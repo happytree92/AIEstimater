@@ -367,7 +367,7 @@ def test_a_price_for_several_is_never_multiplied(shop: Shop) -> None:
 
     build = [job(), add(new("part", "Spark plugs", "4"))]
     shop.say("I got 4 plugs for $48, 2015 Mustang GT", build, "Is that for all four?")
-    shop.say("Plugs cost $48", price("$48", "supplier_cost"), noting(seen, "And one?"))
+    shop.say("Plugs cost me $48", price("$48", "supplier_cost"), noting(seen, "And one?"))
     assert "price of one" in seen[0]["error"]
     reply = shop.say("$12 each", price("$12 each"), "Done.")
     assert "| 4 | $12.00 | $48.00 | You wrote “$12 each” |" in reply
@@ -476,8 +476,8 @@ def four_lines(shop: Shop) -> None:
     [
         ("The flywheel costs me $300", ("L1", "$300", "supplier_cost"), "about Flywheel"),
         ("The clips cost me $3 each", ("L1", "$3 each", "supplier_cost"), "talking about “clip”"),
-        ("It costs me $40", ("L2", "$40", "selling_price"), "called that a cost"),
-        ("We sell it at $40", ("L2", "$40", "supplier_cost"), "called that a selling price"),
+        ("It costs me $40", ("L2", "$40", "selling_price"), "what the shop pays or"),
+        ("We sell it at $40", ("L2", "$40", "supplier_cost"), "what the shop pays or"),
         ("Flywheel and clutch kit cost me $900", ("L1", "$900", "supplier_cost"), "more than one"),
         ("Use 10 hours for the clutch", ("L4", "10 hours"), "about Replace clutch"),
         ("Brakes and clutch, 10 hours", ("L4", "10 hours"), "how to split"),
@@ -508,6 +508,20 @@ def test_a_number_is_accepted_on_the_line_it_was_for(shop: Shop) -> None:
     reply = shop.say(said + "2 hours for the brakes", right, "Done.")
     # 450 + 300 x 1.25 + 12 x 100 = 2025, plus 10 % tax.
     assert "**Total $2,227.50**" in reply
+
+
+def test_a_past_price_is_shown_under_the_invoices_name(shop: Shop) -> None:
+    key = past_clutch_job(shop)
+    build = [job(), add(new("part", "Input shaft bearing", past_line=f"{key}.2"))]
+    reply = shop.say("Input shaft bearing, 2015 Mustang GT", build, "Added.")
+    assert "| 1 | Pilot bearing (PB-77) | 1 | $10.00 |" in reply
+    assert "Input shaft" not in reply
+
+
+def test_the_first_question_can_name_engines(shop: Shop) -> None:
+    ask = "Does it have the 5.0L V8 or the 2.3L EcoBoost? Is your 2015 a GT?"
+    assert shop.say("Clutch on a 2015 Mustang", ask) == ask
+    assert shop.say("GT", "It runs about 450.") == "It runs about (number left out)."
 
 
 def test_a_part_must_be_the_part_it_is_called(shop: Shop) -> None:

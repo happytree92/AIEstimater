@@ -16,7 +16,7 @@ synthetic job and verify a backup before importing any private records.
 | Task | Guide |
 | --- | --- |
 | Install, connect Pangolin, update or recover | [Pilot operations](docs/pilot.md) |
-| Upgrade from 0.8.x and test the chat | [Upgrade to 0.9.0](docs/upgrade-0.9.0.md) |
+| Upgrade from 0.8.x and test the chat | [Upgrade to 0.9.1](docs/upgrade-0.9.0.md) |
 | Chat about a job and review proposed lines | [Estimating assistant](docs/workspace.md#estimating-assistant) |
 | Preview revisions and confirm historical hours | [Revision workflow](docs/workspace.md#revise-a-draft) |
 | Set rates, import inventory, check work and export | [Workspace guide](docs/workspace.md) |

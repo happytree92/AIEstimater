@@ -79,10 +79,16 @@ def test_an_earlier_version_starts_on_a_newer_schema(
             is None
         )
         # An unknown revision that is not newer is damage, not a rollback.
-        with engine.begin() as db:
-            db.execute(text("UPDATE alembic_version SET version_num = '0000'"))
-        with pytest.raises(CommandError, match="0000"):
-            migrate.main(["upgrade"])
+        for damaged in ("0000", "7e5b1c"):
+            with engine.begin() as db:
+                db.execute(text("UPDATE alembic_version SET version_num = :v"), {"v": damaged})
+            with pytest.raises(CommandError, match=damaged):
+                migrate.main(["upgrade"])
+            status = migrate.migration_status(
+                damaged, migrate.head_revision(), migrate.known_revisions()
+            )
+            assert status is not None
+            assert "unknown" in status
     finally:
         engine.dispose()
 

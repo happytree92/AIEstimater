@@ -46,8 +46,9 @@ Option 3.
 - **The number must fit the line** (0.9.1, D-087). If the words around it name
   another line, several lines or something not on the quote, the app refuses. The
   same goes for "costs me" used as a selling price, or the reverse. A part or past
-  item must share a word or part number with the name it is given, and a part from
-  the parts list is shown under the shop's own name for it.
+  item must share a word or part number with the name it is given, and is shown
+  under the shop's own name for it. A bare number is always accepted, so a refusal
+  never traps the user.
 - **Quantities** of parts may come from the model, as the plan allows. They are
   shown on the quote for the user to check. The quote points out a quantity the
   user never wrote.
@@ -60,7 +61,8 @@ Option 3.
   tables, and anything imitating the quote. Part numbers and phrases such as
   "2015 Mustang" survive. From 0.9.1 every number goes, in digits or words, unless
   the app knows it. Known numbers also include those inside item names, quantities
-  on the quote and given hours. Small number words such as "two questions" stay. Names the model gives to lines can't contain amounts.
+  on the quote, given hours and specifications such as "5.0L V8". Small number
+  words such as "two questions" stay. Names the model gives to lines can't contain amounts.
 - **Storage:** the chat's ID links to an ordinary draft (`estimates.chat_ref`,
   migration 0010), so the workspace can open, edit and export it.
 - **Limits:** the profile caps tool rounds, total time and input size. A failed

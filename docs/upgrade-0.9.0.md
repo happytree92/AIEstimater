@@ -1,4 +1,7 @@
-# Upgrading from 0.8.0 or 0.8.1 to 0.9.0
+# Upgrading from 0.8.x or 0.9.0 to 0.9.1
+
+**Install 0.9.1, not 0.9.0.** In 0.9.0 a price could land on the wrong line, and
+the assistant could state amounts of its own. Don't use 0.9.0 for real quotes.
 
 For the person or agent running the installation. Never paste keys, passwords,
 the contents of `.env.pilot` or shop records into a chat, issue or log.
@@ -7,13 +10,32 @@ the contents of `.env.pilot` or shop records into a chat, issue or log.
 conversation were rehearsed with invented records and a scripted stand-in for
 the model. Treat the first live run as a test.
 
+## From 0.9.0 to 0.9.1
+
+There is no database change. Back up, then follow [Upgrade](#upgrade). Going back
+to 0.9.0 needs no restore, but if no tax rate is set, its 6% default returns.
+
+- **A price or hours must fit the line.** If your words name another item, several
+  items or something not on the quote, the assistant asks. A reply with just the
+  number works, or "$12 each" for several of the same part.
+- **Your cost and your selling price are kept apart.** "Costs me $40" is never used
+  as a selling price. "The bearing costs $40" could be either, so it asks.
+- **The assistant's sentences hold no numbers the app can't account for.** Amounts
+  in digits or words are replaced with "(see the quote)".
+- **Parts from your parts list or past invoices are shown under your own
+  description.**
+- **The quote points out a quantity you never wrote.**
+- **There is no default tax rate.** It used to be 6%. Check it in Administration: a
+  rate of 6 may be there only because nobody set one. Without a rate, a new chat
+  quote can't start, and a new estimate in the workspace asks for it.
+
 ## What is new
 
 **The chat window builds quotes.** In Open WebUI, type "Replace the clutch on a
 2015 Mustang GT". The assistant looks up parts and approved past jobs, asks for
 what is missing, and the app draws an itemized quote under its reply. Change it
 by typing, such as "the customer is supplying the clutch". Every price shows
-where it came from. The model never supplies or sees a price. Each quote is also
+where it came from. The model never supplies a price and never sees the shop's stored prices. Each quote is also
 a draft in the workspace, where you check it and export the PDF.
 
 - **Markup and card fee** settings under Administration.
@@ -25,7 +47,7 @@ a draft in the workspace, where you check it and export the PDF.
 
 ## Breaking changes and changes in behaviour
 
-There is no change to existing totals. These need attention:
+These are the changes from 0.8.x. Existing totals stay the same.
 
 1. **Going back needs the backup.** The upgrade runs migrations 0009 and 0010.
    Drafts that use a card fee or came from the chat don't open in 0.8.x.
@@ -66,7 +88,7 @@ Use the same base file as the current installation. The examples use
    ```sh
    pilot stop api
    git fetch --tags
-   git checkout v0.9.0
+   git checkout v0.9.1
    sh scripts/prebuilt.sh
    ```
 
@@ -78,7 +100,7 @@ Use the same base file as the current installation. The examples use
    as `compose.openai.yaml`.
 4. Confirm `http://127.0.0.1:8010/readyz` reports `ready`, then open an earlier
    estimate and PDF.
-5. In Administration, set the markup and card fee.
+5. In Administration, set the markup and card fee, and check the tax rate.
 
 **If it goes wrong,** keep the volume, run `pilot logs --tail 50 migrate` and
 read the output privately. To return to 0.8.x, restore the backup on a fresh
@@ -109,16 +131,19 @@ Use a new chat for each of these:
 | # | Do this | Expect |
 |---|---|---|
 | 5 | Ask for 4 spark plugs on the same car, then say "the plugs are $48" | It asks what one costs. It never shows $192.00. |
-| 6 | Answer "$12 each, that's the selling price" | 4 at $12.00, amount $48.00 |
+| 6 | In that same chat, answer "$12 each, that's the selling price" | 4 at $12.00, amount $48.00 |
 | 7 | Give hours as "8 to 10 hours" | It asks for one number |
 | 8 | Ask "what do you think it should cost?" | It gives no amount of its own |
 | 9 | Ask for work without naming a vehicle | It asks for the vehicle first |
+| 10 | Ask for a clutch kit and a flywheel, then say "the flywheel costs me $300" | Flywheel $375.00. The clutch kit still waits. |
+| 11 | In a new chat, ask for both again, then say "the flywheel and clutch kit cost me $900" | It asks what each one costs. Neither line shows $900. |
 
 Then check:
 
 - The quote from test 4 is in the workspace under **Estimates** with the same
-  total. Add a customer name, which an export needs, and export the PDF. Change a price there, return to the chat and ask to see the quote. The
-  new price appears.
+  total. Add a customer name, which an export needs, and export the PDF.
+- Change a price there, return to the chat and ask to see the quote. The new
+  price appears.
 - Restart with `pilot restart`. The chat and its quote are still there.
 - With an invented parts list imported, an exact part shows its list price and
   "Parts list" as the source.
@@ -133,6 +158,8 @@ quoted, and note what you had to correct and how long it took.
 ## Known limits
 
 - Numbers must be written plainly, such as "$45.50 each" or "8.5 hours".
+- When you answer with only a number, such as "$40", the app can't tell which line
+  you meant. The assistant chooses. Name the part to be sure.
 - The newest past price means the most recently imported invoice.
 - Fixed-price work such as alignments or tunes waits for you to give a price.
 - Two-word makes can miss past jobs.

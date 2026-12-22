@@ -60,6 +60,16 @@ def fits(said: str, words: str, target: str) -> bool:
         ("two hours", "two hours", "Front brake job"),
         ("I'd say 10 hours for the whole job", "10 hours", "Replace clutch"),
         ("bearing $22", "$22", "Pilot bearing"),  # not the kit that comes with one
+        ("The front and rear brake pads are $80 each", "$80 each", "Front brake pads"),
+        ("Flywheel: $300\nClutch kit: $450", "$450", KIT),
+        ("Flywheel: $300 each\nPilot bearing: $20 each", "$300 each", "Flywheel"),
+        ("10 hours for the clutch\n2 hours for the brakes", "10 hours", "Replace clutch"),
+        ("10 hours for the clutch\n2 hours for the brakes", "2 hours", "Front brake job"),
+        ("10 hours for the clutch, and order the parts", "10 hours", "Replace clutch"),
+        ("The LUK clutch kit is $450", "$450", KIT),
+        ("The OEM clutch is $450", "$450", KIT),
+        ("I figure it's 10 hours", "10 hours", "Replace clutch"),
+        ("Probably about 10 hours", "10 hours", "Replace clutch"),
         ("10 hours for the clutch and 2 hours for the brakes", "2 hours", "Front brake job"),
     ],
 )
@@ -84,6 +94,16 @@ def test_words_that_fit(said: str, words: str, target: str) -> None:
         ("10 hours for the clutch and 2 hours for the brakes", "10 hours", "Front brake job"),
         ("Clutch and front brakes, 10 hours", "10 hours", "Replace clutch"),
         ("10 hours for the exhaust", "10 hours", "Replace clutch"),
+        ("10 hours for the clutch and brakes", "10 hours", "Replace clutch"),
+        ("10 hours for the clutch, brakes", "10 hours", "Replace clutch"),
+        ("$900 total covers it. $450 for the clutch kit, flywheel", "$450", KIT),
+        ("Flywheel: $300 each\nPilot bearing: $20 each", "$300 each", "Pilot bearing"),
+        ("The clutch cable costs me $45", "$45", KIT),
+        ("The clutch kit cable is $45", "$45", KIT),
+        ("The bolts for the flywheel cost me $30", "$30", "Pilot bearing"),
+        ("The flywheel shim is $30", "$30", "Flywheel"),
+        ("The shims for the flywheel cost me $30", "$30", "Flywheel"),
+        ("The wheel bearing is $40", "$40", "Pilot bearing"),
     ],
 )
 def test_words_about_something_else(said: str, words: str, target: str) -> None:
@@ -96,11 +116,17 @@ def test_words_about_something_else(said: str, words: str, target: str) -> None:
         ("It costs me $40", True, False),
         ("My cost is $40", True, False),
         ("$40 from the supplier", True, False),
+        ("I pay $40", True, False),
+        ("The customer will pay $40", False, True),
         ("It is $40, that's my cost", True, False),
         ("Sell it at $40", False, True),
         ("Charge $40", False, True),
         ("The customer pays us. It is $40", True, True),
         ("$12 each, that's the selling price", False, True),
+        ("The dealer charges me $40 for the flywheel", True, False),
+        ("They charge me $40", True, False),
+        ("The cost to the customer is $40", False, True),
+        ("The alignment costs $40", False, False),
         ("It is $40", True, True),
     ],
 )
@@ -108,6 +134,25 @@ def test_cost_and_selling_price_are_not_swapped(said: str, cost: bool, selling: 
     about = stated_price("$12 each" if "$12" in said else "$40", [said])[3]
     assert (wrong_meaning(about, "supplier_cost") is None) is cost
     assert (wrong_meaning(about, "selling_price") is None) is selling
+
+
+@pytest.mark.parametrize(
+    ("answer", "meaning"),
+    [("my cost", "supplier_cost"), ("cost", "supplier_cost"), ("selling price", "selling_price")],
+)
+def test_an_answer_settles_what_a_price_was(answer: str, meaning: str) -> None:
+    about = stated_price("$40", ["The alignment costs $40", answer])[3]
+    for tried in ("supplier_cost", "selling_price"):
+        assert (wrong_meaning(about, tried) is None) is (tried == meaning)
+
+
+def test_a_bare_number_always_gets_through() -> None:
+    """The way out when the user's word for a part is not the quote's."""
+    line = entry("Refrigerant")
+    about = stated_price("$30", ["The freon is $30"])[3]
+    assert "just the number" in (wrong_line(about, line, [], "") or "")
+    about = stated_price("$30", ["The freon is $30", "$30"])[3]
+    assert wrong_line(about, line, [], "") is None
 
 
 def test_a_line_with_a_plain_name_takes_any_hours_but_a_rivals() -> None:
@@ -127,3 +172,4 @@ def test_a_record_must_be_the_item_it_is_used_for() -> None:
 
 def test_numbers_the_user_wrote() -> None:
     assert numbers(["Make it two", "4 plugs at $1,250.50"]) == {2, 4, Decimal("1250.50")}
+    assert numbers(["a pair of rotors and a dozen bolts"]) == {2, 12}

@@ -829,6 +829,11 @@ See ADR-0037 and D-078. No server deployment.
 - **Fixed (D-087):** a stated price or hours could go on another line. The model
   could state amounts in plain sentences or words. A 0.8.1 `migrate` fails on the
   0.9.0 schema, and `rollback.md` said otherwise. Tax defaulted to 6%.
+- **Review 1 of 0.9.1:** seven medium and three low findings, all fixed with tests.
+  They were close variants: "10 hours for the clutch and brakes", prices on separate
+  lines of one message, "the clutch cable" pricing a clutch kit, "the dealer charges
+  me" read as a selling price, a past price under the wrong name, engine sizes cut
+  from questions, small amounts in words, and damaged revisions taken as newer.
 - **Not done:** the audit's live chat evaluation (F4), a rehearsed recovery and
   monitoring (F5), a CI job that runs the previous release on the new schema, and
   F6, F7 and F9 to F20.
