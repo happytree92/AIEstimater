@@ -192,6 +192,8 @@ draft creation and updates. A legacy integer denotes the original edition.
 Each estimate and invoice line has `description`, `quantity`, `amount` and an
 optional `item` (up to 160 characters): the printed item name or part number.
 Quantity may be zero. Lines saved earlier have no `item`.
+A preview can return blank quantities or amounts, and `check`, a list of notes
+for the review. `check` is ignored and never stored if you send it back.
 
 ## Workspace history checks
 

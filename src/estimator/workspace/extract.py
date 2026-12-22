@@ -3,8 +3,9 @@
 import json
 import re
 import sys
+from decimal import Decimal
 from io import BytesIO
-from typing import Any
+from typing import Any, NamedTuple
 
 from pypdf import PdfReader
 
@@ -17,13 +18,64 @@ ROW = re.compile(
     + CURRENCY
     + r"\s*"
 )
-NUMBERED = re.compile(r"\s*\d+[.)](?:\s|$)")
-TABLE = re.compile(r"\s*(?:#\s+)?(\S.*?)\s{2,}(description)\s+(qty|quantity)\b", re.I)
+PRICED = re.compile(r"(.*?)\s+" + CURRENCY + r"\s+" + CURRENCY + r"\s*")
+NUMBERED = re.compile(r"\s*\d+[.)](?:\s+|$)")
+TABLE = re.compile(
+    r"\s*(?:#\s+)?(\S.*?)\s{2,}(description)\s+(qty|quantity)\b",
+    re.I,
+)
+ITEM = re.compile(
+    r"(?:products?|items?|services?|activity|part)(?:[ /]+(?:or|name|no\.?|number|services?))*",
+    re.I,
+)
 HEADER = re.compile(
     r"^(estimate|invoice)(?:\s+(?:no(?!tes?\b)\.?|number)|\s*#)\s*:?\s*([^.:\s]\S*)", re.I
 )
-# Wrapped text sits close below its row. Notes and footers are further away.
-MAX_GAP = 2
+# Wrapped text sits directly below its row. Notes and footers are further away.
+MAX_GAP = 1
+
+
+class Columns(NamedTuple):
+    item: int
+    description: int
+    quantity: int
+    named: bool  # one recognised item column comes before the description
+
+
+class Row:
+    """One printed line item. Uncertain values stay blank, so the review cannot be saved as is."""
+
+    def __init__(self) -> None:
+        self.item = self.description = self.quantity = self.amount = ""
+        self.unsure = False  # the item name cannot be told apart from the description
+
+    def add(self, text: str, start: int, columns: Columns | None) -> None:
+        """Place text by its position on the page."""
+        parts = [(start + m.start(), m[0]) for m in re.finditer(r"\S+(?:\s\S+)*", text)]
+        if columns is None:
+            self.unsure = True
+            edge = 0
+        else:
+            edge = columns.description - 1
+            self.unsure |= not columns.named or any(
+                at < edge and at + len(value) > edge + 2 for at, value in parts
+            )
+        self.item = join(self.item, " ".join(value for at, value in parts if at < edge))
+        self.description = join(
+            self.description, " ".join(value for at, value in parts if at >= edge)
+        )
+
+    def data(self) -> dict[str, str]:
+        item, description = self.item, self.description
+        if self.unsure:
+            item, description = "", join(item, description)
+        return {
+            "item": item,
+            # Many shop lines use the item name alone. Keep a readable description for them.
+            "description": description or item,
+            "quantity": self.quantity,
+            "amount": self.amount,
+        }
 
 
 def join(first: str, more: str) -> str:
@@ -33,65 +85,89 @@ def join(first: str, more: str) -> str:
     return first + more if re.search(r"\w-$", first) else first + " " + more
 
 
-def split(text: str, start: int, columns: tuple[int, int] | None) -> tuple[str, str]:
-    """Separate the item name from the description by position, or keep them together."""
-    parts = [(start + m.start(), m[0]) for m in re.finditer(r"\S+(?:\s\S+)*", text)]
-    if columns is None:
-        return "", " ".join(value for _, value in parts)
-    edge = columns[1] - 1
-    item = " ".join(value for at, value in parts if at < edge)
-    description = " ".join(value for at, value in parts if at >= edge)
-    if any(at < edge and at + len(value) > edge + 2 for at, value in parts):
-        # The columns run into each other. Leave the split to the person checking it.
-        return "", " ".join((item, description)).strip()
-    return item, description
+def numbered(line: str, columns: Columns | None) -> Row | None:
+    """Read a line item. Quantity times rate must give the amount, or the quantity is blank."""
+    row = Row()
+    if m := ROW.fullmatch(line):
+        quantity, rate, amount = (m[i].replace(",", "") for i in (2, 3, 4))
+        placed = columns is None or m.end(2) >= columns.quantity
+        if placed and abs(Decimal(quantity) * Decimal(rate) - Decimal(amount)) <= Decimal("0.01"):
+            row.quantity = quantity
+            row.add(m[1], m.start(1), columns)
+        else:
+            row.add(line[m.start(1) : m.end(2)], m.start(1), columns)
+        row.amount = amount
+        return row
+    if columns is None or not (m := NUMBERED.match(line)):
+        return None
+    # Something is missing. Keep the row, so that the review shows it.
+    start, text = m.end(), line[m.end() :]
+    if priced := PRICED.fullmatch(text):
+        text, row.amount = priced[1], priced[3].replace(",", "")
+    row.add(text, start, columns)
+    return row
 
 
-def rows(pages: list[str]) -> list[dict[str, str]]:
-    """Read table rows by column. Section subtotals and text outside the table are skipped."""
-    found: list[dict[str, str]] = []
+def rows(pages: list[str]) -> tuple[list[dict[str, str]], list[str]]:
+    """Read table rows by column, with notes on anything the review should look at."""
+    found: list[Row] = []
+    check: list[str] = []
     pending = False
-    for page in pages:
-        columns: tuple[int, int] | None = None
-        limit = 0
-        current: dict[str, str] | None = None
-        gap = 0
+    for number, page in enumerate(pages, 1):
+        columns: Columns | None = None
+        current: Row | None = None
+        gap = before = 0
+        before = len(found)
         for line in page.splitlines():
             if not line.strip():
                 gap += 1
                 continue
+            at = len(line) - len(line.lstrip())
             if m := TABLE.match(line):
-                columns, limit = (m.start(1), m.start(2)), m.start(3)
+                named = ITEM.fullmatch(m[1]) is not None
+                columns = Columns(m.start(1), m.start(2), m.start(3), named)
                 current = None
-            elif (m := ROW.fullmatch(line)) and (pending or NUMBERED.match(line)):
-                item, description = split(m[1], m.start(1), columns)
-                current = {
-                    "item": item,
-                    "description": description,
-                    "quantity": m[2].replace(",", ""),
-                    "amount": m[4].replace(",", ""),
-                }
-                found.append(current)
-                pending = False
-            elif re.fullmatch(r"\s*\d+[.)]\s*", line):
+            elif columns is not None and at >= columns.quantity - 1:
+                current = None  # the totals
+            elif re.fullmatch(r"\s*\d+[.)]\s*", line) and (
+                columns is None or at < columns.item - 1
+            ):
+                if pending:
+                    found.append(Row())
                 current, pending = None, True
+            elif (
+                own := NUMBERED.match(line) is not None
+                and (columns is None or at < columns.item - 1)
+            ) or (pending and ROW.fullmatch(line)):
+                if pending and own:
+                    found.append(Row())
+                if row := numbered(line, columns):
+                    found.append(row)
+                current, pending = row, False
             elif current is not None and columns is not None:
-                at = len(line) - len(line.lstrip())
-                if (
-                    gap > MAX_GAP
-                    or not columns[0] - 1 <= at < limit - 1
-                    or re.search(CURRENCY, line)
+                last = re.search(CURRENCY, line[columns.quantity - 1 :])
+                if gap > MAX_GAP or at < columns.item - 1 or last:
+                    current = None
+                elif (
+                    columns.named
+                    and len(line.rstrip()) < columns.description
+                    and not (current.item.endswith("-"))
                 ):
+                    # A section heading and a wrapped item name look the same here.
+                    check.append(f"Row {len(found)}: not included, “{line.strip()[:80]}”")
                     current = None
                 else:
-                    item, description = split(line, 0, columns)
-                    current["item"] = join(current["item"], item)
-                    current["description"] = join(current["description"], description)
+                    current.add(line, 0, columns)
             gap = 0
-    for row in found:
-        # Many shop lines use the item name alone. Keep a readable description for them.
-        row["description"] = row["description"] or row["item"]
-    return found
+        if columns is None and len(found) > before:
+            check.append(
+                f"Page {number}: no column headings. Enter part numbers and any wrapped text."
+            )
+        elif columns is not None and not columns.named:
+            check.append(f"Page {number}: unfamiliar columns. Enter the part numbers.")
+    if pending:
+        found.append(Row())
+    return [row.data() for row in found], check
 
 
 def parse(text: str) -> dict[str, Any]:
@@ -101,7 +177,8 @@ def parse(text: str) -> dict[str, Any]:
     if len(refs) != 1:
         raise ValueError("Expected a single document number")
     kind, ref = refs.pop()
-    data: dict[str, Any] = {"kind": kind, "ref": ref, "lines": rows(pages)}
+    found, check = rows(pages)
+    data: dict[str, Any] = {"kind": kind, "ref": ref, "lines": found, "check": check}
     for name, label in [("subtotal", r"sub[ -]?total"), ("total", "total")]:
         matches = [
             m[1].replace(",", "")

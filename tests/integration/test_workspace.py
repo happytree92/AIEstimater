@@ -370,6 +370,8 @@ def test_pair_local_review_and_duplicate_handling(app: TestClient) -> None:
         assert client.get(API + "/comparisons/9999").status_code == 404
         record = client.get(API + f"/comparisons/{saved['id']}").json()
         assert record["note"] == review["note"]
+        assert preview["invoice"]["check"]  # this layout has no column headings
+        assert "check" not in record["invoice"]
         assert "original" not in record
         assert (
             client.put(decision, json={"version": 1, "action": "reject"}).json()["status"]

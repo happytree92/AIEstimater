@@ -46,6 +46,8 @@ class Reviewed(Record):
     total: Money
     subtotal: Money
     lines: list[HistoricalLine] = Field(min_length=1, max_length=500)
+    # Reader notes from the preview. Accepted when a preview is sent back, never stored.
+    check: list[str] = Field(default_factory=list, max_length=600, exclude=True)
 
     @model_validator(mode="after")
     def check_sum(self) -> Reviewed:
@@ -143,6 +145,11 @@ def exported(row: Export) -> dict[str, Any]:
     }
 
 
+def printed(document: dict[str, Any]) -> dict[str, Any]:
+    """The values read from a document, without the reader's notes for the review."""
+    return {key: value for key, value in document.items() if key != "check"}
+
+
 def comparison(review: Confirmation) -> dict[str, Any]:
     return {
         **review.model_dump(mode="json", exclude={"verified"}),
@@ -179,8 +186,8 @@ async def reconcile(pair: Pair, db: AsyncSession) -> dict[str, Any]:
     if original is None and review.estimate != Reviewed.model_validate(quoted):
         raise HTTPException(409, "A frozen export cannot be changed.")
     if not review.note and (
-        review.invoice.model_dump(mode="json") != actual
-        or review.estimate.model_dump(mode="json") != quoted
+        review.invoice.model_dump(mode="json") != printed(actual)
+        or review.estimate.model_dump(mode="json") != printed(quoted)
     ):
         raise HTTPException(409, "Explain the correction before confirming this pair.")
     result = comparison(review)
@@ -325,16 +332,30 @@ def billed_work(review: dict[str, Any]) -> list[dict[str, Any]]:
     return [line for line, kind in zip(lines, kinds, strict=True) if kind != "fee"]
 
 
+def counterpart(row: dict[str, Any], quoted: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The quoted line for the same thing: by part number if both have one, else by wording."""
+    code, key = part_number(row), description_key(title(row))
+    for line in quoted:
+        other = part_number(line)
+        if code == other if code and other else description_key(title(line)) == key:
+            return line
+    return None
+
+
 def unmatched(review: dict[str, Any]) -> list[str]:
     """A wording difference is a review prompt, never proof of extra scope."""
     quoted = review["estimate"]["lines"]
-    seen = {description_key(title(row)) for row in quoted}
-    codes = {part_number(row) for row in quoted} - {""}
+    wordings = {description_key(title(row)) for row in quoted}
+    seen = set()
     output = []
     for row in billed_work(review):
+        if counterpart(row, quoted):
+            continue
         label = title(row)
+        if description_key(label) in wordings:
+            label += f" ({row['item'].strip()})"  # same wording, different part
         key = description_key(label)
-        if key and key not in seen and part_number(row) not in codes:
+        if key and key not in seen:
             seen.add(key)
             output.append(label)
     return output
@@ -342,20 +363,26 @@ def unmatched(review: dict[str, Any]) -> list[str]:
 
 def increases(review: dict[str, Any]) -> list[dict[str, str]]:
     """Group repeated lines, retaining punctuation that can affect part dimensions."""
+    lines = review["estimate"]["lines"]
 
-    def totals(rows: list[dict[str, Any]]) -> dict[str, Decimal]:
-        result: dict[str, Decimal] = {}
-        for row in rows:
-            key = " ".join(title(row).casefold().split())
-            result[key] = result.get(key, Decimal(0)) + Decimal(row["quantity"])
-        return result
+    def key(line: dict[str, Any]) -> str:
+        return part_number(line) or description_key(title(line))
 
-    quoted = totals(review["estimate"]["lines"])
-    billed = totals(billed_work(review))
+    def add(totals: dict[str, Decimal], line: dict[str, Any], quantity: str) -> None:
+        totals[key(line)] = totals.get(key(line), Decimal(0)) + Decimal(quantity)
+
+    names = {key(line): " ".join(title(line).casefold().split()) for line in reversed(lines)}
+    quoted: dict[str, Decimal] = {}
+    billed: dict[str, Decimal] = {}
+    for line in lines:
+        add(quoted, line, line["quantity"])
+    for row in billed_work(review):
+        if line := counterpart(row, lines):
+            add(billed, line, row["quantity"])
     return [
-        {"description": key, "quoted": str(quoted[key]), "billed": str(quantity)}
-        for key, quantity in billed.items()
-        if key in quoted and quantity > quoted[key]
+        {"description": names[name], "quoted": str(quoted[name]), "billed": str(quantity)}
+        for name, quantity in billed.items()
+        if quantity > quoted[name]
     ]
 
 

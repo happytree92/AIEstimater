@@ -11,8 +11,15 @@ import pytest
 from reportlab.pdfgen.canvas import Canvas
 
 from estimator.workspace.catalogue import read_catalogue, unit
-from estimator.workspace.extract import extract
-from estimator.workspace.history import Reviewed, increases, part_number, title, unmatched
+from estimator.workspace.extract import extract, parse
+from estimator.workspace.history import (
+    HistoricalLine,
+    Reviewed,
+    increases,
+    part_number,
+    title,
+    unmatched,
+)
 
 DATA = json.loads((Path(__file__).parents[1] / "fixtures" / "shop_jobs.json").read_text())
 JOBS: dict[str, dict[str, Any]] = {job["name"]: job for job in DATA["jobs"]}
@@ -85,9 +92,10 @@ def test_reads_every_column_of_a_shop_document(name: str, kind: str) -> None:
     ]
     assert data["lines"] == expected
     totals = {key: value.strip("$").replace(",", "") for key, value in JOBS[name][kind]["totals"]}
+    assert data["check"] == []
     assert (data["subtotal"], data["total"]) == (totals["Subtotal"], totals["Total"])
     # The lines add up and can be saved without retyping, zero placeholders included.
-    review = Reviewed.model_validate({k: v for k, v in data.items() if k != "kind"})
+    review = Reviewed.model_validate({k: v for k, v in data.items() if k not in ("kind", "check")})
     assert sum(line.amount for line in review.lines) == Decimal(totals["Subtotal"])
 
 
@@ -131,48 +139,133 @@ def test_wrapped_item_names_and_hyphens() -> None:
     assert page.read()["lines"][0]["description"] == "Long"
 
 
+def table(
+    *lines: str, heading: str = "#   Product or service   Description                Qty"
+) -> Any:
+    """Lay text out by character column, as the PDF reader returns it."""
+    text = "Invoice no.: 1\n" + heading + "     Rate    Amount\n" + "\n".join(lines)
+    return parse(text)
+
+
+def cells(item: str, text: str, quantity: str = "", rate: str = "", amount: str = "") -> str:
+    return f"{item:<21}{text:<27}{quantity:<8}{rate:<8}{amount}"
+
+
+def fields(data: Any) -> list[tuple[str, ...]]:
+    return [tuple(line.values()) for line in data["lines"]]
+
+
 def test_unclear_columns_are_left_for_review() -> None:
     """Never guess where an item name ends when it runs into the description."""
-    page = Page()
-    page.put((X["#"], "Invoice no.: 1"))
-    page.heading()
-    merged = "A very long item name that runs straight into the text"
-    page.put(
-        (X["#"], "1."),
-        (X["item"], merged),
-        (X["qty"], "1"),
-        (X["rate"], "$5.00"),
-        (X["amount"], "$5.00"),
+    merged = "A very long item name that runs on"
+    row = "1.  " + f"{merged:<48}" + "1       $5.00   $5.00"
+    assert fields(table(row)) == [("", merged, "1", "5.00")]
+    # A wrapped line cannot turn an uncertain item into a part number, in either order.
+    after = table(row, "    " + cells("30110", "with bolts"))
+    assert fields(after) == [("", merged + " 30110 with bolts", "1", "5.00")]
+    before = table("1.  " + cells("QVX-", "Clutch", "1", "$5.00", "$5.00"), "    " + merged)
+    assert fields(before)[0][0] == ""
+
+
+@pytest.mark.parametrize(
+    ("description", "rate"),
+    [
+        ("Hose end size 62", "$24.50"),  # size 6 and quantity 2, run together
+        ("Hose end size 6", "$24.50"),  # the quantity is missing
+        ("Hose end size 1", "$49.00"),  # missing too, though 1 x 49.00 looks right
+    ],
+)
+def test_doubtful_quantities_are_left_blank(description: str, rate: str) -> None:
+    """Digits from a description must never be saved as a quantity."""
+    data = table("1.  " + cells("FTG-0690", description, "", rate, "$49.00"))
+    assert fields(data) == [("FTG-0690", description, "", "49.00")]
+    with pytest.raises(ValueError, match="quantity"):
+        HistoricalLine.model_validate(data["lines"][0])
+
+
+def test_incomplete_rows_are_kept_for_review() -> None:
+    data = table(
+        "1.  " + cells("Belt", "", "1", "$5.00", "$5.00"),
+        "2.  " + cells("Resurface", "Only if needed", "", "$72.00", "$0.00"),
+        "3.  " + cells("Alignment", "Price to follow"),
+        "4.",
+        "5.  " + cells("Tune", "", "2", "$3.00", "$6.00"),
+        "6.",
+        " " * 52 + "Subtotal   $11.00",
     )
-    line = page.read()["lines"][0]
-    assert (line["item"], line["description"]) == ("", merged)
+    assert fields(data) == [
+        ("Belt", "Belt", "1", "5.00"),
+        ("Resurface", "Only if needed", "", "0.00"),
+        ("Alignment", "Price to follow", "", ""),
+        ("", "", "", ""),
+        ("Tune", "Tune", "2", "6.00"),
+        ("", "", "", ""),
+    ]
+
+
+def test_wrapped_text_keeps_amounts_and_numbers() -> None:
+    data = table(
+        "1.  " + cells("Shop labour", "Fit clutch,", "3", "$45.00", "$135.00"),
+        "    " + cells("", "3 h at $45.00 per hour"),
+        "    " + cells("", "28."),
+        "    " + cells("", "Road test"),
+    )
+    assert fields(data)[0][1] == "Fit clutch, 3 h at $45.00 per hour 28. Road test"
+    assert data["check"] == []
+
+
+def test_text_near_the_table_is_reported_not_added() -> None:
+    data = table(
+        "1.  " + cells("FLT-118", "Oil filter", "1", "$14.00", "$14.00"),
+        "    Labour",
+        "2.  " + cells("Shop labour", "", "1", "$45.00", "$45.00"),
+    )
+    assert [line[0] for line in fields(data)] == ["FLT-118", "Shop labour"]
+    assert data["check"] == ["Row 1: not included, “Labour”"]
+
+
+def test_unfamiliar_columns_never_become_part_numbers() -> None:
+    heading = "#   Date      Product or service   Description                Qty"
+    data = table("1.  01/02/33  " + cells("QVX-1", "Kit", "1", "$5.00", "$5.00"), heading=heading)
+    assert fields(data) == [("", "01/02/33 QVX-1 Kit", "1", "5.00")]
+    assert data["check"] == ["Page 1: unfamiliar columns. Enter the part numbers."]
+    data = parse("Invoice no.: 1\n1. QVX-1 Kit 1 $5.00 $5.00")
+    assert data["check"][0].startswith("Page 1: no column headings.")
 
 
 def test_history_compares_part_numbers_before_wording() -> None:
     def line(item: str, description: str, quantity: str = "1") -> dict[str, str]:
         return {"item": item, "description": description, "quantity": quantity}
 
+    def pair(quoted: list[dict[str, str]], billed: list[dict[str, str]]) -> dict[str, Any]:
+        return {"estimate": {"lines": quoted}, "invoice": {"lines": billed}}
+
     assert part_number(line("QVX-30110", "Clutch kit")) == "qvx-30110"
     assert part_number(line("5% Card fee", "Card processing fee")) == ""
-    assert title(line("Flywheel resurface", "Outside machine shop")) == (
-        "Flywheel resurface: Outside machine shop"
-    )
     assert title(line("Belt", "Belt")) == "Belt"
     assert title({"description": "Saved before item names existed"}).startswith("Saved")
-    review = {
-        "estimate": {
-            "lines": [line("QVX-1", "Clutch kit"), line("Flywheel resurface", "If needed", "0")]
-        },
-        "invoice": {
-            "lines": [
-                line("qvx-1", "Clutch kit with bearing"),
-                line("Flywheel resurface", "If needed"),
-                line("Flywheel resurface", "Outside machine shop"),
-            ]
-        },
-    }
-    assert unmatched(review) == ["Flywheel resurface: Outside machine shop"]
-    assert increases(review) == [
+
+    kit = line("QVX-1", "Clutch kit")
+    # The same part under different wording is not new work, but more of it is an increase.
+    more = pair([kit], [line("qvx-1", "Clutch kit with bearing", "3")])
+    assert unmatched(more) == []
+    assert increases(more) == [{"description": "clutch kit", "quoted": "1", "billed": "3"}]
+    # A different part under the same wording is a change, never an increase.
+    changed = pair([kit], [line("QVX-2", "Clutch kit", "3")])
+    assert unmatched(changed) == ["Clutch kit (QVX-2)"]
+    assert increases(changed) == []
+    # Without a part number on one side, the wording decides.
+    unnumbered = pair([line("", "Clutch kit")], [line("QVX-2", "Clutch kit", "2")])
+    assert unmatched(unnumbered) == []
+    assert len(increases(unnumbered)) == 1
+
+    placeholder = line("Flywheel resurface", "If needed", "0")
+    services = pair(
+        [placeholder],
+        [placeholder | {"quantity": "1"}, line("Flywheel resurface", "Outside machine shop")],
+    )
+    assert unmatched(services) == ["Flywheel resurface: Outside machine shop"]
+    assert increases(services) == [
         {"description": "flywheel resurface: if needed", "quoted": "0", "billed": "1"}
     ]
 

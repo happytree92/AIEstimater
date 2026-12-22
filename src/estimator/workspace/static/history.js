@@ -375,7 +375,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
     return (
       '<div class="past-line">' +
       col("Item", line.item, 160) +
-      col("Description", line.description, 500) +
+      `<textarea aria-label="Description" placeholder="Description" maxlength="500" rows="${Math.min(6, Math.ceil((line.description || "").length / 26) || 1)}">${esc(line.description)}</textarea>` +
       col("Qty", line.quantity, 16) +
       col("Amount", line.amount, 14) +
       '<button class="icon" aria-label="Remove row" type="button">×</button>' +
@@ -391,12 +391,12 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       : null;
   function collect(kind) {
     const lines = Array.from($(kind + "Rows").children, (el) => {
-      const [item, description, quantity, amount] = [...el.querySelectorAll("input")].map((input) =>
-        input.value.trim(),
+      const [item, description, quantity, amount] = [...el.querySelectorAll("input, textarea")].map((input) =>
+        input.value.trim().replace(/\s+/g, " "),
       );
       // A quote may hold a zero-quantity placeholder for work not priced yet.
       if (!description || !quantity || !(Number(quantity) >= 0) || cents(amount) === null)
-        throw Error("Check the " + kind + " descriptions, quantities and amounts.");
+        throw Error("Check the " + kind + " rows. Fill in any blank description, quantity or amount.");
       return { item, description, quantity, amount };
     });
     const ref = $(kind + "Ref").value.trim(),
@@ -429,6 +429,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
               "<h3>" +
               (k === "estimate" ? "Estimate" : "Invoice") +
               "</h3>" +
+              (doc.check || []).map((note) => '<p class="hint">Check · ' + esc(note) + "</p>").join("") +
               (locked(k)
                 ? "<p>" +
                   esc(doc.ref) +

@@ -178,6 +178,10 @@ Keep them and all backups outside Git. Customer share links are unavailable.
    When a document prints no description, the item name fills both. If the two
    columns run together, the item is left blank for you to enter. A quote may
    keep a zero-quantity line for work that was not priced yet.
+   A quantity is filled in only when quantity times rate gives the amount.
+   Rows with something missing stay in the list with blanks, and cannot be
+   saved until you complete them. **Check** notes above the rows name any text
+   near the table that was left out.
 3. Confirm once. This saves original evidence and reviewed fields in the
    private database. Preview alone does not save anything. Duplicate invoices
    and repeated use of one revision are blocked.
@@ -290,7 +294,8 @@ and original documentation. A search match never substitutes a part number,
 rewrites invoice descriptions or supplies a price.
 
 A matching part number on the quote means the invoice line is not new work,
-even when its description changed. Item names in words, such as Flywheel
+even when its description changed. The same description with a different part
+number is shown as a change. Item names in words, such as Flywheel
 resurface, are shown and searched together with the description.
 
 ## Testing history suggestions
