@@ -71,6 +71,7 @@ Settings → Actions → General:
 - [ ] The CI review and CI eval keys are the only Anthropic keys stored as repository secrets (ADR-0027):
   - `ANTHROPIC_API_KEY_REVIEW`: used by `review.yml`. Without it, the review is skipped with a notice.
   - `ANTHROPIC_API_KEY_EVALS`: reserved for `evals.yml` (the harness arrives in M6).
+  - `OPENAI_API_KEY_EVALS` is for local runs only ([evals](../evals/README.md)). Don't add it to GitHub.
   - Optional repository variable (not a secret) `REVIEW_MODEL`: the review model; default `claude-sonnet-5-5`.
 - [ ] **Release App (ADR-0025):** create a GitHub App with contents, pull requests and issues set to read and write (no webhook), install it on this repository only, then add its client ID as the repository **variable** `RELEASE_APP_CLIENT_ID` and its private key as the **secret** `RELEASE_APP_PRIVATE_KEY`. The workflow mints a one-hour token per run (`actions/create-github-app-token`, GitHub-owned). Release PRs then get CI and must pass the required checks like any other PR. Until the App is configured, the release job only posts a notice; it never falls back to `GITHUB_TOKEN`.
 

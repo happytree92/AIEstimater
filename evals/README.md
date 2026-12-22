@@ -21,17 +21,47 @@ required job as the tests. A failed case fails the job. The Evals workflow
 repeats the offline checks on manual dispatch or when a same-repository pull
 request receives the `run-evals` label.
 
+Add `--provider openai` to replay the two-request path with component review.
+The tests cover it in CI.
+
 ## Optional paid run
 
-Set the dedicated `ANTHROPIC_API_KEY_EVALS` in a private local environment
-and run `uv run --locked python -m evals.run --live`. This sends only built-in
-synthetic scenarios with the repository profile. Provider searches can incur
-charges. The batch makes up to three requests with SDK retries disabled
-and stops on a rejected or unavailable request. Check the scored and attempted counts
-before interpreting a partial run. Precision and recall use only scored jobs.
-Rejections count toward failures and attempts. Token counts and source counts do not
-measure spend or verify source quality. Private job files and custom profiles
-are outside this runner's scope. Never copy private examples into fixtures.
+Use a dedicated key with a spend limit, set in a private local environment.
+The runner never reads the application's own provider keys.
+
+| Provider | Key | Requests |
+| --- | --- | --- |
+| Anthropic (default) | `ANTHROPIC_API_KEY_EVALS` | up to 3 |
+| OpenAI | `OPENAI_API_KEY_EVALS` | up to 6 |
+
+```sh
+uv run --locked python -m evals.run --live --report ../anthropic.json
+```
+
+```sh
+uv run --locked python -m evals.run --live --provider openai --model MODEL_ID --report ../openai.json
+```
+
+This sends only the built-in synthetic scenarios with the repository profile.
+Provider searches can incur charges. There are no automatic retries. Anthropic
+uses the profile's model unless `--model` is given. OpenAI has no default, so
+name the exact dated model you intend to run. The report also lists the
+model that answered. Compare the two before treating a run as a baseline.
+
+OpenAI follows the workspace path. The first request can ask for inventory
+and history, and the second reviews fixed component names without web access.
+The lookup itself is simulated with names from the same closed vocabulary.
+If the second request fails, the first reply is still scored, as the workspace
+would show it, but the job does not pass.
+
+A reply that breaks the output rules counts as a failure and the batch goes
+on. An unavailable provider or a timeout stops it. Precision and recall use
+only scored jobs, so check the scored and attempted counts first. The report
+holds counts, versions, prompt fingerprints, rejection reasons, token counts
+and timings. It never contains provider text. Token and source counts do not
+measure spend or verify source quality. Three jobs are too few to rank models.
+Private job files and custom profiles are outside this runner's scope. Never
+copy private examples into fixtures.
 
 ## Local job history check
 

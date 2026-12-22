@@ -2,7 +2,6 @@
 
 import csv
 import hmac
-import json
 import secrets
 import time
 from collections.abc import AsyncIterator
@@ -42,7 +41,7 @@ from estimator.workspace.catalogue import normalize, read_catalogue
 from estimator.workspace.documents import Document, Preferences
 from estimator.workspace.evidence import components, project, relevant
 from estimator.workspace.pdf import render
-from estimator.workspace.suggest import Brief, resolve
+from estimator.workspace.suggest import Brief, resolve, review_payload
 
 ROOT = "/workspace"
 STATIC = Path(__file__).parent / "static"
@@ -766,12 +765,7 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
                             request,
                             brief,
                             public,
-                            synthesis=json.dumps(
-                                {
-                                    "initial": proposals.model_dump(exclude={"lookups"}),
-                                    "components": requested,
-                                }
-                            ),
+                            synthesis=review_payload(proposals, requested),
                         )
                     except HTTPException as error:
                         if error.status_code not in (400, 429, 502, 504):
