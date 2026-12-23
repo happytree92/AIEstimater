@@ -825,7 +825,7 @@ def test_past_jobs_give_prices_and_hours_to_confirm(shop: Shop) -> None:
         "The last job took a similar time. How many hours should I use?",
     )
     assert f"| $10.00 | $10.00 | Suggested from {CAR} clutch |" in reply
-    assert f"| 11 hr | $100.00/hr | $1,100.00 | Suggested from {CAR} clutch |" in reply
+    assert f"| 11 hr | $100.00/hr | $1,100.00 | Suggested from {CAR} clutch ({CAR}) |" in reply
     assert "| 3 | Clutch kit | 1 |  | **needs your price** |" in reply
     assert "| 4 | Clutch cable | 1 |  | **needs your price** |" in reply
     assert "Flywheel" not in reply, "a past bearing is not a flywheel"
