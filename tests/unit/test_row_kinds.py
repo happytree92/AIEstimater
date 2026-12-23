@@ -177,10 +177,14 @@ SHOP_ROWS: dict[str, list[Row]] = {
         ("Labour rate", "Alignment"),
         ("Hourly", "Custom tune"),
         ("Hourly rate", "Custom tune"),
+        ("Shop hourly rate", "Custom tune"),
+        ("Services:Mechanic rate", "Dyno tune"),
+        ("MR-1", "Mechanic rate"),  # a number where the name should be
     ],
     "fee": [
         ("3% charge", ""),
         ("3 % charge", "Paid by card"),
+        ("Credit card charge", ""),
     ],
     "service": [
         ("Outsourced welding", ""),
@@ -227,6 +231,8 @@ KEPT: list[tuple[str, str, str]] = [
     ("Fuel line", "Feed side", "part"),
     ("Credit", "", "unknown"),  # money given back, not tuning credits
     ("Store credit", "Returned core", "unknown"),
+    ("Credits", "Returned core", "unknown"),
+    ("Job details", "", "unknown"),
 ]
 
 # Close to the shop's words for labor, and the quantity is not hours that the shop worked.
@@ -271,6 +277,10 @@ NOT_THE_SHOPS_LABOR: list[Row] = [
     ("Shop rate", "Lump sum"),
     ("Mechanic labor", "Price as agreed"),
     ("Labor rate", "Deposit"),
+    ("Flat labor rate", ""),
+    ("Mechanic rate", "Flat labor rate"),
+    ("Mechanic rate", "Down payment"),
+    ("Mechanic rate", "Discounted"),
     # A share of another amount.
     ("3% charge", "Mechanic rate and parts"),
     ("4% Card fee", "On the mechanic rate"),
@@ -283,6 +293,15 @@ NOT_THE_SHOPS_LABOR: list[Row] = [
     ("Mechanic rate", "Tire rotation x 4"),
     ("Hour meter", "Shop rate display"),
     ("Storage", "48 hours at the shop rate"),
+    ("Storage", "Hourly rate"),
+    ("", "Hourly storage"),
+    ("Lift rental", "Shop rate"),
+    ("Mechanic rate", "Per tire"),
+    ("Mechanic rate", "Injectors cleaned, qty 4"),
+    ("Mechanic rate", "Tires mounted and balanced"),
+    ("Mechanic rate", "Tire mounting & balancing"),
+    ("Outsourced labor", ""),
+    ("Mechanic rate", "Outsourced to a welder"),
 ]
 
 
