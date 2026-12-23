@@ -347,6 +347,19 @@ def untaxed(quote: Quote, request: pytest.FixtureRequest) -> Quote:
     return quote
 
 
+def test_a_waiting_quote_takes_the_tax_rate_once_it_is_set(untaxed: Quote) -> None:
+    """Like the hourly rate. Later changes to the setting never alter the quote."""
+    saved = untaxed.saved()
+    settings = untaxed.send("GET", "/start")["settings"]
+    untaxed.send("PUT", "/settings", settings | {"tax_percent": "10"})
+    assert "**Total $2,022.61**" in untaxed.show()
+    after = untaxed.saved()
+    assert after["document"]["tax_percent"] == "10"
+    assert after["generation"] == saved["generation"] + 1
+    untaxed.send("PUT", "/settings", settings | {"tax_percent": "20"})
+    assert "**Total $2,022.61**" in untaxed.show()
+
+
 def test_a_draft_without_a_tax_rate_opens(untaxed: Quote) -> None:
     saved = untaxed.saved()
     opened = untaxed.send("GET", untaxed.path)["document"]
