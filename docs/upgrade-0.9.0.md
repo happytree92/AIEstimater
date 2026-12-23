@@ -12,8 +12,9 @@ quotes or real customer records yet. See the [roadmap](ROADMAP.md).
 
 ## From 0.10.0 to 0.10.1
 
-There is no database change. Going back to 0.10.0 needs no restore, but 0.10.0 can't
-open a draft that 0.10.1 saved with an empty tax rate.
+There is no database change. Going back to 0.10.0 needs no restore. If 0.10.1 saved a
+draft with an empty tax rate, enter the rate in the workspace first. Until then the chat
+in 0.10.0 can't use that draft.
 
 ### Going back a version
 
@@ -23,13 +24,14 @@ version saved. It leaves out the details it doesn't know. Earlier versions refus
 - **Opening, showing and exporting a quote loses nothing.** After you upgrade again,
   the later version's details are still there.
 - **Saving a change removes the later version's details from that one record:** a quote
-  you edit in the workspace or the chat, the shop settings, or an invoice pair you
-  correct. Showing a quote in the chat also saves it if a rate or markup it was waiting
+  you edit in the workspace or the chat, the shop settings (also when you add a shop
+  note), an invoice pair you correct, or a part that you import again. Showing a quote in the chat also saves it if a rate or markup it was waiting
   for is now set. After upgrading again, check what you changed in between.
 - **Exported revisions and earlier invoice reviews keep everything.** So does a new
   draft branched from a revision, until you edit it.
 - **A quote can be missing its tax rate,** if the later version saved it that way. It
-  opens with its lines and the subtotal, and has no total or PDF until you enter the rate.
+  opens with its lines and the subtotal, and has no total or PDF until it has a rate. In
+  the chat it takes the rate from Administration if one is set there.
 
 ## From 0.9.1 to 0.10.0
 

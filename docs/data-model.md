@@ -161,9 +161,12 @@ that record. Exports freeze the draft as it was stored.
 
 So a new field that changes a price, a quantity or the total must leave the old
 field empty. The earlier version then asks, instead of showing another amount.
+Three fields are the exception: in the chat, an empty `tax_percent`, `hourly_rate`
+or markup on a line with a cost is filled from the shop settings (`Toolbox._filled`).
+A later version can't use an empty one of these to mean something else.
 
 `tax_percent` is null or absent in a draft that waits for its rate. The lines have
-amounts and there are no totals. It is never treated as 0.
+amounts and there are no totals. No total is ever worked out as if it were 0.
 
 ## Reconciliations (migration 0003)
 
