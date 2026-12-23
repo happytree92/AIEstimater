@@ -49,6 +49,9 @@ There is no database change. Going back to 0.9.1 needs no restore.
 
 ### Stacks in Portainer or another manager
 
+From 0.10.1 on there is one file for the whole stack. Follow
+[Install and run the app with Portainer](portainer.md) instead of these steps.
+
 The commands below assume a checkout with `.env.pilot`. If you paste a Compose file
 into a stack manager instead, make the same changes there:
 
