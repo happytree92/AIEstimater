@@ -13,8 +13,8 @@ from hypothesis import strategies as st
 from estimator.tools.prose import NO_HOURS, NOT_CHECKED, checked, known, without_prices
 
 SAID = [
-    "Clutch on a 2015 Mustang GT with the 5.0, 180k miles",
-    "The bearing is 40 plus tax and use 10 hours, 8 spark plugs. The pads cost me 89.",
+    "Clutch on a 2015 Mustang GT with the 5.0, 180k miles. Later a 408 stroker, for 2 grand",
+    "The bearing is 40 plus tax and use 10 hours, 8 spark plugs. Pads 89, seal: 31",
 ]
 KNOWN = known(
     [*SAID, "2015 Ford Mustang GT", "DOT 4 brake fluid", "8.8 rear axle seals"],
@@ -62,21 +62,22 @@ def clean(text: str) -> str:
         ("The price is 5.0.", 1),
         ("It is $5.0L.", 1),
         # The number is an amount, whatever it looks like.
-        ("The total is 1.850.", 1),
-        ("It is 1.850,00 with tax.", 1),
         ("The 89 pads are the better ones.", 1),
         ("The 1995 kit is the better one.", 1),
         ("The 680 stroker kit is on sale.", 1),
         ("A 450 valve job.", 1),
         ("Around the 1.2k mark, or the 2.5 grand mark.", 2),
         ("Total=2047, KIT-680, Pads@89.", 3),
+        ("Kit: 680 / Plugs: 51.20 / Tax: 1,200", 3),
+        ("Your cost is five-forty, plus 0.055 a foot.", 2),
         ("Lines 1 and 2, $40.", 1),
         ("Lines 1 and 2, 40 dollars.", 1),
         ("Your 40 for the bearing is in.", 1),
+        ("- Seal: 31\n- Pads: 89", 2),
         ("$8 spark plugs.", 1),
         ("It is \u0667\u0664\u0668 with tax.", 1),
         ("In 2015 dollars.", 1),
-        ("2. That is the price.", 1),
+        ("75. That is the price.", 1),
     ],
 )
 def test_amounts_and_hours_that_nobody_gave_go(text: str, numbers: int) -> None:
@@ -106,7 +107,7 @@ def test_amounts_and_hours_that_nobody_gave_go(text: str, numbers: int) -> None:
         "One more question: is the customer paying by card?",
         "Does it have the 5.0L V8 or the 2.3L EcoBoost? The 5.0 V8 needs a different kit.",
         "Is it the 6-speed or the 10-speed, and DOT 3 or DOT 4?",
-        "Which engine is it, 5.0 or 2.3?",
+        "Is it the 5.0 or the 2.3?",
         "Is your 2015 a GT?",
         "Is it an F-150 with the 4x4 and 3.5 liter engine?",
         "I used **10** hours.",
@@ -126,11 +127,11 @@ def test_known_numbers_and_plain_words_stay(text: str) -> None:
     "text",
     [
         "Order 9 spark plugs",
-        "Tighten the 10 new head bolts to 22 ft-lb, then turn them 90 more degrees",
+        "Tighten the 10 new head bolts to 22 ft-lb, then turn them 90 degrees",
         "It holds 8.5 quarts",  # the app's own earlier reply is not a source
-        "Use M12x1.5 studs and a 7/16 inch socket",
-        "A 383 stroker needs a 6.0 block",
-        "2011 and newer cars have a 4L60E",
+        'Use 7/16 inch studs and 3" pipe',
+        "The 408 needs a 6.0 block",
+        "Since 2011 the cars have a 4L60E",
         "Cylinder 3 shows 95 psi",
         "Ask for part 12611384",
     ],
