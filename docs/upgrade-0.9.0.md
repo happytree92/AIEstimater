@@ -8,9 +8,66 @@ For the person or agent running the installation. Never paste keys, passwords,
 the contents of `.env.pilot` or shop records into a chat, issue or log.
 
 **Tested so far:** a real AI model ran 0.10.0 with invented records on 2026-12-23.
-Small jobs reached the right total and big ones didn't. No real AI has run 0.10.1 yet:
-it was tested with a script in the AI's place. Don't use it for real
+Small jobs reached the right total and big ones didn't. No real AI has run 0.10.1 or 0.11.0
+yet: they were tested with a script in the AI's place. Don't use it for real
 quotes or real customer records yet. See the [roadmap](ROADMAP.md).
+
+## From 0.10.1 to 0.11.0
+
+Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md). Quotes,
+totals and PDFs stay as they are. **Reload every open workspace page,** then sign in again. A
+page from before the update can't check the history any more. The database gets one new,
+empty column. Going back to 0.10.1 needs no restore.
+
+**What is new**
+
+- **Numbers show again.** Years, sizes, quantities, part numbers and hours from past jobs
+  appear in the AI's sentences. A number from the AI's own memory says "(not checked)".
+  Dollar amounts still appear only in the quote.
+- **The chat talks to you as the shop owner.** It should ask at most two questions at a
+  time, and never for a VIN. The suggested replies are things the chat can really do.
+- **A past job on another vehicle is named as such,** such as "2014, not 2016".
+- **Labor rows of past jobs are recognized** when you import them.
+
+**Do this once for each past job you already have**
+
+1. In the workspace, sign in as administrator and open **Job history → Review invoice pairs**.
+2. Open a job, fill in **Year, Make, Model, Engine and trim**, and click **Save vehicle**. An
+   approved job stays approved. Until you do this, the chat finds the job by its work and
+   says "vehicle not entered". **Check history** and the workspace assistant skip it on every
+   quote whose vehicle boxes are filled in, which includes every new chat quote.
+3. If a job says **To check**, some of its rows have no type, and the chat can't use their
+   hours:
+   1. Open the job again and click **Withdraw approval**. The list then says "rejected".
+      That is expected. The chat doesn't use the job until you approve it again.
+   2. Open it again and click **Reprocess stored PDFs**. Did you correct that job by hand
+      before? Then click **Correct lines or classifications** instead, because reprocessing
+      starts from the PDFs again.
+   3. Check the type of every row, write a review note, tick **I checked the documents, lines
+      and totals** and click **Confirm and save**.
+   4. Open it once more, tick **The customer accepted this estimate…** and click **Approve
+      pair**.
+
+**What to know**
+
+- **Every invoice row needs a type** before a job can be approved. Correct a wrong guess
+  first. If a labor row says "1 hour" for a flat price, choose **Fixed service**.
+- **A quote from before the update** has its vehicle as text only. Fill in the four boxes on
+  the estimate, and **Check history** compares the vehicle again. The boxes replace that
+  text, so write down a VIN, plate or color that stands there. You can type it behind the
+  vehicle again afterwards, but that clears the boxes. **Notes on PDF** keeps it, and the
+  customer sees it there.
+- **The quote points out a year or engine size that you never wrote.** Check it, or answer
+  with the right one.
+- **Some honest numbers still don't show,** such as a gear ratio (3.73) or a wheel size
+  (20x9), because prices are written the same way.
+- **The chat still refuses many ordinary answers,** and a first quote still has blanks. If it
+  asks again, answer plainly: "$12 each", "use 11 hours".
+- **If you use your own prompt files,** copy the new versions of both prompts, and name the
+  new files in the `system_prompt` line of both profiles.
+- **After going back to 0.10.1,** past jobs are matched by their labels again, so a 2014 can
+  count as a 2016. What you entered in the boxes is still
+  there when you return, except on a quote that you saved in 0.10.1.
 
 ## From 0.10.0 to 0.10.1
 
@@ -240,10 +297,9 @@ Real jobs wait until real records are safe to load, which is milestone 5 of the
   you meant. The assistant chooses. Name the part to be sure.
 - The newest past price means the most recently imported invoice.
 - Fixed-price work such as alignments or tunes waits for you to give a price.
-- Two-word makes can miss past jobs.
 - The app does not check that a part fits.
-- **A past job on another year can count as the same vehicle,** mostly when its label is
-  written with hyphens. Check that each part fits your year.
+- **A few models can still count as the same vehicle,** such as Elantra and Elantra GT.
+  See [workspace.md](workspace.md). Check that each part fits.
 - **Give the price of one.** After "sell the 4 plugs for $48" the chat asks. Answer with a
   price, such as "$12 each". If you answer only with your cost, the line uses cost plus markup.
 - **Labor can't have a fixed price yet.** It is always hours times your shop rate.
