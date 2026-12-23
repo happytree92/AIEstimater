@@ -6,7 +6,7 @@ The price they said is the price the customer pays, whichever came first.
 import pytest
 
 from tests.integration import test_quote_chat as chat
-from tests.integration.test_quote_chat import Call, Shop, add, job, new
+from tests.integration.test_quote_chat import Call, Shop, add, job, new, noting
 from tests.integration.test_workspace import API
 
 shop = chat.shop
@@ -71,12 +71,80 @@ def test_the_same_number_again_corrects_which_price_it_was(shop: Shop) -> None:
     assert saved(shop) == {"unit_price": None, "unit_cost": "285", "markup_percent": "25"}
 
 
-def test_a_dropped_price_can_be_given_up(shop: Shop) -> None:
-    """The way back to cost plus markup that the tool's description names."""
-    kit = add(new("part", "Clutch kit"))
-    shop.say("Clutch kit, 2015 Mustang GT", [job(), kit], "Added.")
+def test_selling_at_cost_is_the_same_in_either_order(shop: Shop) -> None:
+    for number, order in enumerate([["selling_price", "supplier_cost"]] * 2):
+        meanings = order if number else order[::-1]
+        words = {"selling_price": "at $285", "supplier_cost": "me $285"}
+        shop.history.clear()
+        reply = shop.say(
+            "Sell the clutch kit at $285. It costs me $285.",
+            [job(), add(new("part", "Clutch kit"))],
+            [price(words[meaning], meaning) for meaning in meanings],
+            "Both are in.",
+            chat=f"chat-{number}",
+        )
+        assert "| $285.00 | $285.00 |" in reply, meanings
+
+
+@pytest.mark.parametrize(
+    ("answer", "words", "meaning", "charged"),
+    [
+        ("Charge the cost plus markup", "$300", "cost_plus_markup", "$375.00"),
+        ("Sell it at $285", "$285", "selling_price", "$285.00"),
+    ],
+)
+def test_the_app_asks_when_it_is_not_clear_which_number_is_which(
+    shop: Shop, answer: str, words: str, meaning: str, charged: str
+) -> None:
+    """ "The kit is $285" could have been the cost. Charging it could be below cost."""
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    shop.say("Clutch kit is $285", [price("$285", "selling_price")], "Noted.")
+    asked: list[dict[str, object]] = []
+    shop.say(
+        "My cost for the clutch kit is $300",
+        [price("$300", "supplier_cost")],
+        noting(asked, "Which should I charge?"),
+    )
+    assert "Ask which to charge" in str(asked[0]["error"])
+    assert saved(shop) == {"unit_price": "285", "unit_cost": None, "markup_percent": None}
+    reply = shop.say(answer, [price(words, meaning)], "Done.")
+    assert f"| {charged} | {charged} |" in reply
+
+
+def test_a_price_typed_in_the_workspace_is_not_dropped(shop: Shop) -> None:
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    path = f"{API}/estimates/{shop.client.get(API + '/estimates').json()[0]['id']}"
+    opened = shop.client.get(path).json()
+    opened["document"]["lines"][0]["unit_price"] = "450"
+    body = {"generation": opened["generation"], "document": opened["document"]}
+    shop.client.put(path, json=body).raise_for_status()
+    asked: list[dict[str, object]] = []
+    shop.say("The clutch kit costs me $285", [COST], noting(asked, "Which one?"))
+    assert "Ask which to charge" in str(asked[0]["error"])
+    assert saved(shop) == {"unit_price": "450", "unit_cost": None, "markup_percent": None}
+    reply = shop.say("Sell the clutch kit at $450", [SELL], "Noted.")
+    assert "**Total $495.00**" in reply
+
+
+def test_a_cost_beside_a_price_cannot_price_another_line(shop: Shop) -> None:
+    lines = add(new("part", "Clutch kit"), new("part", "Flywheel"))
+    shop.say("Clutch kit and flywheel, 2015 Mustang GT", [job(), lines], "Added.")
+    asked: list[dict[str, object]] = []
+    other: Call = ("set_price", {"line": "L2", "words": "$285", "meaning": "supplier_cost"})
+    reply = shop.say(
+        "Sell the clutch kit at $450. It costs me $285.",
+        [SELL, COST],
+        [other],
+        noting(asked, "What does the flywheel cost?"),
+    )
+    assert "error" in asked[0]
+    assert "| 2 | Flywheel | 1 |  | **needs your price** |" in reply
+
+
+def test_a_new_quantity_asks_for_the_price_again(shop: Shop) -> None:
+    """The cost was for each, the price wasn't. $450 must not become $900."""
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
     shop.say("Sell the clutch kit at $450", [SELL], "Noted.")
-    remove: Call = ("change_line", {"line": "L1", "action": "remove", "quantity": ""})
-    again: Call = ("set_price", {"line": "L1", "words": "$285", "meaning": "supplier_cost"})
-    reply = shop.say("Forget that. The clutch kit costs me $285", [remove, kit, again], "Done.")
-    assert "| $356.25 | $356.25 |" in reply
+    shop.say("The clutch kit costs me $285 each", [price("$285 each", "supplier_cost")], "Noted.")
+    two: Call = ("change_line", {"line": "L1", "action": "set_quantity", "quantity": "2"})
+    assert "**needs your price**" in shop.say("Make it 2 clutch kits", [two], "What for each?")

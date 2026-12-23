@@ -17,9 +17,12 @@ draft with an empty tax rate, enter the rate in the workspace first. Until then 
 in 0.10.0 can't use that draft.
 
 **A wrong price is fixed.** If you gave a selling price and then your cost for the same
-part, 0.9.0 to 0.10.0 dropped your price and charged the cost plus markup. Now your price
-stays, whichever you say first. Quotes already saved don't change. If you gave both in an
-open quote, check that line.
+part, 0.9.0 to 0.10.0 dropped your price and charged the cost plus markup. Now:
+
+- "Sell it at $450" stays, whatever the cost and whichever you say first.
+- If you only wrote "the kit is $285" and then give a cost, the chat asks which to charge.
+  It also asks when you typed the price in the workspace.
+- Quotes already saved don't change. If you gave both in an open quote, check that line.
 
 ### Going back a version
 
