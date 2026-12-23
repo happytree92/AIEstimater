@@ -17,7 +17,15 @@ CUSTOMER = "Demo Customer"  # the name on the quote
 YES = [
     *("Yes", "yep", "Yeah", "ok", "Okay.", "Sure", "Perfect!", "yes please", "Go for it", "do it"),
     *("Looks good", "looks great, thanks", "Sounds good", "That works.", "yea thats good"),
-    *("sure go with that", "yeah use that", "I'm happy with that", "that\u2019s fine", "All good"),
+    *(
+        "they look good",
+        "those are fine",
+        "sure go with that",
+        "yeah use that",
+        "I'm happy with that",
+        "that\u2019s fine",
+        "All good",
+    ),
     *("2,162.40 works", "The total is fine", "ok, that's right"),
     *("No changes, looks good", "No problem, go ahead", "No, looks good", "nope, all good"),
     *("I accept this quote", "accepted", "Approved, thank you", "send it", "yes, make the PDF"),
@@ -57,6 +65,9 @@ NOT_YET = [
     # Questions made only of ordinary words.
     *("are you sure about that", "you sure", "do you agree", "is everything right"),
     *("is his name right", "ok is everything good", "looks good right", "everything right"),
+    *("That look right", "this look ok", "everything look good", "it sound right"),
+    # A sign that says something.
+    *("\U0001f44e ok", "? yes", "~yes"),
     # Nothing in it says yes.
     *("make me a quote for this", "do the total", "send me the total", "use", "go", "I like the"),
     *("", "?!", "the total", "That is the total", "11 hours", "Demo Customer", "thanks", "please"),
@@ -129,6 +140,13 @@ def test_a_yes_to_one_line_stands_in_its_own_clause(
 )
 def test_other_words_are_no_yes_to_a_line(message: str, quoted: str, names: set[str]) -> None:
     assert doubt(quoted, message, names=names, numbers=HOURS, whole=False)
+
+
+@pytest.mark.parametrize("customer", ["OK Tire", "Great Lakes Towing", "Good"])
+def test_the_customers_name_is_never_the_yes(customer: str) -> None:
+    message = f"It's for {customer}"
+    assert doubt(message, message, customer=customer, numbers=TOTAL)
+    assert doubt("Yes", f"Yes. {message}", customer=customer, numbers=TOTAL) is None
 
 
 def test_the_name_on_the_quote_allows_no_other_words() -> None:

@@ -18,13 +18,15 @@ _GOOD = (
     r"(?: (?:to|with|by|for) (?:me|us))?"
 )
 _IS = r"(?:is|are|looks?|sounds?|seems?)"
-_THAT = r"(?:it|that|this|they|these|those|everything|(?:the |this )?quote|(?:the )?total|N)"
+_THAT = r"(?:it|that|this|everything|(?:the |this )?quote|(?:the )?total|N)"
+# "That look right" is a question without its "does".
+_THAT_IS = rf"(?:{_THAT} (?:is|looks|sounds|seems)|(?:they|these|those) (?:are|look|sound|seem))"
 _YES = "|".join(
     (
         r"yes|yep|yeah|yup|yea|ya|ok|okay|sure|good|great|perfect|fine|excellent|awesome|all good",
         r"agreed|accepted|approved|go ahead|go for it",
-        rf"(?:{_THAT} )?(?:looks|sounds|seems) {_GOOD}",
-        rf"{_THAT} {_IS} {_GOOD}",
+        rf"(?:looks|sounds|seems) {_GOOD}",
+        rf"{_THAT_IS} {_GOOD}",
         rf"(?:{_THAT} )?works(?: (?:for|with) (?:me|us))?",
         r"(?:let us )?(?:go with|use|do|send|print) (?:it|that|this|these|those|the quote)",
         r"(?:i|we) (?:accept|approve|like|love|agree with) (?:it|that|this|(?:the|this) quote)",
@@ -37,10 +39,11 @@ _BESIDE = "|".join(
     (
         rf"please|thanks|thank you|{_PDF}|(?:can|could|will|would) you (?:please )?{_PDF}\??",
         r"no (?:(?:more|other|further) )?(?:changes?|problems?|issues?|questions?|complaints?)",
-        rf"(?:no|nope|nah)(?=[ ,.]+(?:(?:{_THAT} )?{_IS} |all ){_GOOD})",
+        rf"(?:no|nope|nah)(?=[ ,.]+(?:{_THAT_IS} |looks |sounds |all ){_GOOD})",
     )
 )
-_BETWEEN = r"[ \n.,;:!()\u2014\u2013-]+(?:(?:and|so|then) )?"
+_SIGNS = r"[ \n.,;:!()\u2014\u2013-]"
+_BETWEEN = rf"{_SIGNS}+(?:(?:and|so|then) )?"
 _CLAUSE = re.compile(r"[;!?\n()\u2014]|[.,:](?!\d)|\s[-\u2013]\s|\bbut\b")
 _NUMBER = re.compile(r"(?<![\w$.,-])(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?![\w%]|[.,]\d)")
 _SHORT = {
@@ -68,8 +71,11 @@ def _is_yes(text: str, *, beside: str, more: str, numbers: Set[Decimal]) -> bool
     )
     yes = "|".join(filter(None, (more, _YES)))
     phrase = rf"(?:{'|'.join(filter(None, (yes, beside, _BESIDE)))})"
-    row = re.compile(rf"\W*{phrase}(?:{_BETWEEN}{phrase})*[ \n.,;:!()\u2014\u2013-]*")
-    return bool(row.fullmatch(text) and re.search(rf"(?<!\w)(?:{yes})(?!\w)", text))
+    row = re.compile(rf"{_SIGNS}*{phrase}(?:{_BETWEEN}{phrase})*{_SIGNS}*")
+    if not row.fullmatch(text):
+        return False
+    spoken = re.sub(beside, " ", text) if beside else text  # "OK Tire" is a name, not an ok
+    return re.search(rf"(?<!\w)(?:{yes})(?!\w)", spoken) is not None
 
 
 def _line(names: Set[str]) -> str:
