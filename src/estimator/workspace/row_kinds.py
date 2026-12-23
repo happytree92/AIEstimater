@@ -67,7 +67,7 @@ NOT_HOURS = re.compile(
     r"|labou?r *(?:[&+/,]|and) *(?:parts?|materials?|supplies)\b"
     r"|labou?r (?:included|incl\b|fee|charge|warranty|guarantee|total|cost|price|deposit)"
     r"|\b(?:tires?|balanc(?:e|ing)|mount(?:ing)?|machine shop|outside|total) labou?r"
-    r"|\b(?:parts?|materials?) incl(?:uded|\b)"
+    r"|\b(?:parts?|materials?) incl(?:uded|\b)|\bincludes (?:parts|materials?)\b|\$|\bspecial\b"
     r"|\b(?:discount|refund|credit|sub-?let|subcontract\w*)\b"
 )
 
