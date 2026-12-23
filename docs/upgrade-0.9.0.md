@@ -66,7 +66,8 @@ empty column. Going back to 0.10.1 needs no restore.
 - **If you use your own prompt files,** copy the new versions of both prompts, and name the
   new files in the `system_prompt` line of both profiles.
 - **After going back to 0.10.1,** past jobs are matched by their labels again, so a 2014 can
-  count as a 2016. What you entered in the boxes is still there when you return.
+  count as a 2016. What you entered in the boxes is still
+  there when you return, except on a quote that you saved in 0.10.1.
 
 ## From 0.10.0 to 0.10.1
 
