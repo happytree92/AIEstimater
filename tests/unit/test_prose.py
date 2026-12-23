@@ -78,6 +78,66 @@ def clean(text: str) -> str:
         ("It is \u0667\u0664\u0668 with tax.", 1),
         ("In 2015 dollars.", 1),
         ("75. That is the price.", 1),
+        # The words that explain a number stand on its own line.
+        ("- Filter: 12\n\nTwo questions:", 1),
+        ("Flywheel 350\nBolt kit 25", 2),
+        ("The filter is 12\nSpark plugs are in.", 1),
+        ("That comes to 14\n- Hours are set.", 1),
+        ("Kit 1950\nFord wants it back.", 1),
+        ("Kit\n680", 1),
+        # An amount that looks like a year.
+        ("All in 2000.", 1),
+        ("You're all in 2000 on this one.", 1),
+        ("Parts alone come in 1950.", 1),
+        ("Your 1950 estimate is ready.", 1),
+        ("The 2000 budget is fine.", 1),
+        ("I'd stay with the 1900 quote.", 1),
+        ("That's a 2000 job.", 1),
+        ("A 2000 deposit.", 1),
+        ("The 2020 one is better.", 1),
+        ("Figure 1900 to 2000 for it.", 1),
+        ("It lands between 1900 and 2000.", 1),
+        ("It goes from 1900 to 2000.", 1),
+        ("Your 1950 Estimate is ready.", 1),
+        # What it counts stands right behind it, and not behind a verb.
+        ("Does the 35 include gaskets?", 1),
+        ("Does the 35 cover both items?", 1),
+        ("35 buys new gaskets.", 1),
+        ("The seal is eight before tax.", 1),
+        ("The seal is nine with new gaskets.", 1),
+        ("Quote it at five.", 1),
+        ("Nine and change.", 1),
+        ("Kit six, plugs nine.", 2),
+        ("Eight covers the gaskets.", 1),
+        ("A five covers it, and a ten the rest.", 2),
+        ("The five you gave me for the washer is in.", 1),
+        # A line of the quote, a firing order, or a price.
+        ("Clutch line 45, bearing 40.", 2),
+        ("Lines 1 and 2, or line 13.", 1),
+        ("Lines 1 and 2, 9 for the washer.", 1),
+        ("That is 680+40+1200+115.", 1),
+        ("It is 10+20+30+40.", 1),
+        ("10-$15 plugs.", 1),
+        ("Figure 90 door to door.", 1),
+        ("The 680 bolt-on kit.", 1),
+        ("The 35 bolt-on kit.", 1),
+        ("A 45 speed shop part.", 1),
+        ("The '680' kit, or the \"680\" kit.", 2),
+        ("The Silverado 680.", 1),
+        ("Plugs, 8x6.", 2),
+        # Small amounts in words.
+        ("Add a buck.", 1),
+        ("It's a buck a quart.", 1),
+        ("They are about a buck each.", 1),
+        ("Fluid is a dollar a quart.", 1),
+        ("Three bills should do it.", 1),
+        ("Another buck would do.", 1),
+        ("A few dollars more.", 1),
+        # Any other character that is a number.
+        ("The kit is \u246b.", 1),
+        ("The kit is \u32bf.", 1),
+        ("The kit is \u2167.", 1),
+        ("The kit is \u767e.", 1),
     ],
 )
 def test_amounts_and_hours_that_nobody_gave_go(text: str, numbers: int) -> None:
@@ -89,8 +149,8 @@ def test_amounts_and_hours_that_nobody_gave_go(text: str, numbers: int) -> None:
     assert not any(c.isnumeric() for c in left), result
     assert NOT_CHECKED not in result
     words = ("hundred", "fourteen", "eighteen", "fifty", "grand", "twelve", "eight", "six", "five")
-    for word in (*words, "nine", "hour", "half", "couple"):
-        assert word not in left, result
+    for word in (*words, "nine", "hour ", "half", "couple", "buck", "dollar", "bills", "three"):
+        assert word not in left.casefold(), result
 
 
 @pytest.mark.parametrize(
@@ -117,6 +177,10 @@ def test_amounts_and_hours_that_nobody_gave_go(text: str, numbers: int) -> None:
         "With 180k on it, look at the rear main seal too.",
         "Part 04465 fits.",
         "I'm 100% sure that it fits.",
+        "- Vehicle: 2015 Mustang\n- Hours: 10",
+        "Two new rotors, or both of the other two?",
+        "Two of the lines need a price, and lines 1 through 3 are done.",
+        "I put in all eight, and four of the plugs are new.",
     ],
 )
 def test_known_numbers_and_plain_words_stay(text: str) -> None:
@@ -134,10 +198,123 @@ def test_known_numbers_and_plain_words_stay(text: str) -> None:
         "Since 2011 the cars have a 4L60E",
         "Cylinder 3 shows 95 psi",
         "Ask for part 12611384",
+        "Wait 30 minutes",
+        "Let it cool for 2 hours",
+        "It has 4 cylinders",
+        "In 2011 Ford changed the pattern",
+        "I added 2 QVX-30110 kits, and one ZRB-90417",
+        "It has 8 exhaust manifold bolts",
     ],
 )
 def test_the_rest_is_marked(text: str) -> None:
     assert clean(f"{text}.") == f"{text} {NOT_CHECKED}."
+
+
+# What the owner said, and what the AI may repeat.
+OWN = [
+    ("Build me a 408 stroker for a 2004 GTO", "408 Stroker Build"),
+    ("Build me a 408 stroker for a 2004 GTO", "The 408 needs new pistons."),
+    ("Rebuild the Chevy 350", "Chevy 350 Rebuild"),
+    ("Rebuild the Chevy 350", "The Chevy 350 is an easy one."),
+    ("Water pump on a BMW 328i", "BMW 328i Water Pump"),
+    ("Clutch on a 2012 Porsche 911", "2012 Porsche 911 Clutch"),
+    ("Brakes on a Mazda 3", "Mazda 3 Brakes"),
+    ("Exhaust on a Charger 392", "Charger 392 Exhaust"),
+    ("180k miles, 18 hours out and in, 14 to assemble", "18 hours out and in, 14 to assemble."),
+    ("180k miles, 18 hours out and in, 14 to assemble", "That is 14 hours to assemble it."),
+    ("2014 Silverado 5.3, maybe 3 grand", "2014 Silverado"),
+    ("2014 Silverado 5.3, maybe 3 grand", "5.3"),
+    ("2015 mustang clutch, the kit costs me 680", "The 2015 Mustang needs a clutch."),
+    ("Lift for a Sierra 2500HD", "2500HD"),
+    ("Brakes on a 2014 Grand Cherokee", "2014 Grand Cherokee Brakes"),
+]
+
+
+@pytest.mark.parametrize(("said", "text"), OWN)
+def test_the_owners_own_numbers_stay(said: str, text: str) -> None:
+    facts = known([said])
+    assert checked(text, facts, price="(gone)") == (text, 0)
+    assert without_prices(text, facts) == (text, 0)
+
+
+@pytest.mark.parametrize("said", sorted({said for said, _ in OWN}))
+def test_the_owners_own_numbers_are_not_a_price(said: str) -> None:
+    facts = known([said])
+    for number in (408, 2004, 350, 2012, 911, 392, 14, 2014, "5.3", 680, 2015, 2500):
+        for amount in (
+            "The total is {}.",
+            "It costs {} more.",
+            "{} for the kit.",
+            "It's {} all in.",
+        ):
+            result, removed = checked(amount.format(number), facts, price="(gone)")
+            assert removed == 1, result
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "cam costs me 450, spring kit 380, tune is 600 to the customer",
+        "Kit 680 bearing 40 labor 1200",
+        "Clutch Kit 680. Flywheel 350. Bearing 40.",
+        "680",
+        "the 40 for the bearing",
+        "3 hours, bearing 40, tune 600",
+    ],
+)
+def test_the_owners_prices_do_not_show(said: str) -> None:
+    facts = known([said])
+    for price in ("450", "380", "600", "680", "40", "1200", "350"):
+        for text in ("The {} is in.", "Kit {}", "{} Clutch Kit", "Use your {} for it."):
+            assert checked(text.format(price), facts, price="(gone)")[1] == 1, text
+
+
+def test_known_part_numbers_made_of_digits_stay() -> None:
+    facts = known(["Coolant"], codes=["601-1234", "12611384", "CLT-GAL"], hours=["11"])
+    for text in (
+        "Part 601-1234 fits.",
+        "12611384 is the bolt set.",
+        "The hours would be 11, same as last time.",
+        "- Hours: 11",
+        "The grand total is on the quote.",
+        "I can't give you a dollar amount.",
+    ):
+        assert checked(text, facts, price="(gone)") == (text, 0)
+    text = "I added 2 CLT-GAL coolant."
+    assert checked(text, known([], codes=["CLT-GAL"], counts=[("2", "Coolant")]), price="") == (
+        text,
+        0,
+    )
+    for text in ("The hours would be 14.", "10 hours at 11 is a lot.", "Say 600-1200."):
+        assert checked(text, known([], hours=["10", "11"]), price="(gone)")[1] == 1, text
+
+
+def test_a_line_number_ends_with_the_quote() -> None:
+    three = known([], lines=3)
+    assert checked("Line 3 is priced.", three, price="(gone)")[1] == 0
+    assert checked("Line 4 is priced.", three, price="(gone)")[1] == 1
+    assert checked("Option 4, step 5.", three, price="(gone)")[1] == 0
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Stay under 2000",
+        "The kit costs me 1950",
+        "Kit 1950",
+        "1950 for the kit, 2000 shipped",
+        "The kit is 1950 and he pays 2000",
+        "Kit 1950 flywheel 2000",
+        "The budget is 2000, kit is 1950",
+        "1950",
+        "keep it around 2000 on this",
+    ],
+)
+def test_an_amount_from_the_owner_is_not_a_year(said: str) -> None:
+    facts = known([said])
+    for written in ("The 1950 kit is in.", "It's a 2000 job.", "Kit 1950", "A 2000", "1950 it is"):
+        result, removed = checked(written, facts, price="(gone)")
+        assert removed == 1, result
 
 
 def test_removed_numbers_are_counted() -> None:
@@ -170,6 +347,12 @@ def test_a_tag_that_was_only_an_amount_goes() -> None:
     assert without_prices(tags, KNOWN) == ('{"tags": ["Brakes"]}', 2)
 
 
+def test_a_suggested_reply_that_held_an_amount_goes() -> None:
+    offers = ["Use 10 hours.", "Make it $588.", "Is 14 hours enough?", "Do the 2015 Mustang too."]
+    kept = json.dumps({"follow_ups": [offers[0], offers[3]]})
+    assert without_prices(json.dumps({"follow_ups": offers}), KNOWN) == (kept, 2)
+
+
 _WORDS = "x k a the to or and of half hundred grand hours each per quarts lines plugs V QV L"
 _PIECES = [*"0159.,/-:$\u20ac%()*' \n\u00bd\u00b2\u0663\u2167\u202f", *_WORDS.split()]
 
@@ -182,8 +365,16 @@ def test_any_text_can_be_read(text: str) -> None:
     without_prices(text, KNOWN)
 
 
-@given(st.integers(41, 1899), st.sampled_from(["{} it is", "That is {}", "Kit {}", "Kit: {}, ok"]))
-def test_a_number_that_nothing_explains_goes(amount: int, sentence: str) -> None:
+_BARE = ["{} it is", "That is {}", "Hose {}", "Hose: {}, ok", "All in {}", "A {}"]
+_NEXT = ["", ".", "\nSpark plugs are in", "\n\nHours are set", "\nFord wants it", "\n- L, V8"]
+
+
+@given(
+    st.integers(1, 2099).filter(lambda amount: amount not in (408, 2015)),  # the owner's own
+    st.sampled_from(_BARE),
+    st.sampled_from(_NEXT),
+)
+def test_a_number_that_nothing_explains_goes(amount: int, sentence: str, after: str) -> None:
     for written in (f"{amount}", f"{amount:,}", f"{amount}.50", f"**{amount}**"):
-        result = clean(sentence.format(written))
+        result = clean(sentence.format(written) + after).replace("V8", "")
         assert not any(c.isnumeric() for c in result), result
