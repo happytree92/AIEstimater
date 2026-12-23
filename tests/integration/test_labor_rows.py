@@ -223,10 +223,13 @@ def test_labor_from_our_quote_that_was_billed_at_a_flat_price_is_not_one_hour(sh
     page.heading()
     page.row(["1.", "Fit clutch", "", "1", "$480.00", "$480.00"])
     page.row(["2.", "Fit clutch", "", "5", "$80.00", "$400.00"])
+    page.row(["3.", "Labor", "Fit clutch", "1", "$480.00", "$480.00"])
+    page.row(["4.", "Labor", "Road test", "2", "$80.00", "$160.00"])
     for label in ("Subtotal", "Total"):
-        page.put((X["qty"], label), (X["amount"], "$880.00"))
+        page.put((X["qty"], label), (X["amount"], "$1,520.00"))
     pair = {"estimate_id": number, "revision": 1, "invoice": pdf(page)}
-    assert send(shop, "POST", "/pairs", pair)["categories"] == ["unknown", "hours"]
+    shown = send(shop, "POST", "/pairs", pair)
+    assert shown["categories"] == ["unknown", "hours", "unknown", "hours"]
 
 
 def test_a_part_and_its_labor_under_one_name_are_not_mixed_up(shop: Shop) -> None:

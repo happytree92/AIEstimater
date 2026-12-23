@@ -60,7 +60,7 @@ LABOR = re.compile(
 # Labor in the wording, and yet the quantity is not hours that the shop worked.
 NOT_HOURS = re.compile(
     r"(?:labou?r|lbr)[ -](?:day|saver|saving)\b"
-    r"|\b(?:charge|price|fee)s?\s*$|\n\s*parts?\s*$"
+    r"|\b(?:charge|fee)s?\s*$|\b(?:price|deposit)\b|\bx ?\d+\b|\n\s*parts?\s*$"
     r"|\b(?:tire rotation|rotate tires|mount (?:and|&) balance)\b"
     r"|\b(?:flat|fixed|set|menu)[ -]?(?:rate|price|fee|charge|cost)|\bflat *(?:[,.;)\n]|$)|lump sum"
     r"|(?:[&+/]|\b(?:and|with|plus|no|free|incl\w*\.?)) *(?:shop )?(?:labou?r|lbr)"
