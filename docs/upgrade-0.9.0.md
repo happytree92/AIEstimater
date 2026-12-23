@@ -244,6 +244,9 @@ Real jobs wait until real records are safe to load, which is milestone 5 of the
 - The app does not check that a part fits.
 - **A past job on another year can count as the same vehicle,** mostly when its label is
   written with hyphens. Check that each part fits your year.
+- **Give the price of one.** After "sell the 4 plugs for $48" the chat asks. Answer with a
+  price, such as "$12 each". If you answer only with your cost, the line uses cost plus markup.
+- **Labor can't have a fixed price yet.** It is always hours times your shop rate.
 - **Labor is always taxed in the chat.** If your labor isn't taxed, untick **Taxable** on
   the labor line in the workspace before you export.
 - Open WebUI 0.14.0 lets signed-in users add models of their own, which would not
