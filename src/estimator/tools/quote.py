@@ -680,6 +680,12 @@ class Toolbox:
         elif body.meaning == "supplier_cost" and self._charges_their_price(line, price, amount):
             update = {"unit_cost": amount, "source": f"{price}{AND}{words}"[:160]}
         else:
+            sold = self._sold(line, price)
+            if body.meaning == "cost_plus_markup" and sold and not sold.replies:
+                raise ToolError(
+                    "The user gave a selling price in the same message, so it stays. Use "
+                    "supplier_cost for what the shop pays."
+                )
             prefs = await preferences(db)
             update = {
                 "unit_price": None,
@@ -689,27 +695,35 @@ class Toolbox:
             }
         return self._save(record, self._replace(doc, line, line.model_copy(update=update)))
 
+    def _sold(self, line: Entry, quoted: str) -> About | None:
+        """What the user wrote about this line's price, if it says that the customer pays it."""
+        if line.unit_price is None or not quoted.startswith(YOU_WROTE):
+            return None
+        try:
+            about = self._price(quoted.removeprefix(YOU_WROTE).strip("“”"), line.description)[3]
+        except ToolError:
+            return None
+        return about if says_selling(about) else None
+
     def _charges_their_price(self, line: Entry, quoted: str, cost: Decimal) -> bool:
         """Whether the customer pays a price the user gave, now that they also give a cost.
 
-        Asks unless it is clear. "Sell it at $450" stays, whatever the cost. After "the kit is
-        $285", "no, $285 is my cost" is a correction, but another cost could mean either.
+        "Sell it at $450" stays when they add a lower cost, or any cost in the same message.
+        After "the kit is $285", "no, $285 is my cost" is a correction. Anything else could mean
+        either, so the user is asked.
         """
         typed = not line.source  # in the workspace, where a new price has no source
         if line.unit_price is None or not (typed or quoted.startswith(YOU_WROTE)):
             return False
-        try:
-            about = self._price(quoted.removeprefix(YOU_WROTE).strip("“”"), line.description)[3]
-        except ToolError:
-            about = None
-        if about and says_selling(about):
+        sold = self._sold(line, quoted)
+        if sold and (cost < line.unit_price or not sold.replies):
             return True
-        if line.unit_price == cost and not typed:
+        if not sold and not typed and cost == line.unit_price:
             return False
         raise ToolError(
-            "The user already gave a price for this line. Ask which to charge: that price, or "
-            "this cost plus markup. If they choose the cost, use cost_plus_markup. If they choose "
-            "the price, ask them to write it, such as “sell it at $450”."
+            "The user already gave a price for this line. Ask which to charge, and to answer in "
+            "words: that price, or their cost plus markup. Then use cost_plus_markup with the "
+            "same words as now, or leave the price as it is."
         )
 
     async def _set_hours(self, db: AsyncSession, body: SetHours) -> dict[str, Any]:

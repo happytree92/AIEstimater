@@ -111,6 +111,32 @@ def test_the_app_asks_when_it_is_not_clear_which_number_is_which(
     assert f"| {charged} | {charged} |" in reply
 
 
+def test_a_cost_that_is_not_below_the_price_is_asked_about(shop: Shop) -> None:
+    """ "They sell it at $285" was not the owner's price. Nobody wants to sell below cost."""
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    shop.say("They sell the clutch kit at $285", [price("$285", "selling_price")], "Noted.")
+    for cost in ("$285", "$300"):
+        asked: list[dict[str, object]] = []
+        words = f"My cost for the clutch kit is {cost}"
+        shop.say(words, [price(cost, "supplier_cost")], noting(asked, "Which should I charge?"))
+        assert "Ask which to charge" in str(asked[0]["error"])
+    reply = shop.say("The cost plus markup", [price("$300", "cost_plus_markup")], "Done.")
+    assert "| $375.00 | $375.00 |" in reply
+
+
+def test_the_assistant_cannot_drop_a_price_from_the_same_message(shop: Shop) -> None:
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    refused: list[dict[str, object]] = []
+    reply = shop.say(
+        "Sell the clutch kit at $450. It costs me $285.",
+        [SELL],
+        [price("$285", "cost_plus_markup")],
+        noting(refused, "Noted."),
+    )
+    assert "so it stays" in str(refused[0]["error"])
+    assert "**Total $495.00**" in reply
+
+
 def test_a_price_typed_in_the_workspace_is_not_dropped(shop: Shop) -> None:
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
     path = f"{API}/estimates/{shop.client.get(API + '/estimates').json()[0]['id']}"
