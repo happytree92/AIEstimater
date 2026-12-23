@@ -26,24 +26,54 @@ TRUCK = car(2016, "Ford", "F-150", "5.0L")
         # Two names for one make.
         (car(2016, "Chevy", "Silverado 1500"), car(2016, "Chevrolet", "Silverado 1500")),
         (car(2012, "VW", "Jetta"), car(2012, "Volkswagen", "Jetta")),
-        # A trim that only one side gives, in either box.
-        (car(2018, "Toyota", "Camry"), car(2018, "Toyota", "Camry LE")),
-        (car(2015, "Ford", "Mustang"), car(2015, "Ford", "Mustang GT")),
+        # The trim in either box.
         (car(2015, "Ford", "Mustang", "GT"), car(2015, "Ford", "Mustang GT")),
+        (car(2016, "Ford", "F-150 XLT", "5.0L"), car(2016, "Ford", "F-150", "XLT 5.0L")),
+        # The make in the model box, or only there.
+        (car(2016, "Ford", "Ford F-150"), car(2016, "Ford", "F-150")),
+        (car(2016, "", "Ford F-150"), car(2016, "Ford", "F-150")),
+        (car(2016, "Ram", "Ram 1500"), car(2016, "Ram", "1500")),
+        (car(2016, "Mazda", "Mazda3"), car(2016, "Mazda", "3")),
+        (car(2016, "Chevrolet", "Chevy Silverado 1500"), car(2016, "Chevy", "Silverado 1500")),
         # One engine, written in different ways.
         (car(2015, "Ford", "Mustang", "5.0"), car(2015, "Ford", "Mustang", "5.0L")),
         (car(2015, "Ford", "Mustang", "5.0"), car(2015, "Ford", "Mustang", "5.0L V8")),
         (car(2015, "Ford", "Mustang", "5.0L"), car(2015, "Ford", "Mustang", "5.0 l v8")),
-        (car(2015, "Ford", "Mustang GT", "5.0L"), car(2015, "Ford", "Mustang", "5.0L V8")),
-        # Known on one side only. That is a gap, not a contradiction.
-        (car(2015, "Ford", "Mustang"), car(2015, "Ford", "Mustang", "2.3L")),
-        (car(None, "Ford", "Mustang"), car(2015, "Ford", "Mustang")),
     ],
 )
 def test_the_same_vehicle_written_in_two_ways(one: Car, other: Car) -> None:
     for quote, job in permutations((one, other)):
         assert compare(quote, job) == "same"
         assert differs(quote, job) == ""
+
+
+@pytest.mark.parametrize(
+    ("quote", "job", "said"),
+    [
+        # What only the past job says. The quote may turn out to be another one.
+        (car(2018, "Toyota", "Camry"), car(2018, "Toyota", "Camry LE"), "LE"),
+        (car(2015, "Ford", "Mustang"), car(2015, "Ford", "Mustang", "2.3L"), "2.3L"),
+        (car(2015, "Ford", "Mustang"), car(None, "Ford", "Mustang"), "year not entered"),
+        (car(2016, "Chevy", "Silverado 1500"), car(2016, "Chevy", "Silverado 1500 Z71"), "Z71"),
+        (car(2022, "Ford", "F-150"), car(2022, "Ford", "F-150", "Lightning"), "Lightning"),
+        (
+            car(2015, "Ford", "Mustang", "5.0L V8"),
+            car(2015, "Ford", "Mustang GT", "5.0L"),
+            "GT",
+        ),
+    ],
+)
+def test_what_is_not_certain_is_said(quote: Car, job: Car, said: str) -> None:
+    assert compare(quote, job) == compare(job, quote) == "same"
+    assert said in differs(quote, job)
+    assert ", not " not in differs(quote, job), "that would claim to know"
+
+
+def test_what_only_the_quote_says_needs_no_word() -> None:
+    known = car(2015, "Ford", "Mustang GT", "5.0L")
+    assert differs(known, car(2015, "Ford", "Mustang")) == ""
+    assert differs(known, car(2015, "Ford", "Mustang GT")) == ""
+    assert differs(known, car(2015, "Ford", "Mustang", "5.0L V8")) == "", "the size settles it"
 
 
 @pytest.mark.parametrize(
@@ -64,6 +94,52 @@ def test_the_same_vehicle_written_in_two_ways(one: Car, other: Car) -> None:
             car(2015, "Ford", "Mustang", "2.3L EcoBoost"),
             "other_engine",
             ("EcoBoost", "GT"),
+        ),
+        # A longer name may be a trim that the app doesn't know, or another model.
+        (
+            car(2015, "Toyota", "Camry"),
+            car(2015, "Toyota", "Camry Solara"),
+            "other_engine",
+            ("Camry Solara", "Camry"),
+        ),
+        (
+            car(2016, "Ford", "Transit"),
+            car(2016, "Ford", "Transit Connect"),
+            "other_engine",
+            ("Transit Connect", "Transit"),
+        ),
+        # One size, and two names for the engine.
+        (
+            car(2016, "Ford", "F-150", "3.5L V6"),
+            car(2016, "Ford", "F-150", "3.5L EcoBoost"),
+            "other_engine",
+            ("3.5L EcoBoost", "3.5L V6"),
+        ),
+        (
+            car(2012, "VW", "Jetta", "2.0 TDI"),
+            car(2012, "VW", "Jetta", "2.0 gas"),
+            "other_engine",
+            ("2.0 gas", "2.0 TDI"),
+        ),
+        # Two trims, in the model box or beside it.
+        (
+            car(2016, "Ford", "F-150 XLT"),
+            car(2016, "Ford", "F-150 Lariat"),
+            "other_engine",
+            ("Lariat", "XLT"),
+        ),
+        (
+            car(2018, "Toyota", "Camry LE"),
+            car(2018, "Toyota", "Camry", "SE"),
+            "other_engine",
+            ("SE", "LE"),
+        ),
+        (car(2016, "Tesla", "Model S"), car(2016, "Tesla", "Model X"), "other", ("X", "S")),
+        (
+            car(2016, "Jeep", "Grand Cherokee"),
+            car(2016, "Jeep", "Cherokee"),
+            "other",
+            ("Cherokee", "Grand Cherokee"),
         ),
         (TRUCK, car(2016, "Ford", "F-250", "5.0L"), "other", ("F-250", "F-150")),
         (TRUCK, car(2014, "Ford", "F-250", "5.0L"), "other", ("F-250", "F-150")),
@@ -104,6 +180,12 @@ def test_an_empty_field_is_never_the_same_vehicle(gap: Car) -> None:
     for quote, job in ((TRUCK, gap), (gap, TRUCK), (gap, gap)):
         assert compare(quote, job) != "same"
         assert differs(quote, job)
+
+
+def test_a_half_filled_vehicle_is_not_called_empty() -> None:
+    assert differs(TRUCK, car(None, "", "")) == "vehicle not entered"
+    assert differs(TRUCK, car(2016, "", "F-150")) == "make or model not entered"
+    assert differs(TRUCK, car(2016, "Ford", "")) == "make or model not entered"
 
 
 @pytest.mark.parametrize(

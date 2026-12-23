@@ -109,7 +109,11 @@ async def enter_car(db: AsyncSession, key: int, car: Car) -> dict[str, Any]:
     row = await db.get(Reconciliation, key, with_for_update=True)
     if row is None:
         raise HTTPException(404, "Pair not found.")
-    row.car = car.model_dump() if car.text() else None
+    entered = car.model_dump() if car.text() else None
+    if entered != row.car:
+        change = {"pair": key, "before": row.car, "after": entered}
+        db.add(AssistantEvent(estimate_id=row.estimate_id, kind="pair_vehicle", data=change))
+        row.car = entered
     return summary(row)
 
 

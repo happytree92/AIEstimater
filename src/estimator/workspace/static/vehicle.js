@@ -2,8 +2,8 @@
 const boxes = {
   year: ["Year", 4, "2015"],
   make: ["Make", 50, "Ford"],
-  model: ["Model and trim", 50, "Mustang GT"],
-  engine: ["Engine", 50, "5.0L"],
+  model: ["Model", 50, "Mustang"],
+  engine: ["Engine and trim", 50, "GT 5.0L"],
 };
 
 // The same text as the server writes, or it would drop the fields as typed over.

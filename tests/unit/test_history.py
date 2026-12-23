@@ -292,9 +292,9 @@ def test_draft_history_stays_with_the_vehicle() -> None:
     ("quote", "job", "expected"),
     [
         (("Ford", "F-150", ""), ("Ford", "F-150 4x4", ""), "same"),
-        # Known limit: a longer name reads as the same model with a trim.
-        (("Toyota", "Corolla", ""), ("Toyota", "Corolla Cross", ""), "same"),
-        (("Ford", "Mustang", ""), ("Ford", "Mustang Mach-E", ""), "same"),
+        # A longer name may be another model, so it is never the same one.
+        (("Toyota", "Corolla", ""), ("Toyota", "Corolla Cross", ""), "other_engine"),
+        (("Ford", "Mustang", ""), ("Ford", "Mustang Mach-E", ""), "other_engine"),
         # Known limit: an engine or trim in other words is another engine.
         (("Ford", "F-150", "V8"), ("Ford", "F-150", "5.0L"), "other_engine"),
         (("Ford", "F-150 XLT", ""), ("Ford", "F-150", "5.0L"), "other_engine"),

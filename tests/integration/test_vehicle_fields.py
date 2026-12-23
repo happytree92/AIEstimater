@@ -7,7 +7,7 @@ import json
 from typing import Any
 
 import pytest
-from sqlalchemy import inspect, text
+from sqlalchemy import create_engine, inspect, text
 
 from estimator.db import migrate
 from estimator.tools.quote import SCHEMAS
@@ -146,6 +146,30 @@ def test_the_quote_shows_the_vehicle_and_a_corrected_year(shop: Shop) -> None:
     assert len(send(shop, "GET", "/estimates")) == 1
 
 
+def test_a_year_or_engine_that_the_owner_never_gave_is_pointed_out(shop: Shop) -> None:
+    said = "Front brakes on an F-150"
+    quote = shop.say(said, [job(TRUCK)], "Started.")
+    assert "**Check the year (2016) and the engine (5.0).** You did not give them." in quote
+    quote = shop.say("It's a 2016", [("show_quote", {})], "Here.")
+    assert "**Check the engine (5.0).** You did not give it." in quote
+    quote = shop.say("yes, the 5.0", [("show_quote", {})], "Here.")
+    assert "You did not give" not in quote
+
+
+def test_a_short_year_counts_as_given(shop: Shop) -> None:
+    assert "the year" not in shop.say("Brakes on a 16 F-150", [job(TRUCK)], "Started.")
+
+
+@pytest.mark.parametrize(
+    "extra", [{"model": "F-150 " + "1" * 17}, {"engine": "-".join(["555", "010", "4477"])}]
+)
+def test_a_vin_or_a_phone_number_is_no_vehicle(shop: Shop, extra: Car) -> None:
+    seen: list[dict[str, Any]] = []
+    shop.say("Brakes on a 2016 F-150", [job(TRUCK | extra)], noting(seen, "Which truck?"))
+    assert "year, make, model" in seen[0]["error"]
+    assert send(shop, "GET", "/estimates") == []
+
+
 @pytest.mark.parametrize(
     ("change", "problem"),
     [
@@ -209,6 +233,18 @@ def test_the_vehicle_of_an_approved_job_can_be_entered_and_corrected(shop: Shop)
             db.execute(text("""UPDATE reconciliations SET car = car || '{"later": 1}'"""))
         assert pair(shop, key) == before | {"car": car}, "still approved, same version"
         assert find(shop, TRUCK) == {"Invoice_1042": told}
+
+
+def test_a_changed_vehicle_leaves_a_trace(shop: Shop) -> None:
+    key = past(shop, "A", "Invoice_1042", OLDER)
+    for _ in range(2):  # the second time nothing changes
+        send(shop, "PUT", f"/pairs/{key}/car", TRUCK)
+    engine = create_engine(shop.database)
+    with engine.connect() as db:
+        kept = db.execute(text("SELECT data FROM assistant_events WHERE kind = 'pair_vehicle'"))
+        (data,) = kept.scalars()
+    engine.dispose()
+    assert (data["pair"], data["before"], data["after"]) == (key, OLDER, TRUCK)
 
 
 def test_correcting_the_rows_keeps_the_vehicle(shop: Shop) -> None:

@@ -24,6 +24,9 @@ Option 2.
 
 - A quote and a past job each hold `car` with the four fields. The label is never read.
 - One pure function compares them (`estimator.workspace.vehicle.compare`): same, other year, other engine, or another vehicle. Make and model must match. A year or engine that one side lacks is a gap, not a difference.
+- A longer model name counts as another version, because it may be another model (Transit and Transit Connect). Common trims are known and are compared like the engine.
+- What isn't certain is said, never settled silently, such as a past job without a year, or with a trim that the quote doesn't give.
+- A year or engine size on the quote that the owner never wrote is pointed out below the quote.
 - The chat's tools take the four fields. What differs is told in words, such as "2014, not 2016".
 - `vehicle`, the text that the quote shows, stays. It is written from the fields, and typing over it drops them.
 - Migration 0011 adds one nullable column. 0.10.1 runs on it.
@@ -32,5 +35,5 @@ Option 2.
 
 - Easier: suggested hours and prices (2.5) can depend on the same make and model.
 - Harder: every past job needs its vehicle typed in once. Until then the chat finds it by the work, says "vehicle not entered", and suggests nothing from it. The page lists those jobs.
-- Known limits: a trim without an engine and an engine size count as different engines, which only adds a warning. Corolla and Corolla Cross count as one model.
+- Known limits: a trim without an engine and an engine size count as different engines, which only adds a warning. "V8" and "5.0L" aren't matched, and neither are "3 Series" and "328i".
 - How we would know this was wrong: the owner stops filling in the boxes, or the live test uses a job from the wrong vehicle.

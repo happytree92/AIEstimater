@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from estimator.engine.preview import PricedLine, Totals
 from estimator.workspace.documents import Document, Entry
+from estimator.workspace.vehicle import Car
 
 START = "### Quote #"
 END = "_Saved as a draft. The app worked out every amount._"
@@ -71,6 +72,17 @@ def cell(text: str) -> str:
     return re.sub(r"([\\`*_\[\]<>|#~!])", r"\\\1", " ".join(text.split()))
 
 
+def _unsaid(car: Car | None, stated: Set[Decimal]) -> list[str]:
+    """The year and engine size of the vehicle, if the user never wrote them."""
+    if car is None:
+        return []
+    found = (
+        [] if not car.year or {car.year, car.year % 100} & stated else [f"the year ({car.year})"]
+    )
+    sizes = [size for size in car.sizes() if Decimal(size) not in stated]
+    return found + [f"the engine ({size})" for size in sizes]
+
+
 def block(number: int, doc: Document, stated: Set[Decimal] = frozenset()) -> str:
     """`stated` holds the numbers the user wrote. Any other quantity is pointed out."""
     priced, totals, subtotal = price(doc)
@@ -130,5 +142,8 @@ def block(number: int, doc: Document, stated: Set[Decimal] = frozenset()) -> str
         rows.append(f"Priced so far {money(subtotal)}, before tax.")
     if guessed:
         rows += ["", f"**Check the quantity on line {', '.join(guessed)}.** You did not give it."]
+    if unsaid := _unsaid(doc.car, stated):
+        them = "them" if len(unsaid) > 1 else "it"
+        rows += ["", f"**Check {' and '.join(unsaid)}.** You did not give {them}."]
     rows += ["", "Check that each part fits before you send this.", "", END]
     return "\n".join(rows)

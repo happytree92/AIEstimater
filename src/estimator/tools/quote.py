@@ -125,8 +125,8 @@ def _tool(name: str, description: str, **properties: Any) -> dict[str, Any]:
 _CAR = {
     "year": _text("Model year, such as 2015. Empty if unknown."),
     "make": _text("Make, such as Ford. Empty if unknown."),
-    "model": _text("Model, with the trim if known, such as Mustang GT. Empty if unknown."),
-    "engine": _text("Engine, such as 5.0L. Empty if unknown."),
+    "model": _text("Model without the trim, such as Mustang or F-150. Empty if unknown."),
+    "engine": _text("Engine and trim, such as GT 5.0L. Only what the user said, or empty."),
 }
 _LINE = _text("The line's ID, such as L2, from the latest quote result.")
 _KINDS = ["part", "labour", "service", "material", "fee", "customer_supplied"]
@@ -492,6 +492,10 @@ class Toolbox:
         no_amounts(car.text(), body.work, body.customer)
         if not car.text():
             raise ToolError("Ask the user for the year, make and model first.")
+        if IDENTIFIER.search(car.text()):
+            raise ToolError(
+                "The vehicle is only its year, make, model and engine. Leave out the rest."
+            )
         if self._chat is None:
             raise ToolError("Quotes need the chat window to send its chat ID. Tell the user.")
         record = None if body.new_quote else await self._current(db, lock=True)

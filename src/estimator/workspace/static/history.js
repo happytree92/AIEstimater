@@ -152,6 +152,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
         }
         if ($("editPair")) withErrors($("editPair"), () => revise(false));
         if ($("readPair")) withErrors($("readPair"), () => revise(true));
+        const shownCar = $("pairCar") && carText(readCar("pairCar"));
         const saveCar = () => api(stored + "/car", readCar("pairCar"), "PUT");
         if ($("saveCar")) withErrors($("saveCar"), async () => {
           const back = $("backQueue");
@@ -163,7 +164,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
             throw Error("Confirm both documents first.");
           const back = $("backQueue");
           // Typed but not saved yet. Approving leaves this page.
-          if (admin && action === "approve_pair") await saveCar();
+          if (admin && action === "approve_pair" && carText(readCar("pairCar")) !== shownCar) await saveCar();
           await api(path, { action, version: pair.version }, "PUT");
           if (back.isConnected && $("modal").open) await approvals(admin, before);
         }

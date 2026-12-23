@@ -428,10 +428,15 @@ $("app").addEventListener("input", (e) => {
       $("car").innerHTML = carBoxes(null, esc);
     }
   } else if (el.dataset.car) {
-    const car = typedCar($("car"));
-    current.document.car = yearProblem(car) ? null : car;
-    current.document.vehicle = carText(car);
-    document.querySelector("[data-field=vehicle]").value = current.document.vehicle;
+    const car = typedCar($("car")),
+      doc = current.document,
+      written = [carText(doc.car), $("car").dataset.text];
+    // A vehicle typed as text stays until the boxes can replace it.
+    if (doc.vehicle && !written.includes(doc.vehicle) && !(car.make && car.model)) return;
+    if (yearProblem(car)) car.year = ""; // the box says what is wrong with it
+    doc.car = car;
+    doc.vehicle = $("car").dataset.text = carText(car);
+    document.querySelector("[data-field=vehicle]").value = doc.vehicle;
   } else if (key) {
     const row = el.closest("[data-row]"),
       l = current.document.lines[row.dataset.row];
@@ -786,7 +791,8 @@ async function checkHistory() {
   const items = missing(rows, doc);
   show(
     "Check history",
-    jobs.references(rows, doc.lines) +
+    (doc.car ? "" : "<p>Fill in the vehicle boxes to check only jobs on the same vehicle.</p>") +
+      jobs.references(rows, doc.lines) +
       (items.length
         ? prompts(items) + '<button class="primary" id="applyPast">Add selected items</button>'
         : rows.length

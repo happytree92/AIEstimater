@@ -319,14 +319,18 @@ is skipped. Enter them in **Review invoice pairs** if an expected job is missing
   Volkswagen and Mercedes is Mercedes-Benz.
 - A year or engine that only one side gives doesn't make it another vehicle. Two
   different years or engine sizes do.
-- One model may add a trim, such as Camry and Camry LE. The number must match: an F-150
-  is not an F-250, and a Silverado 1500 is not a Silverado.
-- **Known limits.** A longer model name reads as a trim, so Corolla matches Corolla Cross,
-  and Mustang matches Mustang Mach-E. An engine or trim in other words is another
-  engine, such as V8 and 5.0L, or F-150 XLT and F-150 5.0L. Dodge Ram 1500 and Ram 1500
-  are two makes. Check the job shown with each prompt.
+- The number must match: an F-150 is not an F-250, and a Silverado 1500 is not a Silverado.
+- The trim belongs in the fourth box, such as XLT 5.0L. A common trim behind the model
+  counts the same. Two different trims are treated like two engines.
+- The make may stand in the model box too, such as Ford F-150.
+- A longer model name is another version, because it may be another model: Camry and Camry
+  Solara, Transit and Transit Connect.
+- **Known limits.** An engine in other words is another engine, such as V8 and 5.0L, or a trim
+  without an engine and an engine size. Dodge Ram 1500 and Ram 1500 are two makes, and
+  3 Series is not 328i. Check the job shown with each prompt.
 
-Typing in the boxes writes **Vehicle on the quote**. You can still change that text, but
+Typing in the boxes writes **Vehicle on the quote**. A text that was there before stays until
+make and model are filled in. You can still change that text, but
 then the boxes are cleared, because the app can't read a vehicle from a text.
 **Job history** searches every vehicle. A draft with empty boxes matches on the work alone, except
 in the assistant, which needs them to suggest past work. In the chat, jobs on another
