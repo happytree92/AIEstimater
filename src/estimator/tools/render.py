@@ -48,12 +48,9 @@ def no_imitations(text: str) -> str:
 
 def price(doc: Document) -> tuple[dict[str, PricedLine], Totals | None, Decimal]:
     """Priced lines by ID, the totals if every line is ready, and the subtotal so far."""
-    counted = tuple(line for line in doc.lines if line.quantity is not None)
-    result = doc.model_copy(update={"lines": counted}).calculate()
-    priced = {line.line_id: line for line in result.lines} if result else {}
-    complete = result is not None and len(counted) == len(doc.lines)
+    priced, result = doc.priced(), doc.calculate()
     subtotal = sum((line.amount for line in priced.values() if line.amount is not None), Decimal(0))
-    return priced, result.totals if result and complete else None, subtotal
+    return priced, result.totals if result else None, subtotal
 
 
 def missing(line: Entry, priced: PricedLine | None) -> list[str]:
@@ -81,8 +78,26 @@ def _unsaid(car: Car | None, stated: Set[Decimal]) -> list[str]:
     return found + [f"the engine ({size})" for size in sizes]
 
 
-def block(number: int, doc: Document, stated: Set[Decimal] = frozenset()) -> str:
-    """`stated` holds the numbers the user wrote. Any other quantity is pointed out."""
+def _source(line: Entry, *, rate: str) -> str:
+    """Where the numbers on a line come from, with a mark on what nobody accepted yet."""
+    likely = line.suggested
+    picked = likely is not None and likely.quantity is not None and line.kind != "labour"
+    if line.kind == "customer_supplied":
+        source = "Customer supplies it"
+    elif likely and (likely.unit_price is not None or line.kind == "labour"):
+        source = f"Suggested from {likely.source}" if likely.source else "Suggested"
+        source += f" ({likely.jobs} jobs agree)" if likely.jobs > 1 else ""
+    elif line.source == WAITING:
+        source = ""
+    else:
+        source = line.source or ("Shop labor rate" if rate and line.kind == "labour" else "")
+    if picked:  # no past job says how many, the model does
+        source += "; quantity suggested" if source else "Quantity suggested"
+    return source
+
+
+def _drawn(number: int, doc: Document) -> list[str]:
+    """The heading, the lines and the total. This is what a yes is about."""
     priced, totals, subtotal = price(doc)
     rows = [
         f"{START}{number} · {cell(doc.vehicle)}",
@@ -91,16 +106,12 @@ def block(number: int, doc: Document, stated: Set[Decimal] = frozenset()) -> str
         "|---|---|---:|---:|---:|---|",
     ]
     waiting = []
-    guessed = [
-        str(position)
-        for position, line in enumerate(doc.lines, 1)
-        if line.kind != "labour" and line.quantity not in (None, 1, *stated)
-    ]
     for position, line in enumerate(doc.lines, 1):
         result = priced.get(line.line_id)
         needs = missing(line, result)
         name = cell(line.description) + (f" ({cell(line.code)})" if line.code else "")
-        quantity = "" if line.quantity is None else f"{line.quantity.normalize():f}"
+        count = line.effective_quantity
+        quantity = "" if count is None else f"{count.normalize():f}"
         rate = money(result.unit_price) if result else ""
         if line.kind == "labour":
             quantity = f"{quantity} hr" if quantity else ""
@@ -110,14 +121,8 @@ def block(number: int, doc: Document, stated: Set[Decimal] = frozenset()) -> str
             waiting.append(position)
         else:
             amount = money(result.amount if result else None)
-        source = line.source or ("Shop labor rate" if rate and line.kind == "labour" else "")
-        if line.source == WAITING:
-            source = ""
-        if line.kind == "customer_supplied":
-            source = "Customer supplies it"
-        rows.append(
-            f"| {position} | {name} | {cell(quantity)} | {rate} | {amount} | {cell(source)} |"
-        )
+        source = cell(_source(line, rate=rate))
+        rows.append(f"| {position} | {name} | {cell(quantity)} | {rate} | {amount} | {source} |")
     if not doc.lines:
         rows.append("| | Nothing added yet | | | | |")
     rows.append("")
@@ -138,10 +143,31 @@ def block(number: int, doc: Document, stated: Set[Decimal] = frozenset()) -> str
         if doc.tax_percent is None:
             rows.append("**Not finished:** the quote needs a sales tax rate in Administration.")
         rows.append(f"Priced so far {money(subtotal)}, before tax.")
-    if guessed:
-        rows += ["", f"**Check the quantity on line {', '.join(guessed)}.** You did not give it."]
+    return rows
+
+
+def block(number: int, doc: Document, stated: Set[Decimal] = frozenset()) -> str:
+    """`stated` holds the numbers the user wrote. Another year or engine size is pointed out."""
+    rows, finished = _drawn(number, doc), price(doc)[1] is not None
+    if any(line.suggested for line in doc.lines):
+        amount = "total" if finished else "amount"
+        rows += ["", f"This {amount} includes suggested values. Check the lines that say so."]
+    if finished and not doc.accepted():
+        ask = "**Not accepted yet.** If it is right, say “looks good” to accept this quote."
+        rows += ["", f"{ask} The PDF can only be made after that."]
+    if finished and not doc.customer:
+        rows += ["", "The PDF needs the customer's name."]
     if unsaid := _unsaid(doc.car, stated):
         them = "them" if len(unsaid) > 1 else "it"
         rows += ["", f"**Check {' and '.join(unsaid)}.** You did not give {them}."]
     rows += ["", "Check that each part fits before you send this.", "", END]
     return "\n".join(rows)
+
+
+def shows(reply: str, number: int, doc: Document) -> bool:
+    """Whether the app drew this very quote in the reply: the same lines, amounts and total."""
+
+    def words(text: str) -> str:
+        return f" {' '.join(re.findall(r'\w+', text))} "  # the chat window may change the spacing
+
+    return words("\n".join(_drawn(number, doc))) in words(reply)

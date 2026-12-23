@@ -1,7 +1,8 @@
 """Persist incomplete drafts, but only export fully priced documents."""
 
+from collections.abc import Collection
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, StrictBool, ValidationInfo, field_validator
 
@@ -13,6 +14,7 @@ from estimator.engine.preview import (
     Money,
     Percent,
     Preview,
+    PricedLine,
     Quantity,
     Record,
     preview,
@@ -56,6 +58,16 @@ class FitmentDecision(Record):
     reason: str = Field(min_length=1, max_length=500)
 
 
+class Suggested(Record):
+    """Likely values that the owner has not accepted (ADR-0042). The real fields stay empty."""
+
+    quantity: Quantity | None = None
+    unit_price: Money | None = None
+    source: Short = ""  # the past job they come from
+    jobs: int = Field(default=0, ge=0)  # how many similar jobs agree
+    differs: Short = ""  # what is different there, such as "2014, not 2016"
+
+
 class Entry(Record):
     line_id: str = Field(min_length=1, max_length=64)
     kind: Kind
@@ -75,6 +87,54 @@ class Entry(Record):
     # Where a price set in the chat came from. Left out when unused, like `card_fee`.
     source: Short = Field(default="", exclude_if=lambda value: not value)
     decision: FitmentDecision | None = None
+    # Left out when there is none. An earlier version ignores it and asks for the value.
+    suggested: Suggested | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @property
+    def effective_quantity(self) -> Decimal | None:
+        """The quantity that counts now: the real one, or else the suggested one."""
+        if self.quantity is not None or self.suggested is None:
+            return self.quantity
+        return self.suggested.quantity
+
+    def tidied(self) -> Entry:
+        """Without a suggested value that can't count: the real one is there, or no price fits."""
+        if self.suggested is None:
+            return self
+        fixed = self.kind in ("labour", "customer_supplied")
+        priced = fixed or self.unit_price is not None or self.unit_cost is not None
+        quantity = self.suggested.quantity if self.quantity is None else None
+        price = None if priced else self.suggested.unit_price
+        left = self.suggested.model_copy(update={"quantity": quantity, "unit_price": price})
+        empty = quantity is None and price is None
+        return self.model_copy(update={"suggested": None if empty else left})
+
+    def accept(self) -> Entry:
+        """The same line with its suggested values as real ones, and where they came from."""
+        line = self.tidied()
+        if line.suggested is None:
+            return line
+        found, source = line.suggested, ""
+        values: dict[str, Any] = {"suggested": None}
+        if found.quantity is not None:
+            values["quantity"] = found.quantity
+            if line.kind == "labour":
+                values["hours_confirmed"], source = True, "Hours from"
+        if found.unit_price is not None:
+            values["unit_price"], source = found.unit_price, "Last charged on"
+        if source and found.source:
+            values["source"] = f"{source} {found.source}"[:160]
+        return line.model_copy(update=values)
+
+    def for_engine(self) -> Line:
+        """What the engine needs to know. It never hears where a value comes from."""
+        likely = self.tidied().suggested or Suggested()
+        values = self.model_dump(include=set(Line.model_fields))
+        # A blank description is fine while typing. The gate before the PDF checks it.
+        values["description"] = self.description or "Pending"
+        values["suggested_quantity"] = likely.quantity
+        values["suggested_unit_price"] = likely.unit_price
+        return Line.model_validate(values)
 
     def needs_review(self, vehicle: str) -> bool:
         mismatch = self.expected_code and self.code.upper() != self.expected_code.upper()
@@ -106,6 +166,8 @@ class Document(Record):
     # Left out when unused, so earlier versions can still open the draft.
     card_fee: CardFee | None = Field(default=None, exclude_if=lambda value: value is None)
     lines: tuple[Entry, ...] = Field(default=(), max_length=500)
+    # Set when the chat changes the quote, until the owner accepts it. Left out when not set.
+    needs_acceptance: StrictBool = Field(default=False, exclude_if=lambda value: not value)
 
     @field_validator("car")
     @classmethod
@@ -116,19 +178,11 @@ class Document(Record):
     def calculate(self) -> Preview | None:
         if not self.lines:
             return None
-        # Allow blank descriptions while typing. The export gate checks them.
-        if any(row.quantity is None for row in self.lines):
+        if any(row.effective_quantity is None for row in self.lines):
             return None
-        lines = tuple(
-            Line.model_validate(
-                row.model_dump(include=set(Line.model_fields))
-                | {"description": row.description or "Pending"}
-            )
-            for row in self.lines
-        )
         result = preview(
             Draft(
-                lines=lines,
+                lines=tuple(row.for_engine() for row in self.lines),
                 hourly_rate=self.hourly_rate,
                 tax_percent=self.tax_percent or Decimal(0),
                 card_fee=self.card_fee,
@@ -146,3 +200,69 @@ class Document(Record):
             and self.lines
             and all(row.description for row in self.lines)
         )
+
+    def priced(self) -> dict[str, PricedLine]:
+        """The lines that have a quantity, by ID, even while others are still open."""
+        counted = tuple(line for line in self.lines if line.effective_quantity is not None)
+        result = self.model_copy(update={"lines": counted}).calculate()
+        return {line.line_id: line for line in result.lines} if result else {}
+
+    def tidied(self) -> Document:
+        """Without suggested values that can no longer count. Done on every save."""
+        return self.model_copy(update={"lines": tuple(line.tidied() for line in self.lines)})
+
+    def same_offer(self, other: Document) -> bool:
+        """Whether the customer gets and pays the same. The name on the quote may differ."""
+        fields = ("vehicle", "lines", "tax_percent", "hourly_rate", "card_fee")
+        return all(getattr(self, field) == getattr(other, field) for field in fields)
+
+    def accepted(self) -> bool:
+        """Whether the owner has seen and agreed to every value on the quote."""
+        return not self.needs_acceptance and not any(line.suggested for line in self.lines)
+
+    def accept(self, line_ids: Collection[str] = ()) -> Document:
+        """The owner says yes, to the whole quote or to these lines.
+
+        All or nothing: it raises ValueError if one of them is not there or not finished.
+        """
+        lines = {line.line_id: line for line in self.lines}
+        if unknown := [key for key in line_ids if key not in lines]:
+            raise ValueError(f"There is no line {unknown[0]} on this quote.")
+        priced = self.priced()
+        unfinished = {
+            line.line_id: f"line {position}"
+            for position, line in enumerate(self.lines, 1)
+            if not line.description
+            or line.line_id not in priced
+            or priced[line.line_id].amount is None
+        }
+        chosen = set(line_ids) or set(lines)
+        if waiting := [name for key, name in unfinished.items() if key in chosen]:
+            raise ValueError(f"Finish {' and '.join(waiting)} first.")
+        if not line_ids and self.tax_percent is None:
+            raise ValueError("Enter the sales tax rate first.")
+        if not lines:
+            raise ValueError("Add at least one line first.")
+        after = tuple(line.accept() if line.line_id in chosen else line for line in self.lines)
+        # A yes to the last suggested value on a finished quote settles the quote.
+        last = after != self.lines and not any(line.suggested for line in after)
+        settled = not line_ids or (last and not unfinished and self.tax_percent is not None)
+        waits = self.needs_acceptance and not settled
+        return self.model_copy(update={"lines": after, "needs_acceptance": waits})
+
+    def for_customer(self) -> Preview:
+        """The gate. Every PDF and every frozen export starts here, wherever it is asked for.
+
+        Raises ValueError with the first thing that the owner still has to do.
+        """
+        for position, line in enumerate(self.lines, 1):
+            if line.needs_review(self.vehicle):
+                raise ValueError(f"Line {position}: resolve the fitment conflict in Details.")
+        if self.tax_percent is None:
+            raise ValueError("Enter the sales tax rate before exporting.")
+        result = self.calculate()
+        if not self.ready() or result is None or result.totals is None:
+            raise ValueError("Complete the customer, vehicle, descriptions, pricing and hours.")
+        if not self.accepted():
+            raise ValueError("Accept this quote first. Check it, then press “Accept this quote”.")
+        return result

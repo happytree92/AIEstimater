@@ -47,7 +47,7 @@ def render(
     number: int, revision: int, day: date, doc: Document, pricing: Preview, shop: Preferences
 ) -> bytes:
     total = pricing.totals
-    if not total:
+    if not total or not doc.accepted():
         raise ValueError("Incomplete estimate")
     buffer = BytesIO()
     title = f"Estimate {number:04d} · R{revision}"
