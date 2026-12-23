@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.10.1](https://github.com/happytree92/AIEstimater/compare/v0.10.0...v0.10.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* keep a line open when its selling price could not be read ([#53](https://github.com/happytree92/AIEstimater/issues/53)) ([32d31ba](https://github.com/happytree92/AIEstimater/commit/32d31ba2ebf533c0df6b96e1745ce8e22a4d808e))
+* keep the owner's price when they also give their cost ([#52](https://github.com/happytree92/AIEstimater/issues/52)) ([074a869](https://github.com/happytree92/AIEstimater/commit/074a86929d261fe4795a3178f21d10ac3f4201ba))
+* open drafts that a newer version saved ([#49](https://github.com/happytree92/AIEstimater/issues/49)) ([4c11393](https://github.com/happytree92/AIEstimater/commit/4c11393f6e9b69f9900824da50e3733a5ce099e9))
+* remember that a line waits for the owner's price ([#55](https://github.com/happytree92/AIEstimater/issues/55)) ([8336566](https://github.com/happytree92/AIEstimater/commit/8336566d9b2bc2276b0a0550756d57cb91c1d6b3))
+
+
+### Documentation
+
+* record milestone 1 and its check-in ([#51](https://github.com/happytree92/AIEstimater/issues/51)) ([dd4bdaa](https://github.com/happytree92/AIEstimater/commit/dd4bdaa1cca2bdeb1f15386ee0a0280d99147833))
+* set the goal, the roadmap and the project records ([#46](https://github.com/happytree92/AIEstimater/issues/46)) ([0217f7e](https://github.com/happytree92/AIEstimater/commit/0217f7e7e63a07e8240fb451688590e6a351802a))
+
 ## [0.10.0](https://github.com/happytree92/AIEstimater/compare/v0.9.1...v0.10.0) (2026-12-22)
 
 
