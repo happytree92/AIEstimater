@@ -15,8 +15,9 @@ quotes or real customer records yet. See the [roadmap](ROADMAP.md).
 ## From 0.10.1 to 0.11.0
 
 Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md). Quotes,
-totals and PDFs stay as they are, and you sign in to the workspace again. The database gets
-one new, empty column. Going back to 0.10.1 needs no restore.
+totals and PDFs stay as they are. **Reload every open workspace page,** then sign in again. A
+page from before the update can't check the history any more. The database gets one new,
+empty column. Going back to 0.10.1 needs no restore.
 
 **What is new**
 
@@ -36,14 +37,19 @@ one new, empty column. Going back to 0.10.1 needs no restore.
    says "vehicle not entered".
 3. If a job says **To check**, some of its rows have no type, and the chat can't use their
    hours. Click **Withdraw approval**, open the job again, click **Reprocess stored PDFs**,
-   check the type of every row, write a review note, save, and approve it again.
+   check the type of every row, write a review note, save, and approve it again. Did you
+   correct that job by hand before? Then choose **Correct lines or classifications** instead,
+   because reprocessing starts from the PDFs again.
 
 **What to know**
 
 - **Every invoice row needs a type** before a job can be approved. Correct a wrong guess
   first. If a labor row says "1 hour" for a flat price, choose **Fixed service**.
 - **A quote from before the update** has its vehicle as text only. Fill in the four boxes on
-  the estimate, and **Check history** compares the vehicle again.
+  the estimate, and **Check history** compares the vehicle again. The boxes replace that
+  text, so write down a VIN, plate or color that stands there. You can type it behind the
+  vehicle again afterwards, but that clears the boxes. **Notes on PDF** keeps it, and the
+  customer sees it there.
 - **The quote points out a year or engine size that you never wrote.** Check it, or answer
   with the right one.
 - **Some honest numbers still don't show,** such as a gear ratio (3.73) or a wheel size

@@ -1040,3 +1040,7 @@ See ADR-0037 and D-078. No server deployment.
   The first version took a Transit Connect for a Transit without a word. Now a longer name is
   another version, and what isn't certain is said. A year or engine size that the AI adds by
   itself is pointed out below the quote. Known limits are in `workspace.md`.
+- **Found by the release reviews of 0.11.0, for the next change to those pages (S4):** a vehicle
+  saved on a past job can be overwritten by a correction page that was opened earlier, because
+  that page always sends the four boxes. A workspace page left open during an update can't use
+  **Check history** until it is reloaded.
