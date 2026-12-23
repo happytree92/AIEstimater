@@ -11,7 +11,7 @@ effort: medium
 # On a safety-classifier refusal, let the API retry on Anthropic's recommended
 # fallback model. The model that actually answered is recorded per call.
 refusal_fallback: default
-system_prompt: prompts/estimator.v3.md
+system_prompt: prompts/estimator.v4.md
 tools:
   - find_parts
   - find_past_jobs

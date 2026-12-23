@@ -35,6 +35,7 @@ NO_REPLY = re.compile(
 OLD_PROMPTS = {
     "estimator.v1.md": "07c0810f9e78597b4fc017cda5070a7df6338b27478727e9cd8663a05bcaa087",
     "estimator.v2.md": "08f4481bf10982afbfd00336c942e6e7a970377b00941443b41702b35dbb6bc8",
+    "estimator.v3.md": "0b46bec2f44b31745c41df5fdc1d5b9989a578f3d8fd591ab3478e7a2f4a239b",
     "estimator-tasks.v1.md": "6427c7bc2581ca1526bb8f1c7c74a7f35da942e3bcc6d0958e58886fd141e648",
 }
 
