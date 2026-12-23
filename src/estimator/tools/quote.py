@@ -180,7 +180,9 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             words=_text("The few exact words the user wrote around the one number."),
             meaning=_text(
                 "supplier_cost if it is what the shop pays (the app adds the markup), or "
-                "selling_price if it is what the customer pays. Ask if unclear.",
+                "selling_price if it is what the customer pays. Ask if unclear. A selling price "
+                "the user gave stays when they also give their cost. To drop it and use the cost "
+                "plus markup, remove the line and add it again.",
                 enum=["supplier_cost", "selling_price"],
             ),
         ),
@@ -664,13 +666,15 @@ class Toolbox:
                 "This line has more than one. Ask the user for the price of one, written "
                 "with each, such as $12 each."
             )
-        update: dict[str, Any] = {
-            "unit_price": amount,
-            "unit_cost": None,
-            "markup_percent": None,
-            "source": words,
-        }
+        # A cost already given stays beside the price. It no longer sets what is charged.
+        update: dict[str, Any] = {"unit_price": amount, "markup_percent": None, "source": words}
         if body.meaning == "supplier_cost":
+            said = line.unit_price if line.source.startswith(YOU_WROTE) else None
+            if said is not None and said != amount:
+                # The user already said what the customer pays. Their cost never changes that.
+                # The same number again is a correction: "no, $285 is my cost".
+                kept = line.model_copy(update={"unit_cost": amount})
+                return self._save(record, self._replace(doc, line, kept))
             prefs = await preferences(db)
             update |= {
                 "unit_price": None,

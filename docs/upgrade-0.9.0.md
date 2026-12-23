@@ -16,6 +16,11 @@ There is no database change. Going back to 0.10.0 needs no restore. If 0.10.1 sa
 draft with an empty tax rate, enter the rate in the workspace first. Until then the chat
 in 0.10.0 can't use that draft.
 
+**A wrong price is fixed.** If you gave a selling price and then your cost for the same
+part, 0.9.0 to 0.10.0 dropped your price and charged the cost plus markup. Now your price
+stays, whichever you say first. Quotes already saved don't change. If you gave both in an
+open quote, check that line.
+
 ### Going back a version
 
 From 0.10.1 on, a version opens the quotes, settings and invoice pairs that a later
