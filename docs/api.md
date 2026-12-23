@@ -115,19 +115,22 @@ Runs one turn of a chat against the profile named by `model` (ADR-0022). The mod
 
 **`finish_reason`:** `stop` (finished), `length` (hit the profile's `max_tokens`), `content_filter` (the model declined; the text then ends with a short note asking the user to rephrase).
 
-**The model's own sentences never show a dollar amount** (numbers invariant, plan §7.4; ADR-0042, `estimator.tools.prose`). The words beside a number say what it is. A number that they don't explain could be a price, so it is taken out.
+**The model's own sentences never show a dollar amount** (numbers invariant, plan §7.4; ADR-0042, `estimator.tools.prose`). The words beside a number, on the same line, say what it is. A number that they don't explain could be a price, so it is taken out.
 
 | In the model's text | What the user sees |
 |---|---|
 | An amount in digits or words (`$1,200`, "two grand", "9.60/qt", "12 each"), or a number with no explanation ("the kit is 680") | "(see the quote)", or "(price left out)" before there is a quote |
-| Hours, days or minutes that no record, quote or message gives | "(no hours on record)" |
+| Hours, days or minutes that no record, quote or message gives, except a time to wait ("let it cool for 2 hours") | "(no hours on record)" |
 | A percentage that no setting or message gives | the same as an amount |
 | Part numbers, names (F-150, V8), years, sizes, quantities, hours and percentages that a record, a setting, the quote or the user gave | the number |
-| A number with a technical unit or another clear meaning that nobody gave ("22 ft-lb", "10.7:1", an unknown part number) | the number, with "(not checked)" once at the end of its sentence |
+| A bare number that the user wrote as a name ("408 stroker", "the Chevy 350") | the number, unless it stands where a price would ("the total is 408") |
+| A number with a technical unit or another clear meaning that nobody gave ("22 ft-lb", "10.7:1", "the 2011 Ford", an unknown part number) | the number, with "(not checked)" once at the end of its sentence |
 
-The user's own dollar amounts are taken out too, because the quote may charge something else. Tables the model writes are dropped, and the quote that the app draws is never touched. The word lists are at the top of `prose.py`. A word that is missing there hides a number, and never shows an amount.
+The user's own dollar amounts are taken out too, because the quote may charge something else. Tables the model writes are dropped, and the quote that the app draws is never touched. What the AI itself named on the quote is not a source, but the quantities on the quote are.
 
-A profile without tools writes chat titles, tags and suggested replies. There an amount is cut out with nothing in its place, inside the JSON that Open WebUI expects, and nothing is marked. The conversation in the request is the source. `llm_calls` keeps the model's own text and `numbers_removed`.
+The word lists are at the top of `prose.py`. A word missing from the lists that explain a number hides that number. The short lists of words that speak for a price (`_LEADS`, `_PRICED`) and that end a name (`_ENDS`) work the other way: a missing word there can show an amount. That takes an amount that looks like something else: a small count beside a part ("the 20 plugs"), a size with one decimal ("the 9.6 oil"), a year beside a capitalized word, a number up to twelve in words ("nine handles it"), or the user's own number. All but the last two are marked "(not checked)".
+
+A profile without tools writes chat titles, tags and suggested replies. There an amount is cut out with nothing in its place, inside the JSON that Open WebUI expects, and nothing is marked. A suggested reply that held an amount is left out whole, because the user could click on the rest of it. The conversation in the request is the source. `llm_calls` keeps the model's own text and `numbers_removed`.
 
 **Errors**
 
