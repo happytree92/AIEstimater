@@ -7,6 +7,7 @@ the kind are no reason to ask again, because the owner sees the quote before say
 """
 
 import re
+from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -20,8 +21,8 @@ type What = Literal["hours", "supplier_cost", "selling_price"]
 _ASK = "Ask the owner for one plain number, and quote their answer."
 _TOO_MUCH = Decimal(100_000)
 _LONGEST_JOB = Decimal(500)
-_LIKELY_HOURS = Decimal(100)  # more must say "hours", or answer a question about them
-_MANY = Decimal(24)  # up to this, "4 plugs" says how many
+# Up to this, "4 plugs" says how many. More is a time only if the owner or the question says so.
+_MANY = Decimal(24)
 _NEAR = 200  # how many characters around a number count. It also keeps the patterns fast.
 
 # --- Numbers --------------------------------------------------------------------------------
@@ -39,7 +40,7 @@ _HOUR = r"(?:hours?|hrs?|h)\b"
 _NUMBER = re.compile(
     rf"""(?P<sign>[$€£]\ ?)?
     (?:(?P<over>\d+/\d+)
-      |(?P<digits>(?:\d{{1,3}}(?:,\d{{3}})+(?!\d)|\d+)(?:\.\d+)?|\.\d+)
+      |(?P<digits>(?:\d{{1,3}}(?:,\d{{3}})+(?!\d)|\d+)(?:\.\d+)?|(?<!\.)\.\d+)
        (?:[ -](?P<part>1/2|1/4|3/4)\b|\ ?(?P<times>k|\ hundred|\ thousand|\ grand)\b)?
       |\b(?P<words>(?:a\ (?=hundred|thousand|grand(?!\ total)))?{_WORD}(?:(?:\ and\ |[ -]){_WORD})*)
       |\b(?P<single>(?<!of\ )an?(?=\ (?:hour|hr)\b)|hour(?=\ and\ a\ half))
@@ -47,7 +48,9 @@ _NUMBER = re.compile(
     (?:\ and\ (?:a\ )?(?P<and>half|quarter)\b)?
     (?:(?P<money>\ ?\$(?!\d)|[ -]?(?:dollars?|bucks?|usd|cad)\b)|(?P<hours>[ -]?{_HOUR}))?
     (?:\ and\ (?:a\ )?(?P<later>half|quarter)\b)?
-    (?P<each>\ ?(?:each|ea|apiece)\b|\ (?:for\ )?(?:per|each|every|an?)\b|\ ?/(?=\ ?[a-z]))?""",
+    (?P<each>\ ?(?:each|ea|apiece)\b|\ (?:for\ )?(?:per|each|every|an?)\b
+      |\ ?/(?=\ ?(?:ea|each|qt|quart|gal|gallon|pc|piece|plug|can|bottle|jug|ft|foot|hr|hour|h
+        |pair|set|side|axle|wheel|corner)\b))?""",
     re.X,
 )
 # "$40 a pair" is no price for one, and "2 hours a side" is no time for the job.
@@ -57,13 +60,17 @@ _SHARED = re.compile(
 _EACH_SHARED = re.compile(rf"\b(?:each|every|per){_SHARED.pattern}")
 _MINUTES = re.compile(r"[ -]?min(?:ute)?s?\b")
 # Pieces of a name, a date, a clock time or a number below zero: F-150, 5W-30, 1:30, -5.
-_PIECE_BEFORE = re.compile(r"[a-z#/]$|(?:[a-z]|^|\s)-$|\d[:,.]$")
+_PIECE_BEFORE = re.compile(
+    r"[a-z#/]$|(?:(?<![a-z])[a-z]{1,3}|^|\s)-$|\d[:,.]$"
+    r"|\b(?:group|model|stage|size|line|invoice|sku|code|part (?:number|no))(?: is)? $"
+)
 _PIECE_AFTER = re.compile(r"[a-z]|[/:,]\d")
 # These say that the number measures or counts something else.
 _MEASURE = re.compile(
     r" ?%|[ -]?(?:min(?:ute)?s?|percent|pct|cents?|seconds?|days?|weeks?|months?|years?|miles?|mi"
     r"|km|mpg|psi|hp|horse(?:power)?|rpm|lbs?|ft|cc|ci|l|lit(?:er|re)s?|volts?|v|cyl(?:inders?)?"
-    r"|speed|mm|cm|inch(?:es)?|tenths?|quarters?|thirds?|point|of|[ap]m|engine|motor)\b"
+    r"|speed|mm|cm|inch(?:es)?|tenths?|quarters?|thirds?|point|of|[ap]m|engine|motor|amps?"
+    r"|something)\b"
 )
 _PRICED = re.compile(r"\b(?:cost|costs|sell|sells|charge|charges|bill|pay|paid|runs|price)\b")
 _YEAR_ENDS = re.compile(r"$| ?[,;.!?)]| (?:and|to|for|please|but)\b")
@@ -74,30 +81,36 @@ _NO = (
     r"\b(?:not|never|without|instead|cannot|(?:do|does|did|is|was|wo|ca|should|would|ai)n'?t)\b"
     r"(?! (?:\w+ ){0,2}(?:sure|bad|know|remember|worry|mind|matter|forget|clue|idea)\b)"
 )
-_PRICE = r"(?:price|cost|one|quote|number|rate|hours)"
-_DENIED = re.compile(
-    rf"{_NO}|\bno$|\bold {_PRICE}|\bused to\b|\b(?:previous|previously|originally)\b"
-)
-_DENIED_AFTER = re.compile(
-    r"^ (?:(?:is|was|does|wo|would|did)n'?t\b|(?:is |was |'s |seems )?(?:way |just )*"
-    r"(?:not (?:right|enough|it|ok)|wrong|too (?:much|high|low|many|long|little|steep))\b)"
-)
-_LIMIT = re.compile(r"\b(?:under|over|below|above|least|most|than|within|max|maximum|minimum) ?$")
-_LIMIT_AFTER = re.compile(r"^ (?:tops|max|maximum|minimum|or (?:less|more)|at (?:most|least))\b")
 _CHANGE = (
     r"\b(?:lower|raise|bump|drop|knock|cut|reduce|increase|decrease|trim|shave|deduct|subtract"
     r"|remove|add|take)"
 )
 _BARE = r"(?: (?:the|it|that|this|price|cost|labou?r|time|hours|by|about|up|down))*"
+_CHANGED = "That is a change to a number, and not the new one."
+_DENIED = "The owner says that it is not this number, or not any more."
+_LIMIT = "That is a limit."
+# What the words before a number, with their last space, say against it.
+_BEFORE = (
+    (rf"\b(?:another|extra|additional|minus|less|more|from) $|{_CHANGE}{_BARE} $", _CHANGED),
+    (rf"{_CHANGE}(?: \S+){{1,5}} (?:price|cost|by) $", _CHANGED),
+    (rf"{_NO}|\bno $|\bused to\b|\b(?:previous|previously|originally)\b", _DENIED),
+    (r"\bold (?:price|cost|one|quote|number|rate|hours)\b", _DENIED),
+    (r"\b(?:under|over|below|above|least|most|than|within|max|maximum|minimum) $", _LIMIT),
+    (rf"^(?!.*(?:{_CHANGE}|\b(?:mark|bring|move|round|go|get)\b)).*\bup to $", _LIMIT),
+)
 # "Drop the price $20" changes it. "Drop links $20" and "drop the pan, 2 hours" don't.
-_CHANGED = re.compile(
-    rf"\b(?:another|extra|additional|minus|less|more|from) ?$|{_CHANGE}{_BARE} ?$"
-    rf"|{_CHANGE}(?: \S+){{1,5}} (?:price|cost|by) ?$"
+_BEFORE_MONEY = (
+    (r"\b(?:up|down) $", _CHANGED),
+    (rf"(?!\badd){_CHANGE} (?:the|it|that|this)\b(?!.*(?: to| at| is|:|=) $)", _CHANGED),
 )
-_CHANGED_MONEY = re.compile(
-    rf"(?!\badd){_CHANGE} (?:the|it|that|this)\b(?!.*(?: to| at| is|:|=) ?$)"
+_AFTER = (
+    (r" (?:more(?! or less)|less|extra|additional|minus|off|ago)\b", _CHANGED),
+    (r" (?:is|was|does|wo|would|did)n'?t\b", _DENIED),
+    (r" (?:is |was |'s |seems )?(?:way |just )*(?:not (?:right|enough|it)|wrong)\b", _DENIED),
+    (r" (?:\w+ )?(?:way )?too (?:much|high|low|many|long|little|steep)\b", _DENIED),
+    (r" (?:tops|max|maximum|minimum|or (?:less|more)|at (?:most|least))\b", _LIMIT),
+    (rf".*\b(?:each|every|per){_SHARED.pattern}", "That is not for one item or one job."),
 )
-_CHANGED_AFTER = re.compile(r"^ (?:more(?! or less)|less|extra|additional|minus|off|ago)\b")
 _OFF = re.compile(r" ?(?:%|percent)? ?off\b")
 _IF = (
     r"(?:if|unless|assuming|depends|depending)\b"
@@ -106,14 +119,19 @@ _IF = (
 _ASKING = re.compile(
     r"(?:(?:so|and|ok|but) )?(?:is|are|was|do|does|did|should|what|how|why|which|who)\b"
 )
+# These ask even without a question mark.
+_ASKS = re.compile(
+    r"(?:what'?s|does|how(?! about)|is (?:it|that)|would (?:it|that)"
+    r"|(?:should|can|could) (?:i|we))\b"
+)
 _REVISES = re.compile(
     r"\b(?:actually|scratch|correction|i mean|sorry|wait|oops|nvm|make (?:it|that))\b"
 )
 
 # --- Words that say what a number is for ----------------------------------------------------
 
-_THEM = r"(?:customer|customers|client|he|she|they|him|her|them)"
-_TO_THEM = r"(?:to |the |my |a )*(?:customer|client|him|her|them)\b"
+_THEM = r"(?:cust(?:omers?)?|client|he|she|they|him|her|them)"
+_TO_THEM = r"(?:to |the |my |a )*(?:cust(?:omer)?|client|him|her|them)\b"
 _THEIRS = r"(?<!customer )(?<!customer's )(?<!his )(?<!her )"
 _COSTS = re.compile(
     r"\b(?:costs?|costing|charg(?:e|es|ed|ing)|r[ua]ns?|running|bill(?:s|ed)?|sells?) (?:me|us)\b"
@@ -121,10 +139,10 @@ _COSTS = re.compile(
     r"|\b(?:charges|supplier|vendor|dealer|wholesale|markup)\b"
 )
 _SELLS = re.compile(
-    r"\b(?:sell|sells|selling|retail|bill)\b(?! (?:me|us)\b)"
+    r"\b(?:sell|sells|selling|retail|bill)\b(?! (?:me|us|was|is|came)\b)"
     r"|(?<!they )(?<!he )(?<!dealer )\bcharg(?:e|ed|ing)\b(?! (?:me|us)\b)"
     rf"|\b(?:cost|costs|price) {_TO_THEM}|\bcustomer(?:'s)? (?:cost|price)\b"
-    r"|\bto (?:the |my )?(?:customer|client)\b"
+    rf"|\bto (?:the |my )?(?:cust(?:omer)?|client)\b|\b{_THEM} gets?\b"
 )
 _PAYS = re.compile(r"\b(?:pay|pays|paying|paid)\b")
 _THEY_PAY = re.compile(
@@ -134,17 +152,23 @@ _THEY_PAY = re.compile(
 _LABOR = re.compile(r"\blabou?r\b")
 _WORK = re.compile(r"\b(?:labou?r|jobs?|install(?:ed|ation|ing)?|replacement|fitted)\b")
 _SEVERAL = re.compile(
-    r"\b(?:total|altogether|budget|deposit|rate|whole|entire|everything|together|combined|both|pair"
-    r"|discount|credit|refund|core|all (?:of|them|this|that))\b"
+    r"\b(?:total|altogether|whole|entire|everything|together|combined|both|pair"
+    r"|all (?:of|them|this|that)|for the (?:set|lot|bunch))\b"
 )
-_WHOLE_JOB = re.compile(r"\b(?:whole|entire|everything|altogether|total)\b")
+_NO_PRICE = re.compile(
+    r"\b(?:budget|deposit|rate|discount|credit|refund|core|profit|(?:i|we) make)\b"
+)
+_WHOLE_JOB = re.compile(r"\b(?:together|whole|entire|everything|altogether|total)\b")
 # A clause with one of these speaks for itself: "and the flywheel is on order".
 _VERB = re.compile(
-    r"\b(?:(?:is|are|was|were)(?! (?:fine|good|ok|okay|fair|plenty|enough|right|total|my|all)\b)"
-    r"|went|needs?|order(?:ed)?|reus(?:e|ing)|has|have|got|looks?|came|goes|replace|keep|check|we're)\b"
+    r"\b(?:(?:is|are|was|were)(?! (?:fine|good|ok|okay|fair|plenty|enough|right"
+    r"|total|my|all|included)\b)"
+    r"|went|needs?|brought|brings?|supplied|using|order(?:ed)?|reus(?:e|ing)|has|have|got|looks?"
+    r"|came|goes|replace|keep|check|skip|leave|forget|warranty|don'?t|we're)\b|^ ?no\b"
 )
+_STATES = re.compile(r"'s\b|\b(?:is|are|was|were|costs?|costing|runs?|will)\b|:")
 _INTO = re.compile(r" (?:in|inside|on|for|of|behind|from|under)(?: (?:the|this|that|my|his|a))? ")
-_JOINED = re.compile(r"and|with|plus|[&+]")
+_JOINED = re.compile(r"and|\bn\b|with|plus|[&+]")
 _IT = re.compile(r"\b(?:it|its|it's|that|that's|em)\b")
 _ABOUT_CAR = re.compile(
     r"\b(?:engine|motor|year|miles|mileage|odometer|trans(?:mission)?|automatic|manual|speed|model"
@@ -152,7 +176,7 @@ _ABOUT_CAR = re.compile(
 )
 _ABOUT_QUOTE = re.compile(r"\b(?:hours?|labou?r|costs?|charge|prices?|pay|sell|quote)\b")
 
-_BREAK = re.compile(r"[.!?;,()&+]|(?<!\S)-(?!\S)|\b(?:and|but|then|plus|with|so)\b")
+_BREAK = re.compile(r"[.!?;]+|[,()&+/]|(?<!\S)-(?!\S)|\b(?:and|n|but|then|plus|with|so)\b")
 
 
 class _Amount(NamedTuple):
@@ -190,7 +214,7 @@ def _plain(text: str) -> str:
         text = text.replace(sign, plain)
     lines = (" ".join(line.split()) for line in text.casefold().splitlines())
     text = " ; ".join(line for line in lines if line)  # a new line is a new statement
-    text = re.sub(rf"(?<=\d)(?=(?:{_HOUR}|(?:each|ea)\b))", " ", text)  # 8hrs, 450ea
+    text = re.sub(rf"(?<=\d)(?=(?:{_HOUR}|(?:each|ea|ish)\b))", " ", text)  # 8hrs, 450ea
     return re.sub(r"\b(hrs?|ea)\. (?=[a-z])", r"\1 ", text)  # "8 hrs. for the clutch"
 
 
@@ -250,18 +274,21 @@ class _Message:
             _PIECE_BEFORE.search(before) or (said["each"] != "/" and _PIECE_AFTER.match(after))
         )
         spoiled = shared or piece or _MEASURE.match(after) or (said["sign"] and said["hours"])
-        if spoiled or (kind == "bare" and self._is_year(value, before, after)):
+        spoiled = spoiled or before.endswith(
+            ("buck ", "point ")
+        )  # "a buck twenty", "one point six"
+        if spoiled or (value and kind == "bare" and self._is_name(value, before, after)):
             value = None
         return _Amount(start, end, value, kind, bool(said["each"]))
 
     @staticmethod
-    def _is_year(value: Decimal | None, before: str, after: str) -> bool:
-        """Whether "2015" is a model year. As a price it needs a word that says so."""
-        if value is None or not 1950 <= value <= 2050 or value % 1:
-            return False
-        priced = value == 2000 or _PRICED.search(before)
-        counted = re.search(r"\b(?:an?|the|my|his|in) $", before)
-        return not (priced and _YEAR_ENDS.match(after)) or bool(counted)
+    def _is_name(value: Decimal, before: str, after: str) -> bool:
+        """Whether this is a model year, or an engine as in "the 5.0"."""
+        called = re.search(r"\b(?:an?|the|my|his|in) $", before) is not None
+        if not 1950 <= value <= 2050 or value % 1:
+            return called and value < 9 and value.as_tuple().exponent == -1
+        priced = value == 2000 or _PRICED.search(before)  # 2015 is a price only if they say so
+        return called or not (priced and _YEAR_ENDS.match(after))
 
     def _split(self) -> None:
         """Cut the text at commas, "and" and the like, but not inside a number."""
@@ -275,8 +302,8 @@ class _Message:
             if self.text[start:left].strip():
                 self.clauses.append(_Clause(start, left, self.text[end:start], sentence))
                 end = left
-            if self.text[left:right] in {*".!?;"}:
-                if self.text[left:right] == "?":
+            if {*self.text[left:right]} & {*".!?;"}:
+                if "?" in self.text[left:right]:
                     self.asked.add(sentence)
                 sentence += 1
             start = right
@@ -306,7 +333,7 @@ def read(quoted: str, messages: Sequence[str]) -> Number:
         text = _plain(messages[at])
         spots = list[tuple[int, int]]()
         spot = text.find(words)
-        while spot >= 0 and len(spots) < 20:  # more is no answer
+        while spot >= 0 and len(spots) < 5:  # more is no answer
             whole = not (words[0].isalnum() and re.search(r"\w$|\d[.,]$", text[:spot][-2:]))
             if whole and not re.match(r"\w|[.,]\d", text[spot + len(words) :][:2]):
                 spots.append((spot, spot + len(words)))
@@ -355,36 +382,35 @@ def _doubt(message: _Message, place: int, value: Decimal) -> str:
     amount, (head, tail) = message.amounts[place], message.around(place)
     clause = message.clauses[message.clause_at(amount.start)]
     sentence = [other for other in message.clauses if other.sentence == clause.sentence]
+    start, end = sentence[0].start, sentence[-1].end
     near = [
         other
         for other in message.amounts[max(place - 1, 0) : place + 2]
-        if other is not amount and sentence[0].start <= other.start < sentence[-1].end
+        if other is not amount and start <= other.start < end
     ]
-    rest = message.text[amount.end : sentence[-1].end][:_NEAR]
     if not 0 < value < _TOO_MUCH or value != round(value, 2):
         return "That is no price and no number of hours."
     if any(_run_together(message.text, *sorted((amount, other))) for other in near):
         return "Those words give more than one number."
-    off = any(_OFF.match(message.text, other.end) for other in near)
-    if off or _CHANGED.search(head) or _CHANGED_AFTER.match(tail):
-        return "That is a change to a number, and not the new one."
-    if amount.kind != "hours" and _CHANGED_MONEY.search(head):
-        return "That is a change to a number, and not the new one."
-    past = re.search(r"\b(?:was|were)\b", head) and re.search(r"\bnow\b", rest)
-    if past or _DENIED.search(head.rstrip()) or _DENIED_AFTER.match(tail):
-        return "The owner says that it is not this number, or not any more."
-    raised = re.search(r"\bup to $", head) and not re.search(_CHANGE, head)
-    if raised or _LIMIT.search(head) or _LIMIT_AFTER.match(tail):
-        return "That is a limit."
-    if _EACH_SHARED.search(tail):
-        return "That is not for one item or one job."
+    if any(_OFF.match(message.text, other.end) for other in near):
+        return _CHANGED  # "take 10% off the $450"
+    before = _BEFORE if amount.kind == "hours" else _BEFORE + _BEFORE_MONEY
+    for pattern, problem in before:
+        if re.search(pattern, head):
+            return problem
+    for pattern, problem in _AFTER:
+        if re.match(pattern, tail):
+            return problem
+    now = re.search(r"\bnow\b", message.text[amount.end : end][:_NEAR])
+    if now and re.search(r"\b(?:was|were)\b", head):
+        return _DENIED
     return _open(message, clause, sentence)
 
 
 def _run_together(text: str, first: _Amount, second: _Amount) -> bool:
     """Whether two numbers next to each other belong together: "8 to 10", "2 for $80"."""
-    between = re.sub(r"\b(?:about|maybe|like|all|the)\b", " ", text[first.end : second.start][:40])
-    gap = " ".join(between.split())
+    vague = r"\b(?:about|maybe|like|all|the|could be|might be)\b"
+    gap = " ".join(re.sub(vague, " ", text[first.end : second.start][:_NEAR]).split())
     if gap in ("minus", "less", "to", "or", "-", "/", "plus", "+", "x"):
         return {first.kind, second.kind} != {"money", "hours"}
     if second.value is None:  # "10 hours 30 minutes"
@@ -393,7 +419,8 @@ def _run_together(text: str, first: _Amount, second: _Amount) -> bool:
         return not (first.each or second.each) and (gap == "for" or first.kind == "hours")
     if {first.kind, second.kind} == {"money", "hours"}:
         return False
-    between_two = first.kind == "bare" or text[: first.start].endswith("between ")
+    unit = first.kind == "bare" != second.kind  # "8 and 10 hours"
+    between_two = unit or text[: first.start].endswith("between ")
     return (gap == "and" and between_two) or (not gap and text[second.start] not in "$€£")
 
 
@@ -401,11 +428,14 @@ def _open(message: _Message, clause: _Clause, sentence: Sequence[_Clause]) -> st
     """ "If it's $450 skip it" and "is it 10 hours?" state nothing. "Can you do 450?" is a wish."""
     for other in sentence:
         words = message.text[other.start : other.end].strip()[:_NEAR]
-        if re.search(rf"\b{_IF}", words) if other is clause else re.match(_IF, words):
+        if other is clause and re.search(rf"\b{_IF}", words):
             return "That depends on something."
-    if clause.sentence not in message.asked:
-        return ""
+        # "It's 87, but if we go OEM it's 143" depends only for the other number.
+        if re.match(_IF, words) and not re.search(r"\d", words):
+            return "That depends on something."
     words = message.text[sentence[0].start : sentence[-1].end].strip()[:_NEAR]
+    if clause.sentence not in message.asked:
+        return "The owner is asking." if _ASKS.match(words) else ""
     asked = clause is sentence[-1] and not re.match(r"(?:can|could|will|would) you\b", words)
     return "The owner is asking." if asked or _ASKING.match(words) else ""
 
@@ -438,9 +468,15 @@ def _mentions(text: str, lines: Sequence[Entry]) -> list[_Mention]:
     found: list[_Mention] = []
     run: set[str] = set()
     for match in re.finditer(r"[a-z0-9]+(?:'[a-z]+)?", text):
-        if (word := stem(match[0])) not in every:
-            continue
+        word = stem(match[0])
+        if word not in every:  # "serp" is the serpentine belt
+            longer = [name for name in every if len(word) > 3 and name.startswith(word)]
+            if len(longer) != 1:
+                continue
+            word = longer[0]
         joined = bool(found) and text[found[-1].end : match.start()] in (" ", "-")
+        if word == "cover" and not joined:
+            continue  # "5 hours should cover it" names no valve cover
         if joined and (fit := tuple(id_ for id_, all_ in known.items() if run | {word} <= all_)):
             run.add(word)
             found[-1] = _Mention(found[-1].start, match.end(), fit)
@@ -454,69 +490,72 @@ def _mentions(text: str, lines: Sequence[Entry]) -> list[_Mention]:
 class _About:
     """Which of the owner's words go with one number, when others have words of their own."""
 
-    def __init__(self, message: _Message, place: int, lines: Sequence[Entry]) -> None:
+    def __init__(self, message: _Message, place: int, lines: Sequence[Entry], kind: What) -> None:
         self.message, self.amount = message, message.amounts[place]
-        self.mentions = _mentions(message.text, lines)
-        counts = [a for at, a in enumerate(message.amounts) if self._is_count(at)]
+        # Hours are only for work. A price can be mixed up with any other line.
+        usable = [line for line in lines if kind != "hours" or line.kind == "labour"]
+        self.mentions = _mentions(message.text, usable)
+        self.any_line = _mentions(message.text, lines)
+        counts = self._counts()
         clause = message.clauses[message.clause_at(self.amount.start)]
         self.is_count = self.amount in counts
-        self.several = any(
-            clause.start <= count.start < clause.end and count.value != 1 for count in counts
-        )
-        self.numbers = [a for a in message.amounts if a.value is not None and a not in counts]
+        self.several = any(clause.start <= a.start < clause.end and a.value != 1 for a in counts)
+        # "Four fifty" and "$88 a side" are prices too, only unclear. "2015" and "5.0L" are not.
+        self.numbers = [
+            a
+            for a in message.amounts
+            if a.value or a.each or a.kind != "bare" or message.text[a.start].isalpha()
+            if a not in counts
+        ]
         self.sentence = [c for c in message.clauses if c.sentence == clause.sentence]
-        start, end = self._zone()
-        self.own = self._cut(clause, start, end)
-        others = [c for c in self.sentence if c is not clause and c.end > start and c.start < end]
-        self.beside = [self._cut(other, start, end) for other in others]
+        self.start, self.end = start, end = self._zone()
+        self.own = clause._replace(start=max(clause.start, start), end=min(clause.end, end))
+        self.beside = [
+            c._replace(start=max(c.start, start), end=min(c.end, end))
+            for c in self.sentence
+            if c is not clause and c.end > start and c.start < end
+        ]
 
-    def _cut(self, clause: _Clause, start: int, end: int) -> _Clause:
-        return clause._replace(start=max(clause.start, start), end=min(clause.end, end))
-
-    def _is_count(self, place: int) -> bool:
+    def _counts(self) -> set[_Amount]:
         """ "4 plugs", but not the 45 in "bearing 45 plugs 60 each"."""
-        amount, text = self.message.amounts[place], self.message.text
-        if amount.kind != "bare" or amount.value is None or amount.value > _MANY or amount.each:
-            return False
-        named = next((m for m in self.mentions if m.start == amount.end + 1), None)
-        if named is None or not (amount.value == 1 or text[named.end - 1] == "s"):
-            return False
-        own_name = any(mention.end == amount.start - 1 for mention in self.mentions)
-        return not own_name or any(o.each for o in self.message.amounts[place + 1 : place + 2])
+        starts = {mention.start: mention.end for mention in self.any_line}
+        ends = {*starts.values()}
+        found, amounts = set[_Amount](), self.message.amounts
+        for amount, following in zip(amounts, [*amounts[1:], None], strict=True):
+            if amount.kind != "bare" or not amount.value or amount.value > _MANY or amount.each:
+                continue
+            end = starts.get(amount.end + 1)
+            if end is None or (amount.value != 1 and self.message.text[end - 1] != "s"):
+                continue
+            if amount.start - 1 not in ends or (following and following.each):
+                found.add(amount)
+        return found
 
     def _zone(self) -> tuple[int, int]:
-        """The words from the cut before our number to the cut behind it, in one sentence."""
+        """From the cut before our number to the cut behind it, in one sentence.
+
+        Two numbers part at the comma between them, or else at the "and". If there is no such
+        place or more than one, it matters whether the owner names an item before its number.
+        """
         start, end = self.sentence[0].start, self.sentence[-1].end
         numbers = [a for a in self.numbers if start <= a.start < end]
-        at = next((i for i, a in enumerate(numbers) if a is self.amount), None)
-        if at is None:
+        if self.amount not in numbers:
             return start, end
-        first = numbers[0].start
+        at, first = numbers.index(self.amount), numbers[0].start
         named = any(start <= mention.start < first for mention in self.mentions)
-        paid = bool(_kinds(self.message.text[start:first]))
-        left = self._between(numbers[at - 1], self.amount, named, paid) if at else start
-        last = self.amount is numbers[-1]
-        return left, end if last else self._between(self.amount, numbers[at + 1], named, paid)
+        paid = bool(_kinds(self.message.text[start:first][-_NEAR:]))
 
-    def _between(self, one: _Amount, two: _Amount, named: bool, paid: bool) -> int:
-        """Where the words of one number end and those of the next begin.
+        def cut(one: _Amount, two: _Amount) -> int:
+            breaks = [c for c in self.sentence if one.end <= c.start <= two.start]
+            loose = [c for c in breaks if not _JOINED.search(c.link)] or breaks
+            inside = any(one.end <= mention.start < two.start for mention in self.mentions)
+            leads = named or (paid and not inside)
+            if loose:
+                return loose[0 if leads else -1].start
+            return one.end if leads else two.start
 
-        At the comma between them, or else at the "and". If there is no such place or more than
-        one, it matters whether the owner names an item before its number or after it.
-        """
-        breaks = [c for c in self.sentence if one.end <= c.start <= two.start and c.link]
-        loose = [clause for clause in breaks if not _JOINED.search(clause.link)] or breaks
-        inside = any(one.end <= mention.start < two.start for mention in self.mentions)
-        leads = named or (paid and not inside)
-        if loose:
-            return loose[0 if leads else -1].start
-        return one.end if leads else two.start
-
-    def _named(self, clause: _Clause) -> list[_Mention]:
-        return [m for m in self.mentions if clause.start <= m.start < clause.end]
-
-    def _speaks_for_itself(self, clause: _Clause) -> bool:
-        return _VERB.search(self.words(clause)) is not None
+        left = cut(numbers[at - 1], self.amount) if at else start
+        return left, cut(self.amount, numbers[at + 1]) if at + 1 < len(numbers) else end
 
     def words(self, clause: _Clause) -> str:
         """The words of a clause, at most a few hundred characters around our number."""
@@ -525,36 +564,44 @@ class _About:
 
     def named(self) -> tuple[list[_Mention], bool]:
         """What the words name, and whether the number belongs to all of it."""
-        own = self._named(self.own)
-        text = self.message.text
-        own = [  # "The bearing in the flywheel" is about a bearing
-            mention
-            for at, mention in enumerate(own)
-            if not at or not _INTO.fullmatch(text[own[at - 1].end : mention.start])
-        ]
+        found: list[_Mention] = []
+        last = 0
+        for mention in self.inside(self.own.start, self.own.end):
+            # "The bearing in the flywheel" is about a bearing.
+            if not found or not _INTO.fullmatch(self.message.text[last : mention.start]):
+                found.append(mention)
+            last = mention.end
         for clause in self.beside:
             # "Clutch and brakes need doing, 10 hours" is about both, whatever their verb.
-            leads = clause.start < self.own.start and not own
-            if leads or not self._speaks_for_itself(clause):
-                own = [*own, *self._named(clause)]
-        if own:
-            return own, True
-        before = [m for m in self.mentions if m.start < self.amount.start]
-        near = [m for m in before if m.start >= self.sentence[0].start]
-        return (near[-1:] or self._from_the_sentence_before(before)), False
+            named = self.inside(clause.start, clause.end)
+            leads = clause.start < self.own.start and not found
+            if leads or not _VERB.search(self.words(clause)) or self._governs(clause, named):
+                found += named
+        if found:
+            return found, True
+        near = self.inside(self.sentence[0].start, self.amount.start)
+        return near[-1:] or self._from_the_sentence_before(), False
 
-    def _from_the_sentence_before(self, before: list[_Mention]) -> list[_Mention]:
+    def _governs(self, clause: _Clause, named: Sequence[_Mention]) -> bool:
+        """Whether its verb is about our words too: "got the radiator and fan for $265"."""
+        verb = _VERB.search(self.message.text, clause.start, clause.end)
+        joined = clause.end < self.own.start and _JOINED.search(self.own.link)
+        first = verb is not None and bool(named) and verb.start() < named[0].start
+        return bool(joined) and first and not _STATES.search(self.words(self.own))
+
+    def inside(self, start: int, end: int) -> list[_Mention]:
+        first, last = (bisect_left(self.mentions, (at,)) for at in (start, end))
+        return self.mentions[first:last]
+
+    def _from_the_sentence_before(self) -> list[_Mention]:
         """ "The flywheel is worn. It costs me $300"."""
         last = [c for c in self.message.clauses if c.sentence == self.sentence[0].sentence - 1]
         if not last:
             return []
         start, end = last[0].start, last[-1].end
-        counted = any(start <= number.start < end for number in self.numbers)
-        if not _IT.search(self.words(self.own)) and (
-            counted or any(self._speaks_for_itself(clause) for clause in last)
-        ):
-            return []
-        return [mention for mention in before if mention.start >= start]
+        own_number = any(start <= number.start < end for number in self.numbers)
+        apart = own_number or any(_VERB.search(self.words(clause)) for clause in last)
+        return [] if apart and not _IT.search(self.words(self.own)) else self.inside(start, end)
 
 
 def _kinds(words: str) -> set[What]:
@@ -586,9 +633,7 @@ def clash(
 def _problem(
     number: Number, place: int, kind: What, target: Entry, others: Sequence[Entry], question: str
 ) -> str | None:
-    # Hours are only for work. A price for something can be mixed up with any other line.
-    rivals = [o for o in others if kind != "hours" or o.kind == "labour"]
-    about = _About(number.message, place, [target, *rivals])
+    about = _About(number.message, place, [target, *others], kind)
     mentions, together = about.named()
     named = any(target.line_id in mention.lines for mention in mentions)
     own = about.words(about.own)
@@ -599,21 +644,36 @@ def _problem(
     if bare and not _LABOR.search(own) and _is_about_the_car(question):
         return "That answers the question about the vehicle."
     if kind == "hours":
-        problem = _no_hours(number, about.amount, own, question)
+        problem = _no_hours(number, about, own, question)
     else:
-        problem = _no_price(about, own, kind, said, target, named, number.each)
+        problem = _no_price(about, own, kind, said, target, named and together, number.each)
     if problem:
         return problem
-    sides = " ".join([own, *(about.words(clause) for clause in about.beside)])
-    if (mentions and not named) or opposite(names(sides), names(target.description)):
+    if _is_corrected(number.message, place, kind, target, others):
+        return "The owner corrected that number. Use the later one, or ask."
+    sides = names(" ".join([own, *map(about.words, about.beside)]))
+    if (mentions and not named) or opposite(sides, names(target.description)):
         return "Those words are about another line. Use that line, or ask."
-    if together and not number.each and any(target.line_id not in m.lines for m in mentions):
+    work = {other.line_id for other in others if other.kind == "labour"}
+    if together and not number.each and _is_shared(mentions, target, work):
         return "That is one number for more than one line. Ask for each line's own."
-    if kind == "hours" and rivals and not named and _WHOLE_JOB.search(own):
+    if kind == "hours" and work and not named and _WHOLE_JOB.search(own):
         return "That is the time for the whole job. Ask for each line's own."
     if kind != "hours" and not number.each and target.effective_quantity not in (None, 1):
         return "Ask whether that is for each one or for all of them."
     return None
+
+
+def _is_shared(mentions: Sequence[_Mention], target: Entry, work: set[str]) -> bool:
+    """Whether something else is named too. In "belt and tensioner", "belt" is another belt.
+
+    "Clutch" can be the kit or the work on it, so for a price the work is no other line.
+    """
+    alone = any({*mention.lines} - work == {target.line_id} for mention in mentions)
+    return any(
+        target.line_id not in mention.lines or (alone and len({*mention.lines} - work) > 1)
+        for mention in mentions
+    )
 
 
 def _said_kinds(about: _About, own: str) -> set[What]:
@@ -626,16 +686,38 @@ def _said_kinds(about: _About, own: str) -> set[What]:
 
 
 def _is_about_the_car(question: str) -> bool:
-    asked = " ".join(re.findall(r"[^.!?;]+(?=\?)", question))
+    *questions, _ = question.split("?")
+    asked = " ".join(re.split(r"[.!;]", text)[-1] for text in questions)
     return bool(_ABOUT_CAR.search(asked)) and not _ABOUT_QUOTE.search(asked)
 
 
-def _no_hours(number: Number, amount: _Amount, own: str, question: str) -> str | None:
-    if amount.kind == "money" or number.each or (amount.kind == "bare" and _kinds(own)):
+def _is_corrected(
+    message: _Message, place: int, kind: What, target: Entry, others: Sequence[Entry]
+) -> bool:
+    """Whether the next number replaces this one, as in "10 hours. Actually make it 9"."""
+    amount, later = message.amounts[place], message.amounts[place + 1 : place + 2]
+    if not later or later[0].value is None:
+        return False
+    if not _REVISES.search(message.text[amount.end : later[0].start][:_NEAR]):
+        return False
+    after = _About(message, place + 1, [target, *others], kind)
+    another = any(target.line_id not in mention.lines for mention in after.named()[0])
+    return not another and kind in (_kinds(after.words(after.own)) or {kind})
+
+
+def _no_hours(number: Number, about: _About, own: str, question: str) -> str | None:
+    bare = about.amount.kind == "bare"
+    if about.amount.kind == "money" or number.each or (bare and _kinds(own)):
         return "That is a price, and no number of hours."
-    likely = amount.kind == "hours" or "hour" in question or number.value <= _LIKELY_HOURS
-    if number.value > _LONGEST_JOB or not likely:
+    timed = not bare or "hour" in question or _LABOR.search(own)
+    if number.value > _LONGEST_JOB or not (timed or number.value <= _MANY):
         return "That is too long for one job. Ask what the number is."
+    for start, end in ((about.own.start, about.own.end), (about.start, about.end)):
+        named = any(start <= mention.start < end for mention in about.any_line)
+        if named and not timed and not about.inside(start, end):  # "thermostat 18"
+            return "Those words are about another line, and don't speak of hours. Ask."
+        if named:
+            break
     return None
 
 
@@ -655,6 +737,6 @@ def _no_price(
         return "That includes the work. Ask what this item costs on its own."
     if named and target.effective_quantity in (None, 1):  # "$450 total for the kit"
         words = re.sub(r"(?<=\d) (?:total|altogether)\b", "", words)
-    if not each and (about.several or _SEVERAL.search(words)):
+    if _NO_PRICE.search(words) or (not each and (about.several or _SEVERAL.search(words))):
         return "That is a total, or no price for one item. Ask for the price of this one."
     return None

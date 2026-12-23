@@ -1,0 +1,109 @@
+"""Messages the way a shop types them, each one misread or refused once while the reader was built.
+
+Every row names the only lines that may take the number. The AI is tried with every line and kind.
+All messages are invented.
+"""
+
+from decimal import Decimal
+from time import perf_counter
+from typing import Literal
+
+import pytest
+
+from estimator.engine.preview import Kind
+from estimator.tools.owner_words import clash, read
+from estimator.workspace.documents import Entry
+
+type What = Literal["hours", "supplier_cost", "selling_price"]
+
+PUMP, BELT, TENSIONER, GASKET = "Water pump", "Serpentine belt", "Belt tensioner", "Cover gasket"
+ROTORS, PUMP_WORK, BRAKE_WORK = "Front rotors", "Water pump and belt R&R", "Front brake job"
+KINDS: tuple[What, ...] = ("hours", "supplier_cost", "selling_price")
+
+
+def line(kind: Kind, name: str, count: int | None = 1) -> Entry:
+    quantity = None if count is None else Decimal(count)
+    return Entry(line_id=name, kind=kind, description=name, quantity=quantity, taxable=True)
+
+
+QUOTE = [line("part", name) for name in (PUMP, BELT, TENSIONER, GASKET)] + [line("part", ROTORS, 2)]
+QUOTE += [line("labour", PUMP_WORK, None), line("labour", BRAKE_WORK, None)]
+
+
+def taken(quoted: str, said: str, question: str = "") -> set[tuple[str, What]]:
+    """Every line and kind that the app would let the AI put this number on."""
+    try:
+        number = read(quoted, [said])
+    except ValueError:
+        return set()
+    return {
+        (target.description, kind)
+        for target in QUOTE
+        for kind in KINDS
+        if (kind == "hours") == (target.kind == "labour")
+        if clash(number, kind, target, [o for o in QUOTE if o is not target], question) is None
+    }
+
+
+def price(name: str) -> set[tuple[str, What]]:
+    return {(name, "supplier_cost"), (name, "selling_price")}
+
+
+@pytest.mark.parametrize(
+    ("quoted", "said", "lines"),
+    [
+        # A price that names a part is no time for some other work.
+        ("18", "gasket's cheap, 18", price(GASKET)),
+        ("87", "used to be 80, now the pump is 87", price(PUMP)),
+        # A total, a change, a guess, or a number that the owner takes back.
+        ("125", "belt 38 and pump 87 thats 125 total", set()),
+        ("102", "belt and tensioner come as a kit for 102", set()),
+        ("125", "got the pump and tensioner for 125", set()),
+        ("125", "pump 125 (tensioner is included)", set()),
+        ("15 bucks", "bring the pump down 15 bucks", set()),
+        ("5 hours", "could be 5 hours could be 7", set()),
+        ("20", "pump is 20 something", set()),
+        ("87", "pump 87. wait no 94", set()),
+        ("7 hrs", "7 hrs all together", set()),
+        ("189", "whats 189 with my markup", set()),
+        ("120", "I make about 120 on the pump", set()),
+        # Numbers said in a way that is easy to cut in two.
+        ("a buck twenty", "pump's a buck twenty", set()),
+        ("one point six", "pump: one point six", set()),
+        # Names and labels.
+        ("2.5", "its the 2.5, pump is 87", set()),
+        ("35", "group 35 pump 149", set()),
+        ("11283", "part number is 11283, 87 bucks for the pump", set()),
+        # Plain answers that were refused.
+        ("199", "mark the pump up to 199", price(PUMP)),
+        ("87", "pump is 87 but if we go oem its 143", price(PUMP)),
+        ("5 hours", "5 hours should cover the pump and the belt", {(PUMP_WORK, "hours")}),
+        ("18", "he already brought his own pump, gasket is 18", price(GASKET)),
+        ("87", "skip the tensioner, pump's 87", price(PUMP)),
+        ("87", "pump 87, belt 38 a side", price(PUMP)),
+        ("87", "pump 87/tensioner 64", price(PUMP)),
+        ("64", "pump 87/tensioner 64", price(TENSIONER)),
+        ("18", "pump 87 gasket 18 and 2.7 to swap the pump", price(GASKET)),
+        ("210", "pump, 87, cust pays 210", {(PUMP, "selling_price")}),
+        ("74", "2 rotors up front @ 74", price(ROTORS)),
+    ],
+)
+def test_only_these_lines_take_the_number(
+    quoted: str, said: str, lines: set[tuple[str, What]]
+) -> None:
+    assert taken(quoted, said) == lines
+
+
+@pytest.mark.parametrize(
+    "repeated",
+    [
+        *("40 ", "$40 and ", "pump and ", "pump, 40, ", "4 pumps ", "1,234,", "two hundred and "),
+        *("not ", "drop the ", "they will ", "if ", "? ", "\n", " ", "a", "1/2 ", "- "),
+    ],
+)
+def test_a_very_long_message_is_read_quickly(repeated: str) -> None:
+    text = (repeated * 20_000)[:20_000]
+    started = perf_counter()
+    for said in (f"{text} pump 40", f"pump 40 {text}"):
+        taken("40", said, text)
+    assert perf_counter() - started < 20, "a pattern that backtracks takes minutes"
