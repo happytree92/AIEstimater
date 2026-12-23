@@ -674,17 +674,15 @@ class Toolbox:
             raise ToolError("Labour uses the shop rate, and customer-supplied parts have no price.")
         others = [other for other in doc.lines if other is not line]
         meaning = "selling_price" if body.meaning == "selling_price" else "supplier_cost"
-        # Every refused selling price holds the line, so that a new wording can't slip through.
-        # Only words about another line, or without a number, say nothing on it.
+        # Every refused selling price holds the line, whatever the reason. An exception would be
+        # a way for the price to get lost.
         refusal = UnreadPriceError if meaning == "selling_price" else ToolError
         try:
             amount, words, each, about = self._price(body.words, line.description)
         except ToolError as exc:
-            numbered = re.search(r"\d", body.words) or numbers([body.words])
-            raise (refusal if numbered else ToolError)(str(exc)) from None
+            raise refusal(str(exc)) from None
         if problem := wrong_line(about, line, others, doc.vehicle, each=each):
-            elsewhere = problem.startswith("Those words are about ")
-            raise (ToolError if elsewhere else refusal)(clean(problem))
+            raise refusal(clean(problem))
         if problem := wrong_meaning(about, meaning):
             if meaning == "supplier_cost":
                 raise ToolError(clean(problem))
@@ -752,7 +750,8 @@ class Toolbox:
                     return  # it took a price, or this very cost, a moment ago
                 known = self._unread.setdefault(key, {None} if line.source == WAITING else set())
                 known.add(cost)
-                typed = line.unit_price is not None and not line.source  # in the workspace
+                # A typed price has no source. One from the inventory has a catalogue ID.
+                typed = line.unit_price is not None and not (line.source or line.catalogue_id)
                 theirs = typed or self._sold(line, line.source.partition(AND)[0])
                 if not theirs and line.source != WAITING:
                     # A refusal alone shows no new quote, unless a price goes with it.

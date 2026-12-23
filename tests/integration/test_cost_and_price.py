@@ -28,12 +28,13 @@ def saved(shop: Shop) -> dict[str, object]:
     return {key: document["lines"][0][key] for key in ("unit_price", "unit_cost", "markup_percent")}
 
 
-def type_price(shop: Shop, value: str) -> None:
+def type_price(shop: Shop, value: str, **extra: str) -> None:
     """The way the workspace page does it: a typed price has no source."""
     path = f"{API}/estimates/{shop.client.get(API + '/estimates').json()[0]['id']}"
     opened = shop.client.get(path).json()
     opened["document"]["lines"][0]["unit_price"] = value
     opened["document"]["lines"][0].pop("source", None)
+    opened["document"]["lines"][0].update(extra)
     body = {"generation": opened["generation"], "document": opened["document"]}
     shop.client.put(path, json=body).raise_for_status()
 
@@ -386,10 +387,14 @@ def test_an_unclear_price_does_not_stand_in_for_a_clear_one(shop: Shop) -> None:
         ("Sell the clutch kit for $2k", "$2k"),
         ("Sell the clutch kit for $2k", "$2000"),
         ("Sell the clutch kit for four hundred fifty", "four hundred fifty"),
+        ("Sell the clutch kit for a grand", "a grand"),
+        ("Sell it at $450. We're reusing the flywheel", "$450"),
+        ("Sell it at $450 with the flywheel reused", "Sell it at $450"),
     ],
 )
 def test_any_way_to_name_a_price_is_remembered(shop: Shop, message: str, words: str) -> None:
-    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    lines = add(new("part", "Clutch kit"), new("part", "Flywheel"))
+    shop.say("Clutch kit and flywheel, 2015 Mustang GT", [job(), lines], "Added.")
     shop.say(message, [price(words, "selling_price")], "What do you want to charge?")
     shop.say("The clutch kit costs me $285", [COST], "And what do you charge?")
     assert saved(shop) == OPEN
@@ -401,4 +406,12 @@ def test_a_mix_up_does_not_forget_an_earlier_price(shop: Shop) -> None:
     shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
     wrong = price("$285", "selling_price")
     shop.say("The clutch kit costs me $285", [wrong], [COST], "And what do you charge?")
+    assert saved(shop) == OPEN
+
+
+def test_a_list_price_from_the_workspace_does_not_stand_in(shop: Shop) -> None:
+    """The page adds a part from the inventory with its price, and with no source."""
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    type_price(shop, "680", catalogue_id="7001")
+    shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
     assert saved(shop) == OPEN
