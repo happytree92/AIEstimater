@@ -107,6 +107,14 @@ def test_a_2014_is_not_a_2016_and_a_plain_label_is_found(shop: Shop) -> None:
     assert next(iter(found)) == "Invoice_1042", "the same vehicle comes first"
 
 
+def test_the_year_of_a_past_job_is_no_guess(shop: Shop) -> None:
+    """The label has no year, so only the four fields can vouch for it."""
+    past(shop, "A", "Invoice_1042", OLDER)
+    look: Call = ("find_past_jobs", {**typed(TRUCK), "work": "Front brakes"})
+    reply = shop.say("Front brakes, 2016 F-150", [look], "The job on record was a 2014 F-150.")
+    assert "The job on record was a 2014 F-150." in reply, "no mark, and nothing left out"
+
+
 def test_a_label_is_never_read_as_a_vehicle(shop: Shop) -> None:
     past(shop, "A", "2016 Ford F-150 5.0L front brakes")
     past(shop, "B", "2016 Ford F-150 5.0L brakes", OLDER)

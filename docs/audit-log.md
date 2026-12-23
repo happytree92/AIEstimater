@@ -1034,3 +1034,6 @@ See ADR-0037 and D-078. No server deployment.
 - **Seen, not done:** the PDF reader (unchanged since 0.10.1) leaves a discount row with a
   negative amount without quantity and amount, and doesn't say so. The review can't be saved
   until the owner fixes that row.
+- **2.3, the vehicle (ADR-0043):** year, make, model and engine are four fields on a quote and on
+  a past job, and the label is never read again. The owner has to enter them once per past job.
+  0.10.1 was run on a database that this version wrote, and opened, saved and exported its quotes.

@@ -78,7 +78,8 @@ class QuoteRun(ChatRun):
         # The AI named the other lines itself.
         records += [line for line in lines if line["part_number"]]
         names = [result.get("vehicle", "") for result in results]
-        names += [name for job in jobs for name in (job["job"], *job["added_after_quoting"])]
+        for job in jobs:
+            names += [job["job"], job["vehicle"], *job["added_after_quoting"]]
         return self._given | prose.known(
             [*names, *(row["description"] for row in records)],
             codes=[row.get("part_number") or row.get("item", "") for row in records],
