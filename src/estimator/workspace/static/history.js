@@ -103,75 +103,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
         .join("") || "<p>No more pairs.</p>";
     [...box.children].forEach((button, i) => {
       if (!rows[i]) return;
-      withErrors(button, async () => {
-        const path = "approvals/" + rows[i].id;
-        const { pair, review, hours } = await api(path);
-        if (!button.isConnected || !$("modal").open) return;
-        show(
-          "Review for reuse",
-          `<button id="backQueue" class="text">← Invoice pairs</button>
-        <h3>${esc(pair.label)}</h3><p>${vehicle(pair)} · ${origin(pair)} · ${esc(pair.status)}</p>
-        <h3>Estimate ${esc(pair.estimate)} · ${money(review.estimate.total)}</h3>${table(review.estimate)}
-        <h3>Invoice ${esc(pair.invoice)} · ${money(review.invoice.total)}</h3>${table(review.invoice, labels(review, hours))}
-        <p>${esc(review.note || "")}</p>
-        ${pair.unclassified ? `<p class="hint">This invoice has ${unsorted(pair)}. ${pair.status === "approved" ?
-          "The job still works as before. " + (admin ? "To use its labor hours, withdraw approval, choose a type for every row and approve again." :
-          "To use its labor hours, ask the administrator to choose a type for every row. Don't withdraw approval first.") :
-          "Choose a type for every row before you approve." + (admin ? "" : " Only the administrator can change rows.")}</p>` : ""}
-        ${admin ? `<h3>Vehicle</h3><p>Enter it here, so a quote can tell if this job was on the same one. The label is not read.</p>
-          <div id="pairCar" class="car">${carBoxes(pair.car, esc)}</div><button id="saveCar">Save vehicle</button>
-          <p>Pair #${pair.id} · version ${pair.version}</p>
-          ${pair.status === "approved" ? "<p>Withdraw approval first to revise this pair.</p>" :
-          '<button id="editPair">Correct lines or classifications</button><button id="readPair">Reprocess stored PDFs</button>'}
-          ${review.edition ? '<button id="previousPair">Earlier reviews</button><div id="olderReviews"></div>' : ""}` : ""}
-        ${pair.status !== "approved" ? '<label class="choice"><input type="checkbox" id="acceptedPair">The customer accepted this estimate revision and I approve this final invoice for future jobs.</label><button class="primary" id="approvePair">Approve pair</button>' : ""}
-        ${pair.status !== "rejected" ? '<button class="plain" id="rejectPair">' + (pair.status === "approved" ? "Withdraw approval" : "Reject pair") + "</button>" : ""}`,
-        );
-        withErrors($("backQueue"), () => approvals(admin, before));
-        const stored = "pairs/" + pair.id;
-        if ($("previousPair")) {
-          let cursor = "";
-          const older = $("previousPair");
-          withErrors(older, async () => {
-            const [past] = await api(stored + "/previous" + cursor);
-            if (!older.isConnected || !$("modal").open) return;
-            if (!past) { older.textContent = "No earlier reviews"; return; }
-            cursor = "?before=" + past.cursor;
-            const old = past.review;
-            $("olderReviews").innerHTML = `<h3>Archived version ${past.version} · ${esc(old.label)}</h3>
-              <p>${esc(past.created)} · ${esc(old.note)}</p>
-              <p>Estimate ${esc(old.estimate.ref)} · ${money(old.estimate.total)}</p>${table(old.estimate)}
-              <p>Invoice ${esc(old.invoice.ref)} · ${money(old.invoice.total)}</p>${table(old.invoice, labels(old, past.hours))}`;
-          });
-        }
-        async function revise(fresh) {
-          const back = $("backQueue");
-          const proposed = fresh ? await api(stored + "/extract?version=" + pair.version) : review;
-          if (!back.isConnected || !$("modal").open) return;
-          openReview({original: !pair.estimate_id}, proposed, () => approvals(admin, before),
-            {pair: {...pair, car: readCar("pairCar")}, review, kinds: labels(review, hours), fresh});
-        }
-        if ($("editPair")) withErrors($("editPair"), () => revise(false));
-        if ($("readPair")) withErrors($("readPair"), () => revise(true));
-        const shownCar = $("pairCar") && carText(readCar("pairCar"));
-        const saveCar = () => api(stored + "/car", readCar("pairCar"), "PUT");
-        if ($("saveCar")) withErrors($("saveCar"), async () => {
-          const back = $("backQueue");
-          await saveCar();
-          if (back.isConnected && $("modal").open) await approvals(admin, before);
-        });
-        async function decide(action) {
-          if (action === "approve_pair" && !$("acceptedPair").checked)
-            throw Error("Confirm both documents first.");
-          const back = $("backQueue");
-          // Typed but not saved yet. Approving leaves this page.
-          if (admin && action === "approve_pair" && carText(readCar("pairCar")) !== shownCar) await saveCar();
-          await api(path, { action, version: pair.version }, "PUT");
-          if (back.isConnected && $("modal").open) await approvals(admin, before);
-        }
-        if ($("approvePair")) withErrors($("approvePair"), () => decide("approve_pair"));
-        if ($("rejectPair")) withErrors($("rejectPair"), () => decide("reject"));
-      });
+      withErrors(button, () => openPair(admin, rows[i].id, button, before));
     });
     if (rows.length === 25) {
       const more = document.createElement("button");
@@ -179,6 +111,75 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       box.append(more);
       withErrors(more, () => approvals(admin, rows.at(-1).id));
     }
+  }
+  async function openPair(admin, id, button, before = "") {
+    const path = "approvals/" + id;
+    const { pair, review, hours } = await api(path);
+    if (!button.isConnected || !$("modal").open) return;
+    show(
+      "Review for reuse",
+      `<button id="backQueue" class="text">← Invoice pairs</button>
+    <h3>${esc(pair.label)}</h3><p>${vehicle(pair)} · ${origin(pair)} · ${esc(pair.status)}</p>
+    <h3>Estimate ${esc(pair.estimate)} · ${money(review.estimate.total)}</h3>${table(review.estimate)}
+    <h3>Invoice ${esc(pair.invoice)} · ${money(review.invoice.total)}</h3>${table(review.invoice, labels(review, hours))}
+    <p>${esc(review.note || "")}</p>
+    ${pair.unclassified ? `<p class="hint">This invoice has ${unsorted(pair)}. ${pair.status === "approved" ?
+      "The job still works as before. " + (admin ? "To use its labor hours, withdraw approval, choose a type for every row and approve again." :
+      "To use its labor hours, ask the administrator to choose a type for every row. Don't withdraw approval first.") :
+      "Choose a type for every row before you approve." + (admin ? "" : " Only the administrator can change rows.")}</p>` : ""}
+    ${admin ? `<h3>Vehicle</h3><p>Enter it here, so a quote can tell if this job was on the same one. The label is not read.</p>
+      <div id="pairCar" class="car">${carBoxes(pair.car, esc)}</div><button id="saveCar">Save vehicle</button>
+      <p>Pair #${pair.id} · version ${pair.version}</p>
+      ${pair.status === "approved" ? "<p>Withdraw approval first to revise this pair.</p>" :
+      '<button id="editPair">Correct lines or classifications</button><button id="readPair">Reprocess stored PDFs</button>'}
+      ${review.edition ? '<button id="previousPair">Earlier reviews</button><div id="olderReviews"></div>' : ""}` : ""}
+    ${pair.status !== "approved" ? '<label class="choice"><input type="checkbox" id="acceptedPair">The customer accepted this estimate revision and I approve this final invoice for future jobs.</label><button class="primary" id="approvePair">Approve pair</button>' : ""}
+    ${pair.status !== "rejected" ? '<button class="plain" id="rejectPair">' + (pair.status === "approved" ? "Withdraw approval" : "Reject pair") + "</button>" : ""}`,
+    );
+    withErrors($("backQueue"), () => approvals(admin, before));
+    const stored = "pairs/" + pair.id;
+    if ($("previousPair")) {
+      let cursor = "";
+      const older = $("previousPair");
+      withErrors(older, async () => {
+        const [past] = await api(stored + "/previous" + cursor);
+        if (!older.isConnected || !$("modal").open) return;
+        if (!past) { older.textContent = "No earlier reviews"; return; }
+        cursor = "?before=" + past.cursor;
+        const old = past.review;
+        $("olderReviews").innerHTML = `<h3>Archived version ${past.version} · ${esc(old.label)}</h3>
+          <p>${esc(past.created)} · ${esc(old.note)}</p>
+          <p>Estimate ${esc(old.estimate.ref)} · ${money(old.estimate.total)}</p>${table(old.estimate)}
+          <p>Invoice ${esc(old.invoice.ref)} · ${money(old.invoice.total)}</p>${table(old.invoice, labels(old, past.hours))}`;
+      });
+    }
+    async function revise(fresh) {
+      const back = $("backQueue");
+      const proposed = fresh ? await api(stored + "/extract?version=" + pair.version) : review;
+      if (!back.isConnected || !$("modal").open) return;
+      openReview({original: !pair.estimate_id}, proposed, () => approvals(admin, before),
+        {pair: {...pair, car: readCar("pairCar")}, review, kinds: labels(review, hours), fresh});
+    }
+    if ($("editPair")) withErrors($("editPair"), () => revise(false));
+    if ($("readPair")) withErrors($("readPair"), () => revise(true));
+    const shownCar = $("pairCar") && carText(readCar("pairCar"));
+    const saveCar = () => api(stored + "/car", readCar("pairCar"), "PUT");
+    if ($("saveCar")) withErrors($("saveCar"), async () => {
+      const back = $("backQueue");
+      await saveCar();
+      if (back.isConnected && $("modal").open) await approvals(admin, before);
+    });
+    async function decide(action) {
+      if (action === "approve_pair" && !$("acceptedPair").checked)
+        throw Error("Confirm both documents first.");
+      const back = $("backQueue");
+      // Typed but not saved yet. Approving leaves this page.
+      if (admin && action === "approve_pair" && carText(readCar("pairCar")) !== shownCar) await saveCar();
+      await api(path, { action, version: pair.version }, "PUT");
+      if (back.isConnected && $("modal").open) await approvals(admin, before);
+    }
+    if ($("approvePair")) withErrors($("approvePair"), () => decide("approve_pair"));
+    if ($("rejectPair")) withErrors($("rejectPair"), () => decide("reject"));
   }
   async function list(admin, query = "") {
     show(
