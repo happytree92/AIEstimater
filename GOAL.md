@@ -43,7 +43,7 @@ One step at a time, in order. [HANDOFF](docs/HANDOFF.md) says which step is curr
 | Step | Done when |
 |---|---|
 | **1. Numbers you can trust** | **Done in 0.9.1.** |
-| **2. A full quote first, by talking** | The first quote is full, with suggestions marked. At least 90 % of 120 ordinary messages are understood and none is misread. At least 15 invented jobs are scored on parts, hours, total and number of messages. The Owner has run them with their own AI key. |
+| **2. A full quote first, by talking** | The first quote is full, with suggestions marked. At least 90 % of [120 ordinary messages](evals/ordinary_messages.json) are understood and none is misread. At least 15 invented jobs are scored on parts, hours, total and number of messages. The Owner has run them with their own AI key. |
 | **3. The PDF in the chat** | Accepting the quote gives a PDF there, with no second sign-in. The Owner has approved its look on an invented quote. |
 | **4. The shop's own history** | Hundreds of past quotes and invoices load in one go from QuickBooks Online exports. The owner checks only the doubtful ones. Before any real record goes in: access limits, data retention, a one-page threat model and a rehearsed restore. |
 | **5. Ten real jobs** | Ten real jobs meet all three measures. If one misses, fix the cause and run it again. This is 1.0. |

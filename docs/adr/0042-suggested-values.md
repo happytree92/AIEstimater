@@ -70,4 +70,4 @@ Option 2.
 
 ## Evidence
 
-The messages, the scripts and the throwaway copy are not in the repository. The first commit of step 2 adds the messages and the scoring to `evals/`, so that anyone can repeat this. The 120 messages were written and read by AI models, not by the Owner, and neither reader was OpenAI's. The live run replaces them as evidence.
+The messages are in [`evals/ordinary_messages.json`](../../evals/ordinary_messages.json). The next commit adds the scoring, so that anyone can repeat this. The throwaway copy was not kept. The 120 messages were written and read by AI models, not by the Owner, and neither reader was OpenAI's. The live run replaces them as evidence.

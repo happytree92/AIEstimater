@@ -2,39 +2,40 @@
 
 **The goal and roadmap are in [`GOAL.md`](../GOAL.md). Read it before this page.** This page says where the work stands and what the next commits are. Every session rewrites it and keeps it to about a page. History belongs in [`audit-log.md`](audit-log.md).
 
-Last updated: 2026-12-22, after 0.10.0.
+Last updated: 2026-12-23, after 0.10.0.
 
 ## 1. Where things stand
 
 **Current step: 2, a full quote first, by talking.**
 
-- **0.10.0 is released.** The chat builds a quote on an OpenAI or Anthropic key, and the workspace exports the PDF. The published images started from the documented files, held a conversation in Open WebUI, rolled back and restored a backup, all with invented data.
-- **It is safe but too strict.** It takes 32 % of ordinary messages and never misread one (ADR-0042). The first quote is never complete, because past hours don't count until the user types them.
-- **It finds similar past jobs well:** 26 of 28 in an invented set. With nothing relevant on record it still returned unrelated jobs 5 times of 8.
-- **No real AI model has run the chat.** It is not ready for real quotes.
+- **0.10.0 is released.** The chat builds a quote on an OpenAI or Anthropic key, and the workspace exports the PDF. The published images were started, rolled back and restored with invented data.
+- **It is safe but too strict.** It takes 32 % of ordinary messages and never misread one (ADR-0042). The first quote is never complete: past hours don't count until the user types them.
+- **It finds similar past jobs well:** 26 of 28 in an invented set. With nothing relevant, it returned unrelated jobs 5 times of 8.
+- **No real AI has run the chat.** It isn't ready for real quotes.
 
 Where to look: `src/estimator/tools/`, `src/estimator/api/quote_chat.py`, `prompts/estimator.v2.md`, `tests/integration/test_quote_chat.py`, ADR-0039 and ADR-0042.
 
 ## 2. The next commits
 
-One PR each, in this order. **Claim one before starting,** by opening a draft PR with its title, so that two agents never build the same thing. Take the next free ADR and D numbers from `main` just before merging.
+One PR each. **Commits 2 to 4 can start now, in any order.** The Owner has a work order for them. The rest go in order, after commit 1. **Claim one before starting** with a draft PR. Take the next free ADR and D numbers from `main` just before merging.
 
 | # | Commit | Done when | Size |
 |---|---|---|---|
 | 1 | `docs: set the goal, its measures and the roadmap` | This page and `GOAL.md` are on `main` | S |
-| 2 | `chore: add one stack file for Portainer` | One file, with an OpenAI key, starts the database, API and chat in Portainer. One page covers install, update, backup, restore and going back. | S |
-| 3 | `test: score the chat on ordinary messages and sample jobs` | CI prints how many of 120 messages are understood and misread, and how 15 invented jobs come out. It fails on any misread or a lower score. The Owner can run the jobs live with an OpenAI key. | M |
-| 4 | `fix: open drafts that a newer version saved` | Stored drafts ignore fields they don't know. Released as 0.10.1, before commit 5 adds one. | S |
-| 5 | `feat: suggest hours and prices in the first quote` | "Need a clutch in a 2015 Mustang GT" gets a full, marked total in the first reply. Nothing is suggested from an unrelated job. The export waits for acceptance. New `ENGINE_VERSION`. | M |
+| 2 | `test: score how the chat reads ordinary messages` | CI prints how many of [the 120](../evals/ordinary_messages.json) are understood and misread. It fails on any misread, or if the score differs from the recorded one. | S |
+| 3 | `fix: open drafts that a newer version saved` | Stored drafts ignore fields they don't know. Released as 0.10.1, before commit 5 adds one. | S |
+| 4 | `chore: add one stack file for Portainer` | One file starts everything in Portainer with an OpenAI key. One page covers install, update, backup, restore and rollback. | S |
+| 5 | `feat: suggest hours and prices in the first quote` | "Need a clutch in a 2015 Mustang GT" gets a full, marked total in the first reply. Nothing comes from an unrelated job. The export waits for acceptance. Each suggestion has its own field, so older versions show the value as missing. New `ENGINE_VERSION`. | M |
 | 6 | `feat: accept and correct a quote in ordinary words` | At least 90 % of the 120 messages are understood and none is misread. "Yes" accepts. `stated.py` and `meant.py` are gone, and the three protections in ADR-0042 have tests. | M |
+| 7 | `test: score the chat on 15 sample jobs` | CI prints parts, hours, total and messages needed. The Owner can run them live with an OpenAI key. | M |
 
-Then release 0.11.0. The Owner runs the 15 jobs live, and the keep, trim or rebuild table in `GOAL.md` is settled. Step 3 starts after that.
+Then release 0.11.0. The Owner runs the 15 jobs live and settles the keep, trim or rebuild table in `GOAL.md`. Then step 3.
 
 **Don't extend `stated.py` or `meant.py`.** Commit 6 removes them.
 
 **Known gaps for later steps**
 
-- Step 3: the PDF takes six more steps, with a second address and password. A link from the chat needs an ADR on access.
+- Step 3: the PDF takes six more steps and a second password. A link from the chat needs an ADR on access.
 - Step 4: each past job takes 13 clicks or entries to import and approve. An invoice without a quote can't be used, and invoice dates aren't stored.
 - Step 5: nothing monitors the app.
 
@@ -44,7 +45,7 @@ Then release 0.11.0. The Owner runs the 15 jobs live, and the keep, trim or rebu
 
 | Item | Needed for | Default until answered |
 |---|---|---|
-| Merge the goal and roadmap (commit 1) | Everything | Agents work without it |
+| Merge the goal and roadmap (commit 1) | Commits 5 to 7 | They wait |
 | First live test of 0.10.0 with the OpenAI key and invented records. The Owner has a test sheet. | Commit 5 | No live evidence |
 | Turn on private vulnerability reporting, secret scanning and push protection (`security.md` §1.4). Re-import `.github/rulesets/main.json` so the arm64 build is required. | Now | Off |
 | The automatic PR review needs an Anthropic key, which the Owner doesn't have. Remove `review.yml`, or keep it switched off? | Any time | It passes by skipping. Agents record their review in the PR. |

@@ -905,3 +905,16 @@ See ADR-0037 and D-078. No server deployment.
 - **Main finding:** the reading rules added in 0.9.1 on the audit's advice are too
   strict (ADR-0042, D-093).
 - **Not done:** no live model, no real records, no test on the Owner's server.
+
+## 2026-12-23 — Three jobs that can start now (agent)
+
+- **Context:** the Owner asked what the builder can do before the goal page is merged,
+  as a file with strict guardrails. No app code changed here.
+- **Work done:** a work order for commits 2 to 4, kept outside the repository. Each job
+  was first proven on a throwaway copy of 0.10.0. The 120 messages are now in
+  `evals/ordinary_messages.json`. The 15 sample jobs became commit 7, because commits 5
+  and 6 change the tools that they call.
+- **Found on the way:** the workspace sends the raw saved draft to the browser, and
+  showing a quote in the chat saves it again. Commit 3 has to handle both. The restore
+  command in `pilot.md` fails on a stack that has already started, because the tables
+  exist by then. Commit 4 needs `--clean --if-exists`.
