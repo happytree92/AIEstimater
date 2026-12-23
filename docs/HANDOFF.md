@@ -39,7 +39,7 @@ Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `state
 | Item | Needed for | Default until answered |
 |---|---|---|
 | Private vulnerability reporting, secret scanning, push protection, and `.github/rulesets/main.json` imported again (`security.md` §1) | 0 | Off |
-| **May 0.10.1 go out with two known cases?** "Sell the 4 plugs for $48" isn't remembered if the next message gives a cost, and labor can't have a fixed price. Both are in 0.10.0 too. | 0.10.1, and with it milestone 2 | 0.10.1 waits |
+| **May 0.10.1 go out with two known cases?** A total for several ("sell the 4 plugs for $48") or a discount isn't remembered while the chat asks: a list price stays, and a cost in the next message finishes the line. And labor can't have a fixed price. Both are in 0.10.0 too. | 0.10.1, and with it milestone 2 | 0.10.1 waits |
 | Set a spending limit on the AI key | Now | Unknown |
 | Close the old milestone issues, two old pull requests and merged branches. Remove `review.yml`, which needs an Anthropic key? | 0 | Left as they are |
 | Where the year, make, model and engine appear on a real invoice. A description only. | 2.3 | Typed in on review |

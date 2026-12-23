@@ -994,6 +994,8 @@ See ADR-0037 and D-078. No server deployment.
      meanwhile, and a cost in the next message finishes the line.
   2. A fixed price for labor, such as "charge $800 for the labor". The app can't do that. The
      AI says so, and the line stays at hours times the shop rate.
+- **Left for 2.6,** low: a selling price that can't be read and equals a cost already on the
+  line isn't held.
 - **Left for 2.6,** after a mistake by the AI: it records $450 as a cost, removes a held line
   and adds it again from the parts list, uses "cost plus markup" when the owner didn't ask for
   it, or puts one amount for two parts on one of them.
