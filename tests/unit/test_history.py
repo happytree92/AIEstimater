@@ -265,44 +265,47 @@ def test_draft_history_stays_with_the_vehicle() -> None:
     from unittest.mock import AsyncMock
 
     from estimator.workspace.history import matches
+    from estimator.workspace.vehicle import Car
 
-    db = AsyncMock()
-    # Three better-ranked jobs on another vehicle must not crowd out the right one.
-    db.execute.return_value = [
-        *((i, None, None, classified("2019 Osprey truck clutch", None)) for i in range(2, 5)),
-        (1, None, None, classified("2015 Falcon coupe clutch", None)),
-    ]
+    falcon = Car(year=2015, make="Falcon", model="Coupe")
+    osprey = Car(year=2019, make="Osprey", model="Truck")
+    # Newer jobs on another vehicle must not crowd out the right one. The label is only text.
+    label = classified("2019 Osprey truck clutch", None)
+    jobs = [(i, None, None, label) for i in (5, 4, 3, 2, 1)]
+    entered = [(i, osprey.model_dump()) for i in range(2, 5)] + [(1, falcon.model_dump())]
 
-    def found(vehicle: str) -> list[int]:
+    def found(car: Car | None) -> list[int]:
+        db = AsyncMock()
+        db.execute.side_effect = [jobs, entered]
         query = "2015 Falcon coupe replace clutch"
-        rows = matches(db, query, for_draft=True, scope="replace clutch", vehicle=vehicle)
+        rows = matches(db, query, for_draft=True, scope="replace clutch", car=car)
         return [row["id"] for row in asyncio.run(rows)]
 
-    assert found("2015 Falcon coupe") == [1]
-    assert found("2019 Osprey truck") == [2, 3, 4]
-    assert found("2019 Falcon coupe") == []
+    assert found(falcon) == [1]
+    assert found(osprey) == [4, 3, 2], "job 5 has no vehicle"
+    assert found(Car(year=2019, make="Falcon", model="Coupe")) == []
     # Without a vehicle there is nothing to compare, so the work alone decides.
-    assert len(found("  ")) == 3
+    assert len(found(None)) == 3
 
 
 @pytest.mark.parametrize(
-    ("vehicle", "label", "same"),
+    ("quote", "job", "expected"),
     [
-        ("2015 Falcon coupe", "2015 Falcon coupe clutch", True),
-        ("Falcon coupe", "2015 Falcon coupe clutch", True),
-        ("2015 Falcon coupe", "2016 Falcon coupe clutch", False),
-        ("Falcon coupe", "Osprey coupe clutch", False),
-        ("Osprey F-150", "Osprey F150 brakes", True),
-        ("2015", "2015 Falcon coupe clutch", False),
-        ("Falcon coupe", "Clutch", False),
-        # Known limit: the second word is read as the model, so spell two-word makes alike.
-        ("Osprey-West C300", "Osprey C300 brakes", False),
-        ("Osprey West C300", "Osprey West D400 brakes", True),
-        # Known limit: the make counts only when the next word is a body style.
-        ("Osprey 1500", "Falcon 1500 brakes", True),
+        (("Ford", "F-150", ""), ("Ford", "F-150 4x4", ""), "same"),
+        # A longer name may be another model, so it is never the same one.
+        (("Toyota", "Corolla", ""), ("Toyota", "Corolla Cross", ""), "other_engine"),
+        (("Ford", "Mustang", ""), ("Ford", "Mustang Mach-E", ""), "other_engine"),
+        # Known limit: an engine or trim in other words is another engine.
+        (("Ford", "F-150", "V8"), ("Ford", "F-150", "5.0L"), "other_engine"),
+        (("Ford", "F-150 XLT", ""), ("Ford", "F-150", "5.0L"), "other_engine"),
+        # Known limit: a make that changed its name is another make.
+        (("Ram", "1500", ""), ("Dodge", "Ram 1500", ""), "other"),
     ],
 )
-def test_vehicle_rule_and_its_known_limits(vehicle: str, label: str, same: bool) -> None:
-    from estimator.workspace.history import vehicle_overlap
+def test_vehicle_rule_and_its_known_limits(
+    quote: tuple[str, str, str], job: tuple[str, str, str], expected: str
+) -> None:
+    from estimator.workspace.vehicle import Car, compare
 
-    assert vehicle_overlap(vehicle, label) is same
+    ours, theirs = (Car(make=make, model=model, engine=e) for make, model, e in (quote, job))
+    assert compare(ours, theirs) == compare(theirs, ours) == expected

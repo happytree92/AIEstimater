@@ -20,9 +20,10 @@ from starlette.concurrency import run_in_threadpool
 
 from estimator.db.models import AssistantEvent, Export, Reconciliation
 from estimator.engine.preview import Money, Record, exact_decimal
-from estimator.workspace.documents import Notes, saved
+from estimator.workspace.documents import Document, Notes, saved
 from estimator.workspace.row_kinds import guess_kind as guess_kind
 from estimator.workspace.terms import PHRASES, vocabulary
+from estimator.workspace.vehicle import Car, Entered, compare
 
 type FileData = Annotated[str, Field(min_length=1, max_length=6_666_668)]
 type Label = Annotated[str, Field(min_length=1, max_length=160)]
@@ -89,6 +90,7 @@ class Pair(Record):
     revision: int | None = Field(default=None, gt=0, le=2**31 - 1)
     invoice: FileData
     confirmation: Confirmation | None = None
+    car: Entered = None
 
     @model_validator(mode="after")
     def check_source(self) -> Pair:
@@ -194,6 +196,7 @@ def comparison(review: Confirmation) -> dict[str, Any]:
 async def reconcile(pair: Pair, db: AsyncSession) -> dict[str, Any]:
     invoice, actual = await run_in_threadpool(read, pair.invoice, "invoice")
     row: Export | None = None
+    car = pair.car
     if pair.original is not None:
         original, quoted = await run_in_threadpool(read, pair.original, "estimate")
         estimate_data = original
@@ -204,6 +207,7 @@ async def reconcile(pair: Pair, db: AsyncSession) -> dict[str, Any]:
         quoted = exported(row)
         estimate_data = row.pdf
         original = None
+        car = car or saved(Document, row.snapshot["document"]).car
     ih = hashlib.sha256(invoice).hexdigest()
     eh = hashlib.sha256(estimate_data).hexdigest()
     review = pair.confirmation
@@ -243,6 +247,7 @@ async def reconcile(pair: Pair, db: AsyncSession) -> dict[str, Any]:
             invoice_ref=review.invoice.ref.casefold(),
             review=result,
             hour_rows=indices,
+            car=car.model_dump() if car else None,
         )
         .on_conflict_do_nothing()
         .returning(Reconciliation.id)
@@ -256,6 +261,7 @@ class Correction(Record):
     version: int = Field(ge=0)
     confirmation: Confirmation
     categories: Categories
+    car: Entered = None  # left alone if it is not sent
 
 
 async def reopen(db: AsyncSession, key: int, version: int, *, lock: bool) -> Reconciliation:
@@ -308,6 +314,7 @@ async def correct(db: AsyncSession, key: int, body: Correction) -> dict[str, Any
                 "version": row.decision,
                 "review": row.review,
                 "hours": row.hour_rows or [],
+                "car": row.car,
             },
         )
     )
@@ -315,6 +322,8 @@ async def correct(db: AsyncSession, key: int, body: Correction) -> dict[str, Any
     row.review = {**comparison(review), "categories": body.categories, "edition": row.decision}
     row.hour_rows = indices
     row.invoice_ref = review.invoice.ref.casefold()
+    if "car" in body.model_fields_set:
+        row.car = body.car.model_dump() if body.car else None
     try:
         await db.flush()
     except IntegrityError as exc:
@@ -330,7 +339,7 @@ class Lookup(Record):
 
 class DraftLookup(Lookup):
     scope: str = Field(default="", max_length=1200)
-    vehicle: str = Field(default="", max_length=160)
+    car: Entered = None
 
 
 def tokens(text: str) -> set[str]:
@@ -465,30 +474,6 @@ def work_terms(text: str) -> set[str]:
     }
 
 
-def vehicle_overlap(vehicle: str, label: str) -> bool:
-    """Require a model hint for specific vehicles. A shared year alone is insufficient."""
-
-    def words(value: str) -> list[str]:
-        return re.findall(r"[a-z0-9]+", re.sub(r"(?<=[a-z])-(?=\d)", "", value.lower()))
-
-    terms = words(vehicle)
-    target = words(label)
-    years = {v for v in terms if re.fullmatch(r"(19|20)\d\d", v)}
-    if years and any(re.fullmatch(r"(19|20)\d\d", v) for v in target) and years.isdisjoint(target):
-        return False
-    # The common input is [year] make model [trim]. For a single model,
-    # retain the first token. Do not infer a vehicle from the job title alone.
-    names = [v for v in terms if v not in years]
-    if not names:
-        return False
-    model = names[1] if len(names) > 1 else names[0]
-    return model in target and (
-        len(names) == 1
-        or names[0] in target
-        or model not in {"coupe", "sedan", "truck", "van", "wagon", "suv", "pickup", "hatchback"}
-    )
-
-
 type JobRow = tuple[int, int | None, int | None, dict[str, Any]]
 SAMPLE = 50
 
@@ -516,19 +501,32 @@ async def records(
     ]
 
 
+async def vehicles(db: AsyncSession) -> dict[int, Car]:
+    """The vehicle of each approved job that has one."""
+    stmt = select(Reconciliation.id, Reconciliation.car).where(
+        Reconciliation.approved_chain.is_not(None), Reconciliation.car.is_not(None)
+    )
+    return {key: saved(Car, car) for key, car in await db.execute(stmt)}
+
+
+async def same_vehicle(db: AsyncSession, rows: list[JobRow], car: Car) -> list[JobRow]:
+    """Filter before ranking so another vehicle cannot use up the few examples shown."""
+    entered = await vehicles(db)
+    return [row for row in rows if compare(car, entered.get(row[0], Car())) == "same"]
+
+
 async def matches(
     db: AsyncSession,
     query: str,
     *,
     for_draft: bool = False,
     scope: str = "",
-    vehicle: str = "",
+    car: Car | None = None,
     exclude_chain: str | None = None,
 ) -> list[dict[str, Any]]:
     rows = await records(db, exclude_chain=exclude_chain)
-    if vehicle.strip():
-        # Filter before ranking so another vehicle cannot use up the few examples shown.
-        rows = [row for row in rows if vehicle_overlap(vehicle, row[3]["label"])]
+    if car:
+        rows = await same_vehicle(db, rows, car)
     return rank(rows, query, for_draft=for_draft, scope=scope)
 
 

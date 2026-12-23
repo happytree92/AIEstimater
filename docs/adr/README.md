@@ -45,3 +45,4 @@ Every significant decision is recorded here as an ADR (ADR-0001). To add one, co
 | [0040](0040-chat-on-openai.md) | The chat can run on OpenAI | Accepted |
 | [0041](0041-goal-and-roadmap.md) | One goal, three measures and one roadmap | Accepted |
 | [0042](0042-suggested-values.md) | Suggest likely values, let the AI read, and have the owner accept | Accepted, not built yet |
+| [0043](0043-vehicle-fields.md) | Keep the vehicle as four fields, entered by the owner | Accepted |

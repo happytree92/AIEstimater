@@ -1,3 +1,5 @@
+import { carBoxes, carText, typedCar, yearProblem } from "./vehicle.js";
+
 // Keep dimensions distinct using the same comparison as history.description_key.
 export const lineKey = (text) =>
   text
@@ -24,6 +26,12 @@ export const hoursText = (quantity) =>
 // Keep unconfirmed PDFs confined to the open review. Do not use browser storage.
 export function jobHistory({ api, show, field, esc, money, message }) {
   const $ = (id) => document.getElementById(id);
+  const vehicle = (row) => esc(carText(row.car) || "Vehicle not entered");
+  function readCar(id) {
+    const car = typedCar($(id));
+    if (yearProblem(car)) throw Error(yearProblem(car) + ".");
+    return car;
+  }
   const origin = (row) =>
     row.estimate_id ? "Export #" + row.estimate_id + " · R" + row.revision : "QuickBooks";
   const summary = (row) =>
@@ -89,7 +97,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       rows
         .map(
           (r) =>
-            `<button class="result"><span>Pair #${r.id} · ${esc(r.label)}<small>${origin(r)} · ${esc(r.estimate)} → ${esc(r.invoice)}${r.unclassified && r.status !== "rejected" ? "<br>To check: " + unsorted(r) : ""}</small></span><strong>${esc(r.status)}</strong></button>`,
+            `<button class="result"><span>Pair #${r.id} · ${esc(r.label)}<small>${vehicle(r)} · ${origin(r)} · ${esc(r.estimate)} → ${esc(r.invoice)}${r.unclassified && r.status !== "rejected" ? "<br>To check: " + unsorted(r) : ""}</small></span><strong>${esc(r.status)}</strong></button>`,
         )
         .join("") || "<p>No more pairs.</p>";
     [...box.children].forEach((button, i) => {
@@ -101,7 +109,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
         show(
           "Review for reuse",
           `<button id="backQueue" class="text">← Invoice pairs</button>
-        <h3>${esc(pair.label)}</h3><p>${origin(pair)} · ${esc(pair.status)}</p>
+        <h3>${esc(pair.label)}</h3><p>${vehicle(pair)} · ${origin(pair)} · ${esc(pair.status)}</p>
         <h3>Estimate ${esc(pair.estimate)} · ${money(review.estimate.total)}</h3>${table(review.estimate)}
         <h3>Invoice ${esc(pair.invoice)} · ${money(review.invoice.total)}</h3>${table(review.invoice, labels(review, hours))}
         <p>${esc(review.note || "")}</p>
@@ -109,7 +117,9 @@ export function jobHistory({ api, show, field, esc, money, message }) {
           "The job still works as before. " + (admin ? "To use its labor hours, withdraw approval, choose a type for every row and approve again." :
           "To use its labor hours, ask the administrator to choose a type for every row. Don't withdraw approval first.") :
           "Choose a type for every row before you approve." + (admin ? "" : " Only the administrator can change rows.")}</p>` : ""}
-        ${admin ? `<p>Pair #${pair.id} · version ${pair.version}</p>
+        ${admin ? `<h3>Vehicle</h3><p>Enter it here, so a quote can tell if this job was on the same one. The label is not read.</p>
+          <div id="pairCar" class="car">${carBoxes(pair.car, esc)}</div><button id="saveCar">Save vehicle</button>
+          <p>Pair #${pair.id} · version ${pair.version}</p>
           ${pair.status === "approved" ? "<p>Withdraw approval first to revise this pair.</p>" :
           '<button id="editPair">Correct lines or classifications</button><button id="readPair">Reprocess stored PDFs</button>'}
           ${review.edition ? '<button id="previousPair">Earlier reviews</button><div id="olderReviews"></div>' : ""}` : ""}
@@ -138,14 +148,23 @@ export function jobHistory({ api, show, field, esc, money, message }) {
           const proposed = fresh ? await api(stored + "/extract?version=" + pair.version) : review;
           if (!back.isConnected || !$("modal").open) return;
           openReview({original: !pair.estimate_id}, proposed, () => approvals(admin, before),
-            {pair, review, kinds: labels(review, hours), fresh});
+            {pair: {...pair, car: readCar("pairCar")}, review, kinds: labels(review, hours), fresh});
         }
         if ($("editPair")) withErrors($("editPair"), () => revise(false));
         if ($("readPair")) withErrors($("readPair"), () => revise(true));
+        const shownCar = $("pairCar") && carText(readCar("pairCar"));
+        const saveCar = () => api(stored + "/car", readCar("pairCar"), "PUT");
+        if ($("saveCar")) withErrors($("saveCar"), async () => {
+          const back = $("backQueue");
+          await saveCar();
+          if (back.isConnected && $("modal").open) await approvals(admin, before);
+        });
         async function decide(action) {
           if (action === "approve_pair" && !$("acceptedPair").checked)
             throw Error("Confirm both documents first.");
           const back = $("backQueue");
+          // Typed but not saved yet. Approving leaves this page.
+          if (admin && action === "approve_pair" && carText(readCar("pairCar")) !== shownCar) await saveCar();
           await api(path, { action, version: pair.version }, "PUT");
           if (back.isConnected && $("modal").open) await approvals(admin, before);
         }
@@ -443,6 +462,9 @@ export function jobHistory({ api, show, field, esc, money, message }) {
             "The rows were read and sorted again. Check prior corrections." : ""}</p>` : "") +
         "<p>Each invoice row is sorted by its wording. Correct what is wrong. Choose labor only when the quantity is hours. A pair with an unclassified row can't be approved.</p>" +
         field("jobLabel", "Vehicle and work performed", prior?.review.label || "", "Searchable job label") +
+        '<div id="jobCar" class="car">' + carBoxes(prior?.pair.car, esc) + "</div>" +
+        "<p>These boxes tell which past jobs were on the same vehicle. Leave out what you don't know." +
+        (pair.estimate_id ? " If all are empty, the vehicle of the quote is used." : "") + "</p>" +
         ["estimate", "invoice"]
           .map((k) => {
             const doc = parsed[k];
@@ -518,11 +540,12 @@ export function jobHistory({ api, show, field, esc, money, message }) {
         invoice: collect("invoice"),
         note: $("correction").value.trim(),
       };
+      const car = readCar("jobCar");
       const types = Array.from($("invoiceRows").querySelectorAll("select"), (el) => el.value);
       if (prior && !confirmation.note) throw Error("Enter a review note explaining the change.");
       const saved = prior
-        ? await api("pairs/" + prior.pair.id, {version: prior.pair.version, confirmation, categories: types}, "PUT")
-        : await api("pairs", { ...pair, confirmation, categories: types });
+        ? await api("pairs/" + prior.pair.id, {version: prior.pair.version, confirmation, categories: types, car}, "PUT")
+        : await api("pairs", { ...pair, confirmation, categories: types, car });
       if (!save.isConnected || !$("modal").open) return;
       if (next) await next(true);
       else await list(true);

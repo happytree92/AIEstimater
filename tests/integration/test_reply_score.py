@@ -122,7 +122,9 @@ def plain_sentence(quote: dict[str, Any], was: dict[str, str]) -> str:
 
 
 async def build_quote(tools: Toolbox, quote: dict[str, Any]) -> None:
-    job = {"vehicle": quote["vehicle"], "work": quote["work"], "customer": "", "new_quote": False}
+    year, make, model = quote["vehicle"].split(" ", 2)
+    car = {"year": year, "make": make, "model": model, "engine": ""}
+    job = car | {"work": quote["work"], "customer": "", "new_quote": False}
     unknown = {"part_id": "", "past_line": "", "hours_words": ""}
     lines = [
         {key: line[key] for key in ("kind", "description", "quantity")} | unknown

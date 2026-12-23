@@ -48,7 +48,7 @@ context still requires review before sending. A copy starts a new thread.
    Required headers are QuickBooks Item ID, Item Name, Sales Price and Taxable.
    Imports update matching IDs and retain omitted records. An import leaves
    saved quotes unchanged.
-2. Start an estimate, enter the vehicle and job scope, then search inventory
+2. Start an estimate, enter the year, make, model, engine and job scope, then search inventory
    or add lines manually. Research is optional. Review source links, fitment,
    open questions and alternatives before selecting suggestions.
 3. Verify quantities, prices, taxability and hours. Enter cost and markup when
@@ -194,7 +194,8 @@ Keep them and all backups outside Git. Customer share links are unavailable.
    select the exact sent revision. Supply only the final invoice in this case.
 2. Use numbered QuickBooks text PDFs, each up to 5 MB and 20 pages. Check
    vehicle and customer against the originals, then label the job by vehicle
-   and work. Confirm descriptions, quantities, line amounts, subtotals and
+   and work. Enter the year, make, model and engine in their boxes. A job from one of
+   our own quotes takes the vehicle of that quote if you leave all four empty. Confirm descriptions, quantities, line amounts, subtotals and
    totals. Use the invoice total before payments. Correct extraction errors
    and explain changes. An exported estimate stays frozen.
    The item name or part number has its own field, apart from the description.
@@ -207,7 +208,8 @@ Keep them and all backups outside Git. Customer share links are unavailable.
    a row that was left out. A no-charge line may need its quantity entered.
    Each invoice row also gets a type from its wording: part, material, labor
    hours, fixed service or fee. For a pair made from an app estimate, a line
-   with the same name keeps its type from that estimate. Correct what is wrong.
+   with the same name keeps its type from that estimate, and labor counts as
+   hours only at the quoted hourly rate. Correct what is wrong.
    A labor row reads “Labor: 11 hours”. If it says 1 hour for a flat price,
    choose **Fixed service**. A row that isn't clear stays **Unclassified**.
 3. Confirm once. This saves original evidence and reviewed fields in the
@@ -218,6 +220,8 @@ Keep them and all backups outside Git. Customer share links are unavailable.
    and approve the final invoice together. A pair with an unclassified row
    can't be approved. Reject a pair to keep it private to this review queue.
    Existing pairs start pending after upgrade.
+   The list shows each job's vehicle, or **Vehicle not entered**. An administrator can
+   enter or correct it here at any time. An approved pair stays approved.
 5. Search **Job history** by job label or description. The difference is
    billed total minus quoted total. **Check history** in a draft searches
    locally, even without a provider call. It flags invoice descriptions
@@ -306,15 +310,34 @@ pages to the provider. Keep private material out of the external job brief.
 
 When a brief is present, the draft check looks for words from the work
 in the job label or original quoted lines. A vehicle match or a word
-that appears only in the final invoice is insufficient. When the draft
-names a vehicle, the pair's job label must match it. A pair
-labelled without a vehicle is skipped, so correct the label if an expected
-job is missing. The check looks for the word after the make, so write
-two-word makes the same way in both places. It compares the make only when
-that word is a body style such as coupe or truck, so two makes that share a
-model name can match. Check the job label shown with each prompt.
-**Job history** searches every vehicle. A draft without a vehicle matches on the work alone, except
-in the assistant, which needs one to suggest past work. Matching uses
+that appears only in the final invoice is insufficient.
+
+When the draft has a year, make and model in their boxes, only past jobs on the same
+vehicle count. A job label is never read as a vehicle, so a job without its own fields
+is skipped. Enter them in **Review invoice pairs** if an expected job is missing.
+
+- Capitals, spaces and hyphens don't matter: F-150 is F150. Chevy is Chevrolet, VW is
+  Volkswagen and Mercedes is Mercedes-Benz.
+- A year or engine that only one side gives doesn't make it another vehicle. Two
+  different years or engine sizes do.
+- The number must match: an F-150 is not an F-250, and a Silverado 1500 is not a Silverado.
+- The trim belongs in the fourth box, such as XLT 5.0L. A common trim behind the model
+  counts the same, and so does HD on a 2500. Two different trims are treated like two engines.
+- The make may stand in the model box too, such as Ford F-150.
+- A longer model name is another version, because it may be another model: Camry and Camry
+  Solara, Transit and Transit Connect.
+- **Known limits.** An engine in other words is another engine, such as V8 and 5.0L, or a trim
+  without an engine and an engine size. Dodge Ram 1500 and Ram 1500 are two makes, and
+  3 Series is not 328i. A 1500HD counts as a 1500. A common trim or a year that only the quote
+  or only the past job gives isn't always said, such as Elantra GT and Elantra. Check the job
+  shown with each prompt.
+
+Typing in the boxes writes **Vehicle on the quote**. A text that was there before stays until
+make and model are filled in. You can still change that text, but
+then the boxes are cleared, because the app can't read a vehicle from a text.
+**Job history** searches every vehicle. A draft with empty boxes matches on the work alone, except
+in the assistant, which needs them to suggest past work. In the chat, jobs on another
+vehicle are used too, and the AI is told what differs. Matching uses
 words and simple plurals. Different names for the same component can
 miss. Try another term in **Job history** for a broader search.
 

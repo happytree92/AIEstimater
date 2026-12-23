@@ -22,7 +22,6 @@ Last updated: 2026-12-23, during milestone 2.
 
 | # | Pull request | Size |
 |---|---|---|
-| 2.3 | The vehicle as fields | M |
 | 2.5 | Suggestions and accepting a quote, in two parts | L |
 | 2.6 | Ordinary answers. Two parts are in 0.10.1: the owner's price stays when they also give a cost, and a price the app can't read leaves the line open. | M |
 | 2.7 | Never lose an answer | M |

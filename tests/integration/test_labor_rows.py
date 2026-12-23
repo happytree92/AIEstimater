@@ -13,7 +13,7 @@ from sqlalchemy import create_engine, select, update
 
 from estimator.db.models import Reconciliation
 from tests.integration import test_quote_chat as chat
-from tests.integration.test_quote_chat import CAR, Shop, noting
+from tests.integration.test_quote_chat import CAR, FIELDS, Shop, noting
 from tests.integration.test_retrieval_boundary import JOB, KIT
 from tests.integration.test_workspace import API
 from tests.unit.test_shop_documents import Page, X, document
@@ -88,7 +88,7 @@ def approved_before(shop: Shop, categories: list[str] | None) -> int:
 def billed(shop: Shop) -> list[tuple[str, str]]:
     """The rows of the past job that the chat finds for the same work, with their kind."""
     seen: list[dict[str, Any]] = []
-    look = ("find_past_jobs", {"work": "Replace clutch", "vehicle": CAR})
+    look = ("find_past_jobs", {"work": "Replace clutch"} | FIELDS)
     shop.say("Clutch on a 2015 Mustang GT", [look], noting(seen, "I looked."))
     return [(row["kind"], row["quantity"]) for past in seen[0]["jobs"] for row in past["billed"]]
 

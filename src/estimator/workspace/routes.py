@@ -43,6 +43,7 @@ from estimator.workspace.documents import Document, Preferences, saved
 from estimator.workspace.evidence import components, project, relevant
 from estimator.workspace.pdf import render
 from estimator.workspace.suggest import Brief, resolve, review_payload
+from estimator.workspace.vehicle import Car, Entered
 
 ROOT = "/workspace"
 STATIC = Path(__file__).parent / "static"
@@ -540,6 +541,11 @@ async def revise_pair(key: int, body: evidence.Correction, db: DB) -> dict[str, 
     return await evidence.correct(db, key, body)
 
 
+@private.put("/pairs/{key}/car", dependencies=[Depends(admin)])
+async def enter_vehicle(key: int, body: Car, db: DB) -> dict[str, Any]:
+    return await approvals.enter_car(db, key, body)
+
+
 @private.get("/pairs/{key}/previous", dependencies=[Depends(admin)])
 async def previous_reviews(key: int, db: DB, before: int | None = None) -> list[dict[str, Any]]:
     rows = await db.execute(
@@ -601,9 +607,7 @@ async def comparisons(body: evidence.Lookup, db: DB) -> list[dict[str, Any]]:
 
 @private.post("/checks")
 async def checks(body: evidence.DraftLookup, db: DB) -> list[dict[str, Any]]:
-    return await evidence.matches(
-        db, body.query, for_draft=True, scope=body.scope, vehicle=body.vehicle
-    )
+    return await evidence.matches(db, body.query, for_draft=True, scope=body.scope, car=body.car)
 
 
 @private.get("/comparisons/{key}")
@@ -924,12 +928,17 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
         return dict(turn=turn, **result)
 
 
+class Question(Brief):
+    car: Entered = None  # to compare past jobs here, never sent to the AI
+
+
 @private.post("/suggest")
-async def suggest(body: Brief, request: Request) -> dict[str, Any]:
+async def suggest(body: Question, request: Request) -> dict[str, Any]:
     services: Services = request.app.state.services
     if services.sessions is None:
         raise HTTPException(503, "Storage unavailable.")
-    proposals, sources, _, _ = await assistant.investigate(request, body)
+    brief = Brief(vehicle=body.vehicle, brief=body.brief)
+    proposals, sources, _, _ = await assistant.investigate(request, brief)
     async with services.sessions() as db:
         return {
             "items": await resolve(db, proposals),
@@ -939,7 +948,7 @@ async def suggest(body: Brief, request: Request) -> dict[str, Any]:
                 body.vehicle + " " + body.brief,
                 for_draft=True,
                 scope=body.brief,
-                vehicle=body.vehicle,
+                car=body.car,
             ),
             "sources": sources,
         }

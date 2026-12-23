@@ -18,6 +18,7 @@ from tests.conftest import FakeLlm, MemoryRecorder, final, make_settings
 from tests.integration.test_workspace import ADMIN, API, DOC, LINE, OWNER, login, sample_pdf
 
 VEHICLE = "Demo Orion"
+FIELDS = {"year": None, "make": "Demo", "model": "Orion", "engine": ""}
 SCOPE = "Replace clutch"
 FEE = "Clutch disposal charge"
 UNRELATED = "Wiper blades"
@@ -36,6 +37,7 @@ JOB: dict[str, Any] = DOC | {
     "hourly_rate": "80",
     "lines": [KIT, FITTING],
 }
+KNOWN = JOB | {"car": FIELDS}  # the same job with the vehicle as fields
 KINDS = ["part", "hours", "part", "fee", "service"]
 
 type Row = tuple[str, str]
@@ -74,6 +76,7 @@ def imported(
         "confirmation": confirmation(
             label, reviewed("Q-" + ref, [(name, "1") for name in quoted]), rows, "I-" + ref
         ),
+        "car": FIELDS,
     }
     saved = client.post(API + "/pairs", json=body)
     saved.raise_for_status()
@@ -128,11 +131,11 @@ def consumers(client: TestClient, draft: int, job: int, key: int) -> dict[str, A
             if row["id"] == key
         ]
 
-    query = {"query": f"{VEHICLE} {SCOPE}", "scope": SCOPE, "vehicle": VEHICLE}
+    query = {"query": f"{VEHICLE} {SCOPE}", "scope": SCOPE, "car": FIELDS}
     chat = post(f"/estimates/{draft}/conversation", {"generation": 1, "message": SCOPE})
     assert UNRELATED not in str(chat["comparisons"])
     checks = post("/checks", query)
-    suggest = post("/suggest", {"vehicle": VEHICLE, "brief": SCOPE})["comparisons"]
+    suggest = post("/suggest", {"vehicle": VEHICLE, "brief": SCOPE, "car": FIELDS})["comparisons"]
     for rows in (checks, suggest, chat["comparisons"]):
         assert FEE not in str(rows)
         # The same vehicle with different work is never a similar job.
@@ -199,7 +202,8 @@ def test_every_consumer_follows_the_approval(fresh_db: str) -> None:
         label = VEHICLE + " wiper repair"
         imported(client, "OTHER", label, ["Wiper motor"], extra, ["part"] * 2)
         job, key = subject(client)
-        draft = client.post(API + "/estimates", json=JOB).json()["id"]
+        client.put(f"{API}/pairs/{key}/car", json=FIELDS).raise_for_status()
+        draft = client.post(API + "/estimates", json=KNOWN).json()["id"]
 
         def refused(source: dict[str, Any]) -> None:
             """Neither a new nor an open draft takes stale evidence. The draft is unchanged."""
@@ -311,8 +315,9 @@ def test_component_review_rejects_evidence_changed_between_calls(
         login(client, ADMIN)
         client.put(API + "/settings", json={"monthly_calls": 100}).raise_for_status()
         _, key = subject(client)
+        client.put(f"{API}/pairs/{key}/car", json=FIELDS).raise_for_status()
         decide(client, key, "approve_pair")
-        draft = client.post(API + "/estimates", json=JOB).json()["id"]
+        draft = client.post(API + "/estimates", json=KNOWN).json()["id"]
         path = f"{API}/estimates/{draft}/conversation"
         public = {
             "provider": "openai",

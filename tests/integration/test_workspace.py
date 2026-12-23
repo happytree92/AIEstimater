@@ -913,6 +913,7 @@ def test_private_build_revision_and_units(app: TestClient, fresh_db: str) -> Non
     with app as client:
         login(client, ADMIN)
         client.put(API + "/settings", json={}).raise_for_status()
+        car = {"make": "Demo", "model": "coupe"}
         for i, qty in enumerate(["8", "10", "12"]):
             pair = {
                 "original": sample_pdf("Estimate", f"Q-{i}", "45.00"),
@@ -921,6 +922,7 @@ def test_private_build_revision_and_units(app: TestClient, fresh_db: str) -> Non
             preview = client.post(API + "/pairs", json=pair).json()
             preview["invoice"]["lines"][0].update(description="Fit  hose kit-123", quantity=qty)
             body = pair | checked(preview, f"Demo coupe hose installation {i}", "Checked")
+            body["car"] = car
             job = client.post(API + "/pairs", json=body).json()
             approve(client, job["id"])
             with engine.begin() as db:
@@ -951,7 +953,7 @@ def test_private_build_revision_and_units(app: TestClient, fresh_db: str) -> Non
             "hours_confirmed": True,
             "taxable": True,
         }
-        document = DOC | {"lines": [LINE, task], "hourly_rate": "10"}
+        document = DOC | {"car": car, "lines": [LINE, task], "hourly_rate": "10"}
         change = {"generation": 1, "document": document, "decisions": decisions}
         client.put(path, json=change).raise_for_status()
         assert client.put(path, json=change).status_code == 409
@@ -1231,10 +1233,13 @@ def test_component_review(
             preview["invoice"]["lines"][0]["description"] = "SyntheticPrivate engine oil"
             preview["invoice"]["lines"][1]["description"] = "Brake hose"
             body = pair | checked(preview, name + " oil change", "Synthetic correction")
+            body["car"] = {"make": "Demo", "model": name}
             job = client.post(API + "/pairs", json=body).json()
             approve(client, job["id"])
+        year = vehicle.removesuffix("Demo Orion").strip()
+        car = {"year": year, "make": "Demo", "model": "Orion"}
         doc = client.post(
-            API + "/estimates", json=DOC | {"vehicle": vehicle, "brief": "Oil change"}
+            API + "/estimates", json=DOC | {"vehicle": vehicle, "car": car, "brief": "Oil change"}
         ).json()
         path = API + f"/estimates/{doc['id']}/conversation"
         body = {
@@ -1379,15 +1384,16 @@ def test_draft_checks_respect_fees_and_vehicle(fresh_db: str) -> None:
         review["estimate"]["lines"][0]["description"] = "Hose assembly"
         review["estimate"]["lines"][1]["description"] = "Adapter"
         body = pair | {"confirmation": review, "categories": ["part", "fee"]}
+        body |= {"car": {"make": "Demo", "model": "Coupe"}}
         approve(client, client.post(path, json=body).json()["id"])
         login(client)
 
-        def prompts(route: str, vehicle: str) -> list[list[str]]:
-            shared = {"vehicle": vehicle}
+        def prompts(route: str, make: str, model: str) -> list[list[str]]:
+            shared: dict[str, Any] = {"car": {"make": make, "model": model}}
             if route == "/checks":
-                shared |= {"query": vehicle + " fit hose", "scope": "fit hose"}
+                shared |= {"query": f"{make} {model} fit hose", "scope": "fit hose"}
             else:
-                shared |= {"brief": "fit hose"}
+                shared |= {"vehicle": f"{make} {model}", "brief": "fit hose"}
             response = client.post(API + route, json=shared)
             response.raise_for_status()
             result = response.json()
@@ -1395,8 +1401,8 @@ def test_draft_checks_respect_fees_and_vehicle(fresh_db: str) -> None:
             return [row["unmatched"] for row in rows]
 
         for route in ("/checks", "/suggest"):
-            assert prompts(route, "Demo coupe") == [["Synthetic hose"]]
-            assert prompts(route, "Sample truck") == []
+            assert prompts(route, "Demo", "Coupe") == [["Synthetic hose"]]
+            assert prompts(route, "Sample", "Truck") == []
 
 
 def test_markup_and_card_fee_settings(app: TestClient) -> None:

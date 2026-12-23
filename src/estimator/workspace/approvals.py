@@ -10,7 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from estimator.db.models import AssistantEvent, Estimate, Export, Reconciliation
 from estimator.engine.preview import Record
+from estimator.workspace.documents import saved
 from estimator.workspace.history import classified
+from estimator.workspace.vehicle import Car
 
 
 class Decision(Record):
@@ -52,6 +54,7 @@ def summary(row: Reconciliation) -> dict[str, Any]:
         "invoice": row.review["invoice"]["ref"],
         # Pairs that an earlier version approved may have some. They work, and the queue says so.
         "unclassified": len(unclassified(row)),
+        "car": saved(Car, row.car).model_dump() if row.car else None,
     }
 
 
@@ -98,6 +101,19 @@ async def decide(db: AsyncSession, key: int, body: Decision) -> dict[str, Any]:
         await db.flush()
     except IntegrityError as exc:
         raise HTTPException(409, "Withdraw the previous approval for this job first.") from exc
+    return summary(row)
+
+
+async def enter_car(db: AsyncSession, key: int, car: Car) -> dict[str, Any]:
+    """Which vehicle it was can be entered at any time. An approval is about the documents."""
+    row = await db.get(Reconciliation, key, with_for_update=True)
+    if row is None:
+        raise HTTPException(404, "Pair not found.")
+    entered = car.model_dump() if car.text() else None
+    if entered != row.car:
+        change = {"pair": key, "before": row.car, "after": entered}
+        db.add(AssistantEvent(estimate_id=row.estimate_id, kind="pair_vehicle", data=change))
+        row.car = entered
     return summary(row)
 
 

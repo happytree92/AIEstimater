@@ -21,7 +21,7 @@ from estimator.db.models import Base, Estimate
 from estimator.tools.quote import SCHEMAS
 from estimator.tools.render import START
 from tests.integration import test_quote_chat as chat
-from tests.integration.test_quote_chat import CAR, Call, Shop, add, job, new, noting
+from tests.integration.test_quote_chat import CAR, FIELDS, Call, Shop, add, job, new, noting
 from tests.integration.test_retrieval_boundary import decide
 from tests.integration.test_workspace import API, checked, sample_pdf, without_kinds
 from tests.unit.test_shop_documents import parts_csv
@@ -316,7 +316,7 @@ def test_the_chat_can_change_a_newer_quote(quote: Quote) -> None:
 def test_the_chat_can_correct_the_job_of_a_newer_quote(quote: Quote) -> None:
     quote.use_a_newer_version()
     car = "2016 Ford Mustang GT"
-    reply = quote.shop.say("It is a 2016", [job(vehicle=car)], "Changed.")
+    reply = quote.shop.say("It is a 2016", [job(year="2016")], "Changed.")
     assert f"{START}{quote.number} · {car}" in reply
     assert "**Total $2,022.61**" in reply
     assert quote.saved()["document"]["customer"] == WORK["customer"]
@@ -434,7 +434,7 @@ def test_the_chat_can_change_a_draft_without_a_tax_rate(untaxed: Quote) -> None:
 # One ordinary use of each tool, with the user's words.
 CALLS: dict[str, tuple[str, dict[str, Any]]] = {
     "find_parts": ("Which kit is it?", {"query": "clutch kit"}),
-    "find_past_jobs": ("And last time?", {"work": "Replace clutch", "vehicle": CAR}),
+    "find_past_jobs": ("And last time?", {"work": "Replace clutch"} | FIELDS),
     "set_job": ("Clutch and seal", job(work="Replace clutch and seal")[1]),
     "add_lines": ("Add a seal", add(new("part", "Seal"))[1]),
     "change_line": (
@@ -538,7 +538,7 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
     no_records = {"POST /login", "POST /logout", "POST /offers"}
     no_records |= {"POST /references", "GET /references/{key}"}
     now = quote.saved()["generation"]
-    scope = {"query": f"{CAR} clutch", "scope": "clutch", "vehicle": CAR}
+    scope = {"query": f"{CAR} clutch", "scope": "clutch", "car": FIELDS}
     template = {"estimate_id": quote.number, "revision": 1}
     correction = quote.correction(version=2)
     settings = quote.send("GET", "/start")["settings"]
@@ -583,6 +583,7 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
         "GET /pairs/{key}/extract": {"version": 2},
         "PUT /pairs/{key}": correction,
         "GET /pairs/{key}/previous": None,
+        "PUT /pairs/{key}/car": FIELDS,
     }
     app = quote.shop.client.app
     assert isinstance(app, FastAPI)

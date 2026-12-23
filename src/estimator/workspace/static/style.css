@@ -493,6 +493,12 @@ main {
   gap: 14px;
   margin-top: 18px;
 }
+.car {
+  display: grid;
+  grid-template-columns: 76px 1fr 1.3fr 1fr;
+  gap: 14px;
+  margin-top: 14px;
+}
 .brief {
   margin-top: 19px;
   border: 1px solid #d6e7df;
@@ -923,6 +929,9 @@ dialog h2 {
   .right,
   .pair {
     grid-template-columns: 1fr;
+  }
+  .car {
+    grid-template-columns: 1fr 1fr;
   }
   .title {
     gap: 8px;

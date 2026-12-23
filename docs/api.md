@@ -214,14 +214,27 @@ Quantity may be zero. Lines saved earlier have no `item`.
 A preview can return blank quantities or amounts, and `check`, a list of notes
 for the review. `check` is ignored and never stored if you send it back.
 
+## Vehicle fields
+
+`car` is an object with `year` (1900 to 2049, or null), `make`, `model` and `engine` (up to 50
+characters each). Four empty fields are the same as `null`.
+
+- A document may carry `car`. It is kept only while `vehicle` is the same text: the four
+  fields with a space between them. It is left out when there is none.
+- `POST /pairs` accepts `car` with the confirmation. For an exported revision without one,
+  the quote's own `car` is used. `PUT /pairs/{key}` keeps the saved one unless `car` is sent.
+- `PUT /pairs/{key}/car` (admin) takes the four fields as its body, for a pair in any status.
+  It changes neither the approval nor the version.
+- `GET /approvals` and `GET /approvals/{key}` return `car`, or `null` if it was not entered.
+
 ## Workspace history checks
 
-`POST /checks` accepts `query`, `scope` and an optional `vehicle` (up to
-160 characters). With a vehicle, only approved pairs whose label matches it
-are returned. See the [matching limits](workspace.md#check-quantities-and-fitment).
-Without one, the work alone decides, as in earlier versions.
-`POST /suggest` applies the same filter with its required `vehicle`. In
-both, `unmatched` and `increases` omit invoice rows classified as `fee`.
+`POST /checks` accepts `query`, `scope` and an optional `car`. With one, only approved
+pairs on the same vehicle are returned. See the
+[matching limits](workspace.md#check-quantities-and-fitment).
+Without one, the work alone decides. `POST /suggest` accepts the same `car` next to its
+required `vehicle` text. `car` is never sent to the AI. In both, `unmatched` and
+`increases` omit invoice rows classified as `fee`.
 
 ## Markup and card fee
 
