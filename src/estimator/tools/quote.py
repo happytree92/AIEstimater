@@ -36,8 +36,9 @@ type LineId = Annotated[str, Field(min_length=1, max_length=64)]
 YOU_WROTE = "You wrote "
 AND = " · "  # between the user's words for a price and for the cost of the same line
 PLUS_MARKUP = ", plus markup"
-# The source of a line whose selling price the app could not read. It lasts until there is one.
-WAITING = "Waiting for your price, such as “sell it at $450”"
+# The source of a line that the user named a selling price for, and that needs it again. Their
+# cost alone can't finish such a line.
+WAITING = "Waiting for your price, such as “$450 each”"
 
 
 class ToolError(Exception):
@@ -658,8 +659,9 @@ class Toolbox:
             r"\b(?:each|ea|apiece)\b", line.source.partition(AND)[0]
         ):
             # That price was for the old quantity. Ask again instead of multiplying it.
-            blank = {"unit_price": None, "unit_cost": None, "markup_percent": None, "source": ""}
-            changed = changed.model_copy(update=blank)
+            source = "" if line.unit_price is None else WAITING
+            blank = {"unit_price": None, "unit_cost": None, "markup_percent": None}
+            changed = changed.model_copy(update=blank | {"source": source})
         return self._save(record, self._replace(doc, line, changed))
 
     async def _set_price(self, db: AsyncSession, body: SetPrice) -> dict[str, Any]:
@@ -707,7 +709,7 @@ class Toolbox:
             raise ToolError(
                 "The user named a selling price for this line that the app could not use, so its "
                 "cost alone can't price it. Leave the line open and ask what to charge: a price, "
-                "such as “sell it at $450”, or their cost plus markup."
+                "such as “$450 each”, or their cost plus markup."
             )
         elif body.meaning == "supplier_cost" and self._charges_their_price(line, price, amount):
             update = {"unit_cost": amount, "source": f"{price}{AND}{words}"[:160]}
@@ -729,7 +731,7 @@ class Toolbox:
 
     async def _reopen(self, line_id: str) -> None:
         """The user named a selling price that the app could not use. Until they give one that it
-        can, only an earlier price of their own stands, never the shop's or cost plus markup."""
+        can, only an earlier clear price of their own stands, never the shop's or a cost's."""
         if self._sessions is None:
             return
         waiting = {"unit_price": None, "unit_cost": None, "markup_percent": None, "source": WAITING}
@@ -740,10 +742,8 @@ class Toolbox:
                 if (record.id, line_id) in self._sold_at:
                     return  # it took a price for this line a moment ago
                 self._unread.add((record.id, line_id))
-                typed = not line.source  # in the workspace
-                theirs = line.unit_price is not None and (
-                    typed or line.source.startswith(YOU_WROTE)
-                )
+                typed = line.unit_price is not None and not line.source  # in the workspace
+                theirs = typed or self._sold(line, line.source.partition(AND)[0])
                 if not theirs and line.source != WAITING:
                     self._save(record, self._replace(doc, line, line.model_copy(update=waiting)))
         except (SQLAlchemyError, ToolError) as exc:

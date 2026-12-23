@@ -27,10 +27,12 @@ part, 0.9.0 to 0.10.0 dropped your price and charged the cost plus markup. Now:
 - The chat asks which to charge when it isn't clear: you only wrote "the kit is $285", you
   typed the price in the workspace, or the cost is as high as the price.
 - If the app can't read your selling price, such as "sell it for $450", the chat asks. The
-  line no longer looks finished at the list price or at your cost plus markup. An earlier
-  price of your own stays until you give the new one. The quote then says
-  that the line is waiting for your price. Your cost alone doesn't finish it. Answer with
-  the price, such as "sell it at $450", or say "my cost plus markup".
+  line no longer looks finished at the list price or at your cost plus markup. The quote
+  says that the line is waiting for your price, and your cost alone doesn't finish it.
+  Answer with the price, such as "$450 each", or say "my cost plus markup". If you
+  had already given a clear price, that one stays until you give the new one.
+- If you change the quantity of a line that you gave a price for, it waits for your price
+  again, unless you had said "each".
 - Quotes already saved don't change. If you gave both in an open quote, check that line.
 
 ### Going back a version

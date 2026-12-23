@@ -987,9 +987,10 @@ See ADR-0037 and D-078. No server deployment.
   was then finished at cost plus markup. A third round on one rule goes to the Owner
   (`GOAL.md` rule 5), who said to go ahead (D-098). The line now remembers that it waits for
   a price.
-- **Left for 2.6,** and only after a mistake by the AI: $450 recorded as a cost, a refused line
-  that is removed and added again from the parts list, "cost plus markup" used when the owner
-  didn't ask for it, or one amount for two parts put on one of them.
+- **Left for 2.6,** when the AI doesn't do what it should: it asks about a price instead of
+  recording it ("sell the 4 plugs for $48"), records $450 as a cost, removes a refused line
+  and adds it again from the parts list, uses "cost plus markup" when the owner didn't ask
+  for it, or puts one amount for two parts on one of them.
 - **Severity of what stays open:** A4 (labor always taxed) is S3 while taxed is the Owner's
   default, and S1 the moment the Owner says that labor isn't taxed. L4 (a 2014 truck counts as
   a 2016) is S3: the price is right for the part named, and the quote says to check the fit.
