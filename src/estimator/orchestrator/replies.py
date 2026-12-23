@@ -1,7 +1,8 @@
 """The suggested replies under a chat message. Code owns the list, the model only picks.
 
 A click sends the suggestion as the shop owner's own message, so each one must be something
-the chat's tools do. None holds a price, hours or a quantity, and none accepts a quote.
+the chat's tools do. None holds a price, hours or a quantity, none accepts a quote, and none can
+take a price off a line.
 """
 
 import json
@@ -16,7 +17,6 @@ SUGGESTED_REPLIES = (
     "Look for these parts in my parts list",
     "Add the fluids and small parts this job needs",
     "Add the card fee",
-    "The customer is supplying the parts",
     "Start a separate quote for another car",
 )
 _DEFAULTS = SUGGESTED_REPLIES[:3]
@@ -43,7 +43,9 @@ def only_known_replies(answer: str, request: str) -> str:
     try:
         picked = json.loads(answer[answer.find("{") : answer.rfind("}") + 1])["follow_ups"]
     except ValueError, KeyError:
-        picked = []
+        picked = None
+    if picked == []:
+        return json.dumps({"follow_ups": []})  # nothing fits, such as before there is a quote
     replies = picked if isinstance(picked, list) else []
     words = dict.fromkeys(_plain(reply) for reply in replies if isinstance(reply, str))
     known = [_KNOWN[reply] for reply in words if reply in _KNOWN]

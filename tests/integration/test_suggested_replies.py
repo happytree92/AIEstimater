@@ -20,7 +20,6 @@ from tests.unit.test_shop_owner_voice import suggested_replies
 shop = test_quote_chat.shop  # the same shop: its rates, card fee and parts list
 RECORDED = conftest.REPO_ROOT / "tests" / "contract" / "fixtures"
 PAST: Call = "find_past_jobs", {"work": "Replace clutch", "vehicle": test_quote_chat.CAR}
-SUPPLIED = {"line": "L1", "action": "customer_supplies", "quantity": ""}
 # Each reply, the tool that acts on it, and what that tool's result must hold. They are
 # clicked in this order in one chat. A reply without a row here fails.
 BEHIND: dict[str, tuple[Call, str]] = {
@@ -31,7 +30,6 @@ BEHIND: dict[str, tuple[Call, str]] = {
     "Look for these parts in my parts list": (("find_parts", {"query": "clutch kit"}), "parts"),
     "Add the fluids and small parts this job needs": (add(new("material", "Fluid")), "lines"),
     "Add the card fee": (("set_card_payment", {"by_card": True}), "card_fee"),
-    "The customer is supplying the parts": (("change_line", SUPPLIED), "lines"),
     "Start a separate quote for another car": (job(new_quote=True), "quote"),
 }
 FIXED = list(BEHIND)
@@ -46,7 +44,8 @@ UNABLE = [
 def ask(task: str, answer: str, stop: str = "end_turn") -> tuple[str, MemoryRecorder]:
     """Open WebUI's own recorded request, answered by the scripted model."""
     request = json.loads((RECORDED / f"task-{task}.json").read_text())
-    services = conftest.make_services(FakeLlm([answer, final(stop)]))
+    # The real clients never pass on an empty text.
+    services = conftest.make_services(FakeLlm([*filter(None, [answer]), final(stop)]))
     client = TestClient(conftest.make_app(services))
     response = client.post(request["path"], json=request["body"], headers=conftest.auth_headers())
     assert response.status_code == 200, response.text
@@ -87,14 +86,12 @@ def test_a_long_list_is_cut_short() -> None:
     [
         (json.dumps({"follow_ups": UNABLE}), "end_turn"),
         (json.dumps({"follow_ups": UNABLE}), "refusal"),
-        (json.dumps({"follow_ups": []}), "end_turn"),
         (json.dumps({"follow_ups": FIXED[0]}), "end_turn"),
         (json.dumps({"follow_ups": [None, 4, FIXED[:1], {"text": "Hi"}]}), "end_turn"),
         (json.dumps({"questions": FIXED[:1]}), "end_turn"),
         ("[]", "end_turn"),
         ('{"follow_ups": ["Email the qu', "max_tokens"),
         ("Sure! You could ask me to email it.", "end_turn"),
-        ("", "end_turn"),
     ],
 )
 def test_defaults_replace_an_answer_with_nothing_usable(answer: str, stop: str) -> None:
@@ -103,6 +100,16 @@ def test_defaults_replace_an_answer_with_nothing_usable(answer: str, stop: str) 
     replies = content["follow_ups"]
     assert [reply for reply in replies if reply not in FIXED] == []
     assert 3 <= len(set(replies)) == len(replies) <= 5
+
+
+def test_the_model_may_say_that_nothing_fits() -> None:
+    """Before there is a quote, no reply on the list does anything."""
+    assert json.loads(ask("follow-ups", '{"follow_ups": []}')[0]) == {"follow_ups": []}
+
+
+@pytest.mark.parametrize("stop", ["end_turn", "max_tokens", "refusal"])
+def test_defaults_stand_in_for_no_answer_at_all(stop: str) -> None:
+    assert json.loads(ask("follow-ups", "", stop)[0]) == {"follow_ups": FIXED[:3]}
 
 
 @pytest.mark.parametrize(

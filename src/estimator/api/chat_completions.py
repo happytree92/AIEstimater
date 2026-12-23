@@ -147,8 +147,9 @@ class ChatRun:
             if self.parts:
                 yield self.answer()
             raise
-        if self.parts:
-            yield self.answer()
+        text = self.answer()
+        if self.parts or text:  # the fixed replies stand in for no answer at all
+            yield text
 
     async def receive(self) -> None:
         """Collect the provider's text, enforcing `limits.request_timeout_s` over the whole call."""

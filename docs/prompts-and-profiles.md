@@ -52,9 +52,9 @@ Open WebUI can send its own system prompt, tools and sampling settings. `estimat
 
 ## Suggested replies
 
-Open WebUI shows a few suggested replies under each chat message. A click sends one as the shop owner's own message, so each must be something the chat can do. Code owns the list: `SUGGESTED_REPLIES` in `src/estimator/orchestrator/replies.py`. The task model only picks from it. Anything else it writes is dropped, and if nothing is left, the first three on the list show.
+Open WebUI shows a few suggested replies under each chat message. A click sends one as the shop owner's own message, so each must be something the chat can do. Code owns the list: `SUGGESTED_REPLIES` in `src/estimator/orchestrator/replies.py`. The task model only picks from it. Anything else it writes is dropped, and if nothing is left, the first three on the list show. An empty list stays empty: before there is a quote, none of them does anything.
 
-A reply never holds a price, hours or a quantity, and never accepts a quote. To change the list, change the code and the same words in a new version of the `estimator-tasks` prompt. A test compares the two, and another plays each reply against the tool behind it.
+A reply never holds a price, hours or a quantity, never accepts a quote, and never takes a price off a line. To change the list, change the code and the same words in a new version of the `estimator-tasks` prompt. A test compares the two, and another plays each reply against the tool behind it.
 
 ## The two example profiles
 

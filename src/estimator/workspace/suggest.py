@@ -43,8 +43,9 @@ action remove or supply (customer supplied) with an empty replacement. No number
 Use the owner's wording. Never invent an edit from research or from prior context.
 An empty items list is allowed for clarifications.
 Keep answer and questions free of links and all other numbers.
-Allowed kinds are part, material, labour, service, fee, customer_supplied.
-Write "labor" everywhere else.
+The kind is one of these, spelled exactly so: part, material, labour, service, fee,
+customer_supplied. Write "labor" in descriptions, answer and questions. In edits, copy the
+spelling of the line.
 """
 IDENTIFIER = re.compile(r"@|\b[A-HJ-NPR-Z0-9]{13}[0-9]{4}\b|\b\d{3}[ .-]?\d{3}[ .-]?\d{4}\b", re.I)
 

@@ -378,8 +378,8 @@ def checked(
 def without_prices(text: str, known: Known) -> tuple[str, int]:
     """A title, tags or suggested replies with every amount cut out, and how many there were.
 
-    Open WebUI asks for these as JSON, so only the texts inside it change. A suggested reply that
-    held an amount goes as a whole, because the user could click on what is left of it.
+    Open WebUI asks for these as JSON, so only the texts inside it change. Suggested replies come
+    from a fixed list by now. If one still held an amount, it goes as a whole.
     """
     removed = 0
 
