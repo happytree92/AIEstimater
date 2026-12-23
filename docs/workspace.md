@@ -208,7 +208,8 @@ Keep them and all backups outside Git. Customer share links are unavailable.
    a row that was left out. A no-charge line may need its quantity entered.
    Each invoice row also gets a type from its wording: part, material, labor
    hours, fixed service or fee. For a pair made from an app estimate, a line
-   with the same name keeps its type from that estimate. Correct what is wrong.
+   with the same name keeps its type from that estimate, and labor counts as
+   hours only at the quoted hourly rate. Correct what is wrong.
    A labor row reads “Labor: 11 hours”. If it says 1 hour for a flat price,
    choose **Fixed service**. A row that isn't clear stays **Unclassified**.
 3. Confirm once. This saves original evidence and reviewed fields in the
