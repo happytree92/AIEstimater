@@ -242,6 +242,8 @@ class Toolbox:
         self.names: list[str] = []  # names it may repeat, with the numbers in them
         self.counts: set[tuple[str, str]] = set()  # such as ("4", "plug")
         self.has_quote = False
+        self._costs: dict[str, Decimal] = {}  # lines that this reply priced from a cost
+        self._unread: dict[str, list[set[Decimal]]] = {}  # numbers in refused selling prices
         self._handlers: dict[
             str,
             tuple[type[Record], Callable[[AsyncSession, Any], Coroutine[Any, Any, dict[str, Any]]]],
@@ -260,6 +262,7 @@ class Toolbox:
     async def run(self, name: str, payload: object) -> tuple[str, bool]:
         """The result for the model, and whether it is an error. Never raises for bad input."""
         error = "This tool does not exist."
+        body: Record | None = None
         if name in self._handlers:
             model, handler = self._handlers[name]
             try:
@@ -272,6 +275,8 @@ class Toolbox:
                 return result, False
             except ToolError as exc:
                 error = str(exc)
+                if isinstance(body, SetPrice) and body.meaning == "selling_price":
+                    await self._reopen(body)
             except ValidationError as exc:
                 fields = sorted({".".join(map(str, e["loc"])) or "input" for e in exc.errors()})
                 error = "Check these fields: " + ", ".join(fields)
@@ -677,6 +682,12 @@ class Toolbox:
                 cost = price.removesuffix(PLUS_MARKUP)
             update = {"unit_price": amount, "markup_percent": None}
             update["source"] = f"{words}{AND}{cost}"[:160] if cost else words
+            self._unread.pop(line.line_id, None)
+        elif any(tried != {amount} for tried in self._unread.get(line.line_id, [])):
+            raise ToolError(
+                "The user also gave a selling price for this line, and the app could not read it. "
+                "Leave the line open and ask them to write it, such as “sell it at $450”."
+            )
         elif body.meaning == "supplier_cost" and self._charges_their_price(line, price, amount):
             update = {"unit_cost": amount, "source": f"{price}{AND}{words}"[:160]}
         else:
@@ -693,7 +704,28 @@ class Toolbox:
                 "markup_percent": prefs.markup_percent,
                 "source": f"{words}{PLUS_MARKUP}"[:160],
             }
+            self._costs[line.line_id] = amount
         return self._save(record, self._replace(doc, line, line.model_copy(update=update)))
+
+    async def _reopen(self, refused: SetPrice) -> None:
+        """A selling price could not be read, so its line must not look finished at the cost.
+
+        If the refused words held only that same cost, the model had just mixed up the two.
+        """
+        tried = numbers([refused.words])
+        self._unread.setdefault(refused.line, []).append(tried)
+        if self._sessions is None or tried == {self._costs.get(refused.line, Decimal(0))}:
+            return
+        if self._costs.pop(refused.line, None) is None:
+            return
+        blank = {"unit_price": None, "unit_cost": None, "markup_percent": None, "source": ""}
+        try:
+            async with self._sessions.begin() as db:
+                record, doc = await self._open(db)
+                line = self._find(doc, refused.line)
+                self._save(record, self._replace(doc, line, line.model_copy(update=blank)))
+        except (SQLAlchemyError, ToolError) as exc:
+            log.error("reopen_line_failed", error=type(exc).__name__)
 
     def _sold(self, line: Entry, quoted: str) -> About | None:
         """What the user wrote about this line's price, if it says that the customer pays it."""

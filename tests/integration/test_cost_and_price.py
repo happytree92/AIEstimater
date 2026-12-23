@@ -19,6 +19,9 @@ def price(words: str, meaning: str) -> Call:
 SELL, COST = price("$450", "selling_price"), price("$285", "supplier_cost")
 
 
+OPEN = {"unit_price": None, "unit_cost": None, "markup_percent": None}
+
+
 def saved(shop: Shop) -> dict[str, object]:
     (quote,) = shop.client.get(API + "/estimates").json()
     document = shop.client.get(f"{API}/estimates/{quote['id']}").json()["document"]
@@ -174,3 +177,59 @@ def test_a_new_quantity_asks_for_the_price_again(shop: Shop) -> None:
     shop.say("The clutch kit costs me $285 each", [price("$285 each", "supplier_cost")], "Noted.")
     two: Call = ("change_line", {"line": "L1", "action": "set_quantity", "quantity": "2"})
     assert "**needs your price**" in shop.say("Make it 2 clutch kits", [two], "What for each?")
+
+
+# --- A selling price that the app can't read -------------------------------------------
+
+
+UNREAD = [
+    "Sell the clutch kit for $450, it costs me $285",
+    "The customer pays $450 for the clutch kit, it costs me $285",
+    "It costs me $285, charge them $450",
+]
+
+
+@pytest.mark.parametrize("message", UNREAD)
+@pytest.mark.parametrize("order", [[SELL, COST], [COST, SELL]], ids=["price first", "cost first"])
+@pytest.mark.parametrize("steps", ["one step", "two steps"])
+def test_a_price_that_was_not_read_leaves_the_line_open(
+    shop: Shop, message: str, order: list[Call], steps: str
+) -> None:
+    """The quote must never look finished at another price than the owner's."""
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    calls = [order] if steps == "one step" else [[call] for call in order]
+    reply = shop.say(message, *calls, "What do you want to charge for the clutch kit?")
+    assert "356.25" not in reply
+    assert saved(shop) == OPEN
+    reply = shop.say("Sell the clutch kit at $450", [SELL], "Noted.")
+    assert "**Total $495.00**" in reply
+
+
+def test_a_total_for_several_is_not_replaced_by_the_cost(shop: Shop) -> None:
+    plugs = add(new("part", "Spark plugs", "4"))
+    shop.say("4 spark plugs, 2015 Mustang GT", [job(), plugs], "Added.")
+    calls = [price("$48", "selling_price"), price("$9 each", "supplier_cost")]
+    shop.say("Sell the plugs at $48, they cost me $9 each", calls, "Is that for all four?")
+    assert saved(shop) == OPEN
+
+
+def test_the_assistant_can_correct_its_own_mistake(shop: Shop) -> None:
+    """It took a cost for a selling price, was refused, and tries again with the same number."""
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    wrong = price("$285", "selling_price")
+    reply = shop.say("The clutch kit costs me $285", [wrong], [COST], "Noted.")
+    assert "| $356.25 | $356.25 |" in reply
+    # Too many words at first, then the right ones.
+    long = price("Sell the clutch kit at $450. It costs me $285", "selling_price")
+    reply = shop.say("Sell the clutch kit at $450. It costs me $285.", [long], [SELL, COST], "OK.")
+    assert "**Total $495.00**" in reply
+
+
+def test_other_lines_are_not_held_up(shop: Shop) -> None:
+    lines = add(new("part", "Clutch kit"), new("part", "Flywheel"))
+    shop.say("Clutch kit and flywheel, 2015 Mustang GT", [job(), lines], "Added.")
+    other: Call = ("set_price", {"line": "L2", "words": "$300", "meaning": "supplier_cost"})
+    said = "Sell the clutch kit for $450. The flywheel costs me $300."
+    reply = shop.say(said, [SELL, other], "What do you want to charge for the clutch kit?")
+    assert "| 1 | Clutch kit | 1 |  | **needs your price** |" in reply
+    assert "| 2 | Flywheel | 1 | $375.00 | $375.00 |" in reply
