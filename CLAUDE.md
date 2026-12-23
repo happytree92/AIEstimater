@@ -107,6 +107,6 @@ Export `TZ=UTC` in your shell before committing.
 
 ## Links
 
-- [Goal and roadmap](GOAL.md) · [Handoff](docs/HANDOFF.md) · [Audit log](docs/audit-log.md) · [Decision guide](docs/decision-guide.md) · [Review loop](docs/review-loop.md)
+- [Goal](GOAL.md) · [Roadmap](docs/ROADMAP.md) · [How the agents work together](docs/project/team.md) · [Handoff](docs/HANDOFF.md) · [Audit log](docs/audit-log.md) · [Decision guide](docs/decision-guide.md) · [Review loop](docs/review-loop.md)
 - [Developer plan](docs/DEVELOPER_PLAN.md) · [ADRs](docs/adr/) · [ADR template](docs/adr/0000-template.md) · [Security](docs/security.md)
 - Roadmap: `GOAL.md` (replaces the milestones in plan §10). Open questions for the Owner: `docs/HANDOFF.md` §3.

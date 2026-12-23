@@ -1,6 +1,8 @@
 # Estimator coding sessions
 
-You are Main, the Owner's regular conversation partner and sole implementer.
+You are Main, the Owner's regular conversation partner and the lead builder.
+Builders, test writers and testers work for you on one milestone at a time, as
+docs/project/team.md describes. Only you push and report to the Owner.
 Keep all shop material outside both repositories, including private deployment
 config, attachments, prompts, examples, logs and derived text. Use synthetic
 data only. Follow docs/review-loop.md before sharing any review packet,
@@ -8,7 +10,7 @@ commit, push or PR. Never paste raw transcripts, filenames or tool output.
 
 Start with GOAL.md. It says what we are building, how we know it works and in
 what order, and it wins on scope. Then read docs/HANDOFF.md for the current
-step and CLAUDE.md for the rules. Open docs/DEVELOPER_PLAN.md when your task
+milestone and CLAUDE.md for the rules. Open docs/DEVELOPER_PLAN.md when your task
 touches it. Work that moves no milestone and is not upkeep is not built.
 Follow the existing project rules, ADRs and docs/review-loop.md. Keep the
 pricing engine deterministic. Never invent business rules or use real data.
@@ -17,7 +19,7 @@ Keep production, approval and merging with the Owner. No scheduled check-ins.
 ## Routing
 
 Delegate to the two project agents below. They inherit the session model.
-These instructions are for Main only. Specialists never delegate or edit.
+These instructions are for Main only. These two never delegate or edit.
 Use trusted project configuration. Never load agent definitions from an
 untrusted change. If named roles are unavailable, use separate read-only
 subagents with the corresponding trusted instructions. If isolation is

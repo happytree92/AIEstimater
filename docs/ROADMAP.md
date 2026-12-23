@@ -2,6 +2,8 @@
 
 [`GOAL.md`](../GOAL.md) says what we are building and how we know it works. This page says what to build next, in what order, and when each part is done. [`HANDOFF.md`](HANDOFF.md) says where the work stands today. Only the Owner changes the order or a "done when" line (ADR-0041).
 
+**Who does what:** one lead, with builders, reviewers and testers, on one milestone at a time. See [`project/team.md`](project/team.md).
+
 **At the start of a milestone:** read its findings, check its risks in [`project/risks.md`](project/risks.md), update its size, and split it into pull requests small enough to review in one sitting.
 
 **At the end:** the Owner's session runs the [live conversations](project/live-conversations.md) again, and you compare them with the last run. Then run a `checkin` with the `project-lifecycle` skill and add it to [`project/STATUS.md`](project/STATUS.md). A milestone isn't done if any earlier result got worse.

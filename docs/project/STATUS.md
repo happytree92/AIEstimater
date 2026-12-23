@@ -15,7 +15,7 @@ Newest entry first. Don't delete old ones. Scores follow the `project-lifecycle`
 | Risks and experiments | [`risks.md`](risks.md) |
 | Architecture and decisions | [`architecture.md`](../architecture.md), [`adr/`](../adr/README.md) |
 | Security and threat model | [`security.md`](../security.md) |
-| Ways of working | [`CLAUDE.md`](../../CLAUDE.md), [`review-loop.md`](../review-loop.md) |
+| Ways of working | [`team.md`](team.md), [`CLAUDE.md`](../../CLAUDE.md), [`review-loop.md`](../review-loop.md) |
 | Plan | [`ROADMAP.md`](../ROADMAP.md), [`HANDOFF.md`](../HANDOFF.md) |
 | Testing, release and running | [`quality.md`](quality.md), [`live-conversations.md`](live-conversations.md), [`runbooks/`](../runbooks/README.md) |
 
