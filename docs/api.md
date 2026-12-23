@@ -124,7 +124,7 @@ Runs one turn of a chat against the profile named by `model` (ADR-0022). The mod
 | A percentage that no setting or message gives | the same as an amount |
 | Part numbers, names (F-150, V8), years, sizes, quantities, hours and percentages that a record, a setting, the quote or the user gave | the number |
 | A bare number that the user wrote as a name ("408 stroker", "the Chevy 350") | the number, unless it stands where a price would ("the total is 408") |
-| A number with a technical unit or another clear meaning that nobody gave ("22 ft-lb", "10.7:1", "the 2011 Ford", an unknown part number) | the number, with "(not checked)" once at the end of its sentence |
+| A number with a technical unit or another clear meaning that nobody gave ("22 ft-lb", "10.7:1", "a 5/8 socket", "the 2011 Ford", an unknown part number) | the number, with "(not checked)" once at the end of its sentence |
 
 The user's own dollar amounts are taken out too, because the quote may charge something else. Tables the model writes are dropped, and the quote that the app draws is never touched. What the AI itself named on the quote is not a source, but the quantities on the quote are.
 
