@@ -6,11 +6,11 @@
 
 **At the start of a milestone:** read its findings, check its risks in [`project/risks.md`](project/risks.md), update its size, and split it into pull requests small enough to review in one sitting.
 
-**At the end:** the Owner's session runs the [live conversations](project/live-conversations.md) again, and you compare them with the last run. Then do a check-in: score the 13 phases as [`project/STATUS.md`](project/STATUS.md) does, with the `project-lifecycle` skill if you have it, and add the result there. A milestone isn't done if any earlier result got worse.
+**At the end:** the Owner's session repeats the [live conversations](project/live-conversations.md), and you compare them with the last run. Then do a check-in: score the 13 phases as [`project/STATUS.md`](project/STATUS.md) does, with the `project-lifecycle` skill if you have it, and add the result there. A milestone isn't done if any earlier result got worse.
 
 ## What the tests found
 
-Measured on 0.10.0 with invented records and, in the live tests, a real AI.
+Measured on 0.10.0 with invented records and a real AI.
 
 **What works:** the pricing engine is exact, and four of four small jobs reached the right total. The AI knows engines, asks sensible questions and never made up a price. It answers in 2 to 31 seconds. Ten test conversations cost about $0.50 at list prices. The Owner likes the chat window, so it stays.
 
@@ -61,7 +61,7 @@ One at a time, in order, with two exceptions. 1 may run beside 0, and 6, 7 and 8
 
 The code follows the review rules well. The project around it had no written measures, requirements, risks, threat model, test rules or status log.
 
-- **Merge the branch `claude/lucid-babbage-i6fqeh`:** the goal page, this roadmap, ADR-0041, ADR-0042, `docs/project/` and the threat model. No application code.
+- **Merge the branch `claude/lucid-babbage-i6fqeh`:** the goal page, this roadmap, ADR-0041, ADR-0042, `docs/project/` and the threat model. No app code.
 - **Owner, in GitHub settings:** turn on private vulnerability reporting, secret scanning and push protection. Import `.github/rulesets/main.json` again, so that the arm64 build is required.
 - **With the Owner's yes for each:** close issues #2 to #8 and pull requests #18 and #39, delete merged branches, and decide whether to remove `review.yml`. It needs an Anthropic key the Owner doesn't have, and it shows green because it skips itself.
 
