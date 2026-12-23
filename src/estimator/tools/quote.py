@@ -340,7 +340,8 @@ class Toolbox:
             for line in doc.lines
         )
         rate = prefs.hourly_rate if doc.hourly_rate is None else doc.hourly_rate
-        return doc.model_copy(update={"lines": lines, "hourly_rate": rate})
+        tax = prefs.tax_percent if doc.tax_percent is None else doc.tax_percent
+        return doc.model_copy(update={"lines": lines, "hourly_rate": rate, "tax_percent": tax})
 
     def _save(self, record: Estimate, doc: Document) -> dict[str, Any]:
         try:

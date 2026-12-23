@@ -114,11 +114,14 @@ def block(number: int, doc: Document, stated: Set[Decimal] = frozenset()) -> str
         rows.append(f"**Total {money(totals.total)}**")
     elif doc.lines:
         lines = ", ".join(map(str, waiting))
-        rows.append(
-            f"**Not finished:** line {lines} still needs an answer."
-            if len(waiting) == 1
-            else f"**Not finished:** lines {lines} still need answers."
-        )
+        if waiting:
+            rows.append(
+                f"**Not finished:** line {lines} still needs an answer."
+                if len(waiting) == 1
+                else f"**Not finished:** lines {lines} still need answers."
+            )
+        if doc.tax_percent is None:
+            rows.append("**Not finished:** the quote needs a sales tax rate in Administration.")
         rows.append(f"Priced so far {money(subtotal)}, before tax.")
     if guessed:
         rows += ["", f"**Check the quantity on line {', '.join(guessed)}.** You did not give it."]

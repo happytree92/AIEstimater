@@ -284,6 +284,7 @@ function renderTotals(pricing, error) {
   if (!d.customer.trim()) issues.push("Enter the customer name");
   if (!d.vehicle.trim()) issues.push("Add vehicle details");
   if (!d.lines.length) issues.push("Add at least one line item");
+  if (d.tax_percent == null) issues.push("Enter the sales tax rate");
   if (pricing?.partial)
     issues.push(
       "Priced lines only · " +
@@ -413,7 +414,9 @@ $("app").addEventListener("input", (e) => {
   if (el.dataset.build) {
     current.decisions[el.dataset.build] = el.value;
   } else if (field) {
-    current.document[field] = field === "hourly_rate" ? el.value || null : el.value;
+    // A saved draft can wait for its tax rate. A new estimate can't be saved without one.
+    const optional = field === "hourly_rate" || (field === "tax_percent" && current.id);
+    current.document[field] = optional ? el.value || null : el.value;
     if (field === "hourly_rate") draw();
   } else if (key) {
     const row = el.closest("[data-row]"),

@@ -6,6 +6,7 @@ import secrets
 import time
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -312,11 +313,14 @@ async def progress(body: Document) -> dict[str, Any]:
         next(lines).model_dump(mode="json") if row.quantity is not None else None
         for row in body.lines
     ]
-    if len(valid) == len(body.lines):
+    if priced.totals and len(valid) == len(body.lines):
         return priced.model_dump(mode="json")
-    subset = calculate(
-        body.model_copy(update={"lines": tuple(row for row in complete if row.line_id in valid)})
-    )
+    # The subtotal is before tax, so it doesn't need the rate.
+    ready = {
+        "lines": tuple(row for row in complete if row.line_id in valid),
+        "tax_percent": body.tax_percent or Decimal(0),
+    }
+    subset = calculate(body.model_copy(update=ready))
     return {
         "lines": output,
         "totals": None,
@@ -417,6 +421,8 @@ async def export(number: int, body: Version, db: DB) -> Response:
     for position, line in enumerate(doc.lines, 1):
         if line.needs_review(doc.vehicle):
             raise HTTPException(409, f"Line {position}: resolve the fitment conflict in Details.")
+    if doc.tax_percent is None:
+        raise HTTPException(409, "Enter the sales tax rate before exporting.")
     result = calculate(doc)
     if not doc.ready() or result is None or result.totals is None:
         raise HTTPException(409, "Complete the customer, vehicle, descriptions, pricing and hours.")

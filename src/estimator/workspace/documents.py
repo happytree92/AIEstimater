@@ -1,5 +1,6 @@
 """Persist incomplete drafts, but only export fully priced documents."""
 
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import Field, StrictBool
@@ -95,7 +96,8 @@ class Document(Record):
     address: Notes = ""
     vehicle: Short = ""
     notes: Notes = ""
-    tax_percent: Tax
+    # Empty only in a saved draft that has to wait for the rate.
+    tax_percent: Tax | None = None
     hourly_rate: Money | None = None
     # Copied from the settings when chosen, so later changes never alter an estimate.
     # Left out when unused, so earlier versions can still open the draft.
@@ -115,14 +117,18 @@ class Document(Record):
             )
             for row in self.lines
         )
-        return preview(
+        result = preview(
             Draft(
                 lines=lines,
                 hourly_rate=self.hourly_rate,
-                tax_percent=self.tax_percent,
+                tax_percent=self.tax_percent or Decimal(0),
                 card_fee=self.card_fee,
             )
         )
+        if self.tax_percent is None:
+            # The lines don't depend on the tax rate. The totals do, so there are none.
+            return result.model_copy(update={"totals": None})
+        return result
 
     def ready(self) -> bool:
         return bool(
