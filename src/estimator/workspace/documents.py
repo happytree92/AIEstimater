@@ -22,6 +22,11 @@ Notes = Annotated[str, Field(max_length=1200)]
 Tax = Annotated[Percent, Field(le=100)]
 
 
+def saved[T: Record](kind: type[T], values: object) -> T:
+    """Read a record from the database, without fields that only a newer version knows."""
+    return kind.model_validate(values, extra="ignore")
+
+
 class Preferences(Record):
     business: Short = ""
     contact: Notes = ""

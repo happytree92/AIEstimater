@@ -16,7 +16,7 @@ from estimator.engine.preview import Record
 from estimator.settings import Settings
 from estimator.workspace import evidence, history, references
 from estimator.workspace.catalogue import normalize
-from estimator.workspace.documents import Document, Notes, Preferences
+from estimator.workspace.documents import Document, Notes, Preferences, saved
 from estimator.workspace.suggest import IDENTIFIER, Brief, Suggestions, research
 
 
@@ -36,7 +36,7 @@ class Turn(Record):
 async def preferences(db: AsyncSession) -> Preferences:
     row = await db.get(Shop, 1)
     return (
-        Preferences.model_validate(row.preferences | (row.assistant or {}) | (row.pricing or {}))
+        saved(Preferences, row.preferences | (row.assistant or {}) | (row.pricing or {}))
         if row
         else Preferences()
     )
