@@ -1,6 +1,6 @@
 # ADR-0042: Suggest likely values, let the AI read, and have the owner accept
 
-- Status: Accepted. Not built yet (milestone 2 of the [roadmap](../ROADMAP.md)).
+- Status: Accepted. Built in steps (milestone 2 of the [roadmap](../ROADMAP.md)). [ADR-0044](0044-accepting-a-quote.md) has the details of accepting.
 - Date: 2026-12-22T21:50Z
 - Decided by: Owner (suggestions, marked and confirmed), agent-proposed (how replies are read, defaults)
 - PR: pending

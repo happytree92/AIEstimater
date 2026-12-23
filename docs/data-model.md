@@ -2,7 +2,7 @@
 
 The schema lives in `src/estimator/db/models.py` and changes only through Alembic migrations in `src/estimator/db/migrations/versions/` (ADR-0021). This page grows with every migration (DEVELOPER_PLAN §12.1).
 
-**Current revision:** `0011`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
+**Current revision:** `0012`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
 
 ```mermaid
 erDiagram
@@ -95,13 +95,13 @@ IDs, output and engine version together when adding revision storage.
 The result records which rule supplied each price. Historical inference
 and statistical provenance are out of scope for manual inputs.
 
-For `manual-2`, use decimal strings. Percentages are percentage points.
+For `manual-3`, use decimal strings. Percentages are percentage points.
 Quantity is positive with up to four decimal places. Money is nonnegative
 with two decimal places at most. Use round-half-up to cents, first on
 cost times (1 + markup / 100), then on each quantity times its unit price.
 Sum the rounded taxable lines and round the tax once. Total is subtotal
 plus tax. Reject amounts outside NUMERIC(12,2). Missing and zero differ.
-No provisional hours contribute to a total without confirmation.
+Hours typed on a line contribute to a total only once they are confirmed.
 
 ### Card fee (added in `manual-2`)
 
@@ -112,6 +112,15 @@ base never includes the fee. If the fee is taxed, add it to the taxable amount
 and work out sales tax again. The total is subtotal plus fee plus tax. The
 subtotal stays the sum of the lines. Without a card fee, results match
 `manual-1`.
+
+### Suggested values (added in `manual-3`)
+
+A line may carry `suggested_quantity` and `suggested_unit_price`. Each one counts
+only where the real value is missing, and is priced and rounded in the same way.
+A cost on the line decides the price, so a suggested price never replaces a missing
+markup. A priced line and the totals say `suggested` when they rest on one. The
+engine doesn't know where a value comes from. Without suggested values, results
+match `manual-2`.
 
 ## Workspace (0002)
 
@@ -244,6 +253,34 @@ over and no longer reads as those four fields, so the two never disagree.
 
 0.10.1 runs on this schema and opens these quotes. It drops `car` from a draft it saves.
 A downgrade below 0011 removes the fields from pairs, drafts and exports. The `vehicle` text stays.
+
+## Suggested values and accepting (migration 0012)
+
+A line in a draft may have `suggested`: likely values that nobody accepted yet
+([ADR-0042](adr/0042-suggested-values.md), [ADR-0044](adr/0044-accepting-a-quote.md)).
+It holds a `quantity` and a `unit_price`, the past job they come from (`source`), how
+many similar jobs agree (`jobs`) and what is different there (`differs`). The real
+fields stay empty meanwhile. It is left out when there is none.
+
+- A price in the parts list is real. A charge on a past invoice and hours from a past job
+  are suggested. So is a quantity that the AI picked, unless it is 1 or a number the user wrote.
+- `Entry.effective_quantity` is the only place that chooses between the two quantities.
+  `Document.tidied` runs on every save. It drops a suggested value that can't count, because
+  the real one is there or the kind of line has no price of its own.
+- `needs_acceptance` is set when the chat changes the lines, vehicle, rate, tax or card fee, and
+  left out otherwise. Saving in the workspace keeps the stored value, whatever the page sends.
+- `Document.accept` moves suggested values into the real fields, and `source` then says where
+  they came from. `Document.for_customer` is the gate before a PDF, so an export never holds a
+  suggested value or a mark.
+
+`estimates.shown_generation` is the version of the quote that the chat drew last, written in the
+same transaction. It is null for a quote that the chat hasn't shown since the upgrade.
+
+0.10.1 runs on this schema. It ignores the new fields and asks for the missing values. It doesn't
+know that a quote waits for acceptance, so check such a quote before you export it there. A draft
+that it saves loses the new fields, and then counts as the owner's own. A downgrade drops only the column. The suggested values stay in the drafts, because taking them out
+would let an unaccepted quote pass after the next upgrade. Versions before 0.10.1 can't open those
+drafts.
 
 ## Revision branches (migration 0008)
 

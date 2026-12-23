@@ -80,6 +80,26 @@ one to make detailed edits, check fitment and export the PDF. The chat uses the
 inventory, approved jobs, labor rate, tax, markup and card fee set here. The
 chat always shows the latest saved version, including changes made here.
 
+### Accept a quote
+
+A quote from the chat can hold values that nobody typed: hours and prices from past
+jobs, and quantities that the AI picked. They count in the total and are marked
+**Suggested**, with the job they come from. There is no PDF until you accept the quote.
+
+- **In the chat,** say “looks good” or “yes” right after the quote is shown. You can also
+  accept one line, such as “the hours are fine”. If the last reply didn't show the quote, or
+  the quote changed since, it is shown again first. “Yes, but…” accepts nothing.
+- **Here,** check the marked boxes and press **Accept this quote**. The button works once
+  every line has a price. Type over a suggested value to use your own. Ticking **Hours
+  confirmed** takes the suggested hours of that line.
+- A later change in the chat needs a new yes, except to the customer's name. Your own
+  edits here don't.
+- **Save a copy**, a new job from history and a branch keep waiting if the quote does. Accepting
+  a copy doesn't accept the quote it came from.
+- Quotes made in the chat before this version can be exported as before, until the chat
+  changes them.
+- **Known limit.** **Save a copy** takes over what the page says about acceptance.
+
 ## Estimating assistant
 
 Open **Estimating assistant** in a new or saved job. Opening saves the draft.
@@ -123,7 +143,7 @@ locally. Unresolved targets stay skipped. Try a line number instead.
 A replacement keeps the line type, tax setting and existing fitment checks.
 It clears the old code, quantity, pricing, catalogue link and prior fitment
 approval. Recheck reference details. Customer-supplied conversions clear
-billing inputs. Removing a line removes its details. Only the current
+billing inputs. A replacement also drops suggested values. Removing a line removes its details. Only the current
 draft changes. Already exported revisions are frozen.
 
 ### Private build decisions and memory
