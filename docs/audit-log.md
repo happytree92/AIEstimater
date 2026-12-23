@@ -1045,4 +1045,6 @@ See ADR-0037 and D-078. No server deployment.
   quote. Only the hours of the three jobs that the AI was shown count as on record. "Start a
   separate quote for another car" is no suggested reply any more, because a price from the first
   car could then be used on the second (S3, only after a mistake by the AI, and possible since
-  0.9.0 for a second quote in one chat). 2.6 should count only the words since the quote began.
+  0.9.0 for a second quote in one chat). 2.6 should count only the words since the quote began. The note beside
+  the hours is written once, so it can be out of date after the vehicle is corrected. 2.5 replaces
+  it with one that is worked out when the quote is drawn.
