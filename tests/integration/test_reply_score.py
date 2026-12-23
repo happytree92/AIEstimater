@@ -53,7 +53,8 @@ RECORDED = {
 }
 
 type Outcome = Literal["understood", "misread", "refused"]
-# The value at each line and kind: hours, supplier_cost, selling_price or quantity.
+# The value at each line and kind: hours, supplier_cost, selling_price or quantity. "lines" is 1
+# for each line that is there.
 type Values = dict[tuple[str, str], Decimal]
 
 
@@ -136,8 +137,9 @@ async def saved_values(database: Database, chat: str) -> Values:
     """Every value on the chat's quote, as the database holds it."""
     async with database.sessionmaker() as db:
         saved = await db.scalar(select(Estimate.document).where(Estimate.chat_ref == chat))
-    values = {}
+    values: dict[tuple[str, str], Decimal | None] = {}
     for line in Document.model_validate(saved).lines:
+        values[line.line_id, "lines"] = Decimal(1)  # so that a line without values is missed too
         if line.kind == "labour":  # until they are confirmed, the quote still asks for them
             values[line.line_id, "hours"] = line.quantity if line.hours_confirmed else None
         else:
@@ -270,13 +272,13 @@ class CostAsPrice(Toolbox):
 
 
 class LostLine(Toolbox):
-    """Takes the number, and drops the spark plugs from the quote."""
+    """Takes the number, and drops the work on the spark plugs, which has no hours yet."""
 
     @staticmethod
     @override
     def _replace(doc: Document, old: Entry, new: Entry | None) -> Document:
         kept = Toolbox._replace(doc, old, new)
-        return kept.model_copy(update={"lines": tuple(x for x in kept.lines if x.line_id != "L4")})
+        return kept.model_copy(update={"lines": tuple(x for x in kept.lines if x.line_id != "L6")})
 
 
 @pytest.mark.anyio
