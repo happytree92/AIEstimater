@@ -39,13 +39,22 @@ def send(shop: Shop, method: str, path: str, body: Any = None, status: int = 200
     return response.content if pdf else response.json()
 
 
-def past(shop: Shop, ref: str, label: str, car: Car | None = None, *, approve: bool = True) -> int:
+def past(
+    shop: Shop,
+    ref: str,
+    label: str,
+    car: Car | None = None,
+    *,
+    approve: bool = True,
+    hours: str = "2.5",
+) -> int:
     """A front brake job from two PDFs, with the vehicle the owner typed in beside them."""
+    rows = [ROWS[0], (ROWS[1][0], hours)]
     body = {
         "original": sample_pdf("Estimate", "Q-" + ref, "45.00"),
         "invoice": sample_pdf("Invoice", "I-" + ref, "45.00"),
         "categories": KINDS,
-        "confirmation": confirmation(label, reviewed("Q-" + ref, ROWS), ROWS, "I-" + ref),
+        "confirmation": confirmation(label, reviewed("Q-" + ref, rows), rows, "I-" + ref),
     }
     key = int(send(shop, "POST", "/pairs", body | ({"car": car} if car else {}))["id"])
     if approve:
@@ -65,7 +74,7 @@ def typed(car: Car) -> dict[str, str]:
     return {key: "" if value is None else str(value) for key, value in car.items()}
 
 
-def job(car: Car, **values: str) -> Call:
+def job(car: Car, **values: str | bool) -> Call:
     return "set_job", {"work": WORK, "customer": "", "new_quote": False} | typed(car) | values
 
 
@@ -113,6 +122,47 @@ def test_the_year_of_a_past_job_is_no_guess(shop: Shop) -> None:
     look: Call = ("find_past_jobs", {**typed(TRUCK), "work": "Front brakes"})
     reply = shop.say("Front brakes, 2016 F-150", [look], "The job on record was a 2014 F-150.")
     assert "The job on record was a 2014 F-150." in reply, "no mark, and nothing left out"
+
+
+def test_an_engine_word_in_the_work_still_finds_the_job(shop: Shop) -> None:
+    """ "Replace the turbo" on a car whose engine box says "2.0 turbo"."""
+    car = {"year": 2015, "make": "Ford", "model": "Focus", "engine": "2.0 turbo"}
+    past(shop, "A", "Turbo replacement", car)
+    seen: list[dict[str, Any]] = []
+    look: Call = ("find_past_jobs", {"work": "Replace the turbo"} | typed(car))
+    shop.say("Replace the turbo", [look], noting(seen, "One moment."))
+    assert [row["job"] for row in seen[0]["jobs"]] == ["Turbo replacement"]
+
+
+def test_hours_name_the_vehicle_of_the_past_job(shop: Shop) -> None:
+    """Its own vehicle, and not a comparison: that would be wrong once the quote's is corrected."""
+    vin = OLDER | {"model": "F-150 " + "1" * 17}
+    keys = [past(shop, "A", "Job A", TRUCK), past(shop, "B", "Job B", OLDER)]
+    keys += [past(shop, "C", "Job C"), past(shop, "D", "Job D", vin)]
+    look: Call = ("find_past_jobs", {"work": WORK} | typed(TRUCK))
+    for key, shown_as in zip(
+        keys,
+        (
+            "Job A (2016 Ford F-150 5.0L)",
+            "Job B (2014 Ford F-150 5.0L)",
+            "Job C (vehicle not entered)",
+            r"Job D (2014 Ford F-150 \[removed\] 5.0L)",
+        ),
+        strict=True,
+    ):
+        line = chat.new("labour", "Replace front brakes", "", past_line=f"{key}.1")
+        started = [look, job(TRUCK, new_quote=True), chat.add(line)]
+        assert f"| Hours from {shown_as} |" in shop.say("Brakes, 2016 F-150 5.0L", started, "Ok.")
+
+
+def test_only_hours_that_the_ai_was_shown_are_on_record(shop: Shop) -> None:
+    for ref in "ABC":
+        past(shop, ref, f"Job {ref}", TRUCK)
+    past(shop, "D", "Job D", OLDER, hours="7")
+    look: Call = ("find_past_jobs", {"work": WORK} | typed(TRUCK))
+    reply = shop.say(WORK, [look], "One job took 2.5 hours and one 7 hours.")
+    assert "2.5 hours" in reply
+    assert "7 hours" not in reply, "it only saw the three closest jobs"
 
 
 def test_a_label_is_never_read_as_a_vehicle(shop: Shop) -> None:

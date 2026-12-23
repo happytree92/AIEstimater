@@ -30,7 +30,6 @@ BEHIND: dict[str, tuple[Call, str]] = {
     "Look for these parts in my parts list": (("find_parts", {"query": "clutch kit"}), "parts"),
     "Add the fluids and small parts this job needs": (add(new("material", "Fluid")), "lines"),
     "Add the card fee": (("set_card_payment", {"by_card": True}), "card_fee"),
-    "Start a separate quote for another car": (job(new_quote=True), "quote"),
 }
 FIXED = list(BEHIND)
 UNABLE = [

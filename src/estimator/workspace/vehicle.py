@@ -81,7 +81,7 @@ def _read(car: Car) -> _Read:
     make = "".join(_words(car.make))
     make = _MAKES.get(make, make)
     engine = _liters(car.engine)
-    model = _words(_SIZE.sub(" ", re.sub(r"(?<=\d) ?hd\b", "", car.model.casefold())))
+    model = _words(_SIZE.sub(" ", re.sub(r"(?<=[05]0)(?<!1500) ?hd\b", "", car.model.casefold())))
     if not make and len(model) > 1:
         make = _MAKES.get(model[0], model[0])
     for count in (2, 1):  # "Ford F-150" in the model box

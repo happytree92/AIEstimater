@@ -1040,6 +1040,12 @@ See ADR-0037 and D-078. No server deployment.
   The first version took a Transit Connect for a Transit without a word. Now a longer name is
   another version, and what isn't certain is said. A year or engine size that the AI adds by
   itself is pointed out below the quote. Known limits are in `workspace.md`.
+- **Fixed after the first look at the 2.1 to 2.4 release:** "Replace the turbo" found no past job
+  when the engine box said "2.0 turbo". The quote now names the vehicle of the past
+  job beside its hours. Only the hours of the three jobs that the AI was shown count as on record. "Start a
+  separate quote for another car" is no suggested reply any more, because a price from the first
+  car could then be used on the second (S3, only after a mistake by the AI, and possible since
+  0.9.0 for a second quote in one chat). 2.6 should count only the words since the quote began.
 - **Found by the release reviews of 0.11.0, for the next change to those pages (S4):** a vehicle
   saved on a past job can be overwritten by a correction page that was opened earlier, because
   that page always sends the four boxes. A workspace page left open during an update can't use

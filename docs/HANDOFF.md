@@ -23,7 +23,7 @@ Last updated: 2026-12-23, during milestone 2.
 | # | Pull request | Size |
 |---|---|---|
 | 2.5 | Suggestions and accepting a quote, in two parts | L |
-| 2.6 | Ordinary answers. Two parts are in 0.10.1: the owner's price stays when they also give a cost, and a price the app can't read leaves the line open. | M |
+| 2.6 | Ordinary answers. Two parts are in 0.10.1: the owner's price stays when they also give a cost, and a price the app can't read leaves the line open. Only the owner's words since the current quote began may give a price or hours, not those from another car in the same chat. | M |
 | 2.7 | Never lose an answer | M |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `stated.py` or `meant.py`.** 2.6 removes them.

@@ -328,7 +328,7 @@ is skipped. Enter them in **Review invoice pairs** if an expected job is missing
   Solara, Transit and Transit Connect.
 - **Known limits.** An engine in other words is another engine, such as V8 and 5.0L, or a trim
   without an engine and an engine size. Dodge Ram 1500 and Ram 1500 are two makes, and
-  3 Series is not 328i. A 1500HD counts as a 1500. A common trim or a year that only the quote
+  3 Series is not 328i. A common trim or a year that only the quote
   or only the past job gives isn't always said, such as Elantra GT and Elantra. Check the job
   shown with each prompt.
 
