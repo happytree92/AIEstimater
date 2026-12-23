@@ -982,13 +982,23 @@ See ADR-0037 and D-078. No server deployment.
   (#52). With "sell it **for** $450" the app couldn't read the price, and the line looked
   finished at cost plus markup (#53). The lead counted them as the first parts of 2.6. The roadmap doesn't list them by
   themselves, so the Owner should know.
-- **Still open, and the reason that 0.10.1 isn't published (S1):** the owner writes "sell the
-  kit for $450", the app can't read it and asks, and the next message gives only the cost.
-  The line is then finished at cost plus markup. A fix would be the third round on one rule,
-  so it goes to the Owner (`GOAL.md` rule 5).
-- **Left for 2.6,** and only after a mistake by the AI: $450 recorded as a cost, a refused line
-  that is removed and added again from the parts list, "cost plus markup" used when the owner
-  didn't ask for it, or one amount for two parts put on one of them.
+- **A third case (S1), found by both release reviewers:** the owner writes "sell the kit for
+  $450", the app can't read it and asks, and the next message gives only the cost. The line
+  was then finished at cost plus markup. A third round on one rule goes to the Owner
+  (`GOAL.md` rule 5), who said to go ahead (D-098). The line now remembers that it waits for
+  a price.
+- **Still possible in 0.10.1, without a mistake by the AI,** and older than this run. The
+  Owner accepted both for this release (D-099):
+  1. A total for several, such as "sell the 4 plugs for $48", or a discount. The AI is told to
+     ask for the price of one, so the app never hears the first number. A list price stays
+     meanwhile, and a cost in the next message finishes the line.
+  2. A fixed price for labor, such as "charge $800 for the labor". The app can't do that. The
+     AI says so, and the line stays at hours times the shop rate.
+- **Left for 2.6,** low: a selling price that can't be read and equals a cost already on the
+  line isn't held.
+- **Left for 2.6,** after a mistake by the AI: it records $450 as a cost, removes a held line
+  and adds it again from the parts list, uses "cost plus markup" when the owner didn't ask for
+  it, or puts one amount for two parts on one of them.
 - **Severity of what stays open:** A4 (labor always taxed) is S3 while taxed is the Owner's
   default, and S1 the moment the Owner says that labor isn't taxed. L4 (a 2014 truck counts as
   a 2016) is S3: the price is right for the part named, and the quote says to check the fit.
