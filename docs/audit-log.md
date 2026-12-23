@@ -1037,3 +1037,6 @@ See ADR-0037 and D-078. No server deployment.
 - **2.3, the vehicle (ADR-0043):** year, make, model and engine are four fields on a quote and on
   a past job, and the label is never read again. The owner has to enter them once per past job.
   0.10.1 was run on a database that this version wrote, and opened, saved and exported its quotes.
+  The first version took a Transit Connect for a Transit without a word. Now a longer name is
+  another version, and what isn't certain is said. A year or engine size that the AI adds by
+  itself is pointed out below the quote. Known limits are in `workspace.md`.
