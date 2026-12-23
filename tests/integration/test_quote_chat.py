@@ -825,9 +825,11 @@ def test_past_jobs_give_prices_and_hours_to_confirm(shop: Shop) -> None:
         reuse,
         "The last job took a similar time. How many hours should I use?",
     )
-    assert f"| $10.00 | $10.00 | Suggested from {CAR} clutch |" in reply
+    assert f"| $10.00 | $10.00 | Suggested from {CAR} clutch ({CAR}) |" in reply
     assert f"| 11 hr | $100.00/hr | $1,100.00 | Suggested from {CAR} clutch ({CAR}) |" in reply
-    assert f"| 3 | Clutch kit | 1 | $10.00 | $10.00 | Suggested from {CAR} clutch |" in reply
+    assert (
+        f"| 3 | Clutch kit | 1 | $10.00 | $10.00 | Suggested from {CAR} clutch ({CAR}) |" in reply
+    )
     assert "| 4 | Clutch cable | 1 |  | **needs your price** |" in reply
     assert "| 5 | Flywheel | 1 |  | **needs your price** |" in reply
     assert "Priced so far $1,120.00, before tax." in reply
