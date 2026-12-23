@@ -42,7 +42,7 @@ Measured on 0.10.0 with invented records and a real AI.
 
 ## The milestones
 
-One at a time, in order, with two exceptions. 1 may run beside 0, and 6, 7 and 8 may start any time after 2. Size is the expected number of pull requests.
+One at a time, in order, with two exceptions. 1 to 3 may run beside 0, and 6 to 8 may start any time after 2. Size is the expected number of pull requests.
 
 | # | Milestone | Size | Needs first |
 |---|---|---|---|
@@ -99,7 +99,7 @@ This closes most of what the live tests found. One pull request each, in the wav
 
 | | Change | Closes |
 |---|---|---|
-| 2.1 | **Show numbers.** Only money stays protected: every dollar amount still comes from the app. Hours show when they come from a record or the owner. Everything else shows, and an engine spec from the AI's own memory is marked "not checked" from this change on. Chat titles and suggested replies follow the same rule. | L2, L8 |
+| 2.1 | **Show numbers.** Every dollar amount still comes from the app. Hours, rates and percentages show when a record or the owner gave them. Everything else shows, and an engine spec from the AI's own memory is marked "not checked" from this change on. Chat titles and suggested replies follow the same rule. | L2, L8 |
 | 2.2 | **Know who is talking.** The user runs the shop. At most two questions per reply, and only ones that change the price. Say "labor". Suggested replies offer only what the app can do. | L7, L8 |
 | 2.3 | **Know the vehicle.** Year, make, model and engine are fields on quotes and past jobs, never read from a label. A different year is said out loud. | L4 |
 | 2.4 | **Know a labor row.** Rows are classified on import, and a job can't be approved while any row is unknown. | L5 |

@@ -37,7 +37,7 @@ All data is invented. Coverage finds gaps. It is not a goal.
 | | Meaning | Rule |
 |---|---|---|
 | **S1** | A wrong price on a quote, lost records, or a leak | Fix now. Blocks a release. |
-| **S2** | An ordinary quote can't be finished | Blocks a release unless the Owner accepts it in writing |
+| **S2** | An ordinary quote can't be finished | Blocks a release unless the Owner accepts it in writing. For an unattended run, see [`team.md`](team.md). |
 | **S3** | There is a way around it | Ships, with a planned fix |
 | **S4** | Looks or wording | Ships |
 

@@ -943,8 +943,16 @@ See ADR-0037 and D-078. No server deployment.
 - **Context:** the Owner turned on an unattended run in the lead's chat: "UNATTENDED RUN IS
   ON for this chat until I say stop, up to the end of milestone 3." And: "You may merge your
   team's reviewed and tested pull requests, and merge and publish the releases for
-  milestones 1 to 3." The Owner named #46 for merging, and approved in advance the changes
-  that the roadmap and `acceptance.md` describe for milestones 1 to 3.
+  milestones 1 to 3." It began at about 04:10 UTC.
+- **#46:** "Pull request 46 holds the goal, roadmap and team rules. [...] Have a fresh
+  reviewer check the fixes and the unattended-run rules. Fix real findings, two rounds at
+  most. When it is approved and every check is green, mark it ready and squash-merge it. I
+  name this pull request for merging."
+- **Approved in advance:** "the changes described for milestones 1 to 3 in docs/ROADMAP.md
+  and docs/project/acceptance.md. That includes adding database fields, a new engine version,
+  changes over 200 lines or 3 files, and removing stated.py and meant.py with their tests."
+- **Still waits:** "sign-in, secrets, deleting data, new services or dependencies, your own
+  rules, or anything outside the roadmap."
 - **Second review of #46** (`7115dfe`): approve with fixes. Seven medium findings, all in the
   rules for unattended runs, which no reviewer had seen before. As written, the run would
   have stopped after milestone 1. Fixed: which milestone counts, what a release needs, when a
@@ -952,3 +960,8 @@ See ADR-0037 and D-078. No server deployment.
   longer lets hours from the AI's memory show. 1.2 also opens drafts without a tax rate.
 - **Checked:** the count of 16 calls in 1.2, both traps, the SHA-256 of the 120 messages, and
   the five expected totals, which only come out if the list prices are selling prices.
+- **Check of those fixes** (`266265b`): several went further than the finding asked. Pulled
+  back: the skipped discussion covers milestones 1 to 3 only, a known wrong price always
+  blocks a release, the approved text is the one merged with #46, the merged commit itself must
+  be green, and a found secret stops merging and releasing too. The Owner should know that
+  prompt changes in milestones 2 and 3 are released before a real AI has tried them.

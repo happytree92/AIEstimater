@@ -50,8 +50,8 @@ Consider cumulative scope, including a stack of small PRs.
 3. Report the decision, tests, review result and outstanding risks. The
    discussion never grants permission to merge or deploy.
 
-What docs/ROADMAP.md describes has had this discussion once the Owner has merged
-it or approved it in writing. Reopen it only for a change that goes further.
+What docs/ROADMAP.md describes for milestones 1 to 3 has had this discussion
+(Owner, 2026-12-23). Reopen it for a change that goes further.
 
 ## Independent review for every change
 

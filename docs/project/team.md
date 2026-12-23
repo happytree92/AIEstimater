@@ -65,8 +65,8 @@ For nights and other times when the Owner is away (D-096). **Off by default.** O
 1. It is a numbered change of the milestone the run is on, with its own records, and does nothing else. Two other kinds count: the check-in's records, and the revert of a change merged in this run.
 2. A fresh reviewer's verdict is `COMMENT` or `NO_ISSUES_FOUND`, with nothing open above low severity.
 3. A fresh tester ran every "done when" that needs no AI key, and all passed.
-4. Both results are in the pull request, with the commit they looked at. If the change itself was edited after that, they look again. Bringing in the latest `main` without a conflict isn't an edit, but every check runs again.
-5. All four CI jobs are green on that commit, and the branch is up to date with `main`.
+4. Both results are in the pull request, with the commit they looked at. If the change itself was edited after that, they look again. Bringing in the latest `main` without a conflict isn't an edit, but the lead checks that the pull request's own diff is the same and runs its "done when" again.
+5. All four CI jobs are green on the exact commit being merged, and that commit is up to date with `main`.
 6. One revert would undo it. A database change only adds, and its way back was tested.
 7. It isn't on the list below.
 
@@ -80,11 +80,11 @@ Then watch `main`. If a check fails there, revert that change before anything el
 
 ### These always wait for the Owner
 
-What the roadmap and `acceptance.md` describe for milestones 1 to 3 is approved as described. That includes the backup page in 1.3, the labor tax setting in 2.7, and prompt changes, whose evaluation is the Owner's live test. Anything beyond the description waits:
+What the roadmap and `acceptance.md` describe for milestones 1 to 3, in the text merged with #46, is approved as described. That includes the backup page in 1.3, the labor tax setting in 2.7, and prompt changes, whose evaluation is the Owner's live test. Anything beyond the description waits:
 
 - Sign-in, access, secrets, backups, deleting data, or real records.
 - A new service, provider or dependency, or a change that goes against an accepted ADR.
-- The rules the agents are judged by: `GOAL.md`, `CLAUDE.md`, `AGENTS.md`, this page, `acceptance.md`, `quality.md`, `DEVELOPER_PLAN.md`, `review-loop.md`, accepted ADRs, `.github/`, `.claude/`, `.codex/`, `.pre-commit-config.yaml`, the hook scripts and `scripts/privacy.py`, the 120 messages, the live conversations, any "done when", and the defaults in `HANDOFF.md` §3.
+- The rules the agents are judged by: `GOAL.md`, `ROADMAP.md` except sizes and the split into pull requests, `CLAUDE.md`, `AGENTS.md`, this page, `acceptance.md`, `quality.md`, `DEVELOPER_PLAN.md`, `review-loop.md`, existing ADRs, `.github/`, `.claude/`, `.codex/`, `.pre-commit-config.yaml`, the hook scripts and `scripts/privacy.py`, the 120 messages, the live conversations, any "done when", and the defaults in `HANDOFF.md` §3.
 - A lower score, a skipped test or a loosened threshold. An existing test may change only if it checks behavior that the milestone replaces. List each one in the pull request, and the reviewer confirms it.
 - Anything that needs an AI key, or an answer with no default in `HANDOFF.md`.
 
@@ -92,7 +92,7 @@ Open those as drafts, write down the question, and go on with the next change th
 
 ### Releases
 
-At the end of milestones 1, 2 and 3, the lead may also merge the release pull request, after the checklist in [`quality.md`](quality.md), with its two reviews. Two lines of it come later: "the Owner says go" and the live conversations, which only the Owner can run. A fault that the last release already had, and that the roadmap gives to a later milestone, doesn't block. A release publishes an image. **It installs nothing.** The Owner's running app doesn't change until they update it.
+At the end of milestones 1, 2 and 3, the lead may also merge the release pull request, after the checklist in [`quality.md`](quality.md), with its two reviews. Two lines of it come later: "the Owner says go" and the live conversations, which only the Owner can run. An S2 that the last release already had, and that the roadmap gives to a later milestone, doesn't block. An S1 always does. The release notes say what a real AI hasn't tested yet. A release publishes an image. **It installs nothing.** The Owner's running app doesn't change until they update it.
 
 ### Moving on without a live test
 
@@ -103,7 +103,7 @@ Only the Owner can run the live conversations. When all else in a milestone is d
 - Before ending a turn with work left, schedule a message to yourself 20 to 30 minutes ahead. A usage limit or a slow check then only pauses the night.
 - Push often. The machine can be replaced at any time.
 - **Stop merging for the rest of the run** after two reverts or a lower score that isn't explained. Go on preparing drafts.
-- **Stop pushing too** when a secret or a real record is found anywhere. Tell the Owner in the chat where it is, never what it is.
+- **Stop pushing, merging and releasing until the Owner answers** when a secret or a real record is found anywhere. Tell them in the chat where it is, never what it is.
 
 ### The morning report
 

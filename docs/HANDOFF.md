@@ -6,7 +6,7 @@ Last updated: 2026-12-23, after 0.10.0.
 
 ## 1. Where things stand
 
-**Current milestone: 1, measure and protect.** Milestone 0 waits only for the Owner's GitHub settings (§3). An unattended run is on since 2026-12-23, up to the end of milestone 3 ([`team.md`](project/team.md)).
+**Current milestone: 1, measure and protect.** Milestone 0 waits only for the Owner's GitHub settings (§3). An unattended run started on 2026-12-23, in the lead's chat only, up to the end of milestone 3 ([`team.md`](project/team.md)).
 
 - **0.10.0 is released, and a real AI has run it.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
 - **The AI is good. The app around it gets in the way.** It refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016.
