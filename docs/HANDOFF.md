@@ -6,10 +6,10 @@ Last updated: 2026-12-23, during milestone 2.
 
 ## 1. Where things stand
 
-**Current milestone: 2, small jobs finish easily.** Milestone 1 is released as 0.10.1, waiting for the live test. The Owner accepted two known cases in it (D-099). Milestone 0 waits for the Owner (§3). An unattended run started on 2026-12-23, in the lead's chat only, up to the end of milestone 3 ([`team.md`](project/team.md)).
+**Current milestone: 2, small jobs finish easily.** Milestone 1 is released as 0.10.1, waiting for the live test. The Owner accepted two known cases in it (D-099). 2.1 to 2.4 are on `main`. The Owner was asked whether they go out early as 0.11.0, before 2.5 to 2.7 (§3). Milestone 0 waits for the Owner (§3). An unattended run started on 2026-12-23, in the lead's chat only, up to the end of milestone 3 ([`team.md`](project/team.md)).
 
 - **A real AI has run 0.10.0.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
-- **The AI is good. The app around it gets in the way.** In 0.10.0 it refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016. The hidden numbers are fixed on `main` (2.1), not yet seen by a real AI.
+- **The AI is good. The app around it gets in the way.** In 0.10.0 it refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016. The last two are fixed on `main`, not yet seen by a real AI.
 - **Every pull request now prints the reply score:** 38 of 120 ordinary messages understood, none misread. Milestone 2 has to reach 108.
 - **Going back a version is safe from 0.10.1 on,** and there is [one page for Portainer](portainer.md).
 - **It isn't ready for real quotes or real records.**
@@ -35,6 +35,7 @@ Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `state
 | Item | Needed for | Default until answered |
 |---|---|---|
 | Private vulnerability reporting, secret scanning, push protection, and `.github/rulesets/main.json` imported again (`security.md` §1) | 0 | Off |
+| **May 0.11.0 go out early with 2.1 to 2.4?** The Owner wants to test soon. | The Owner's live test | It waits for 2.5 to 2.7 |
 | Set a spending limit on the AI key | Now | Unknown |
 | Close the old milestone issues, two old pull requests and merged branches. Remove `review.yml`, which needs an Anthropic key? | 0 | Left as they are |
 | Where the year, make, model and engine appear on a real invoice. A description only. | 2.3 | Typed in on review |
