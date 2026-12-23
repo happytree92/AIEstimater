@@ -67,7 +67,7 @@ These rules are binding on every agent session. `CLAUDE.md` must contain a conde
 2. **One logical change per PR.** Keep diffs reviewable (aim for under ~400 changed lines, excluding lockfiles and generated files). Split larger work.
 3. **Conventional Commits** for every commit (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`, `ci:`, `build:`, `perf:`; add `!` or a `BREAKING CHANGE:` footer for breaking changes). release-please builds the changelog and versions from these.
 4. **Every PR** must: pass CI, include tests for changed behaviour, update affected docs, reference any ADR it creates or follows, and fill in the PR template (Appendix 14.3).
-5. **The agent never merges, approves or force-pushes.** The automated Claude reviewer comments; the Owner approves and merges.
+5. **The agent never approves its own work or force-pushes, and the Owner merges.** The one exception is an unattended run that the Owner turns on, under the rules in `docs/project/team.md` (D-096).
 6. **Never bypass guardrails**: no `--no-verify`, no disabling or skipping CI checks, no lowering coverage thresholds, no `# type: ignore` / `noqa` without a comment explaining why.
 7. **Never rewrite published history, delete tags, delete packages or change repository visibility.** Those are Owner-only actions.
 8. **The agent has no production access.** It writes code, config and runbooks; the Owner executes anything that touches the VPS, secrets or GitHub settings (ADR-0016).

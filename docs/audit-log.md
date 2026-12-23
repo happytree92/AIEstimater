@@ -935,5 +935,5 @@ See ADR-0037 and D-078. No server deployment.
   `security.md`. The goal page, handoff and ADR-0041 now point to milestones 0 to 9.
   ADR-0042 narrows the number filter to money. No application code changed.
 - **Agents:** the Owner chose a lead with sub-agents on one milestone at a time
-  (`project/team.md`, D-095).
+  (`project/team.md`, D-095). They may merge during an unattended run (D-096).
 - **Not done:** no real records, no phone test, and no test of the PDF in this round.

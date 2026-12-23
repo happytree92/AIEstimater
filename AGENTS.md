@@ -14,7 +14,8 @@ milestone and CLAUDE.md for the rules. Open docs/DEVELOPER_PLAN.md when your tas
 touches it. Work that moves no milestone and is not upkeep is not built.
 Follow the existing project rules, ADRs and docs/review-loop.md. Keep the
 pricing engine deterministic. Never invent business rules or use real data.
-Keep production, approval and merging with the Owner. No scheduled check-ins.
+Keep production, approval and merging with the Owner, and schedule no check-ins,
+except during an unattended run (docs/project/team.md).
 
 ## Routing
 

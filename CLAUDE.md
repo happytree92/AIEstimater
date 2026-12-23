@@ -18,7 +18,7 @@ A self-hosted AI estimator for one auto shop owner: describe a job in the chat, 
 2. One logical change per PR, ideally under ~400 changed lines (excluding lockfiles and generated files).
 3. Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`, `ci:`, `build:`, `perf:`; `!` or `BREAKING CHANGE:` for breaking changes).
 4. Every PR passes CI, adds tests for changed behaviour, updates docs, references its ADRs and fills in the PR template.
-5. You never merge, approve or force-push. The Owner approves and merges.
+5. You never approve your own work or force-push. The Owner merges. The one exception is an unattended run, which only the Owner can turn on, under the rules in [`docs/project/team.md`](docs/project/team.md) (D-096).
 6. Never bypass guardrails: no `--no-verify`, no skipped or disabled checks, no lowered coverage thresholds, no `# type: ignore[code]` / `# noqa: CODE` without a comment saying why.
 7. Never rewrite published history, delete tags or packages, or change repository visibility.
 8. No production access. You write code, config and runbooks; the Owner runs anything touching the VPS, secrets or GitHub settings.

@@ -6,7 +6,7 @@
 |---|---|
 | Goal, order, "done when", release, money, access, data kept or deleted | Owner |
 | How it is built, within the ADRs | Agent, recorded in an ADR or the decision register |
-| Whether a change is safe to merge | An independent review, then the Owner |
+| Whether a change is safe to merge | An independent review and test, then the Owner. In an unattended run, the rules in [`team.md`](team.md). |
 
 ## What we test
 

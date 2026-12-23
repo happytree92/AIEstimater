@@ -94,7 +94,7 @@ Three pull requests, in any order. Each was tried on a throwaway copy first.
 
 ### Milestone 2: small jobs finish easily (release 0.11.0)
 
-This closes most of what the live tests found. One pull request each, in this order.
+This closes most of what the live tests found. One pull request each, in this order. From 2.1 on, CI also plays the five small conversations with a scripted AI, as `tests/integration/test_quote_chat.py` does. Milestone 3 adds the big ones.
 
 | | Change | Closes |
 |---|---|---|
@@ -112,6 +112,8 @@ This closes most of what the live tests found. One pull request each, in this or
 - [ ] No clear price or hour is refused, and none lands on the wrong line.
 - [ ] At least 90 % of the 120 messages are understood, and none is misread.
 - [ ] No correct number is hidden, and no dollar amount comes from the AI.
+
+Tests of `stated.py`, `meant.py` and the old number filter go or change with them. List each one in the pull request.
 
 ### Milestone 3: big jobs hold together (release 0.12.0)
 

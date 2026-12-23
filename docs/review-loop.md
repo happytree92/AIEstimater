@@ -40,7 +40,7 @@ The earlier two-session workflow (D-032) remains available on request:
 - The **reviewer** reviews every open pull request and sends its findings to the coder.
 - The **coder** checks each finding, fixes the ones that hold up, pushes, and replies.
 
-They repeat until no open PR has a finding that needs action. **The Owner is still the only one who approves and merges.**
+They repeat until no open PR has a finding that needs action. **The Owner approves and merges,** except during an unattended run (D-096).
 
 The review rules are the Owner's instruction set, in `.claude/agents/pr-reviewer.md` §0–12, plus this repository's rules in its §13 (D-033).
 
