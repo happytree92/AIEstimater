@@ -3,6 +3,7 @@
 A label on an invoice is never read as a vehicle. Invented data only.
 """
 
+import json
 from typing import Any
 
 import pytest
@@ -237,6 +238,46 @@ def test_nonsense_is_refused(shop: Shop, nonsense: Car) -> None:
     key = past(shop, "A", "Invoice_1042", TRUCK)
     send(shop, "PUT", f"/pairs/{key}/car", TRUCK | nonsense, status=422)
     assert pair(shop, key)["car"] == TRUCK
+
+
+def test_a_job_from_our_own_quote_takes_its_vehicle(shop: Shop) -> None:
+    """Unless the owner types another one beside the invoice."""
+    for number, (entered, kept) in enumerate(((BLANK, TRUCK), (OLDER, OLDER)), 1):
+        quote = JOB | {"vehicle": "2016 Ford F-150 5.0L", "car": TRUCK}
+        key = send(shop, "POST", "/estimates", quote)["id"]
+        send(shop, "POST", f"/estimates/{key}/export", {"generation": 1})
+        bill = {"estimate_id": key, "revision": 1}
+        bill["invoice"] = sample_pdf("Invoice", f"I-{number}", "45.00")
+        estimate = send(shop, "POST", "/pairs", bill)["estimate"]
+        review = confirmation("Clutch", estimate, ROWS, f"I-{number}")
+        saved = send(shop, "POST", "/pairs", bill | {"confirmation": review, "car": entered})
+        assert pair(shop, saved["id"])["car"] == kept
+
+
+def test_four_empty_boxes_take_the_vehicle_away(shop: Shop) -> None:
+    key = past(shop, "A", "Invoice_1042", TRUCK)
+    send(shop, "PUT", f"/pairs/{key}/car", typed(BLANK))
+    assert pair(shop, key)["car"] is None
+    assert find(shop, TRUCK) == {"Invoice_1042": NOT_ENTERED}
+
+
+def test_the_closest_vehicle_comes_first(shop: Shop) -> None:
+    """The AI gets three jobs at most. Newer ones on other vehicles don't push out a 2014."""
+    past(shop, "A", "Invoice_1", OLDER)
+    for number in "234":
+        past(shop, number, f"Invoice_{number}", MUSTANG)
+    assert next(iter(find(shop, TRUCK))) == "Invoice_1"
+
+
+def test_research_compares_the_fields_and_never_sends_them(shop: Shop) -> None:
+    same = past(shop, "A", "Invoice_1042", TRUCK)
+    past(shop, "B", "Invoice_1043", OLDER)
+    question = {"vehicle": "Ford truck", "brief": WORK, "car": TRUCK}
+    shop.script.steps = ['{"items": [], "answer": "Check the pads."}']
+    answer = send(shop, "POST", "/suggest", question)
+    assert [row["id"] for row in answer["comparisons"]] == [same]
+    (sent,) = shop.script.requests[-1].messages
+    assert json.loads(sent["content"]) == {"vehicle": "Ford truck", "brief": WORK}
 
 
 # --- The migration -----------------------------------------------------------------------
