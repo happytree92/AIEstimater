@@ -17,6 +17,7 @@ records only. Real ones wait for milestone 5 of the [roadmap](docs/ROADMAP.md).
 
 | Task | Guide |
 | --- | --- |
+| Install with Portainer, update, back up or restore | [Portainer guide](docs/portainer.md) |
 | Install, connect Pangolin, update or recover | [Pilot operations](docs/pilot.md) |
 | Upgrade from 0.8.x and test the chat | [Upgrade to 0.10.0](docs/upgrade-0.9.0.md) |
 | Chat about a job and review proposed lines | [Estimating assistant](docs/workspace.md#estimating-assistant) |

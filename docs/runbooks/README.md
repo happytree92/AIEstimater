@@ -10,4 +10,5 @@ Step-by-step procedures the Owner runs. Agents write them; agents never run them
 | [`rotate-secrets.md`](rotate-secrets.md): Change any secret | M3 |
 | [`upgrade-open-webui.md`](upgrade-open-webui.md): Upgrade Open WebUI safely | M3 |
 | [`user-access.md`](user-access.md): Add, remove and review users | M3 |
+| [`../portainer.md`](../portainer.md): Install, update, back up, restore and go back with Portainer, for the shop owner. Last rehearsed: 2026-12-23, with invented data | 1 |
 | `incident-first-steps.md` | not yet scheduled (listed in DEVELOPER_PLAN §5.1, not in a milestone) |

@@ -95,6 +95,12 @@ def test_portainer_stack_is_the_three_files_merged() -> None:
     assert yaml.safe_load((ROOT / "compose.portainer.yaml").read_text()) == expected
 
 
+def test_portainer_page_lists_every_setting_the_stack_needs() -> None:
+    needed = set(re.findall(r"\$\{(PILOT_\w+):\?", (ROOT / "compose.portainer.yaml").read_text()))
+    page = (ROOT / "docs/portainer.md").read_text()
+    assert set(re.findall(r"^\s*(PILOT_\w+)=", page, flags=re.MULTILINE)) == needed
+
+
 def test_release_updates_every_first_start_version() -> None:
     """`prebuilt.sh --first-start` refuses a stack whose version differs from the tag."""
     config = json.loads((ROOT / "release-please-config.json").read_text())
