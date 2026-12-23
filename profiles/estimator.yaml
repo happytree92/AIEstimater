@@ -2,7 +2,7 @@
 # mounted read-only at ESTIMATOR_CONFIG_DIR. Bump `version` on any change, including
 # a change to the prompt file. Schema: docs/prompts-and-profiles.md (ADR-0020).
 id: estimator
-version: 3
+version: 4
 display_name: Estimator
 enabled: true
 model: claude-sonnet-5-5
@@ -22,6 +22,7 @@ tools:
   - set_hours
   - set_card_payment
   - show_quote
+  - accept
 limits:
   max_tool_iterations: 12
   request_timeout_s: 240

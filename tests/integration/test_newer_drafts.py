@@ -182,7 +182,8 @@ def quote(shop: Shop) -> Quote:
     quote.number = listed["id"]
     draft = {"generation": 1, "document": WORK, "decisions": DECISIONS}
     quote.send("PUT", quote.path, draft)
-    quote.send("POST", quote.path + "/export", {"generation": 2})
+    quote.send("POST", quote.path + "/accept", {"generation": 2})
+    quote.send("POST", quote.path + "/export", {"generation": 3})
     bill: dict[str, Any] = {"estimate_id": quote.number, "revision": 1}
     bill["invoice"] = sample_pdf("Invoice", "I-NOW", "45.00")
     parsed = quote.send("POST", "/pairs", bill)
@@ -448,6 +449,7 @@ CALLS: dict[str, tuple[str, dict[str, Any]]] = {
     "set_hours": ("12 hours for the clutch", {"line": "L3", "words": "12 hours"}),
     "set_card_payment": ("They pay by card", {"by_card": True}),
     "show_quote": ("Show the quote", {}),
+    "accept": ("The hours are fine", {"lines": ["L3"], "words": "The hours are fine"}),
 }
 
 
@@ -483,6 +485,7 @@ def test_the_browser_still_cannot_send_unknown_fields(quote: Quote) -> None:
         ("PUT", "/settings", quote.send("GET", "/start")["settings"]),
         ("POST", "/pairs", bill | {"confirmation": correction["confirmation"]}),
         ("PUT", f"/pairs/{quote.pair}", correction),
+        ("POST", quote.path + "/accept", {"generation": 3}),
         ("POST", quote.path + "/export", {"generation": 3}),
         ("POST", quote.path + "/conversation", {"generation": 3, "message": "Clutch"}),
     ]
@@ -576,7 +579,8 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
         "POST /estimates/{number}/conversation": {"generation": now, "message": "Clutch"},
         "POST /estimates/{number}/revisions/{revision}/branch": {"generation": now},
         "PUT /estimates/{number}": {"generation": now, "document": WORK, "decisions": DECISIONS},
-        "POST /estimates/{number}/export": {"generation": now + 1},
+        "POST /estimates/{number}/accept": {"generation": now + 1},
+        "POST /estimates/{number}/export": {"generation": now + 2},
         "POST /pairs": {"estimate_id": quote.number, "revision": 2, "invoice": invoice},
         "PUT /comparisons/{key}/hours": {"rows": [0]},
         "PUT /approvals/{key}": {"version": 1, "action": "reject"},

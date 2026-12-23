@@ -43,7 +43,7 @@ def accept(words: str, *lines: str) -> Call:
 
 def other_vehicle() -> Call:
     """The only place here that spells out a vehicle for `set_job`."""
-    return job(vehicle="2016 Ford Mustang GT", customer=CUSTOMER)
+    return job(year="2016", customer=CUSTOMER)
 
 
 def first_quote(shop: Shop, pair: int, *, name: str = "chat-1", customer: str = CUSTOMER) -> str:

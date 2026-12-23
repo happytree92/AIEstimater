@@ -231,6 +231,7 @@ class Document(Record):
         priced = self.priced()
         unfinished = {
             line.line_id: f"line {position}"
+            + (f" ({line.description})" if line.description else "")
             for position, line in enumerate(self.lines, 1)
             if not line.description
             or line.line_id not in priced

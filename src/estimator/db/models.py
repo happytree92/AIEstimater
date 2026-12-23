@@ -103,6 +103,8 @@ class Estimate(Base):
     build: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     generation: Mapped[int]
+    # The generation that the chat drew last. A yes in the chat is about that one.
+    shown_generation: Mapped[int | None] = mapped_column(Integer)
     revision: Mapped[int]
     document: Mapped[dict[str, Any]] = mapped_column(JSONB)
     modified: Mapped[datetime] = mapped_column(

@@ -81,6 +81,17 @@ def to_provider_messages(messages: list[ChatMessage]) -> list[dict[str, str]]:
     return kept
 
 
+def last_exchange(messages: list[ChatMessage]) -> tuple[str, str]:
+    """What the user wrote last, and the reply they had on screen, with the quote in it.
+
+    A reply that failed before it said anything doesn't count.
+    """
+    turns = [(message.role, _text_of(message.content)) for message in messages]
+    answer = next((text for role, text in reversed(turns) if role == "user" and text), "")
+    reply = next((text for role, text in reversed(turns) if role == "assistant" and text), "")
+    return reply, answer
+
+
 def build_request(profile: Profile, messages: list[ChatMessage]) -> LlmRequest:
     spec = profile.spec
     return LlmRequest(
