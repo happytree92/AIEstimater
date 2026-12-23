@@ -38,6 +38,7 @@ from estimator.orchestrator.llm import (
     TextDelta,
 )
 from estimator.orchestrator.profiles import Profile, ProfileRegistry
+from estimator.orchestrator.replies import only_known_replies
 from estimator.tools import prose
 
 log = get_logger(__name__)
@@ -398,6 +399,7 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Res
     await run.record()
     if run.refused:
         content = f"{content}\n\n{REFUSAL_NOTE}" if content else REFUSAL_NOTE
+    content = only_known_replies(content, llm_request.messages[-1]["content"])
     return JSONResponse(
         {
             "id": f"chatcmpl-{uuid.uuid4().hex}",

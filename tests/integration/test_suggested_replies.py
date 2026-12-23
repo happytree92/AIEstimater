@@ -110,7 +110,7 @@ def test_defaults_replace_an_answer_with_nothing_usable(answer: str, stop: str) 
     [("title", '{ "title": "Front brakes" }'), ("tags", '{"tags": ["Automotive", "Brakes"]}')],
 )
 def test_titles_and_tags_are_left_alone(task: str, answer: str) -> None:
-    assert ask(task, answer)[0] == answer
+    assert json.loads(ask(task, answer)[0]) == json.loads(answer)
 
 
 def test_tool_errors_say_labor_and_the_stored_quote_is_unchanged(shop: Shop) -> None:

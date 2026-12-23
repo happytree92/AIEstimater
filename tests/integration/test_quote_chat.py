@@ -533,7 +533,7 @@ def test_a_quote_picks_up_settings_it_was_waiting_for(shop: Shop) -> None:
     ]
     reply = shop.say("It costs me $40 and use 10 hours", given, "Two settings are missing.")
     assert "needs a markup" in reply
-    assert "needs a labour rate" in reply
+    assert "needs a labor rate" in reply
     settings(hourly_rate="100", markup_percent="25")
     reply = shop.say("Show the quote", [("show_quote", {})], "Here it is.")
     assert "| $50.00 | $50.00 |" in reply
