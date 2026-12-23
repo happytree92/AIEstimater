@@ -4,11 +4,16 @@
 else, or to a quote that is not the one on record. A scripted model calls `accept` each time.
 """
 
+import asyncio
 from datetime import date
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from estimator.db.models import Estimate
 from estimator.orchestrator.llm import ProviderError, ProviderErrorKind
+from estimator.tools.quote import Toolbox
 from estimator.tools.render import SHOWN, START
 from estimator.workspace.documents import Document, Preferences
 from estimator.workspace.pdf import render
@@ -105,6 +110,35 @@ def test_a_yes_never_counts_for_a_reply_that_came_after_it(quote: Quote) -> None
     body = {"model": "estimator", "messages": asked}
     sent = quote.shop.client.post("/v1/chat/completions", json=body, headers=headers)
     assert sent.status_code == 200
+    assert is_open(quote)
+
+
+def test_a_yes_does_not_cover_what_another_reply_changes_meanwhile(quote: Quote) -> None:
+    """Two replies at once in one chat. The first accepts a line, and then the whole quote."""
+    with quote.database() as db:
+        chat = db.scalar(select(Estimate.chat_ref).where(Estimate.id == quote.number))
+    shown = quote.shop.history[-1]["content"]
+
+    async def play() -> tuple[str, bool]:
+        engine = create_async_engine(quote.shop.database)
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        first, second = (
+            Toolbox(sessions, chat, [said], (shown, said))
+            for said in ("The hours are fine", "make it 5 kits")
+        )
+        await first.run("accept", {"lines": ["L3"], "words": "The hours are fine"})
+        more = {"line": "L1", "action": "set_quantity", "quantity": "5"}
+        assert (await second.run("change_line", more))[1] is False
+        await second.quote_block()
+        first._answer = "Looks good"
+        try:
+            return await first.run("accept", {"lines": [], "words": "Looks good"})
+        finally:
+            await engine.dispose()
+
+    answer, failed = asyncio.run(play())
+    assert failed, answer
+    assert "has not seen" in answer
     assert is_open(quote)
 
 

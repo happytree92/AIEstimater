@@ -277,7 +277,8 @@ class Toolbox:
         self._chat = chat_ref
         self._said = said
         self._reply, self._answer = exchange
-        self._agreed: int | None = None  # the quote that this reply took a yes to
+        # The quote that this reply took a yes to, as it was right after that.
+        self._agreed: tuple[int, int] | None = None
         self._show = False
         self.results: list[str] = []
         self.hours: set[str] = set()  # hours from records or the quote, which it may repeat
@@ -920,10 +921,13 @@ class Toolbox:
             after = doc.accept(body.lines)
         except ValueError as exc:
             raise ToolError(clean(str(exc))) from None
-        self._agreed = record.id
-        if after == stored:
-            return self._state(record.id, doc)
-        return self._save(record, after, agreed=True)
+        state = (
+            self._state(record.id, doc)
+            if after == stored
+            else self._save(record, after, agreed=True)
+        )
+        self._agreed = (record.id, record.generation)
+        return state
 
     @staticmethod
     def _about(doc: Document, line_ids: Sequence[str]) -> tuple[set[str], set[Decimal]]:
@@ -951,7 +955,8 @@ class Toolbox:
         """
         if record.shown_generation != record.generation:
             return False
-        return self._agreed == record.id or shows(self._reply, record.id, doc)
+        now = (record.id, record.generation)
+        return self._agreed == now or shows(self._reply, record.id, doc)
 
     def _price(self, words: str, line: str) -> tuple[Decimal, str, bool, About]:
         """A price the user wrote, the words shown beside it, whether for each, and the topic."""
