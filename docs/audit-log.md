@@ -1071,3 +1071,13 @@ See ADR-0037 and D-078. No server deployment.
   comment and the text of the pull request. The reviewer of the next change noticed. Pushing and
   merging stopped until the Owner agreed to new names in a new commit (D-101). The privacy check
   can't know company names, so invented ones must hold the word "Example".
+- **The Owner's test of 0.11.0 with a real AI and invented records.** Exact totals for the clutch,
+  the brakes, the plugs and the alternator. The pump came to $699.60 instead of $748.36, because
+  the AI saw the belt on the past job and left it out. It took 2 to 4 messages each. The PDF, the
+  suggested replies and the big jobs were not tested.
+  - The three past jobs had been approved with empty vehicle boxes, and the app had said nothing.
+    So their hours and prices were not used. Change 2.3b asks.
+  - "Yeah use that" and "same price as last time" were refused, a finished-looking total showed
+    while a price was still open, and "2.5" in "Outback 2.5" was replaced. All go to 2.6.
+- **Scrubbed QuickBooks exports, seen in private.** Nothing from them is in the repository. They
+  led to 2.4b, D-102 and D-103.
