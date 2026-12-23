@@ -292,8 +292,8 @@ Real jobs wait until real records are safe to load, which is milestone 5 of the
 - The newest past price means the most recently imported invoice.
 - Fixed-price work such as alignments or tunes waits for you to give a price.
 - The app does not check that a part fits.
-- **A few models can still count as the same vehicle,** such as Elantra and Elantra GT, or a
-  1500 and a 1500HD. See [workspace.md](workspace.md). Check that each part fits.
+- **A few models can still count as the same vehicle,** such as Elantra and Elantra GT.
+  See [workspace.md](workspace.md). Check that each part fits.
 - **Give the price of one.** After "sell the 4 plugs for $48" the chat asks. Answer with a
   price, such as "$12 each". If you answer only with your cost, the line uses cost plus markup.
 - **Labor can't have a fixed price yet.** It is always hours times your shop rate.
