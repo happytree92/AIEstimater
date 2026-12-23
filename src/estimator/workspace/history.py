@@ -21,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 from estimator.db.models import AssistantEvent, Export, Reconciliation
 from estimator.engine.preview import Money, Record, exact_decimal
 from estimator.workspace.documents import Notes, saved
+from estimator.workspace.row_kinds import guess_kind as guess_kind
 from estimator.workspace.terms import PHRASES, vocabulary
 
 type FileData = Annotated[str, Field(min_length=1, max_length=6_666_668)]
@@ -73,6 +74,12 @@ def hours(categories: Categories, review: Confirmation) -> list[int]:
     if len(categories) != len(review.invoice.lines):
         raise HTTPException(422, "Choose a classification for each invoice row.")
     return [i for i, kind in enumerate(categories) if kind == "hours"]
+
+
+def classified(review: dict[str, Any], marked: list[int] | None) -> list[str]:
+    """The kind of each invoice row. Older pairs only have the hours that were marked by hand."""
+    rows = range(len(review["invoice"]["lines"]))
+    return review.get("categories") or ["hours" if i in (marked or []) else "unknown" for i in rows]
 
 
 class Pair(Record):
@@ -145,6 +152,21 @@ def exported(row: Export) -> dict[str, Any]:
     }
 
 
+def guesses(invoice: dict[str, Any], export: Export | None) -> list[str]:
+    """What each invoice row is. A line from our own quote keeps the kind it had there."""
+    names = {"labour": "hours", "customer_supplied": "part"}
+    quoted = [
+        ({"item": line.get("code", ""), "description": line["description"]}, line["kind"])
+        for line in (export.snapshot["document"]["lines"] if export else [])
+    ]
+    kinds = []
+    for row in invoice["lines"]:
+        ours = {names.get(kind, kind) for line, kind in quoted if counterpart(row, [line])}
+        # The same words can name a part and the work to fit it. Then the quote can't tell.
+        kinds.append(ours.pop() if len(ours) == 1 else guess_kind(row["item"], row["description"]))
+    return kinds
+
+
 def printed(document: dict[str, Any]) -> dict[str, Any]:
     """The values read from a document, without the reader's notes for the review."""
     return {key: value for key, value in document.items() if key != "check"}
@@ -159,6 +181,7 @@ def comparison(review: Confirmation) -> dict[str, Any]:
 
 async def reconcile(pair: Pair, db: AsyncSession) -> dict[str, Any]:
     invoice, actual = await run_in_threadpool(read, pair.invoice, "invoice")
+    row: Export | None = None
     if pair.original is not None:
         original, quoted = await run_in_threadpool(read, pair.original, "estimate")
         estimate_data = original
@@ -182,7 +205,7 @@ async def reconcile(pair: Pair, db: AsyncSession) -> dict[str, Any]:
             raise HTTPException(
                 409, f"Document already in pair #{exists}. Open Review invoice pairs to correct it."
             )
-        return {"estimate": quoted, "invoice": actual}
+        return {"estimate": quoted, "invoice": actual, "categories": guesses(actual, row)}
     if original is None and review.estimate != Reviewed.model_validate(quoted):
         raise HTTPException(409, "A frozen export cannot be changed.")
     if not review.note and (
@@ -243,11 +266,16 @@ async def reparse(db: AsyncSession, key: int, version: int) -> dict[str, Any]:
     async def parse_pdf(data: bytes, kind: str) -> dict[str, Any]:
         return (await run_in_threadpool(read, base64.b64encode(data).decode(), kind))[1]
 
+    invoice = await parse_pdf(row.invoice, "invoice")
+    export = None
+    if row.estimate_id is not None:
+        export = await db.get(Export, (row.estimate_id, row.revision))
     return {
         "estimate": await parse_pdf(row.original, "estimate")
         if row.original is not None
         else frozen(row).model_dump(mode="json"),
-        "invoice": await parse_pdf(row.invoice, "invoice"),
+        "invoice": invoice,
+        "categories": guesses(invoice, export),
     }
 
 

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from estimator.db.models import AssistantEvent, Estimate, Export, Reconciliation
 from estimator.engine.preview import Record
+from estimator.workspace.history import classified
 
 
 class Decision(Record):
@@ -29,6 +30,12 @@ def eligible_export() -> Any:
     )
 
 
+def unclassified(row: Reconciliation) -> list[int]:
+    """The invoice rows nobody has sorted yet, counted from 1."""
+    kinds = classified(row.review, row.hour_rows)
+    return [number for number, kind in enumerate(kinds, 1) if kind == "unknown"]
+
+
 def summary(row: Reconciliation) -> dict[str, Any]:
     return {
         "id": row.id,
@@ -43,6 +50,8 @@ def summary(row: Reconciliation) -> dict[str, Any]:
         "label": row.review["label"],
         "estimate": row.review["estimate"]["ref"],
         "invoice": row.review["invoice"]["ref"],
+        # Pairs that an earlier version approved may have some. They work, and the queue says so.
+        "unclassified": len(unclassified(row)),
     }
 
 
@@ -58,6 +67,11 @@ async def decide(db: AsyncSession, key: int, body: Decision) -> dict[str, Any]:
     if body.version != row.decision:
         raise HTTPException(409, "Decision changed. Review this pair again.")
     if body.action == "approve_pair":
+        if rows := unclassified(row):
+            named = f"rows {', '.join(map(str, rows))} are" if rows[1:] else f"row {rows[0]} is"
+            raise HTTPException(
+                409, f"Invoice {named} unclassified. Choose what each one is, then approve."
+            )
         ref = row.review["estimate"]["ref"].strip().casefold()
         if row.estimate_id is None:
             row.approved_chain = f"import:{ref}"

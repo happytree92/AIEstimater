@@ -23,7 +23,7 @@ from estimator.tools.render import START
 from tests.integration import test_quote_chat as chat
 from tests.integration.test_quote_chat import CAR, Call, Shop, add, job, new, noting
 from tests.integration.test_retrieval_boundary import decide
-from tests.integration.test_workspace import API, sample_pdf
+from tests.integration.test_workspace import API, checked, sample_pdf, without_kinds
 from tests.unit.test_shop_documents import parts_csv
 
 shop = chat.shop
@@ -186,9 +186,10 @@ def quote(shop: Shop) -> Quote:
     bill: dict[str, Any] = {"estimate_id": quote.number, "revision": 1}
     bill["invoice"] = sample_pdf("Invoice", "I-NOW", "45.00")
     parsed = quote.send("POST", "/pairs", bill)
-    review = parsed | {"label": f"{CAR} clutch", "verified": True}
-    quote.pair = quote.send("POST", "/pairs", bill | {"confirmation": review})["id"]
+    quote.pair = quote.send("POST", "/pairs", bill | checked(parsed, f"{CAR} clutch"))["id"]
     decide(shop.client, quote.pair, "approve_pair")
+    with quote.database() as db:
+        without_kinds(db, quote.pair)
     return quote
 
 

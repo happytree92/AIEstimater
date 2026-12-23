@@ -1,12 +1,19 @@
 import { loadTemplate } from "../../src/estimator/workspace/static/assembly.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { draftKeys, draftNames, lineKey } from "../../src/estimator/workspace/static/history.js";
+import { draftKeys, draftNames, hoursText, lineKey } from "../../src/estimator/workspace/static/history.js";
 
 test("compact minus signs survive draft checklist comparisons", () => {
   assert.notEqual(lineKey("Wheel ET 35"), lineKey("Wheel ET-35"));
   assert.notEqual(lineKey("Camber 2"), lineKey("Camber-2"));
   assert.equal(lineKey(" KIT-123 "), lineKey("kit  123"));
+});
+
+test("a flat price typed as quantity 1 shows as one hour", () => {
+  assert.equal(hoursText("11"), "Labor: 11 hours");
+  assert.equal(hoursText("1.0"), "Labor: 1.0 hour");
+  assert.equal(hoursText("0.5"), "Labor: 0.5 hours");
+  assert.equal(hoursText(""), "Labor hours", "nothing to read yet");
 });
 
 test("quantity hints find a draft line by either name", () => {

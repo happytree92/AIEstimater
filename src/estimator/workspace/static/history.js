@@ -17,6 +17,10 @@ export const draftNames = (line) =>
   names(line).map((text) => text.trim().replace(/\s+/g, " ").toLowerCase());
 export const draftKeys = (lines) => new Set(lines.flatMap(names).map(lineKey));
 
+// A flat price typed as quantity 1 reads "1 hour" here, so the owner can see it isn't time.
+export const hoursText = (quantity) =>
+  quantity ? "Labor: " + quantity + (Number(quantity) === 1 ? " hour" : " hours") : "Labor hours";
+
 // Keep unconfirmed PDFs confined to the open review. Do not use browser storage.
 export function jobHistory({ api, show, field, esc, money, message }) {
   const $ = (id) => document.getElementById(id);
@@ -48,15 +52,18 @@ export function jobHistory({ api, show, field, esc, money, message }) {
           '<div class="result"><span>' +
           esc(line.description) +
           "<small>" +
+          (kinds[i] ? "Row " + (i + 1) + " · " : "") +
           (line.item && line.item !== line.description ? esc(line.item) + " · " : "") +
-          "Qty " +
-          esc(line.quantity) + (kinds[i] ? " · " + esc(categories[kinds[i]]) : "") +
+          (kinds[i] === "hours" ? esc(hoursText(line.quantity)) : "Qty " +
+          esc(line.quantity) + (kinds[i] ? " · " + esc(categories[kinds[i]]) : "")) +
           "</small></span><strong>" +
           money(line.amount) +
           "</strong></div>",
       )
       .join("") +
     "</div>";
+  const unsorted = (pair) =>
+    pair.unclassified + (pair.unclassified === 1 ? " unclassified row" : " unclassified rows");
   function withErrors(button, fn) {
     button.onclick = async () => {
       button.disabled = true;
@@ -82,7 +89,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       rows
         .map(
           (r) =>
-            `<button class="result"><span>Pair #${r.id} · ${esc(r.label)}<small>${origin(r)} · ${esc(r.estimate)} → ${esc(r.invoice)}</small></span><strong>${esc(r.status)}</strong></button>`,
+            `<button class="result"><span>Pair #${r.id} · ${esc(r.label)}<small>${origin(r)} · ${esc(r.estimate)} → ${esc(r.invoice)}${r.unclassified && r.status !== "rejected" ? "<br>To check: " + unsorted(r) : ""}</small></span><strong>${esc(r.status)}</strong></button>`,
         )
         .join("") || "<p>No more pairs.</p>";
     [...box.children].forEach((button, i) => {
@@ -98,6 +105,9 @@ export function jobHistory({ api, show, field, esc, money, message }) {
         <h3>Estimate ${esc(pair.estimate)} · ${money(review.estimate.total)}</h3>${table(review.estimate)}
         <h3>Invoice ${esc(pair.invoice)} · ${money(review.invoice.total)}</h3>${table(review.invoice, labels(review, hours))}
         <p>${esc(review.note || "")}</p>
+        ${pair.unclassified ? `<p class="hint">This invoice has ${unsorted(pair)}. ${pair.status === "approved" ?
+          "The job still works as before. To use its labor hours, withdraw approval, sort the rows and approve again." :
+          "Sort them before you approve."}${admin ? "" : " Sign in as administrator to sort rows."}</p>` : ""}
         ${admin ? `<p>Pair #${pair.id} · version ${pair.version}</p>
           ${pair.status === "approved" ? "<p>Withdraw approval first to revise this pair.</p>" :
           '<button id="editPair">Correct lines or classifications</button><button id="readPair">Reprocess stored PDFs</button>'}
@@ -390,7 +400,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       '<button class="icon" aria-label="Remove row" type="button">×</button>' +
       (kind ? `<select aria-label="Invoice classification">
         ${Object.entries(categories).map(([value, label]) =>
-          `<option value="${value}" ${kind === value ? "selected" : ""}>${label}</option>`).join("")}</select>` : "") +
+          `<option value="${value}" ${kind === value ? "selected" : ""}>${value === "hours" ? esc(hoursText(line.quantity)) : label}</option>`).join("")}</select>` : "") +
       "</div>"
     );
   }
@@ -419,6 +429,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
   }
   function openReview(pair, parsed, next, prior) {
     const locked = (k) => k === "estimate" && !pair.original;
+    const kinds = prior && !prior.fresh ? prior.kinds : parsed.categories;
     show(
       "Check extracted work",
       "<p>Compare every line and both totals with the originals. Correct any missing or wrapped text. Use invoice total before payments.</p>" +
@@ -428,8 +439,8 @@ export function jobHistory({ api, show, field, esc, money, message }) {
           Invoice ${esc(prior.review.invoice.ref)} · ${money(prior.review.invoice.total)}
           ${table(prior.review.invoice, prior.kinds)}<p>${esc(prior.review.note)}</p></details>
           <p>Saving archives the previous review and requires approval again. ${prior.fresh ?
-            "Fresh extraction starts with unclassified rows. Check prior corrections." : ""}</p>` : "") +
-        "<p>Choose Labor hours only when the invoice quantity is time. Leave uncertain rows unclassified.</p>" +
+            "The rows were read and sorted again. Check prior corrections." : ""}</p>` : "") +
+        "<p>Each invoice row is sorted by its wording. Correct what is wrong. Choose labor only when the quantity is hours. A pair with an unclassified row can't be approved.</p>" +
         field("jobLabel", "Vehicle and work performed", prior?.review.label || "", "Searchable job label") +
         ["estimate", "invoice"]
           .map((k) => {
@@ -450,7 +461,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
                   '<div><div class="past-line"><small>Item or part number</small><small>Description</small><small>Qty</small><small>Amount</small></div><div id="' +
                   k +
                   'Rows">' +
-                  doc.lines.map((line, i) => entry(line, k === "invoice" ? (prior && !prior.fresh ? prior.kinds[i] : "unknown") : null)).join("") +
+                  doc.lines.map((line, i) => entry(line, k === "invoice" ? kinds[i] : null)).join("") +
                   '</div></div><button class="text" id="' +
                   k +
                   'Add">+ Add missing line</button><div class="pair">' +
@@ -479,7 +490,12 @@ export function jobHistory({ api, show, field, esc, money, message }) {
     const save = $("commitPair");
     for (const el of $("modal").querySelectorAll("input:not(#verified), select, textarea"))
       el.addEventListener("input", () => { if (save.isConnected) $("verified").checked = false; });
-    $("invoiceRows").oninput = () => { $("verified").checked = false; };
+    $("invoiceRows").oninput = (e) => {
+      $("verified").checked = false;
+      const quantity = e.target.closest('[aria-label="Qty"]');
+      if (quantity)
+        quantity.closest(".past-line").querySelector('[value="hours"]').textContent = hoursText(quantity.value.trim());
+    };
     $("estimateRows")?.addEventListener("input", () => { $("verified").checked = false; });
     if (next) {
       save.insertAdjacentHTML(

@@ -7,11 +7,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
-from sqlalchemy import create_engine, select
+from sqlalchemy import Connection, create_engine, select, update
 
 from estimator.api.app import create_app
 from estimator.db import migrate
-from estimator.db.models import Export, Shop
+from estimator.db.models import Export, Reconciliation, Shop
 from tests.conftest import make_app, make_settings
 
 ADMIN = "test-admin-" + "z" * 20
@@ -307,6 +307,19 @@ def sample_pdf(kind: str, ref: str, total: str) -> str:
     return base64.b64encode(buffer.getvalue()).decode()
 
 
+def checked(preview: dict[str, Any], label: str, note: str = "") -> dict[str, Any]:
+    """What the page sends after a preview: the documents, and the kinds of the rows beside them."""
+    documents = {kind: preview[kind] for kind in ("estimate", "invoice")}
+    review = documents | {"label": label, "verified": True, "note": note}
+    return {"confirmation": review, "categories": preview["categories"]}
+
+
+def without_kinds(db: Connection, key: int) -> None:
+    """The first versions approved pairs with no kinds. Their hours are marked by hand."""
+    plain = Reconciliation.review.op("-")("categories")
+    db.execute(update(Reconciliation).where(Reconciliation.id == key).values(review=plain))
+
+
 def approve(client: TestClient, key: int) -> None:
     client.put(
         f"{API}/approvals/{key}", json={"version": 0, "action": "approve_pair"}
@@ -330,14 +343,14 @@ def test_pair_local_review_and_duplicate_handling(app: TestClient) -> None:
         assert preview["invoice"]["total"] == "48.10"
         assert len(preview["estimate"]["lines"]) == 2
         assert client.post(API + "/comparisons", json={}).json() == []
-        review = preview | {"verified": True, "label": "Demo coupe transmission"}
+        body = pair | checked(preview, "Demo coupe transmission")
+        review = body["confirmation"]
         invalid = review | {"invoice": review["invoice"] | {"subtotal": "10.00"}}
-        assert client.post(path, json=pair | {"confirmation": invalid}).status_code == 422
+        assert client.post(path, json=body | {"confirmation": invalid}).status_code == 422
         review["estimate"]["lines"][0]["description"] = "Synthetic hose assembly"
-        assert client.post(path, json=pair | {"confirmation": review}).status_code == 409
+        assert client.post(path, json=body).status_code == 409
         review["note"] = "Restored wrapped description"
-        payload = pair | {"confirmation": review}
-        saved = client.post(path, json=payload).json()
+        saved = client.post(path, json=body).json()
         key = saved["id"]
         decision = f"{API}/approvals/{key}"
         detail = f"{API}/comparisons/{key}"
@@ -353,7 +366,7 @@ def test_pair_local_review_and_duplicate_handling(app: TestClient) -> None:
         assert client.put(decision, json={"action": "reject", "version": 0}).status_code == 409
         login(client, ADMIN)
         assert saved["variance"] == "0.85"
-        assert client.post(path, json=payload).status_code == 409
+        assert client.post(path, json=body).status_code == 409
         assert client.post(path, json=pair).status_code == 409
         login(client)
         assert client.post(API + "/comparisons", json={"query": "unrelated"}).json() == []
@@ -400,10 +413,11 @@ def test_pair_against_frozen_revision(app: TestClient) -> None:
         client.put(path, json={"generation": 2, "document": changed})
         preview = client.post(API + "/pairs", json=pair).json()
         assert preview["estimate"]["total"] == "105.00"
-        review = preview | {"verified": True, "label": "Test job"}
+        body = pair | checked(preview, "Test job")
+        review = body["confirmation"]
         fake = review | {"estimate": review["estimate"] | {"total": "90.00"}, "note": "Override"}
-        assert client.post(API + "/pairs", json=pair | {"confirmation": fake}).status_code == 409
-        saved = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
+        assert client.post(API + "/pairs", json=body | {"confirmation": fake}).status_code == 409
+        saved = client.post(API + "/pairs", json=body).json()
         approve(client, saved["id"])
         assert saved["variance"] == "-60.00"
         assert client.get(path + "/revisions/1").content == original
@@ -412,8 +426,7 @@ def test_pair_against_frozen_revision(app: TestClient) -> None:
         client.post(path + "/export", json={"generation": 3}).raise_for_status()
         pair.update(revision=2, invoice=sample_pdf("Invoice", "ABC2", "47.00"))
         preview = client.post(API + "/pairs", json=pair).json()
-        review = preview | {"verified": True, "label": "Revised"}
-        second = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
+        second = client.post(API + "/pairs", json=pair | checked(preview, "Revised")).json()
 
         def decide(key: int, version: int, action: str) -> int:
             return client.put(
@@ -571,8 +584,8 @@ def test_admin_history_score_is_aggregate_only(app: TestClient) -> None:
             }
             preview = client.post(API + "/pairs", json=pair).json()
             preview["invoice"]["lines"][1]["description"] = "New synthetic item"
-            review = preview | {"label": "Training job", "verified": True, "note": "Corrected text"}
-            saved = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
+            body = pair | checked(preview, "Training job", "Corrected text")
+            saved = client.post(API + "/pairs", json=body).json()
             approve(client, saved["id"])
         response = client.post(path)
         assert response.json() == {
@@ -657,8 +670,7 @@ def test_templates_reuse_work_without_customer_or_stale_prices(app: TestClient) 
             "invoice": sample_pdf("Invoice", "ABC", "45.00"),
         }
         preview = client.post(API + "/pairs", json=pair).json()
-        review = preview | {"verified": True, "label": "Test job"}
-        saved = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
+        saved = client.post(API + "/pairs", json=pair | checked(preview, "Test job")).json()
         assert client.post(path, json={}).json() == []
         approve(client, saved["id"])
         catalogue["content"] = CSV + ROW.replace("3.50", "5.00")
@@ -897,6 +909,7 @@ def test_previous_settings_contract_after_save(app: TestClient, fresh_db: str) -
 def test_private_build_revision_and_units(app: TestClient, fresh_db: str) -> None:
     from estimator.db.models import Estimate
 
+    engine = create_engine(fresh_db)
     with app as client:
         login(client, ADMIN)
         client.put(API + "/settings", json={}).raise_for_status()
@@ -905,13 +918,13 @@ def test_private_build_revision_and_units(app: TestClient, fresh_db: str) -> Non
                 "original": sample_pdf("Estimate", f"Q-{i}", "45.00"),
                 "invoice": sample_pdf("Invoice", f"I-{i}", "45.00"),
             }
-            review = client.post(API + "/pairs", json=pair).json()
-            review["invoice"]["lines"][0].update(description="Fit  hose kit-123", quantity=qty)
-            review.update(
-                note="Verified correction", verified=True, label=f"Demo coupe hose installation {i}"
-            )
-            job = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
+            preview = client.post(API + "/pairs", json=pair).json()
+            preview["invoice"]["lines"][0].update(description="Fit  hose kit-123", quantity=qty)
+            body = pair | checked(preview, f"Demo coupe hose installation {i}", "Checked")
+            job = client.post(API + "/pairs", json=body).json()
             approve(client, job["id"])
+            with engine.begin() as db:
+                without_kinds(db, job["id"])
             units = API + f"/comparisons/{job['id']}/hours"
             assert client.put(units, json={"rows": [8]}).status_code == 400
             client.put(units, json={"rows": [0, 0]}).raise_for_status()
@@ -961,7 +974,6 @@ def test_private_build_revision_and_units(app: TestClient, fresh_db: str) -> Non
         assert "Private confirmation" not in text
         assert "Review scope" not in text
         assert client.post(path + "/conversation", json=turn).status_code == 409
-    engine = create_engine(fresh_db)
     try:
         with engine.connect() as db:
             for column in (Estimate.customer_id, Estimate.vehicle_id):
@@ -1074,11 +1086,7 @@ def test_nested_revision_branches_keep_only_ancestor_context(
                 "invoice": sample_pdf("Invoice", ref, "45.00"),
             }
             preview = client.post(API + "/pairs", json=pair).json()
-            saved = client.post(
-                API + "/pairs",
-                json=pair
-                | {"confirmation": preview | {"label": "Test kit install", "verified": True}},
-            )
+            saved = client.post(API + "/pairs", json=pair | checked(preview, "Test kit install"))
             return int(saved.json()["id"])
 
         talk(job, 1, "Original scope")
@@ -1219,11 +1227,11 @@ def test_component_review(
                 "original": sample_pdf("Estimate", f"Q-LOCAL{i}", "45.00"),
                 "invoice": sample_pdf("Invoice", f"I-LOCAL{i}", "45.00"),
             }
-            review = client.post(API + "/pairs", json=pair).json()
-            review.update(label=name + " oil change", verified=True, note="Synthetic correction")
-            review["invoice"]["lines"][0]["description"] = "SyntheticPrivate engine oil"
-            review["invoice"]["lines"][1]["description"] = "Brake hose"
-            job = client.post(API + "/pairs", json=pair | {"confirmation": review}).json()
+            preview = client.post(API + "/pairs", json=pair).json()
+            preview["invoice"]["lines"][0]["description"] = "SyntheticPrivate engine oil"
+            preview["invoice"]["lines"][1]["description"] = "Brake hose"
+            body = pair | checked(preview, name + " oil change", "Synthetic correction")
+            job = client.post(API + "/pairs", json=body).json()
             approve(client, job["id"])
         doc = client.post(
             API + "/estimates", json=DOC | {"vehicle": vehicle, "brief": "Oil change"}
@@ -1269,8 +1277,8 @@ def test_reprocess_and_reclassify(app: TestClient) -> None:
             "invoice": sample_pdf("Invoice", "TEST-I", "47.00"),
         }
         parsed = client.post(path, json=pair).json()
-        review = parsed | {"label": "Demo service", "verified": True}
-        payload = pair | {"confirmation": review, "categories": ["part", "fee"]}
+        payload = pair | checked(parsed, "Demo service") | {"categories": ["part", "fee"]}
+        review = payload["confirmation"]
         assert client.post(path, json=payload | {"categories": ["part"]}).status_code == 422
         saved = client.post(path, json=payload).json()
         key = saved["id"]
@@ -1335,7 +1343,7 @@ def test_reprocess_export_rejects_conflicts(app: TestClient) -> None:
                 "invoice": sample_pdf("Invoice", f"T-{revision}", "45.00"),
             }
             preview = client.post(path, json=pair).json()
-            review = preview | {"label": "Test export", "verified": True}
+            review = checked(preview, "Test export")["confirmation"]
             saved = client.post(path, json=pair | {"confirmation": review}).json()
         edit = f"{path}/{saved['id']}"
         assert client.get(edit + "/extract?version=0").json() == preview
@@ -1365,8 +1373,8 @@ def test_draft_checks_respect_fees_and_vehicle(fresh_db: str) -> None:
             "original": sample_pdf("Estimate", "FEE-Q", "45.00"),
             "invoice": sample_pdf("Invoice", "FEE-I", "47.00"),
         }
-        review = client.post(path, json=pair).json()
-        review |= {"label": "Demo coupe hose", "verified": True, "note": "Synthetic wording"}
+        preview = client.post(path, json=pair).json()
+        review = checked(preview, "Demo coupe hose", "Synthetic wording")["confirmation"]
         # Neither description is on the invoice, so both invoice rows look like added work.
         review["estimate"]["lines"][0]["description"] = "Hose assembly"
         review["estimate"]["lines"][1]["description"] = "Adapter"
