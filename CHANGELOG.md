@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.11.0](https://github.com/happytree92/AIEstimater/compare/v0.10.1...v0.11.0) (2026-12-23)
+
+
+### Features
+
+* keep the vehicle as fields ([#59](https://github.com/happytree92/AIEstimater/issues/59)) ([b22e9d4](https://github.com/happytree92/AIEstimater/commit/b22e9d416972efeb6cecdc0bd8a77ee0d3335368))
+* know a labor row when a past job is imported ([#58](https://github.com/happytree92/AIEstimater/issues/58)) ([8f0f9ad](https://github.com/happytree92/AIEstimater/commit/8f0f9ad37b3c0565beee3fb088beb5f317d13e97))
+* show the numbers that aren't money ([#54](https://github.com/happytree92/AIEstimater/issues/54)) ([c221239](https://github.com/happytree92/AIEstimater/commit/c221239fb020b80a4a11fd5a7c6bdebe5ff3092d))
+* talk to the shop owner ([#57](https://github.com/happytree92/AIEstimater/issues/57)) ([aae6c65](https://github.com/happytree92/AIEstimater/commit/aae6c65e432ccb796077a55fd1f7ce7b6784ad01))
+
+
+### Bug Fixes
+
+* find past jobs by the work alone, and name their vehicle beside the hours ([#61](https://github.com/happytree92/AIEstimater/issues/61)) ([8330e12](https://github.com/happytree92/AIEstimater/commit/8330e12d01987a35bbef3bb0b125296e3a91eb0c))
+
+
+### Documentation
+
+* upgrade notes for 0.11.0 ([#60](https://github.com/happytree92/AIEstimater/issues/60)) ([9ce9873](https://github.com/happytree92/AIEstimater/commit/9ce9873c8a3e24f3b8a0823f0c4337de080ef862))
+
 ## [0.10.1](https://github.com/happytree92/AIEstimater/compare/v0.10.0...v0.10.1) (2026-12-23)
 
 
