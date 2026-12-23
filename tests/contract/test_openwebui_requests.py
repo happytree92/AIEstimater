@@ -98,29 +98,35 @@ def test_background_tasks_go_to_the_tasks_profile(path: Path) -> None:
     assert body["messages"][0]["content"].startswith("### Task:")
 
 
-# Replies with currency amounts, split mid-number, for each recorded task request.
+# Replies with currency amounts, split mid-number, for each recorded task request, and the
+# JSON that Open WebUI gets. A count stays.
 TASK_REPLIES = {
-    "task-title": ['{"title": "Office repaint, about $1,', '200"}'],
-    "task-tags": ['{"tags": ["Business", "Painting", "Budget of USD 5', '00"]}'],
-    "task-follow-ups": [
-        '{"follow_ups": ["What does a budget of $2,000 cover?", ',
-        '"Should the ceilings get 2 coats?"]}',
-    ],
+    "task-title": (
+        ['{"title": "Office repaint, about $1,', '200"}'],
+        {"title": "Office repaint"},
+    ),
+    "task-tags": (
+        ['{"tags": ["Business", "Painting", "Budget of USD 5', '00"]}'],
+        {"tags": ["Business", "Painting", "Budget"]},
+    ),
+    "task-follow-ups": (
+        [
+            '{"follow_ups": ["What does a budget of $2,000 cover?", ',
+            '"Should the ceilings get 2 coats?"]}',
+        ],
+        # A reply that held an amount goes: a stump of it could be clicked and sent.
+        {"follow_ups": ["Should the ceilings get 2 coats?"]},
+    ),
 }
-TASK_KEYS = {"task-title": "title", "task-tags": "tags", "task-follow-ups": "follow_ups"}
 
 
 @pytest.mark.parametrize("name", sorted(TASK_REPLIES))
 def test_guarded_task_replies_are_still_the_json_open_webui_expects(name: str) -> None:
-    # The numbers guard (ADR-0022) must not break the JSON that Open WebUI parses for
-    # titles, tags and follow-ups, and must still remove the amounts.
-    llm = FakeLlm([*TASK_REPLIES[name], final()])
+    # Taking out the amounts (ADR-0042) must not break the JSON that Open WebUI parses for
+    # titles, tags and follow-ups.
+    written, expected = TASK_REPLIES[name]
+    llm = FakeLlm([*written, final()])
     response = replay(TestClient(make_app(make_services(llm))), load(FIXTURES / f"{name}.json"))
 
     assert response.status_code == 200
-    content = response.json()["choices"][0]["message"]["content"]
-    parsed = json.loads(content)
-    assert isinstance(parsed, dict)
-    assert set(parsed) == {TASK_KEYS[name]}
-    assert not re.search(r"[0-9]", content), "every number in a money block is removed"
-    assert "[number removed]" in content
+    assert json.loads(response.json()["choices"][0]["message"]["content"]) == expected

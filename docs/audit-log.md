@@ -1007,3 +1007,18 @@ See ADR-0037 and D-078. No server deployment.
 - **Seen, not done:** GitHub reports one moderate vulnerability, in Pillow 13.0.0. The app
   doesn't use the function, and no fixed version exists yet.
 - **Not done:** no live run with a real AI, and nothing on the Owner's server.
+
+## 2026-12-23 — Milestone 2: small jobs finish easily (unattended run)
+
+- **0.10.1 published** at 15:59Z, after two independent release reviews and with the Owner's
+  "yes" to two known cases (D-099). The public image was downloaded and started once.
+- **2.1, numbers that aren't money show (#54):** the first version let amounts through that look
+  like a year ("all in 2000") or stand in another line. Two rounds of fixes. At the end no
+  amount showed in 122 realistic replies, most with a price slipped in, nor in about 230 harder
+  sentences.
+- **What 2.1 still hides or marks without need** (S3, count them in the live test): cam
+  durations (226/238), gear ratios (3.73), wheel sizes (20x9), "a supercharged 5.0", an engine
+  number that nobody typed, and "2 of" a known part, which carries "(not checked)". Prices are
+  written in the same shapes, so each new rule would risk letting one through.
+- **Hours of a past job** show if the job was looked up for this reply, or an earlier reply
+  showed them. Otherwise the AI would be guessing, and they are hidden.

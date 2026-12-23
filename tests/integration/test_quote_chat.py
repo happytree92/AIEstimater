@@ -400,7 +400,7 @@ def test_model_written_amounts_never_reach_the_user(shop: Shop) -> None:
     ):
         prose = shop.say("And?", [("show_quote", {})], written).split(START)[0]
         assert gone not in prose, written
-        assert "see the quote" in prose
+        assert ("(no hours on record)" if "hours" in written else "(see the quote)") in prose
     kept = "The price for QVX-30110 on the 2015 Mustang GT is below. Last time took 11 hours."
     look: list[Call] = [("find_past_jobs", {"work": "Replace clutch", "vehicle": CAR})]
     assert kept in shop.say("Thanks", [*look, ("show_quote", {})], kept)
@@ -622,7 +622,7 @@ def test_a_past_price_is_shown_under_the_invoices_name(shop: Shop) -> None:
 def test_the_first_question_can_name_engines(shop: Shop) -> None:
     ask = "Does it have the 5.0L V8 or the 2.3L EcoBoost? Is your 2015 a GT?"
     assert shop.say("Clutch on a 2015 Mustang", ask) == ask
-    assert shop.say("GT", "It runs about 450.") == "It runs about (number left out)."
+    assert shop.say("GT", "It runs about 450.") == "It runs about (price left out)."
 
 
 def test_a_part_must_be_the_part_it_is_called(shop: Shop) -> None:

@@ -4,8 +4,8 @@ The provider is always called in streaming mode. The first event is awaited befo
 the HTTP response starts, so failures before any output get a proper error status.
 Failures after output has started are sent in the stream as an OpenAI-style `error`
 object, followed by `[DONE]`. Every call, however it ends, writes one `llm_calls` row.
-Currency amounts in the model's text are replaced before they reach the client
-(`numbers_guard`); the row keeps the model's own text and the count replaced.
+Amounts in the model's text are taken out before they reach the client (`tools.prose`); the
+row keeps the model's own text and how many went.
 """
 
 import asyncio
@@ -37,8 +37,8 @@ from estimator.orchestrator.llm import (
     ProviderErrorKind,
     TextDelta,
 )
-from estimator.orchestrator.numbers_guard import NumbersGuard, scrub
 from estimator.orchestrator.profiles import Profile, ProfileRegistry
+from estimator.tools import prose
 
 log = get_logger(__name__)
 router = APIRouter(prefix="/v1", tags=["openai"], dependencies=[Depends(require_api_key)])
@@ -120,13 +120,10 @@ class ChatRun:
     def text(self) -> str:
         return "".join(self.parts)
 
-    def guard(self) -> NumbersGuard | None:
-        """Filters streamed text. None if `text_deltas` already yields filtered text."""
-        return NumbersGuard()
-
-    def content(self) -> str:
-        """The whole answer for a client that does not stream."""
-        text, self.numbers_removed = scrub(self.text)
+    def answer(self) -> str:
+        """The whole reply as the user may see it: a title, tags or suggested replies."""
+        said = prose.known(message["content"] for message in self.llm_request.messages)
+        text, self.numbers_removed = prose.without_prices(self.text, said)
         return text
 
     @property
@@ -141,7 +138,18 @@ class ChatRun:
         return FINISH_REASONS.get(stop or "", "stop")
 
     async def text_deltas(self) -> AsyncIterator[str]:
-        """Provider text, enforcing `limits.request_timeout_s` over the whole call."""
+        """What the client gets, in one piece, because a number is judged by the words after it."""
+        try:
+            await self.receive()
+        except Exception:
+            if self.parts:
+                yield self.answer()
+            raise
+        if self.parts:
+            yield self.answer()
+
+    async def receive(self) -> None:
+        """Collect the provider's text, enforcing `limits.request_timeout_s` over the whole call."""
         deadline = self._t0 + self.llm_request.timeout_s
         events = aiter(self.services.llm.stream(self.llm_request))
         while True:
@@ -158,7 +166,6 @@ class ChatRun:
                 if self.ttft_ms is None:
                     self.ttft_ms = self._elapsed_ms()
                 self.parts.append(event.text)
-                yield event.text
             else:
                 self.result = event.result
         if self.result is None:
@@ -278,13 +285,6 @@ async def _sse(run: ChatRun, first: str | None, rest: AsyncIterator[str]) -> Asy
     model = run.body.model
     role_sent = False
     finished = False
-    guard = run.guard()
-
-    def feed(text: str) -> str:
-        return guard.feed(text) if guard else text
-
-    def flush() -> str:
-        return guard.flush() if guard else ""
 
     def content(text: str) -> str:
         """A content chunk; the first one also carries the role."""
@@ -297,13 +297,10 @@ async def _sse(run: ChatRun, first: str | None, rest: AsyncIterator[str]) -> Asy
         return content(f"\n\n{text}" if role_sent else text)
 
     try:
-        if first is not None and (safe := feed(first)):
-            yield content(safe)
+        if first:
+            yield content(first)
         async for text in rest:
-            if safe := feed(text):
-                yield content(safe)
-        if tail := flush():
-            yield content(tail)
+            yield content(text)
         if run.refused:
             yield note(REFUSAL_NOTE)
         yield _chunk(run_id, created, model, {}, run.finish_reason)
@@ -316,8 +313,6 @@ async def _sse(run: ChatRun, first: str | None, rest: AsyncIterator[str]) -> Asy
         finished = True
     except ProviderError as exc:
         run.fail(exc)
-        if tail := flush():
-            yield content(tail)
         yield f"data: {json.dumps(_provider_error(exc).body())}\n\n"
         yield "data: [DONE]\n\n"
         finished = True
@@ -334,14 +329,10 @@ async def _sse(run: ChatRun, first: str | None, rest: AsyncIterator[str]) -> Asy
             exc_type=type(exc).__name__,
             profile_id=run.profile.id,
         )
-        if tail := flush():
-            yield content(tail)
         yield f"data: {json.dumps(internal_error_body(run.request_id))}\n\n"
         yield "data: [DONE]\n\n"
         finished = True
     finally:
-        if guard:
-            run.numbers_removed = guard.removed
         # Closed before [DONE]: the client disconnected (task cancelled, or the
         # generator closed later by the event loop).
         if not finished and run.status is CallStatus.OK:
@@ -378,9 +369,10 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Res
     deltas = run.text_deltas()
     try:
         first = await anext(deltas, None)
+        content = first or ""
         if not body.stream:
-            async for _ in deltas:
-                pass
+            async for text in deltas:
+                content += text
     except ProviderError as exc:
         run.fail(exc)
         await run.record()
@@ -403,7 +395,6 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Res
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
-    content = run.content()
     await run.record()
     if run.refused:
         content = f"{content}\n\n{REFUSAL_NOTE}" if content else REFUSAL_NOTE
