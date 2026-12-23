@@ -21,7 +21,7 @@ _Options reconstructed from DEVELOPER_PLAN §4 during M0; the planning session's
 
 Proposed: agents have no access to the VPS, production secrets, the age key or GitHub settings. They write code, config and runbooks. The Owner executes anything that touches the VPS, secrets or GitHub settings (DEVELOPER_PLAN §2.1 rule 8).
 
-Agents also never merge, approve or force-push, and never rewrite published history, delete tags or packages, or change repository visibility (DEVELOPER_PLAN §2.1 rules 5 and 7).
+Agents also never merge (except a pull request the Owner names in writing, D-047, and, since 2026-12-23, in an unattended run that the Owner turns on, D-096), approve their own work or force-push, and never rewrite published history, delete tags or packages, or change repository visibility (DEVELOPER_PLAN §2.1 rules 5 and 7).
 
 ## Consequences
 

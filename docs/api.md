@@ -132,7 +132,7 @@ Messages are generic. Provider error text is never passed to the client; the exc
 
 **Recording:** every call writes one `llm_calls` row, whether it ends `ok`, `refusal`, `error`, `timeout` or `cancelled` (the client went away before `[DONE]`). It also writes one `chat_completion` log line with status, latency, time to first token, token count and served model, but never content.
 
-**Not enforced yet:** `limits.max_input_tokens` and `limits.max_tool_iterations`, which arrive with the tool loop in M5. M5 also narrows the numbers guard to numbers that differ from the engine output (§7.4).
+**Not enforced yet:** `limits.max_input_tokens` and `limits.max_tool_iterations`, which arrive with the tool loop in M5. Milestone 2 narrows the numbers guard to money (ADR-0042).
 
 ## Internal estimate preview
 

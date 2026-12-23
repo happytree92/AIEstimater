@@ -1,6 +1,8 @@
 # AI Estimator
 
-A self-hosted automotive estimating assistant. The [estimate workspace](docs/workspace.md) lets an estimator look up parts, review suggested work, price a job and export a customer PDF. The owner supplies or confirms quantities and prices. A deterministic engine calculates totals.
+**The goal: the owner of an auto shop describes a job in the chat and, within 5 minutes, has an accurate, professional quote ready to email.** The [goal and roadmap](GOAL.md) decide what gets built. This is an estimator. It is not shop management, invoicing or accounting software.
+
+Today the chat builds a quote from the shop's parts list and approved past jobs, and a deterministic engine calculates the totals. The [estimate workspace](docs/workspace.md) is the back office for settings, imports, edits and the customer PDF. A real AI has run it with invented records: the small jobs finished, and the big ones didn't. **Don't use it for real quotes or real customer records yet.** The [roadmap](docs/ROADMAP.md) says what comes first.
 
 The assistant groups proposed changes and labels local evidence. Optional OpenAI component review can use a second call without web access. See [data boundaries](docs/workspace.md#data-boundaries).
 
@@ -10,8 +12,8 @@ Admins can [correct invoice classifications and reprocess stored PDFs](docs/work
 
 Use the **[Docker pilot guide](docs/pilot.md)** and [first-start stack](compose.first-start.yaml) for a private shop trial.
 It runs the estimating workspace and PostgreSQL without an AI key.
-The optional research overlay enables external requests. Start with a
-synthetic job and verify a backup before importing any private records.
+The optional research overlay enables external requests. Use invented
+records only. Real ones wait for milestone 5 of the [roadmap](docs/ROADMAP.md).
 
 | Task | Guide |
 | --- | --- |
@@ -113,7 +115,7 @@ Integration tests run against a disposable database (its schema is dropped and r
 ESTIMATOR_TEST_DATABASE_URL=postgresql+psycopg://postgres@localhost:5432/estimator_test uv run pytest
 ```
 
-Picking up the work? Start with [`docs/HANDOFF.md`](docs/HANDOFF.md). Contributor and agent rules live in [`CLAUDE.md`](CLAUDE.md) and [the developer plan](docs/DEVELOPER_PLAN.md#2-rules-of-engagement). Decisions are recorded as [ADRs](docs/adr/).
+Picking up the work? Start with [`GOAL.md`](GOAL.md), then [`docs/HANDOFF.md`](docs/HANDOFF.md). Contributor and agent rules live in [`CLAUDE.md`](CLAUDE.md) and [the developer plan](docs/DEVELOPER_PLAN.md#2-rules-of-engagement). Decisions are recorded as [ADRs](docs/adr/).
 
 ## Repository map
 

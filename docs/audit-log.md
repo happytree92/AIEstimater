@@ -869,3 +869,99 @@ See ADR-0037 and D-078. No server deployment.
   OpenAI has announced it will shut down on 2027-01-14. It also asked for OpenAI's
   requested wait on rate limits, and an accurate `llm_calls` row. The second found
   nothing blocking and three documentation gaps. All are fixed.
+
+## 2026-12-22 — The goal, its measures and a new roadmap (agent)
+
+- **Context:** the Owner had the outside audit of 0.9.0 done, then said that the
+  missing piece was a defined success. They gave the goal, answered five questions
+  and asked for a roadmap that keeps every coding agent on track (D-089 to D-092).
+- **Work done:** `GOAL.md` at the repository root, ADR-0041 and ADR-0042. The README,
+  `CLAUDE.md`, `AGENTS.md`, the plan, the reviewer's rules and the PR and issue
+  templates now send people there first. `HANDOFF.md` went from about 5,000 words to
+  1,300. The container notes moved to `cloud-sessions.md`. The earlier version is at
+  tag `v0.10.0`. A test keeps the pages short and linked.
+- **Dropped from the handoff** as finished or replaced: the M1 to M3 stack history,
+  the first-use guide, the `v0.1.0` and `v0.2.0` signature rows, the milestone order
+  and the list of sentences that `meant.py` still gets wrong.
+- **For the Owner:** a live test sheet, an invented parts list and three invented job
+  pairs, kept outside the repository. The first sheet wrongly asked for an Anthropic
+  key. It was corrected for 0.10.0 and OpenAI.
+- **Not done:** the GitHub issues and milestones still show M1 to M7. The Owner
+  approves the new ones first.
+
+## 2026-12-22 — Second review, of 0.10.0 (agent)
+
+- **Context:** the Owner asked for another review and a plan for the next few commits.
+  Same skill as the audit of 0.9.0. No app code changed.
+- **Checks:** lint, strict types, 999 Python and 8 JavaScript tests, migrations both
+  ways, offline replay and hooks all pass. One advisory in Pillow has no fix and is in
+  a function this app doesn't use.
+- **Published images, invented data, a stand-in for OpenAI:** started from the
+  documented files in 47 seconds. Held a whole conversation in Open WebUI 0.14.0.
+  Rolled back to 0.9.1 and forward. Restored a backup into a new volume with an
+  identical PDF. One merged stack file came up healthy in Portainer 2.45.6.
+- **Fixed since the audit:** wrong-line prices, amounts in the model's sentences, the
+  6 % default tax, and the rollback failure from 0.9.1 on.
+- **Main finding:** the reading rules added in 0.9.1 on the audit's advice are too
+  strict (ADR-0042, D-093).
+- **Not done:** no live model, no real records, no test on the Owner's server.
+
+## 2026-12-23 — Three jobs that can start now (agent)
+
+- **Context:** the Owner asked what the builder can do before the goal page is merged,
+  as a file with strict guardrails. No app code changed here.
+- **Work done:** a work order for commits 2 to 4, kept outside the repository. Each job
+  was first proven on a throwaway copy of 0.10.0. The 120 messages are now in
+  `evals/ordinary_messages.json`. The 15 sample jobs became commit 7, because commits 5
+  and 6 change the tools that they call.
+- **Found on the way:** the workspace sends the raw saved draft to the browser, and
+  showing a quote in the chat saves it again. Commit 3 has to handle both. The restore
+  command in `pilot.md` fails on a stack that has already started, because the tables
+  exist by then. Commit 4 needs `--clean --if-exists`.
+
+## 2026-12-23 — Live tests, and one roadmap from the findings (agent)
+
+- **Context:** the Owner ran 0.10.0 on their own server with an OpenAI key and invented
+  records. A second session read the app's own log and held ten test conversations. The
+  Owner then asked for a robust roadmap: findings first, new ideas after, and a codebase
+  that follows the review rules (D-094).
+- **Checked against the raw log:** 227 AI calls, none failed, about $0.73 at list prices.
+  All four finished totals are exact. 18 of 29 prices and hours were refused. 62 numbers
+  were hidden.
+- **Causes found in the code:** hours are hidden when a past job's rows are unclassified,
+  which is the import default. The vehicle is read from the job's label, and a hyphen
+  before the year makes a 2014 truck match a 2016.
+- **Work done:** `ROADMAP.md`, the records in `docs/project/`, and a threat model in
+  `security.md`. The goal page, handoff and ADR-0041 now point to milestones 0 to 9.
+  ADR-0042 narrows the number filter to money. No application code changed.
+- **Agents:** the Owner chose a lead with sub-agents on one milestone at a time
+  (`project/team.md`, D-095). They may merge during an unattended run (D-096).
+- **Not done:** no real records, no phone test, and no test of the PDF in this round.
+
+## 2026-12-23 — An unattended run, and the second review of the goal page (agent)
+
+- **Context:** the Owner turned on an unattended run in the lead's chat: "UNATTENDED RUN IS
+  ON for this chat until I say stop, up to the end of milestone 3." And: "You may merge your
+  team's reviewed and tested pull requests, and merge and publish the releases for
+  milestones 1 to 3." It began at about 04:10 UTC.
+- **#46:** "Pull request 46 holds the goal, roadmap and team rules. [...] Have a fresh
+  reviewer check the fixes and the unattended-run rules. Fix real findings, two rounds at
+  most. When it is approved and every check is green, mark it ready and squash-merge it. I
+  name this pull request for merging."
+- **Approved in advance:** "the changes described for milestones 1 to 3 in docs/ROADMAP.md
+  and docs/project/acceptance.md. That includes adding database fields, a new engine version,
+  changes over 200 lines or 3 files, and removing stated.py and meant.py with their tests."
+- **Still waits:** "sign-in, secrets, deleting data, new services or dependencies, your own
+  rules, or anything outside the roadmap."
+- **Second review of #46** (`7115dfe`): approve with fixes. Seven medium findings, all in the
+  rules for unattended runs, which no reviewer had seen before. As written, the run would
+  have stopped after milestone 1. Fixed: which milestone counts, what a release needs, when a
+  run ends, more protected files, and no pushing after a secret is found. The proof for 2.1 no
+  longer lets hours from the AI's memory show. 1.2 also opens drafts without a tax rate.
+- **Checked:** the count of 16 calls in 1.2, both traps, the SHA-256 of the 120 messages, and
+  the five expected totals, which only come out if the list prices are selling prices.
+- **Check of those fixes** (`266265b`): several went further than the finding asked. Pulled
+  back: the skipped discussion covers milestones 1 to 3 only, a known wrong price always
+  blocks a release, the approved text is the one merged with #46, the merged commit itself must
+  be green, and a found secret stops merging and releasing too. The Owner should know that
+  prompt changes in milestones 2 and 3 are released before a real AI has tried them.

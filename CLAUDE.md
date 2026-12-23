@@ -1,16 +1,16 @@
 # CLAUDE.md
 
-**New session? Start with [`docs/HANDOFF.md`](docs/HANDOFF.md)**: current state, next action and the resume checklist.
+**Start with [`GOAL.md`](GOAL.md): what we are building, how we know it works, and the roadmap.** It wins on scope and order. Then read [`docs/HANDOFF.md`](docs/HANDOFF.md) for the current milestone and next action, and [`docs/ROADMAP.md`](docs/ROADMAP.md) for its "done when". If your work doesn't move the current milestone and isn't upkeep, don't build it.
 
-Rules for coding agents in this repository. This is a condensed copy of [DEVELOPER_PLAN §2](docs/DEVELOPER_PLAN.md#2-rules-of-engagement). **The plan is the source of truth**: read it in full before your first change. If anything conflicts with a later instruction, stop and ask the Owner. Where the plan says **verify**, check current official docs for the pinned version.
+Rules for coding agents in this repository. This is a condensed copy of [DEVELOPER_PLAN §2](docs/DEVELOPER_PLAN.md#2-rules-of-engagement). **The plan is the source of truth for engineering rules, architecture and security**: read §2 before your first change, and other sections when your task touches them. If anything conflicts with a later instruction, stop and ask the Owner. Where the plan says **verify**, check current official docs for the pinned version.
 
 ## What this is
 
-A self-hosted AI estimating assistant. Open WebUI is the chat UI. `estimator-api` exposes an OpenAI-compatible "Estimator" model. A deterministic pricing engine computes every number; the model only interprets, calls tools and explains.
+A self-hosted AI estimator for one auto shop owner: describe a job in the chat, get a quote ready to email within 5 minutes. It is not shop management, invoicing or accounting software. Open WebUI is the chat UI. `estimator-api` exposes an OpenAI-compatible "Estimator" model. A deterministic pricing engine computes every number; the model only interprets, calls tools and explains.
 
 ## Core invariant
 
-**The model never produces a number the user acts on.** Prices, quantities, rates, percentages, subtotals, tax and totals are computed by `estimator.engine`, returned through tool results and rendered by code. Tool schemas never accept a price from the model. A post-check strips model-written amounts that don't match engine output. See [ADR-0005](docs/adr/0005-deterministic-pricing-engine.md) and plan §7.4.
+**The model never produces a number the user acts on.** Prices, quantities, rates, percentages, subtotals, tax and totals are computed by `estimator.engine`, returned through tool results and rendered by code. Tool schemas never accept a price from the model. A post-check strips model-written amounts that don't match engine output. Values the app fills in from past jobs, and part quantities the model picks, are **suggestions**: marked, and accepted by the owner before the PDF ([ADR-0042](docs/adr/0042-suggested-values.md)). See also [ADR-0005](docs/adr/0005-deterministic-pricing-engine.md) and plan §7.4.
 
 ## Workflow
 
@@ -18,7 +18,7 @@ A self-hosted AI estimating assistant. Open WebUI is the chat UI. `estimator-api
 2. One logical change per PR, ideally under ~400 changed lines (excluding lockfiles and generated files).
 3. Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`, `ci:`, `build:`, `perf:`; `!` or `BREAKING CHANGE:` for breaking changes).
 4. Every PR passes CI, adds tests for changed behaviour, updates docs, references its ADRs and fills in the PR template.
-5. You never merge, approve or force-push. The Owner approves and merges.
+5. You never approve your own work or force-push. The Owner merges, unless the Owner names that pull request in writing (D-047). The other exception is an unattended run, which only the Owner can turn on, under the rules in [`docs/project/team.md`](docs/project/team.md) (D-096).
 6. Never bypass guardrails: no `--no-verify`, no skipped or disabled checks, no lowered coverage thresholds, no `# type: ignore[code]` / `# noqa: CODE` without a comment saying why.
 7. Never rewrite published history, delete tags or packages, or change repository visibility.
 8. No production access. You write code, config and runbooks; the Owner runs anything touching the VPS, secrets or GitHub settings.
@@ -95,6 +95,7 @@ Export `TZ=UTC` in your shell before committing.
 
 ## Definition of Done (every PR)
 
+- [ ] Names the `GOAL.md` milestone it moves, with evidence, or is marked upkeep
 - [ ] CI green (lint, types, tests, migration round-trip, secret scan, image build, vulnerability scan)
 - [ ] Tests added or updated; coverage thresholds met
 - [ ] Docs updated, including `.env.example` for any new variable
@@ -106,6 +107,6 @@ Export `TZ=UTC` in your shell before committing.
 
 ## Links
 
-- [Handoff](docs/HANDOFF.md) · [Audit log](docs/audit-log.md) · [Decision guide](docs/decision-guide.md) · [Review loop](docs/review-loop.md)
+- [Goal](GOAL.md) · [Roadmap](docs/ROADMAP.md) · [How the agents work together](docs/project/team.md) · [Handoff](docs/HANDOFF.md) · [Audit log](docs/audit-log.md) · [Decision guide](docs/decision-guide.md) · [Review loop](docs/review-loop.md)
 - [Developer plan](docs/DEVELOPER_PLAN.md) · [ADRs](docs/adr/) · [ADR template](docs/adr/0000-template.md) · [Security](docs/security.md)
-- Milestones: plan §10. Open questions for the Owner: plan §13.
+- Roadmap: `GOAL.md` (replaces the milestones in plan §10). Open questions for the Owner: `docs/HANDOFF.md` §3.

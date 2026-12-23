@@ -5,10 +5,10 @@
 | **Document version** | 0.1 (planning) |
 | **Date** | 2026-12-11 |
 | **Audience** | Coding agents (e.g. Claude Code) and human reviewers |
-| **Authority** | Source of truth for scope, rules and architecture. Changes go through a PR plus an ADR. |
+| **Authority** | Source of truth for rules, architecture and security. **[`GOAL.md`](../GOAL.md) wins on scope and order** (ADR-0041). Changes go through a PR plus an ADR. |
 | **Owner** | "the Owner" — the human who approves PRs, holds all secrets and operates production |
 
-> **Read this entire document before writing any code.** If anything here conflicts with a later instruction, stop and ask the Owner. If something here says **verify**, check the current official documentation for the version you are pinning — do not rely on memory (environment variable names, action versions and APIs change).
+> **Read §2 before writing any code, and the sections your task touches.** If anything here conflicts with a later instruction, stop and ask the Owner. If something here says **verify**, check the current official documentation for the version you are pinning — do not rely on memory (environment variable names, action versions and APIs change).
 
 ---
 
@@ -32,6 +32,8 @@
 ---
 
 ## 1. What we are building
+
+> **[`GOAL.md`](../GOAL.md) now defines the goal, the measures of success and what is not being built** (ADR-0041, 2026-12-22). This section is the original v1 scope, kept for context.
 
 A **self-hosted AI estimating assistant**. Users chat with it in a web UI; it produces estimates grounded in the organization's own historical invoices. A deterministic pricing engine computes every number. The language model only interprets requests, calls tools and explains results.
 
@@ -65,7 +67,7 @@ These rules are binding on every agent session. `CLAUDE.md` must contain a conde
 2. **One logical change per PR.** Keep diffs reviewable (aim for under ~400 changed lines, excluding lockfiles and generated files). Split larger work.
 3. **Conventional Commits** for every commit (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`, `ci:`, `build:`, `perf:`; add `!` or a `BREAKING CHANGE:` footer for breaking changes). release-please builds the changelog and versions from these.
 4. **Every PR** must: pass CI, include tests for changed behaviour, update affected docs, reference any ADR it creates or follows, and fill in the PR template (Appendix 14.3).
-5. **The agent never merges, approves or force-pushes.** The automated Claude reviewer comments; the Owner approves and merges.
+5. **The agent never approves its own work or force-pushes, and the Owner merges.** Two exceptions: a pull request the Owner names in writing (D-047), and an unattended run that the Owner turns on, under the rules in `docs/project/team.md` (D-096).
 6. **Never bypass guardrails**: no `--no-verify`, no disabling or skipping CI checks, no lowering coverage thresholds, no `# type: ignore` / `noqa` without a comment explaining why.
 7. **Never rewrite published history, delete tags, delete packages or change repository visibility.** Those are Owner-only actions.
 8. **The agent has no production access.** It writes code, config and runbooks; the Owner executes anything that touches the VPS, secrets or GitHub settings (ADR-0016).
@@ -523,10 +525,9 @@ Revert the version-bump commit in the deploy repo. Thanks to expand/contract, ve
 
 ## 10. Milestones
 
-**Current order (D-081, D-085, 2026-12-22): M5 comes first.** Connect the Open
-WebUI chat to the shop's records and pricing before any further workspace
-feature. [HANDOFF](HANDOFF.md) holds the scope and progress. The list below is
-the earlier order, kept for reference.
+**[`GOAL.md`](../GOAL.md) holds the current roadmap (ADR-0041, 2026-12-22).** Its
+milestones 0 to 9 replace everything in this section, which is kept for reference.
+Don't plan work from the lists below.
 
 **Delivery order proposed 2026-12-14 (D-059, ADR-0032).** Validate M3
 separately. Pull manual pricing forward. Keep the existing API and chat
@@ -732,6 +733,9 @@ Eval results, benchmarks, links to official docs consulted (with access date).
 ### 14.3 PR template (`.github/PULL_REQUEST_TEMPLATE.md`)
 
 ```markdown
+## Milestone
+<!-- Which milestone in GOAL.md does this move, and what shows that it did? Or "upkeep". If neither, don't build it. -->
+
 ## What and why
 <!-- 2–5 sentences. Link the issue. -->
 
@@ -769,6 +773,6 @@ The Claude reviewer must check, and comment on, each of these:
 6. **Dependencies:** new packages without justification; any LLM gateway or proxy library.
 7. **Security:** authentication on new endpoints, input validation, SQL built from strings, a widened network exposure, secrets reachable from jobs that run untrusted code.
 8. **Tests and docs:** missing tests for changed behaviour, missing doc or `.env.example` updates, a missing ADR where §12.2 requires one.
-9. **Scope:** changes beyond the PR's stated purpose. Suggest splitting them.
+9. **Scope:** changes beyond the PR's stated purpose, or that move no step in `GOAL.md`. Suggest splitting or dropping them.
 
 The reviewer is advisory. The Owner makes the final decision.

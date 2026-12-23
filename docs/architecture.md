@@ -48,7 +48,7 @@ sequenceDiagram
   API->>API: load profile; keep only user/assistant text
   API->>AN: messages.stream(model, system, messages, max_tokens, effort)
   AN-->>API: text deltas, then final message (usage, stop reason)
-  API->>API: numbers guard removes currency amounts (interim, until M5)
+  API->>API: numbers guard removes amounts the model wrote
   API-->>OW: SSE chunks, finish_reason, [DONE]
   API->>DB: INSERT llm_calls (profile hash, served model, tokens, status, …)
   OW-->>U: streamed answer
@@ -70,7 +70,7 @@ The `estimator` profile runs a tool loop between the model, the shop's records a
 | `estimator.orchestrator.chat` | OpenAI → provider message conversion | 0022 |
 | `estimator.orchestrator.llm` | The only code that calls Anthropic | 0022 |
 | `estimator.orchestrator.openai_llm` | The chat on OpenAI, when there is no Anthropic key | 0040 |
-| `estimator.orchestrator.numbers_guard` | Removes currency amounts the model writes: every number in a block or section that mentions money, streamed or not (interim, until M5) | 0022 |
+| `estimator.orchestrator.numbers_guard` | Removes currency amounts the model writes: every number in a block or section that mentions money, streamed or not. Milestone 2 narrows it to money. | 0022 |
 | `estimator.db` | Models, async sessions, migrations (`python -m estimator.db.migrate`) | 0021 |
 | `estimator.observability` | JSON logging; the `llm_calls` recorder | 0019, 0021 |
 
@@ -83,7 +83,7 @@ One image (`Dockerfile`) for every process mode (ADR-0023):
 
 - **Entrypoint:** `scripts/entrypoint.sh` (D-041). `MODE` selects the process: `api` (the default), `migrate`, or `worker` (exits with code 64 until the job queue arrives in M4). Arguments, if given, run instead (`docker run <image> python -c ...`). The process replaces the script, so it receives signals directly.
 
-Still to come in M2: signing and provenance (`publish.yml`).
+Releases are built for amd64 and arm64, attested and signed (`publish.yml`, ADR-0026).
 
 ### Workspace component review
 
