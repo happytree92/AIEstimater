@@ -4,6 +4,7 @@ import { library } from "./references.js";
 import { draftKeys, jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
 import { cardFee, feeSetting, feeTyped, percentage, startingMarkup } from "./pricing.js";
+import { carBoxes, carText, typedCar, yearProblem } from "./vehicle.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
   String(value ?? "")
@@ -133,6 +134,7 @@ function openDraft(saved = {}) {
   document
     .querySelectorAll("[data-field]")
     .forEach((el) => (el.value = current.document[el.dataset.field] ?? ""));
+  $("car").innerHTML = carBoxes(current.document.car, esc);
   $("more").hidden = !(current.document.address || current.document.notes);
   drawCard();
   $("saved").textContent = current.id ? "Saved" : "";
@@ -283,6 +285,8 @@ function renderTotals(pricing, error) {
   const issues = [];
   if (!d.customer.trim()) issues.push("Enter the customer name");
   if (!d.vehicle.trim()) issues.push("Add vehicle details");
+  const year = yearProblem(typedCar($("car")));
+  if (year) issues.push(year);
   if (!d.lines.length) issues.push("Add at least one line item");
   if (d.tax_percent == null) issues.push("Enter the sales tax rate");
   if (pricing?.partial)
@@ -418,6 +422,16 @@ $("app").addEventListener("input", (e) => {
     const optional = field === "hourly_rate" || (field === "tax_percent" && current.id);
     current.document[field] = optional ? el.value || null : el.value;
     if (field === "hourly_rate") draw();
+    if (field === "vehicle") {
+      // Another vehicle may be typed here. The old fields would compare the wrong past jobs.
+      current.document.car = null;
+      $("car").innerHTML = carBoxes(null, esc);
+    }
+  } else if (el.dataset.car) {
+    const car = typedCar($("car"));
+    current.document.car = yearProblem(car) ? null : car;
+    current.document.vehicle = carText(car);
+    document.querySelector("[data-field=vehicle]").value = current.document.vehicle;
   } else if (key) {
     const row = el.closest("[data-row]"),
       l = current.document.lines[row.dataset.row];
@@ -766,7 +780,7 @@ async function checkHistory() {
     doc = original.document,
     query = (doc.vehicle + " " + doc.brief).trim();
   if (!query) throw Error("Enter a vehicle or job brief to search history.");
-  const rows = await api("checks", { query, scope: doc.brief, vehicle: doc.vehicle });
+  const rows = await api("checks", { query, scope: doc.brief, car: doc.car });
   if (original !== current || query !== (doc.vehicle + " " + doc.brief).trim())
     throw Error("The job changed. Check history again.");
   const items = missing(rows, doc);
@@ -778,8 +792,8 @@ async function checkHistory() {
         : rows.length
           ? "<p>No additional invoice descriptions to check.</p>"
           : "<p>No matching approved jobs. " +
-            (doc.vehicle.trim()
-              ? "Only jobs labelled with this vehicle are checked. Search Job history to look across all vehicles."
+            (doc.car
+              ? "Only jobs with this year, make and model are checked. Search Job history to look across all vehicles."
               : "Try more specific work details.") +
             "</p>"),
   );

@@ -40,16 +40,17 @@ test("history failure preserves the template while a failed revision stops reuse
   await assert.rejects(loadTemplate(api, doc, { ...row, revision: 3 }), /Unavailable/);
 });
 
-test("template history checks name the draft vehicle", async () => {
+test("template history checks send the draft vehicle as fields", async () => {
   const sent = [];
   const api = async (path, body) => {
     if (path === "checks") sent.push(body);
     return [];
   };
-  const doc = { brief: "Fit hose", vehicle: "Demo coupe" };
+  const car = { year: 2015, make: "Demo", model: "Coupe", engine: "" };
+  const doc = { brief: "Fit hose", vehicle: "2015 Demo Coupe", car };
   await loadTemplate(api, doc, { estimate_id: 1, revision: 2, brief: "" });
   assert.deepEqual(sent, [
-    { query: "Demo coupe Fit hose", scope: "Fit hose", vehicle: "Demo coupe" },
+    { query: "2015 Demo Coupe Fit hose", scope: "Fit hose", car },
   ]);
 });
 
@@ -149,4 +150,15 @@ test("the card fee is copied, optional and never misread", () => {
   assert.equal(feeSetting("", "total", true), null);
   assert.equal(feeSetting("0", "total", true), null);
   for (const bad of ["3%", "abc", "-1", "3,5"]) assert.throws(() => percentage(bad), /percentages/);
+});
+
+import { carText, yearProblem } from "../../src/estimator/workspace/static/vehicle.js";
+
+test("the page writes the vehicle like the server does", () => {
+  const car = { year: "2015", make: "Ford", model: "Mustang GT", engine: "5.0L" };
+  assert.equal(carText(car), "2015 Ford Mustang GT 5.0L");
+  assert.equal(carText({ year: null, make: "Ford", model: "F-150", engine: "" }), "Ford F-150");
+  assert.equal(carText(null), "");
+  for (const year of ["", null, "1932", "2027"]) assert.equal(yearProblem({ year }), "");
+  for (const year of ["15", "201", "2099", "abcd"]) assert.ok(yearProblem({ year }), year);
 });
