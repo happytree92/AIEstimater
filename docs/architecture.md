@@ -48,13 +48,13 @@ sequenceDiagram
   API->>API: load profile; keep only user/assistant text
   API->>AN: messages.stream(model, system, messages, max_tokens, effort)
   AN-->>API: text deltas, then final message (usage, stop reason)
-  API->>API: numbers guard removes amounts the model wrote
+  API->>API: take out amounts the model wrote, mark what is not checked
   API-->>OW: SSE chunks, finish_reason, [DONE]
   API->>DB: INSERT llm_calls (profile hash, served model, tokens, status, …)
   OW-->>U: streamed answer
 ```
 
-The `estimator` profile runs a tool loop between the model, the shop's records and the pricing engine. The app then draws the quote under the reply (DEVELOPER_PLAN §3.2, ADR-0039). The model never receives the shop's prices, and the numbers guard removes amounts and hours the model made up.
+The `estimator` profile runs a tool loop between the model, the shop's records and the pricing engine. The app then draws the quote under the reply (DEVELOPER_PLAN §3.2, ADR-0039). The model never receives the shop's prices. `estimator.tools.prose` takes out every amount the model writes, and hours that nobody gave, and marks other numbers that nobody gave as "not checked" (ADR-0042).
 
 ## Code map
 
@@ -70,7 +70,8 @@ The `estimator` profile runs a tool loop between the model, the shop's records a
 | `estimator.orchestrator.chat` | OpenAI → provider message conversion | 0022 |
 | `estimator.orchestrator.llm` | The only code that calls Anthropic | 0022 |
 | `estimator.orchestrator.openai_llm` | The chat on OpenAI, when there is no Anthropic key | 0040 |
-| `estimator.orchestrator.numbers_guard` | Removes currency amounts the model writes: every number in a block or section that mentions money, streamed or not. Milestone 2 narrows it to money. | 0022 |
+| `estimator.tools.prose` | Takes amounts out of the model's sentences and marks what nobody checked | 0042 |
+| `estimator.orchestrator.numbers_guard` | The older filter, only for the workspace's assistant until milestone 4 | 0022 |
 | `estimator.db` | Models, async sessions, migrations (`python -m estimator.db.migrate`) | 0021 |
 | `estimator.observability` | JSON logging; the `llm_calls` recorder | 0019, 0021 |
 

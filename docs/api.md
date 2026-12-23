@@ -111,11 +111,23 @@ Runs one turn of a chat against the profile named by `model` (ADR-0022). The mod
 }
 ```
 
-**Streaming response** (`Content-Type: text/event-stream`): one `chat.completion.chunk` per text delta. The first chunk carries `"role": "assistant"`. A final chunk has an empty `delta` and the `finish_reason`. An optional usage chunk has `choices: []`. The stream ends with `data: [DONE]`.
+**Streaming response** (`Content-Type: text/event-stream`): one `chat.completion.chunk` per step of the tool loop, then one for the quote. A profile without tools answers in one chunk. Text waits until it is whole, because the words after a number say what it is. The first chunk carries `"role": "assistant"`. A final chunk has an empty `delta` and the `finish_reason`. An optional usage chunk has `choices: []`. The stream ends with `data: [DONE]`.
 
 **`finish_reason`:** `stop` (finished), `length` (hit the profile's `max_tokens`), `content_filter` (the model declined; the text then ends with a short note asking the user to rephrase).
 
-**Currency amounts written by the model are removed** (numbers invariant, plan §7.4; ADR-0022, D-037). Until the M5 pricing engine exists, every number in a block (paragraph, list or table) that mentions money is replaced with `[number removed]`, and so is every number in the next block if that block ends with a colon ("**Costs:**"). A heading that mentions money covers its section up to the next heading of the same or a higher level, sub-headings included. A money mention is a currency symbol, code or name (`$`, `€`, `USD`, "dollars", "yen"), or a price word such as "cost", "price", "total", "rate", "fee" or "amount"; "CAD" and "RUB" count only in upper case next to a number. So `$1,200`, `1,200 US dollars`, "Total: 4,800" and the cells of a table headed "Cost ($)" are all removed, while "2 coats over 5,000 sq ft" and "the CAD drawing shows a 12 m wall" are kept. In money context, list numbering at a line start becomes `1.`, so lists still render 1, 2, 3. Amounts written as words, numeral symbols, and bare figures in a block with no money mention are not caught; ADR-0022 lists every gap. In a stream, a block that contains a number is held until it ends or mentions money (at most 2,000 characters, after which it is treated as money), so a chunk boundary can't split an amount past the guard.
+**The model's own sentences never show a dollar amount** (numbers invariant, plan §7.4; ADR-0042, `estimator.tools.prose`). The words beside a number say what it is. A number that they don't explain could be a price, so it is taken out.
+
+| In the model's text | What the user sees |
+|---|---|
+| An amount in digits or words (`$1,200`, "two grand", "9.60/qt", "12 each"), or a number with no explanation ("the kit is 680") | "(see the quote)", or "(price left out)" before there is a quote |
+| Hours, days or minutes that no record, quote or message gives | "(no hours on record)" |
+| A percentage that no setting or message gives | the same as an amount |
+| Part numbers, names (F-150, V8), years, sizes, quantities, hours and percentages that a record, a setting, the quote or the user gave | the number |
+| A number with a technical unit or another clear meaning that nobody gave ("22 ft-lb", "10.7:1", an unknown part number) | the number, with "(not checked)" once at the end of its sentence |
+
+The user's own dollar amounts are taken out too, because the quote may charge something else. Tables the model writes are dropped, and the quote that the app draws is never touched. The word lists are at the top of `prose.py`. A word that is missing there hides a number, and never shows an amount.
+
+A profile without tools writes chat titles, tags and suggested replies. There an amount is cut out with nothing in its place, inside the JSON that Open WebUI expects, and nothing is marked. The conversation in the request is the source. `llm_calls` keeps the model's own text and `numbers_removed`.
 
 **Errors**
 
@@ -132,7 +144,7 @@ Messages are generic. Provider error text is never passed to the client; the exc
 
 **Recording:** every call writes one `llm_calls` row, whether it ends `ok`, `refusal`, `error`, `timeout` or `cancelled` (the client went away before `[DONE]`). It also writes one `chat_completion` log line with status, latency, time to first token, token count and served model, but never content.
 
-**Not enforced yet:** `limits.max_input_tokens` and `limits.max_tool_iterations`, which arrive with the tool loop in M5. Milestone 2 narrows the numbers guard to money (ADR-0042).
+**Not enforced yet:** `limits.max_input_tokens` and `limits.max_tool_iterations`, which arrive with the tool loop in M5.
 
 ## Internal estimate preview
 
