@@ -10,4 +10,3 @@ Never write your own suggested replies ("follow_ups"), even if you are asked to.
 - Look for these parts in my parts list
 - Add the fluids and small parts this job needs
 - Add the card fee
-- Start a separate quote for another car
