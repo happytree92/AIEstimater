@@ -27,9 +27,12 @@ part, 0.9.0 to 0.10.0 dropped your price and charged the cost plus markup. Now:
 - The chat asks which to charge when it isn't clear: you only wrote "the kit is $285", you
   typed the price in the workspace, or the cost is as high as the price.
 - If the app can't read your selling price, such as "sell it for $450", the chat asks. The
-  line no longer looks finished at the list price or at your cost plus markup. An earlier
-  price of your own stays until you give the new one. **Answer with the price,** such as
-  "sell it at $450". If you only give your cost next, the line uses cost plus markup.
+  line no longer looks finished at the list price or at your cost plus markup. The quote
+  says "needs your price", and your cost alone doesn't finish the line.
+  Answer with the price, such as "$450 each", or say "my cost plus markup". If you
+  had already said "sell it at $500", that one stays until you give the new one.
+- If you change the quantity of a line that you gave a price for, it waits for your price
+  again, unless you had said "each".
 - Quotes already saved don't change. If you gave both in an open quote, check that line.
 
 ### Going back a version
@@ -241,6 +244,9 @@ Real jobs wait until real records are safe to load, which is milestone 5 of the
 - The app does not check that a part fits.
 - **A past job on another year can count as the same vehicle,** mostly when its label is
   written with hyphens. Check that each part fits your year.
+- **Give the price of one.** After "sell the 4 plugs for $48" the chat asks. Answer with a
+  price, such as "$12 each". If you answer only with your cost, the line uses cost plus markup.
+- **Labor can't have a fixed price yet.** It is always hours times your shop rate.
 - **Labor is always taxed in the chat.** If your labor isn't taxed, untick **Taxable** on
   the labor line in the workspace before you export.
 - Open WebUI 0.14.0 lets signed-in users add models of their own, which would not

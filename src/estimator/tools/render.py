@@ -14,6 +14,9 @@ _WHOLE = re.compile(re.escape(START) + r"\d+.*?" + re.escape(END), re.S)
 _REST = re.compile(re.escape(START) + r"\d+.*\Z", re.S)
 _TABLE = re.compile(re.escape(START) + r"\d+[^\n]*(?:\n[ \t]*(?:\|[^\n]*)?(?=\n|\Z))*")
 SHOWN = "[The quote was shown here.]"
+# The source of a line that the user named a selling price for, and that needs it again. Their
+# cost alone can't finish such a line. The quote says "needs your price" and leaves this out.
+WAITING = "Waiting for a selling price"
 
 NEEDS = {
     "enter_price": "your price",
@@ -98,6 +101,8 @@ def block(number: int, doc: Document, stated: Set[Decimal] = frozenset()) -> str
         else:
             amount = money(result.amount if result else None)
         source = line.source or ("Shop labour rate" if rate and line.kind == "labour" else "")
+        if line.source == WAITING:
+            source = ""
         if line.kind == "customer_supplied":
             source = "Customer supplies it"
         rows.append(
