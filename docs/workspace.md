@@ -238,7 +238,7 @@ Keep them and all backups outside Git. Customer share links are unavailable.
    private database. Preview alone does not save anything. Duplicate invoices
    and repeated use of one revision are blocked.
    If the make or the model is empty, the app asks once before it saves or approves:
-   "Without make and model this job can't suggest hours or prices." **Go back** keeps
+   "Without make and model this job can't suggest its hours." **Go back** keeps
    everything you typed. **Save anyway** or **Approve anyway** goes on without them. The year
    and the engine may stay empty. The app also asks when the make is only in the model box,
    such as "Ford F-150". Put it in its own box.

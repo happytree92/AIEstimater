@@ -1084,3 +1084,6 @@ See ADR-0037 and D-078. No server deployment.
   them is in the repository, only general wording such as "mechanic rate". They showed that the app knew none of the shop's labor rows, which the small
   change 2.4b fixes, and that labor is taxed (D-103). The Owner then moved the import of such
   files ahead of milestone 3 (D-102).
+- **2.3b, a past job without a vehicle.** Saving or approving one without make and model asks once
+  and never blocks. The lists count and mark such jobs, also those approved before 0.11.0. "Ford
+  F-150" typed in the model box alone is marked too, though the app can match it.

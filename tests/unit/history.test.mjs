@@ -185,7 +185,7 @@ test("a vehicle without a make or a model is missing something", () => {
 test("the page says in plain words what a job without a vehicle can't do", () => {
   assert.equal(
     vehicle.NO_VEHICLE_WARNING,
-    "Without make and model this job can't suggest hours or prices.",
+    "Without make and model this job can't suggest its hours.",
   );
   assert.equal(vehicle.vehicleGapText(0), "");
   assert.equal(vehicle.vehicleGapText(1), "1 approved job has no make and model.");
