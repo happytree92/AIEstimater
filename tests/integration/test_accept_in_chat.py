@@ -91,7 +91,21 @@ def test_one_message_can_accept_lines_one_by_one(quote: Quote) -> None:
     calls = [accept("Hours are fine", "L3"), accept("bearing too", "L2")]
     answer, _ = tell(quote, words, *calls)
     assert "error" not in answer
-    assert not is_open(quote)
+    lines = quote.saved()["document"]["lines"]
+    assert not any("suggested" in line for line in lines)
+    assert is_open(quote), "the whole quote needs its own yes"
+
+
+def test_a_yes_never_counts_for_a_reply_that_came_after_it(quote: Quote) -> None:
+    """ "Continue response" sends the newest quote behind words that were about an older one."""
+    newest = dict(quote.shop.history[-1])
+    asked = [*quote.shop.history, {"role": "user", "content": "Looks good"}, newest]
+    quote.shop.script.steps = [[accept("Looks good")], "Accepted."]
+    headers = auth_headers() | {"X-OpenWebUI-Chat-Id": "chat-1"}
+    body = {"model": "estimator", "messages": asked}
+    sent = quote.shop.client.post("/v1/chat/completions", json=body, headers=headers)
+    assert sent.status_code == 200
+    assert is_open(quote)
 
 
 def test_the_chat_window_may_change_the_spacing(quote: Quote) -> None:

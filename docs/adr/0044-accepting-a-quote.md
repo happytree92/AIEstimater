@@ -22,7 +22,7 @@ Option 3.
 
 - A suggested value has its own field, `suggested`, and the real field stays empty. `needs_acceptance` marks a quote that the chat changed and nobody accepted. One function, `Document.for_customer`, is the gate before every PDF and every frozen export.
 - The tool `accept` takes the owner's exact words from their latest message, for the whole quote or for named lines. It accepts nothing unless
-  - the words can be a yes: no "no", no question, and for the whole quote no "but" or "except" behind them (`estimator.tools.agreed`);
+  - the latest message is nothing but a yes (`estimator.tools.agreed`). It is closed by default: a question, or a word or number that the code doesn't know, is no yes. For named lines this holds for the clause around the words, which may also name the line and its number;
   - the assistant's last reply had this very quote in it, with the same lines, amounts and total;
   - nothing changed since. `estimates.shown_generation` holds the version that the chat drew last.
 - After a refusal the quote is shown again, so the next yes counts.
@@ -33,7 +33,8 @@ Option 3.
 
 - Easier: the first quote can have a full total, and the owner answers "looks good".
 - Harder: every new way to make a PDF has to go through the gate, and a new route that writes a quote needs a case in `test_suggested_quotes.py`. A test lists the routes.
-- A yes may be refused although it was meant for the quote, for example after another question. That costs one more reply, and never lets a value through.
+- A yes to named lines settles only those. The quote itself always needs its own yes, because a price from the parts list or the vehicle may still be wrong.
+- A yes may be refused although it was meant for the quote, for example after another question, or in "It's high but go with that". That costs one more reply, and never lets a value through.
 - Migration 0012 adds one nullable column. 0.10.1 runs on it, and shows a suggested value as missing.
 - Known limits: whether "yes" answers the quote or a question in the same reply is still the AI's reading. **Save a copy** in the workspace trusts the page's mark.
 - How we would know this was wrong: in the live conversations a quote is accepted that the owner didn't mean, or a plain yes is refused more than once.

@@ -340,10 +340,12 @@ def test_a_named_line_only_has_to_be_finished_itself() -> None:
     assert not after.accepted(), "the flywheel still has no price"
 
 
-def test_settling_the_last_suggestion_accepts_a_finished_quote() -> None:
-    first = draft(KIT, BEARING, LABOR).accept(["L3"])
-    assert not first.accepted()
-    assert first.accept(["L2"]).accepted()
+def test_a_yes_to_every_suggested_line_is_not_one_to_the_quote() -> None:
+    """The price from the parts list, the vehicle and the total still wait."""
+    named = draft(KIT, BEARING, LABOR).accept(["L3"]).accept(["L2"])
+    assert not any(line.suggested for line in named.lines)
+    assert not named.accepted()
+    assert named.accept().accepted()
 
 
 def test_a_line_with_nothing_suggested_settles_nothing() -> None:
@@ -384,7 +386,8 @@ def test_accepting_in_any_order_ends_the_same(
         step = step.accept([key])
         assert total(step) == total(doc)
     assert step.lines == doc.accept().lines
-    assert step.accepted() is bool(waiting)
+    assert not step.accepted()
+    assert step.accept().accepted()
 
 
 # --- In the chat's table ---------------------------------------------------------------

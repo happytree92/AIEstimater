@@ -44,6 +44,11 @@ class ToolError(Exception):
     """The model can fix this or tell the user. The message goes back to it."""
 
 
+# What the owner may call a line when they agree to it.
+LABOR_WORDS = {"hour", "hours", "hr", "hrs", "labor", "time"}
+PART_WORDS = {"part", "parts", "price", "one", "ones"}
+
+
 class UnreadPriceError(ToolError):
     """The app could not use a selling price for the line. `cost` is the number, if the words
     call it a cost: then the model may just have mixed up the two."""
@@ -898,8 +903,13 @@ class Toolbox:
         """The owner says yes. It counts only for the quote that they had in front of them."""
         record, doc = await self._open(db)
         self._show = True  # also after a refusal, so that the next yes is about what is on screen
-        if problem := doubt(body.words, self._answer, whole=not body.lines):
-            raise ToolError(f"{problem} Nothing is accepted. Ask what to change, if it is unclear.")
+        names, numbers = self._about(doc, body.lines)
+        whole = not body.lines
+        if problem := doubt(body.words, self._answer, names=names, numbers=numbers, whole=whole):
+            raise ToolError(
+                f"{problem} Nothing is accepted. Make the change they ask for, if there is one. "
+                "Then ask them to check the quote and to say “looks good”."
+            )
         stored = saved(Document, record.document)
         if doc != stored or not (doc.accepted() or self._was_shown(record, doc)):
             raise ToolError(
@@ -914,6 +924,25 @@ class Toolbox:
         if after == stored:
             return self._state(record.id, doc)
         return self._save(record, after, agreed=True)
+
+    @staticmethod
+    def _about(doc: Document, line_ids: Sequence[str]) -> tuple[set[str], set[Decimal]]:
+        """The words and numbers that a yes to these lines, or to the whole quote, may hold."""
+        if not line_ids:
+            totals = price(doc)[1]
+            return set(re.findall(r"[\w']+", doc.customer.casefold())), (
+                {totals.total} if totals else set()
+            )
+        names: set[str] = set()
+        numbers: set[Decimal] = set()
+        for line in doc.lines:
+            if line.line_id not in line_ids:
+                continue
+            names |= set(re.findall(r"[\w']+", line.description.casefold()))
+            names |= LABOR_WORDS if line.kind == "labour" else PART_WORDS
+            if line.effective_quantity is not None:
+                numbers.add(line.effective_quantity)
+        return names, numbers
 
     def _was_shown(self, record: Estimate, doc: Document) -> bool:
         """Whether the last reply had this quote below it, and nothing changed since.

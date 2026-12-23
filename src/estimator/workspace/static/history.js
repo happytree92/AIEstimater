@@ -1,3 +1,4 @@
+import { quantityOf } from "./suggested.js";
 import { carBoxes, carText, typedCar, yearProblem } from "./vehicle.js";
 
 // Keep dimensions distinct using the same comparison as history.description_key.
@@ -260,7 +261,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
         .map((change) => {
           const matches = lines.filter((l) => draftNames(l).includes(change.description));
           const current =
-            matches.map((l) => l.quantity || "pending").join(" + ") || "no matching line";
+            matches.map((l) => quantityOf(l) || "pending").join(" + ") || "no matching line";
           return (
             '<p class="hint">Check quantity · ' +
             esc(change.description) +

@@ -88,7 +88,9 @@ jobs, and quantities that the AI picked. They count in the total and are marked
 
 - **In the chat,** say “looks good” or “yes” right after the quote is shown. You can also
   accept one line, such as “the hours are fine”. If the last reply didn't show the quote, or
-  the quote changed since, it is shown again first. “Yes, but…” accepts nothing.
+  the quote changed since, it is shown again first. Only a plain yes counts: with a
+  question, a change or a condition in the same message nothing is accepted, and accepting
+  single lines doesn't accept the quote.
 - **Here,** check the marked boxes and press **Accept this quote**. The button works once
   every line has a price. Type over a suggested value to use your own. Ticking **Hours
   confirmed** takes the suggested hours of that line.

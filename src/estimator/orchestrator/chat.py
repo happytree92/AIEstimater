@@ -82,14 +82,18 @@ def to_provider_messages(messages: list[ChatMessage]) -> list[dict[str, str]]:
 
 
 def last_exchange(messages: list[ChatMessage]) -> tuple[str, str]:
-    """What the user wrote last, and the reply they had on screen, with the quote in it.
+    """What the user wrote last, and the reply they had on screen then, with the quote in it.
 
-    A reply that failed before it said anything doesn't count.
+    A reply that failed before it said anything doesn't count. If a reply comes after the user's
+    words ("Continue response"), those words were not about what is on screen now.
     """
     turns = [(message.role, _text_of(message.content)) for message in messages]
-    answer = next((text for role, text in reversed(turns) if role == "user" and text), "")
-    reply = next((text for role, text in reversed(turns) if role == "assistant" and text), "")
-    return reply, answer
+    turns = [turn for turn in turns if turn[1] and turn[0] in ("user", "assistant")]
+    last = next((at for at in reversed(range(len(turns))) if turns[at][0] == "user"), None)
+    if last is None or last != len(turns) - 1:
+        return "", ""
+    before = (text for role, text in reversed(turns[:last]) if role == "assistant")
+    return next(before, ""), turns[last][1]
 
 
 def build_request(profile: Profile, messages: list[ChatMessage]) -> LlmRequest:

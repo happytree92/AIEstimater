@@ -245,10 +245,8 @@ class Document(Record):
         if not lines:
             raise ValueError("Add at least one line first.")
         after = tuple(line.accept() if line.line_id in chosen else line for line in self.lines)
-        # A yes to the last suggested value on a finished quote settles the quote.
-        last = after != self.lines and not any(line.suggested for line in after)
-        settled = not line_ids or (last and not unfinished and self.tax_percent is not None)
-        waits = self.needs_acceptance and not settled
+        # A yes to some lines says nothing on the others, even if nothing is suggested there.
+        waits = self.needs_acceptance and bool(line_ids)
         return self.model_copy(update={"lines": after, "needs_acceptance": waits})
 
     def for_customer(self) -> Preview:

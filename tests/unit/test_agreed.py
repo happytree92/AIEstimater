@@ -1,66 +1,118 @@
-"""Which words can be a yes to the quote (ADR-0044). Invented messages only."""
+"""Which words can be a yes to the quote (ADR-0044). Invented messages only.
+
+Closed by default: a word, a number or a question that this code doesn't know is no yes. Then
+the quote is shown again, which costs one more message. A wrong yes could cost real money.
+"""
+
+from decimal import Decimal
 
 import pytest
 
 from estimator.tools.agreed import doubt
 
+TOTAL = {Decimal("2162.40")}
+KNOWN = {"demo", "customer"}  # the name on the quote
+
 YES = [
-    ("Yes", "Yes"),
-    ("yep", "yep"),
-    ("Go for it", "Go for it"),
-    ("do it", "do it"),
-    ("ok 11 it is", "ok 11 it is"),
-    ("Looks good at 2.5 hours", "Looks good"),
-    ("No changes, looks good", "No changes, looks good"),
-    ("No, looks good", "looks good"),
-    ("It\u2019s high but go with that", "go with that"),
-    ("Looks good. Can you make the PDF?", "Looks good"),
-    ("Looks good, can you make the PDF?", "Looks good"),
-    ("Yes\nIt is for Demo Customer", "Yes"),
+    *("Yes", "yep", "Yeah", "ok", "Okay.", "Sure", "Perfect!", "yes please", "Go for it", "do it"),
+    *("Looks good", "looks great, thanks", "Sounds good", "That works.", "yea thats good"),
+    *("sure go with that", "yeah use that", "I'm happy with that", "that\u2019s fine", "All good"),
+    *("2,162.40 works", "The total is fine", "ok, that's right"),
+    *("No changes, looks good", "No problem, go ahead", "No, looks good", "nope, all good"),
+    *("I accept this quote", "accepted", "Approved, thank you", "send it", "yes, make the PDF"),
+    *("Looks good. Can you make the PDF?", "Looks good, can you make the pdf?"),
+    *("Yes\nIt is for Demo Customer", "It's for Demo Customer. Looks good"),
 ]
-NOT_YES = [
-    ("Not yet", "Not yet"),
-    ("Don\u2019t go with that", "go with that"),
-    ("Hold on, yes the kit", "Hold on"),
-    ("Yesterday was better", "yes"),
-    ("Yes", "Looks good"),
-    ("Yes", ""),
-    ("Yes", "?!"),
+NOT_YET = [
+    # A no.
+    *("Not yet", "Don\u2019t go with that", "Hold on, yes the kit", "no", "No good", "no go"),
+    *("That is too high", "Nothing looks good", "looks wrong", "never mind"),
     # A question, with or without its mark.
-    ("Looks good?", "Looks good"),
-    ("Looks good, right?", "Looks good"),
-    ("ok is that right", "that right"),
-    ("does it look good", "look good"),
-    ("Yes. Yes?", "Yes"),
+    *("Looks good?", "Looks good, right?", "ok is that right", "does it look good", "Yes. Yes?"),
+    *("is it good", "are the hours right", "Can you make the PDF?"),
+    # A yes that takes a part back, before it, after it or in another sentence.
+    *("Other than the hours, looks good", "If he agrees, go with that", "Looks good if he agrees"),
+    *("Looks good. The hours are too high though", "Yes. Hold on, the hours are wrong"),
+    *("Yes, but not the hours", "Looks good but the hours are high", "Yes... except the bearing"),
+    *(
+        "Only the hours look good",
+        "The hours are fine but the kit price is wrong",
+        "Yes for the kit",
+    ),
+    *("Looks good, make it 9 hours", "go with 10", "ok 10 it is", "Looks good at 5%", "yes, $450"),
+    # A yes that names only a part.
+    *("The hours are fine", "ok 11 it is", "yup 11 hours is fine", "Parts are good", "Price is ok"),
+    # These mean yes. One more message is the price for the ones above.
+    *("It\u2019s high but go with that", "Looks good, no flywheel needed", "Sure, why not"),
+    *("What a day. Yes, go with that!", "Looks good, they pay by card"),
+    # Nothing in it says yes.
+    *("make me a quote for this", "do the total", "send me the total", "use", "go", "I like the"),
+    *("", "?!", "the total", "That is the total", "11 hours", "Demo Customer", "thanks", "please"),
 ]
-A_PART = [
-    ("Yes, but not the hours", "Yes"),
-    ("Looks good but the hours are high", "Looks good"),
-    ("Looks good. But change the hours", "Looks good"),
-    ("Yes... except the bearing", "Yes"),
-    ("Yes, the hours are not right", "Yes"),
-    ("Only the hours look good", "look good"),
-    ("Looks good if he agrees", "Looks good"),
-]
 
 
-@pytest.mark.parametrize(("message", "words"), YES)
-def test_ordinary_ways_to_say_yes(message: str, words: str) -> None:
-    assert doubt(words, message, whole=True) is None
+@pytest.mark.parametrize("message", YES)
+def test_ordinary_ways_to_say_yes(message: str) -> None:
+    assert doubt(message, message, names=KNOWN, numbers=TOTAL) is None
 
 
-@pytest.mark.parametrize(("message", "words"), NOT_YES)
-def test_a_no_a_question_or_other_words_are_no_yes(message: str, words: str) -> None:
-    for whole in (True, False):
-        assert doubt(words, message, whole=whole)
+@pytest.mark.parametrize("message", NOT_YET)
+def test_anything_else_in_the_message_is_no_yes_to_the_whole_quote(message: str) -> None:
+    """Whichever words of it the AI quotes."""
+    words = message.split()
+    quotes = {" ".join(words[a:b]) for a in range(len(words)) for b in range(a, len(words) + 1)}
+    for quoted in quotes | {message}:
+        assert doubt(quoted, message, names=KNOWN, numbers=TOTAL), quoted
 
 
-@pytest.mark.parametrize(("message", "words"), A_PART)
-def test_a_yes_to_a_part_is_not_one_to_the_whole_quote(message: str, words: str) -> None:
-    assert doubt(words, message, whole=True)
+def test_the_words_must_be_in_the_latest_message() -> None:
+    for quoted, message in (("Looks good", "Yes"), ("yes", "Yesterday was good"), ("", "Yes")):
+        assert doubt(quoted, message, names=KNOWN, numbers=TOTAL)
 
 
-def test_a_yes_to_one_line_may_come_with_a_no_to_another() -> None:
-    message = "The kit is fine but not the hours"
-    assert doubt("The kit is fine", message, whole=False) is None
-    assert doubt("not the hours", message, whole=False)
+KIT = {"clutch", "kit", "price"}
+LABOR = {"replace", "clutch", "hours", "hrs"}
+HOURS = {Decimal(11)}
+
+
+@pytest.mark.parametrize(
+    ("message", "quoted", "names", "numbers"),
+    [
+        ("The kit is fine but not the hours", "The kit is fine", KIT, set()),
+        ("The hours are fine but the kit price is wrong", "hours are fine", LABOR, HOURS),
+        ("11 hours is good. What does the kit cost?", "11 hours is good", LABOR, HOURS),
+        ("Kit is good, flywheel no", "Kit is good", KIT, set()),
+        ("Hours are fine, clutch kit too", "Hours are fine", LABOR, HOURS),
+        ("Hours are fine, clutch kit too", "clutch kit too", KIT, set()),
+        # The ways to answer "Use 11 hours for replacing the clutch?"
+        ("ok 11 it is", "ok 11 it is", LABOR, HOURS),
+        ("11 works", "11 works", LABOR, HOURS),
+        ("yeah use 11", "yeah use 11", LABOR, HOURS),
+        ("yup 11 hours is fine", "yup 11 hours is fine", LABOR, HOURS),
+        ("ya do 11 hrs", "ya do 11 hrs", LABOR, HOURS),
+        ("use 11 hours", "use 11 hours", LABOR, HOURS),
+        ("yeah 11 sounds about right", "yeah 11 sounds about right", LABOR, HOURS),
+    ],
+)
+def test_a_yes_to_one_line_stands_in_its_own_clause(
+    message: str, quoted: str, names: set[str], numbers: set[Decimal]
+) -> None:
+    assert doubt(quoted, message, names=names, numbers=numbers, whole=False) is None
+    assert doubt(quoted, message, names=KNOWN, numbers=TOTAL), "and never to the whole quote"
+
+
+@pytest.mark.parametrize(
+    ("message", "quoted", "names"),
+    [
+        ("The kit is fine but not the hours", "not the hours", LABOR),
+        ("The kit is fine", "The kit is fine", LABOR),  # another line
+        ("The kit is fine?", "The kit is fine", KIT),
+        ("The kit is not fine", "fine", KIT),  # the words around it count
+        ("The kit is fine if he pays", "The kit is fine", KIT),
+        ("10 hours is good", "10 hours is good", LABOR),
+        ("The clutch kit", "The clutch kit", KIT),
+        ("The kit is too high", "The kit is too high", KIT),
+    ],
+)
+def test_other_words_are_no_yes_to_a_line(message: str, quoted: str, names: set[str]) -> None:
+    assert doubt(quoted, message, names=names, numbers=HOURS, whole=False)

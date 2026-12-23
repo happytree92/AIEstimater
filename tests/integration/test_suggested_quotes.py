@@ -459,7 +459,6 @@ YES = [
     ("No changes, looks good", "looks good"),
     ("No changes, looks good", "No changes, looks good"),
     ("Looks good. Can you make the PDF?", "Looks good"),
-    ("What a day. Yes, go with that!", "go with that"),
 ]
 
 
@@ -578,12 +577,17 @@ def test_a_quote_cannot_be_accepted_in_the_reply_that_starts_it(quote: Quote) ->
 
 @pytest.mark.parametrize("order", ["customer first", "yes first"])
 def test_a_customer_and_a_yes_fit_in_one_message(shop: Shop, order: str) -> None:
+    """If the AI saves the customer first. Otherwise the name is a word that nobody knows yet."""
     first_quote(shop, chat.past_clutch_job(shop), customer="")
     quote = Quote(shop, number=shop.client.get(API + "/estimates").json()[0]["id"])
     calls = [job(customer=CUSTOMER), accept("Looks good")]
     said = "Looks good, it is for Demo Customer"
     answer, _ = tell(quote, said, *(calls if order == "customer first" else calls[::-1]))
-    assert "error" not in answer
+    if order == "yes first":
+        assert is_open(quote)
+        tell(quote, "Yes", accept("Yes"))
+    else:
+        assert "error" not in answer
     assert CUSTOMER in export(quote)
 
 
@@ -618,11 +622,35 @@ def test_named_lines_accept_only_themselves(quote: Quote) -> None:
     assert f"**Total {TOTAL}**" in reply
     assert "accept" in refused(quote).casefold()
 
-    # The last one settles the quote.
+    # Nothing is suggested any more. The kit's price was never spoken of, so the quote waits.
     answer, _ = tell(quote, "The bearing too", accept("The bearing too", "L2"))
     assert "error" not in answer
-    assert not is_open(quote)
+    assert suggested() == []
+    assert is_open(quote)
+    tell(quote, "Looks good", accept("Looks good"))
     assert TOTAL in export(quote)
+
+
+def test_a_yes_to_the_hours_with_a_no_to_another_price(quote: Quote) -> None:
+    """The hours are the last suggestion. The price from the parts list is what is wrong."""
+    tell(quote, "The bearing is good", accept("The bearing is good", "L2"))
+    said = "The hours are fine but the kit price is wrong"
+    answer, _ = tell(quote, said, accept("The hours are fine", "L3"))
+    assert "error" not in answer
+    assert is_open(quote)
+    assert "accept" in refused(quote).casefold()
+
+
+@pytest.mark.parametrize("order", ["accept first", "hours first"])
+def test_a_yes_with_other_hours_accepts_nothing(quote: Quote, order: str) -> None:
+    """`set_hours` refuses this wording, so the quote stays at 11 hours."""
+    said = "Looks good, make it 9 hours"
+    calls: list[Call] = [
+        accept("Looks good"),
+        ("set_hours", {"line": "L3", "words": "make it 9 hours"}),
+    ]
+    tell(quote, said, *(calls if order == "accept first" else calls[::-1]))
+    assert is_open(quote)
 
 
 def test_an_unfinished_quote_is_not_accepted(quote: Quote) -> None:
