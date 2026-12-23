@@ -1022,3 +1022,7 @@ See ADR-0037 and D-078. No server deployment.
   written in the same shapes, so each new rule would risk letting one through.
 - **Hours of a past job** show if the job was looked up for this reply, or an earlier reply
   showed them. Otherwise the AI would be guessing, and they are hidden.
+- **2.2, talk to the shop owner:** new versions of both prompts, "labor" wherever the owner looks,
+  and a fixed list of suggested replies. No real AI has read the new prompts yet. The live
+  conversations show whether it asks at most two questions and never talks to the owner as the
+  customer.

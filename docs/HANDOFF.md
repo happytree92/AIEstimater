@@ -22,7 +22,6 @@ Last updated: 2026-12-23, during milestone 2.
 
 | # | Pull request | Size |
 |---|---|---|
-| 2.2 | `feat: talk to the shop owner` | M |
 | 2.3 | The vehicle as fields | M |
 | 2.4 | Labor rows classified on import | S |
 | 2.5 | Suggestions and accepting a quote, in two parts | L |
