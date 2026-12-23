@@ -12,7 +12,8 @@ space for images, uploads and backups, and an HTTPS access gateway. Commands
 use **Docker Compose**, including its migration dependency and inline configs.
 Swarm's `docker stack deploy` and a Portainer web editor alone cannot build
 this checkout. Run the commands on the Docker host. Portainer can then
-show the running containers.
+show the running containers. To install the published images with Portainer
+alone, follow [the Portainer guide](portainer.md) instead of this page.
 
 ## 1. Install
 
@@ -284,11 +285,12 @@ Verify both commands succeeded. Rehearse on a separate trusted Docker host at
 the recorded revision with a **new empty volume**. Restore the private file
 with mode 600, define `pilot`, pull and build as above, then run the following
 instead of starting the whole stack. Point `backup_dir` at the recovered
-directory. Never run a restore over the active pilot.
+directory. Never run a restore over the active pilot. If the whole new stack
+has already started, run `pilot stop` first.
 
 ```sh
 pilot up -d --wait postgres
-pilot exec -T postgres pg_restore -U postgres --exit-on-error --single-transaction -d estimator < "$backup_dir/estimator.dump" &&
+pilot exec -T postgres pg_restore -U postgres --clean --if-exists --exit-on-error --single-transaction -d estimator < "$backup_dir/estimator.dump" &&
   pilot up -d --no-build --pull never --wait --wait-timeout 180
 ```
 
