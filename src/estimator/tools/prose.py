@@ -44,7 +44,8 @@ _LEADS = _words("""is are was be at for to about around say figure run runs cost
 # These end the name of a thing: "8 spark plugs | and 2 rotors", "1950 | shipped".
 _SMALL = _words("a an the and or of for to in on at by is are was with plus per from each it you i")
 _ENDS = _SMALL + _words("""before after all flat max shipped total job quote estimate budget deposit
-    include includes cover covers buy buys get gets""")
+    include includes including cover covers buy buys get gets installed delivered out even cash tops
+    limit cap ceiling if should labor labour""")
 _ONES = "one two three four five six seven eight nine ten eleven twelve"
 _NUMERALS = {word: Decimal(number) for number, word in enumerate(_ONES.split(), 1)}
 _SPELLED = _NUMERALS | {"an": Decimal(1), "halfan": Decimal("0.5")}
@@ -81,12 +82,19 @@ _PERCENT = re.compile(r"\s*(?:%|percent\b)(?P<sure>\s+sure\b)?", re.I)
 # The words before a number: "the hours would be 11", "wait 30 minutes", "since 2014", "built
 # from 2008 to 2017", "a Mazda 3", "2012 Porsche 911", "Spark plugs: 8", "Spark plugs x 8".
 _HOURS_ARE = re.compile(r"\b(?:hours|hrs)(?::|(?:\s+(?:would|will|be|are|were|to))*)\s+\Z", re.I)
-_WAIT = re.compile(r"\b(?:wait|sit|cool|cure|idle|soak)(?:\s+(?:for|about|it))*\s+\Z", re.I)
-_DATED = re.compile(
-    r"(?i)\b(?:since|before|until|years?|(?:built|made|used|ran)\b[^\d.]*from)\s+\Z"
+_WAIT = re.compile(
+    r"\b(?:wait|sit|cool|cure|idle|soak|check)(?:\s+(?:for|about|it|again|in))*\s+\Z", re.I
 )
+_DATED = re.compile(r"""(?ix)\b(?:since|before|until|years?
+    |(?:built|made|used|ran|came\s+out|changed)\b[^\d.]*(?:from|in))\s+\Z""")
+_ONE_OF = re.compile(r"(?i)\b(?:is|was|on|not|from)\s+an?\s+\Z")  # "that one was a 2014."
 _NAMED = re.compile(r"\b(?:[Aa]n?|[Tt]he|[Mm]y|[Tt]his|(?:19|20)\d\d)\s+[A-Z][A-Za-z]+\s+\Z")
+_AS_WRITTEN = (  # 10.7:1, .040, 12611384, and 5/8: inches are always odd over even
+    r".*:1|\d*\.\d{3,}|\d{7,}|(?:\d+[ -])?\d?[13579]/(?:2|4|8|16|32)"
+)
 _BESIDE = re.compile(r"([a-z]+)\s*[:(x\u00d7]\s*\Z", re.I)
+_MANY = re.compile(r"[a-z-]{2,}(?<![si])s")  # "clips", and not "this", "less" or "has"
+_CODED = re.compile(r"\s+(?:(?:[a-z]+\s+)?of\s+)?N{4}")  # "2 QVX-30110", "2 jugs of CLT-GAL"
 _WORD = re.compile(r"[^\W_]+(?:['·-][^\W_]+)*|\S")
 # F-150, LS3 and V8 are names. QVX-30110, 5W-30, 225/45R17 and 4L60E are looked up. Digits
 # alone, letters alone, and 328i in small letters must be known.
@@ -196,12 +204,13 @@ def _meaning(text: str, number: re.Match[str], *, priced: bool, source: bool) ->
     # What the word before it says, or how it is written: RO 4471, .040, 1-8-7-2-6-5-4-3.
     if before in ("ro", "po") or (before in ("dot", "size", "grade", "stage") and looks(r"\d\d?")):
         return ("vehicle", {f"after {before}"}, end)
-    if looks(r".*:1|\d*\.\d{3,}|\d{7,}") or re.fullmatch(r"\d\d?(?:-\d\d?){3,}", number["all"]):
+    if looks(_AS_WRITTEN) or re.fullmatch(r"\d\d?(?:-\d\d?){3,}", number["all"]):
         return ("spec", {"as written"}, end)
 
     # It is bare. The owner's own number shows, unless it stands where a price would.
     year, size = looks(r"(?:19|20)\d\d"), looks(r"\d\.\d")
-    named, dated = before in _NAMING, _DATED.search(left) is not None
+    named = before in _NAMING
+    dated = bool(_DATED.search(left) or (_ONE_OF.search(left) and not first.isalnum()))
     lead = before in _LEADS or first == "for" or not (before.isalnum() or before in ("", ","))
     engine = first in _ENGINES
     # "a 2015 Mustang", "2015 trucks", and not "Kit 1950 Flywheel 350" or "the 1950 kit".
@@ -213,11 +222,12 @@ def _meaning(text: str, number: re.Match[str], *, priced: bool, source: bool) ->
     if not source:
         own = named or engine or car or dated or (size and sized) or not (priced or lead)
     elif year:  # "2015 mustang clutch", and not "1950 for the kit" or "2000 max"
-        own = car or (bool(words) and not (part or priced) and (named or before in ("", "on")))
+        starts = named or before in ("", "on", "for")
+        own = car or (starts and bool(words) and not (part or priced))
     elif size:
         own = named or car or not (priced or lead)
     else:
-        own = (engine and looks(r"\d{3}")) or (not priced and bool(_NAMED.search(left)))
+        own = (engine and looks(r"\d{3}")) or not (priced or part or not _NAMED.search(left))
     names = {"size" if size else "own"} if own and not spoken else set()
     # "The hours would be 11", "18 hours out and in, 14 to assemble".
     if _HOURS_ARE.search(left) or (first == "to" and "hours" in left and looks(r"[12]?\d")):
@@ -225,11 +235,12 @@ def _meaning(text: str, number: re.Match[str], *, priced: bool, source: bool) ->
 
     # What it counts. Nobody counts to 40 on a car, so "the 89 pads" is a price.
     kind = "price"
-    if (size and sized) or (year and (car or dated) and not priced):
+    model = car and (before in ("for", "to") or before not in _LEADS)
+    if (size and sized) or (year and (model or dated) and not priced):
         kind = "vehicle"
     elif spoken or looks(r"[1-3]?\d"):
-        thing = next((at for at, word in enumerate(words) if word.endswith("s")), -1)
-        coded = bool(words) and set(words[0]) == {"n"}  # "2 QVX-30110"
+        thing = next((at for at, word in enumerate(words) if _MANY.fullmatch(word)), -1)
+        coded = _CODED.match(right) is not None
         names |= {word.removesuffix("s") for word in (words if coded else words[: thing + 1])}
         if (beside := _BESIDE.search(left)) and not source:  # "Seal: 31" from the owner is a price
             names.add(beside[1].casefold().removesuffix("s"))
@@ -237,7 +248,8 @@ def _meaning(text: str, number: re.Match[str], *, priced: bool, source: bool) ->
         what = words[thing] if direct else ""
         one = before == "all" or written == ["one"] or (written == ["1"] and bool(words))
         many = before in _COUNTED or (named and words) or (first == "of" and not lead)
-        if what in _PARTS or (coded and not lead) or follow[:2] == ["of", "them"]:
+        asked = left.casefold().endswith("asked for ") and looks(r"\d")
+        if what in _PARTS or (coded and not lead) or asked or follow[:2] == ["of", "them"]:
             kind = "spec"
         elif what in _THINGS or one or (spoken and (direct or many or (thing >= 0 and not lead))):
             kind = "plain"

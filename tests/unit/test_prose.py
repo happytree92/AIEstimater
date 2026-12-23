@@ -133,6 +133,13 @@ def clean(text: str) -> str:
         ("Three bills should do it.", 1),
         ("Another buck would do.", 1),
         ("A few dollars more.", 1),
+        ("The long block is 1950 OEM.", 1),
+        ("It's a 2000 job.", 1),
+        ("Parts alone came in 1950.", 1),
+        ("You asked for 450.", 1),
+        ("Pads and rotors, 380/250.", 1),
+        ("The clamp is five this time.", 1),
+        ("That is twelve less than the dealer.", 1),
         # Any other character that is a number.
         ("The kit is \u246b.", 1),
         ("The kit is \u32bf.", 1),
@@ -204,6 +211,14 @@ def test_known_numbers_and_plain_words_stay(text: str) -> None:
         "In 2011 Ford changed the pattern",
         "I added 2 QVX-30110 kits, and one ZRB-90417",
         "It has 8 exhaust manifold bolts",
+        "Those came out in 2011",
+        "The past job was a 2014",
+        "The job I found was on a 2014, not a 2016",
+        "It takes 8 plugs, but you asked for 4",
+        "I added 2 of RTR-552",
+        "Use a 5/8 socket",
+        "The clearance is 0.002-0.003",
+        "Check it again in 15 minutes",
     ],
 )
 def test_the_rest_is_marked(text: str) -> None:
@@ -227,6 +242,7 @@ OWN = [
     ("2015 mustang clutch, the kit costs me 680", "The 2015 Mustang needs a clutch."),
     ("Lift for a Sierra 2500HD", "2500HD"),
     ("Brakes on a 2014 Grand Cherokee", "2014 Grand Cherokee Brakes"),
+    ("clutch for 2015 mustang gt", "What does the 2015 Mustang kit cost you?"),
 ]
 
 
@@ -280,11 +296,12 @@ def test_known_part_numbers_made_of_digits_stay() -> None:
         "I can't give you a dollar amount.",
     ):
         assert checked(text, facts, price="(gone)") == (text, 0)
-    text = "I added 2 CLT-GAL coolant."
-    assert checked(text, known([], codes=["CLT-GAL"], counts=[("2", "Coolant")]), price="") == (
-        text,
+    coolant = known([], codes=["CLT-GAL"], counts=[("2", "Coolant")])
+    assert checked("I added 2 CLT-GAL coolant.", coolant, price="") == (
+        "I added 2 CLT-GAL coolant.",
         0,
     )
+    assert checked("I added 2 jugs of CLT-GAL.", coolant, price="")[1] == 0
     for text in ("The hours would be 14.", "10 hours at 11 is a lot.", "Say 600-1200."):
         assert checked(text, known([], hours=["10", "11"]), price="(gone)")[1] == 1, text
 
@@ -308,6 +325,10 @@ def test_a_line_number_ends_with_the_quote() -> None:
         "The budget is 2000, kit is 1950",
         "1950",
         "keep it around 2000 on this",
+        "1950 installed",
+        "1950 out the door",
+        "2000 tops",
+        "he has a 2000 limit",
     ],
 )
 def test_an_amount_from_the_owner_is_not_a_year(said: str) -> None:
@@ -315,6 +336,14 @@ def test_an_amount_from_the_owner_is_not_a_year(said: str) -> None:
     for written in ("The 1950 kit is in.", "It's a 2000 job.", "Kit 1950", "A 2000", "1950 it is"):
         result, removed = checked(written, facts, price="(gone)")
         assert removed == 1, result
+    for written in ("Your 1950 is on the engine line.", "That is under your 2,000 limit."):
+        result, removed = checked(written, facts, price="(gone)")
+        assert removed == 1, result
+
+
+def test_a_price_in_shorthand_is_not_a_model_number() -> None:
+    facts = known(["2015 Mustang 680 kit 40 bearing"])
+    assert checked("Your 680 kit is on.", facts, price="(gone)")[1] == 1
 
 
 def test_removed_numbers_are_counted() -> None:
