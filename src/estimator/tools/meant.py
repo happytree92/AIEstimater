@@ -314,6 +314,13 @@ def _answer(replies: Sequence[str]) -> set[str]:
     return set()
 
 
+def says_selling(about: About) -> bool:
+    """Whether the words say that the customer pays this, as in "sell it at $450"."""
+    return next((k for t in (about.beside, about.sentence) if (k := _kinds(t))), set()) == {
+        "selling_price"
+    }
+
+
 def wrong_meaning(about: About, meaning: str) -> str | None:
     """Why "my cost" can't be used as a selling price, or the reverse."""
     ask = (
