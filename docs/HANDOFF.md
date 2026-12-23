@@ -6,7 +6,7 @@ Last updated: 2026-12-23, after 0.10.0.
 
 ## 1. Where things stand
 
-**Current milestone: 0, follow our own rules.** Milestone 1 can start alongside it.
+**Current milestone: 1, measure and protect.** Milestone 0 waits only for the Owner's GitHub settings (§3). An unattended run is on since 2026-12-23, up to the end of milestone 3 ([`team.md`](project/team.md)).
 
 - **0.10.0 is released, and a real AI has run it.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
 - **The AI is good. The app around it gets in the way.** It refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016.
@@ -20,11 +20,10 @@ Last updated: 2026-12-23, after 0.10.0.
 
 | # | Pull request | Size |
 |---|---|---|
-| 0.1 | `docs: set the goal, the roadmap and the project records` | M, no code |
 | 1.1 | `test: score how the chat reads ordinary messages` | S |
 | 1.2 | `fix: open drafts that a newer version saved` | S |
 | 1.3 | `chore: add one stack file for Portainer` | S |
-| 2.1 to 2.7 | Milestone 2, after 0.1 is merged and 1.2 is released | S to M each |
+| 2.1 to 2.7 | Milestone 2, after 1.2 is released | S to M each |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `stated.py` or `meant.py`.** 2.6 removes them.
 
@@ -34,7 +33,6 @@ Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `state
 
 | Item | Needed for | Default until answered |
 |---|---|---|
-| Merge 0.1 | 2 to 9 | They wait |
 | Private vulnerability reporting, secret scanning, push protection, and `.github/rulesets/main.json` imported again (`security.md` §1) | 0 | Off |
 | Set a spending limit on the AI key | Now | Unknown |
 | Close the old milestone issues, two old pull requests and merged branches. Remove `review.yml`, which needs an Anthropic key? | 0 | Left as they are |

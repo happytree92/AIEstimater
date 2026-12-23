@@ -937,3 +937,18 @@ See ADR-0037 and D-078. No server deployment.
 - **Agents:** the Owner chose a lead with sub-agents on one milestone at a time
   (`project/team.md`, D-095). They may merge during an unattended run (D-096).
 - **Not done:** no real records, no phone test, and no test of the PDF in this round.
+
+## 2026-12-23 — An unattended run, and the second review of the goal page (agent)
+
+- **Context:** the Owner turned on an unattended run in the lead's chat: "UNATTENDED RUN IS
+  ON for this chat until I say stop, up to the end of milestone 3." And: "You may merge your
+  team's reviewed and tested pull requests, and merge and publish the releases for
+  milestones 1 to 3." The Owner named #46 for merging, and approved in advance the changes
+  that the roadmap and `acceptance.md` describe for milestones 1 to 3.
+- **Second review of #46** (`7115dfe`): approve with fixes. Seven medium findings, all in the
+  rules for unattended runs, which no reviewer had seen before. As written, the run would
+  have stopped after milestone 1. Fixed: which milestone counts, what a release needs, when a
+  run ends, more protected files, and no pushing after a secret is found. The proof for 2.1 no
+  longer lets hours from the AI's memory show. 1.2 also opens drafts without a tax rate.
+- **Checked:** the count of 16 calls in 1.2, both traps, the SHA-256 of the 120 messages, and
+  the five expected totals, which only come out if the list prices are selling prices.

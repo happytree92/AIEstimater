@@ -4,7 +4,7 @@ The [roadmap](../ROADMAP.md) says when a milestone is done. This page says how t
 
 | Change | A test shows that |
 |---|---|
-| **2.1** Show numbers | Years, sizes, quantities, part numbers, the owner's own numbers, and hours from any past job all show. A number that no record, setting or message holds shows with "not checked". Every dollar amount the AI writes is still removed. A chat about an F-150 is titled with "F-150". |
+| **2.1** Show numbers | Years, sizes, quantities, part numbers, the owner's own numbers, and hours from any past job all show. A spec, size or other number that no record, setting or message holds shows with "not checked". Every dollar amount the AI writes is still removed, and so are hours, rates and percentages for the quote that nobody gave. A chat about an F-150 is titled with "F-150". |
 | **2.2** Who is talking | The prompt says that the user runs the shop, and asks for two questions at most. Suggested replies come from a fixed list of things the app can do. "Labour" appears nowhere the user looks. How it reads is checked live. |
 | **2.3** The vehicle | A 2014 F-150 job labelled `2-front-brakes-2014-f150-invoice` is not the same vehicle as a 2016. A job labelled `Invoice_1042` is found by its fields. The migration only adds, and works both ways. Jobs without the fields still open. |
 | **2.4** Labor rows | "Shop labour", "Labor" and similar rows import as hours. A job with an unknown row can't be approved. Jobs approved before this are listed for a check and break nothing. |

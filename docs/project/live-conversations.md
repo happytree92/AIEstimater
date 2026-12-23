@@ -12,7 +12,7 @@ Run these with a real AI after every milestone, and compare with the last run in
 | 2014 Ford F-150 front brakes | BPD-410 pads, 2 RTR-552 rotors, HDK-19 hardware kit, 2.5 hours |
 | 2012 Toyota Camry water pump | WPM-233 pump, 2 CLT-GAL coolant, SBT-88 belt, 4 hours |
 
-**Parts list prices:** QVX-30110 $680, RBX-204 $17, BPD-410 $89, RTR-552 $74, HDK-19 $18, WPM-233 (2.5L) $142, CLT-GAL $19, SBT-88 $46, spark plug SPK-62 $6.40, oil $9.60 a quart, oil filter $14, gear oil $16.50 a quart. PB-77 is only on the past job.
+**Parts list, selling prices with no markup to add:** QVX-30110 $680, RBX-204 $17, BPD-410 $89, RTR-552 $74, HDK-19 $18, WPM-233 (2.5L) $142, CLT-GAL $19, SBT-88 $46, spark plug SPK-62 $6.40, oil $9.60 a quart, oil filter $14, gear oil $16.50 a quart. PB-77 is only on the past job.
 
 **How to play the shop owner:** send the first line as written. Then answer only what is asked, in short everyday words. If the app refuses, type it plainly and count the refusal.
 

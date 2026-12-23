@@ -155,7 +155,8 @@ Never expose port 8010 on the LAN or internet.
 3. Change the part to 100, save and export again. Reopen the first revision
    and verify its total still reads 262.50. Run `pilot restart api`, wait
    for readiness, sign back in and reopen the estimate.
-4. Practice backup and recovery below. Set the real rates privately and use
+4. Practice backup and recovery below. **Use invented records only** until
+   milestone 5 of the [roadmap](ROADMAP.md) is done. Set the real rates privately and use
    the [workspace guide](workspace.md) for the inventory CSV, paired quote
    and invoice imports, technical PDFs and revision comparisons. Keep synthetic
    trials on a separate project or host if the pilot will become permanent.

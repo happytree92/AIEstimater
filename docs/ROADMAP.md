@@ -10,7 +10,7 @@
 
 ## What the tests found
 
-Everything here was measured on version 0.10.0 with invented records. The live tests used a real AI model.
+Measured on 0.10.0 with invented records and, in the live tests, a real AI.
 
 **What works:** the pricing engine is exact, and four of four small jobs reached the right total. The AI knows engines, asks sensible questions and never made up a price. It answers in 2 to 31 seconds. Ten test conversations cost about $0.50 at list prices. The Owner likes the chat window, so it stays.
 
@@ -59,9 +59,9 @@ One at a time, in order, with two exceptions. 1 may run beside 0, and 6, 7 and 8
 
 ### Milestone 0: follow our own rules
 
-The code follows the review rules well. The project around it did not: there were no written measures, requirements, risks, threat model, test rules or status log.
+The code follows the review rules well. The project around it had no written measures, requirements, risks, threat model, test rules or status log.
 
-- **Merge the branch `claude/lucid-babbage-i6fqeh`.** It adds the goal page, this roadmap, ADR-0041, ADR-0042, the project records in `docs/project/` and the threat model. It changes no application code.
+- **Merge the branch `claude/lucid-babbage-i6fqeh`:** the goal page, this roadmap, ADR-0041, ADR-0042, `docs/project/` and the threat model. No application code.
 - **Owner, in GitHub settings:** turn on private vulnerability reporting, secret scanning and push protection. Import `.github/rulesets/main.json` again, so that the arm64 build is required.
 - **With the Owner's yes for each:** close issues #2 to #8 and pull requests #18 and #39, delete merged branches, and decide whether to remove `review.yml`. It needs an Anthropic key the Owner doesn't have, and it shows green because it skips itself.
 
@@ -81,10 +81,10 @@ Three pull requests, in any order.
 
 **1.2 `fix: open drafts that a newer version saved`**
 
-- Rule: what comes out of the database ignores fields it doesn't know. What comes in from the browser or the AI stays strict.
+- Rule: what comes out of the database ignores fields it doesn't know. What comes in from the browser or the AI stays strict. A saved draft without a tax rate opens too, and asks for one.
 - Add one helper around `model_validate(data, extra="ignore")`. Use it in the 16 calls that read saved data: 4 in `tools/quote.py`, and in `workspace/` 8 in `routes.py`, 2 in `build.py`, 1 in `assistant.py`, and `correct` in `history.py`. Leave the engine's `Record` alone.
 - Two traps. `detail()` in `routes.py` sends the raw saved draft to the browser, which sends it back and is refused. `_show_quote` in `quote.py` compares with the raw data, so only showing a quote saves it again and drops the newer fields.
-- Any later field that changes a price, a quantity or the total must leave the old field empty, so that an older version asks instead of pricing it differently.
+- Any later field that changes a price, a quantity or the total must leave the old field empty, so that an older version asks instead of pricing it differently. No later version saves a new kind of line.
 - **Done when** a test with an unknown field at every level can open, save, check, export, reuse and show a quote, showing it changes nothing, and the browser still can't send unknown fields.
 
 **1.3 `chore: add one stack file for Portainer`**

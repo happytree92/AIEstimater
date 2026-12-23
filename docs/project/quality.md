@@ -4,7 +4,7 @@
 
 | Decision | Who |
 |---|---|
-| Goal, order, "done when", release, money, access, data kept or deleted | Owner |
+| Goal, order, "done when", release, money, access, data kept or deleted | Owner. In an unattended run, the lead publishes the releases of milestones 1 to 3 ([`team.md`](team.md)). |
 | How it is built, within the ADRs | Agent, recorded in an ADR or the decision register |
 | Whether a change is safe to merge | An independent review and test, then the Owner. In an unattended run, the rules in [`team.md`](team.md). |
 

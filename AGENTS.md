@@ -14,8 +14,9 @@ milestone and CLAUDE.md for the rules. Open docs/DEVELOPER_PLAN.md when your tas
 touches it. Work that moves no milestone and is not upkeep is not built.
 Follow the existing project rules, ADRs and docs/review-loop.md. Keep the
 pricing engine deterministic. Never invent business rules or use real data.
-Keep production, approval and merging with the Owner, and schedule no check-ins,
-except during an unattended run (docs/project/team.md).
+Production always stays with the Owner. So do approval and merging, except for a
+pull request the Owner names in writing (D-047) or during an unattended run
+(docs/project/team.md). Schedule check-ins only during such a run.
 
 ## Routing
 
@@ -49,6 +50,9 @@ Consider cumulative scope, including a stack of small PRs.
 3. Report the decision, tests, review result and outstanding risks. The
    discussion never grants permission to merge or deploy.
 
+What docs/ROADMAP.md describes has had this discussion once the Owner has merged
+it or approved it in writing. Reopen it only for a change that goes further.
+
 ## Independent review for every change
 
 - Work in batches. Run local privacy checks, format, lint, types and tests
@@ -68,7 +72,8 @@ Consider cumulative scope, including a stack of small PRs.
   surface unresolved findings. Never treat the cap as clearance.
 - Write the review's result in the pull request. Hold readiness for missing
   or incomplete coverage, BLOCK or REQUEST_CHANGES. Report decisions and
-  limitations. CI and Owner approval remain separate requirements.
+  limitations. CI and Owner approval remain separate requirements, except as
+  docs/project/team.md says for an unattended run.
 
 ## Version updates (D-069)
 
