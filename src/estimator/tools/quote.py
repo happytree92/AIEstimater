@@ -36,6 +36,8 @@ type LineId = Annotated[str, Field(min_length=1, max_length=64)]
 YOU_WROTE = "You wrote "
 AND = " · "  # between the user's words for a price and for the cost of the same line
 PLUS_MARKUP = ", plus markup"
+# The source of a line whose selling price the app could not read. It lasts until there is one.
+WAITING = "Waiting for your price, such as “sell it at $450”"
 
 
 class ToolError(Exception):
@@ -699,10 +701,13 @@ class Toolbox:
             update["source"] = f"{words}{AND}{cost}"[:160] if cost else words
             self._unread.discard((record.id, line.line_id))
             self._sold_at.add((record.id, line.line_id))
-        elif (record.id, line.line_id) in self._unread:
+        elif (record.id, line.line_id) in self._unread or (
+            line.source == WAITING and body.meaning == "supplier_cost"
+        ):
             raise ToolError(
-                "A selling price for this line was refused, so its cost alone can't price it. "
-                "Leave the line open and ask what to charge, such as “sell it at $450”."
+                "The user named a selling price for this line that the app could not use, so its "
+                "cost alone can't price it. Leave the line open and ask what to charge: a price, "
+                "such as “sell it at $450”, or their cost plus markup."
             )
         elif body.meaning == "supplier_cost" and self._charges_their_price(line, price, amount):
             update = {"unit_cost": amount, "source": f"{price}{AND}{words}"[:160]}
@@ -727,7 +732,7 @@ class Toolbox:
         can, only an earlier price of their own stands, never the shop's or cost plus markup."""
         if self._sessions is None:
             return
-        blank = {"unit_price": None, "unit_cost": None, "markup_percent": None, "source": ""}
+        waiting = {"unit_price": None, "unit_cost": None, "markup_percent": None, "source": WAITING}
         try:
             async with self._sessions.begin() as db:
                 record, doc = await self._open(db)
@@ -739,8 +744,8 @@ class Toolbox:
                 theirs = line.unit_price is not None and (
                     typed or line.source.startswith(YOU_WROTE)
                 )
-                if not theirs and (line.unit_price is not None or line.unit_cost is not None):
-                    self._save(record, self._replace(doc, line, line.model_copy(update=blank)))
+                if not theirs and line.source != WAITING:
+                    self._save(record, self._replace(doc, line, line.model_copy(update=waiting)))
         except (SQLAlchemyError, ToolError) as exc:
             log.error("reopen_line_failed", error=type(exc).__name__)
 

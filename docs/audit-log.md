@@ -982,10 +982,11 @@ See ADR-0037 and D-078. No server deployment.
   (#52). With "sell it **for** $450" the app couldn't read the price, and the line looked
   finished at cost plus markup (#53). The lead counted them as the first parts of 2.6. The roadmap doesn't list them by
   themselves, so the Owner should know.
-- **Still open, and the reason that 0.10.1 isn't published (S1):** the owner writes "sell the
-  kit for $450", the app can't read it and asks, and the next message gives only the cost.
-  The line is then finished at cost plus markup. A fix would be the third round on one rule,
-  so it goes to the Owner (`GOAL.md` rule 5).
+- **A third case (S1), found by both release reviewers:** the owner writes "sell the kit for
+  $450", the app can't read it and asks, and the next message gives only the cost. The line
+  was then finished at cost plus markup. A third round on one rule goes to the Owner
+  (`GOAL.md` rule 5), who said to go ahead (D-098). The line now remembers that it waits for
+  a price.
 - **Left for 2.6,** and only after a mistake by the AI: $450 recorded as a cost, a refused line
   that is removed and added again from the parts list, "cost plus markup" used when the owner
   didn't ask for it, or one amount for two parts put on one of them.

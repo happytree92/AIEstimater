@@ -292,3 +292,59 @@ def test_other_lines_are_not_held_up(shop: Shop) -> None:
     reply = shop.say(said, [SELL, other], "What do you want to charge for the clutch kit?")
     assert "| 1 | Clutch kit | 1 |  | **needs your price** |" in reply
     assert "| 2 | Flywheel | 1 | $375.00 | $375.00 |" in reply
+
+
+# --- The line remembers it in the next message ---------------------------------------------
+
+
+WAITING = "Waiting for your price, such as “sell it at $450”"
+
+
+def test_a_cost_in_the_next_message_does_not_finish_the_line(shop: Shop) -> None:
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    reply = shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
+    assert f"| 1 | Clutch kit | 1 |  | **needs your price** | {WAITING} |" in reply
+    asked: list[dict[str, object]] = []
+    shop.say("The clutch kit costs me $285", [COST], noting(asked, "And what do you charge?"))
+    assert "what to charge" in str(asked[0]["error"])
+    assert saved(shop) == OPEN
+    # A card payment, another line or a new look at the quote changes nothing about it.
+    more = [add(new("part", "Flywheel")), ("show_quote", {})]
+    assert WAITING in shop.say("Add a flywheel and show me", more, "Here it is.")
+    shop.say("The clutch kit costs me $285", [COST], "And what do you charge?")
+    assert saved(shop) == OPEN
+
+
+@pytest.mark.parametrize(
+    ("answer", "call", "charged"),
+    [
+        ("Sell the clutch kit at $450", SELL, "$450.00"),
+        ("$450", SELL, "$450.00"),
+        ("My cost plus markup", price("$285", "cost_plus_markup"), "$356.25"),
+    ],
+)
+def test_every_plain_answer_finishes_the_line(
+    shop: Shop, answer: str, call: Call, charged: str
+) -> None:
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
+    shop.say("The clutch kit costs me $285", [COST], "That price, or your cost plus markup?")
+    reply = shop.say(answer, [call], "Done.")
+    assert f"| {charged} | {charged} |" in reply
+    assert WAITING not in reply
+
+
+def test_a_price_typed_in_the_workspace_finishes_the_line(shop: Shop) -> None:
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
+    type_price(shop, "450")
+    reply = shop.say("Show me the quote", [("show_quote", {})], "Here it is.")
+    assert "**Total $495.00**" in reply
+    assert WAITING not in reply
+
+
+def test_a_line_that_the_customer_supplies_waits_for_nothing(shop: Shop) -> None:
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
+    his: Call = ("change_line", {"line": "L1", "action": "customer_supplies", "quantity": ""})
+    assert WAITING not in shop.say("He brings his own", [his], "Done.")
