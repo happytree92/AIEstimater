@@ -166,7 +166,7 @@ or markup on a line with a cost is filled from the shop settings (`Toolbox._fill
 A later version can't use an empty one of these to mean something else.
 
 `tax_percent` is null or absent in a draft that waits for its rate. The lines have
-amounts and there are no totals. No total is ever worked out as if it were 0.
+amounts and there are no totals. No total at 0 % is shown or saved.
 
 ## Reconciliations (migration 0003)
 
