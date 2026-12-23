@@ -134,12 +134,21 @@ def test_an_engine_word_in_the_work_still_finds_the_job(shop: Shop) -> None:
     assert [row["job"] for row in seen[0]["jobs"]] == ["Turbo replacement"]
 
 
-def test_hours_from_another_vehicle_say_so_on_the_quote(shop: Shop) -> None:
+def test_hours_name_the_vehicle_of_the_past_job(shop: Shop) -> None:
+    """Its own vehicle, and not a comparison: that would be wrong once the quote's is corrected."""
+    vin = OLDER | {"model": "F-150 " + "1" * 17}
     keys = [past(shop, "A", "Job A", TRUCK), past(shop, "B", "Job B", OLDER)]
-    keys.append(past(shop, "C", "Job C"))
+    keys += [past(shop, "C", "Job C"), past(shop, "D", "Job D", vin)]
     look: Call = ("find_past_jobs", {"work": WORK} | typed(TRUCK))
     for key, shown_as in zip(
-        keys, ("Job A", "Job B (2014, not 2016)", "Job C (vehicle not entered)"), strict=True
+        keys,
+        (
+            "Job A (2016 Ford F-150 5.0L)",
+            "Job B (2014 Ford F-150 5.0L)",
+            "Job C (vehicle not entered)",
+            r"Job D (2014 Ford F-150 \[removed\] 5.0L)",
+        ),
+        strict=True,
     ):
         line = chat.new("labour", "Replace front brakes", "", past_line=f"{key}.1")
         started = [look, job(TRUCK, new_quote=True), chat.add(line)]

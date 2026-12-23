@@ -36,6 +36,7 @@ TRUCK = car(2016, "Ford", "F-150", "5.0L")
         (car(2016, "Mazda", "Mazda3"), car(2016, "Mazda", "3")),
         (car(2016, "Chevy", "Silverado 2500"), car(2016, "Chevy", "Silverado 2500HD")),
         (car(2016, "Chevy", "Silverado 2500 HD"), car(2016, "Chevy", "Silverado 2500HD")),
+        (car(2008, "GMC", "Sierra 4500"), car(2008, "GMC", "Sierra 4500HD")),
         (car(2016, "Chevrolet", "Chevy Silverado 1500"), car(2016, "Chevy", "Silverado 1500")),
         # One engine, written in different ways.
         (car(2015, "Ford", "Mustang", "5.0"), car(2015, "Ford", "Mustang", "5.0L")),

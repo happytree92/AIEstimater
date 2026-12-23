@@ -544,8 +544,7 @@ class Toolbox:
         taken = [int(m[1]) for line in doc.lines if (m := re.fullmatch(r"L(\d+)", line.line_id))]
         first = max(taken, default=0) + 1
         added = [
-            await self._line(db, f"L{first + offset}", new, doc.car or Car())
-            for offset, new in enumerate(body.lines)
+            await self._line(db, f"L{first + offset}", new) for offset, new in enumerate(body.lines)
         ]
         for index, line in enumerate(added):
             if line.hours_confirmed:
@@ -555,7 +554,7 @@ class Toolbox:
                 self._belongs(wrong_line(about, line, others, doc.vehicle))
         return self._save(record, doc.model_copy(update={"lines": (*doc.lines, *added)}))
 
-    async def _line(self, db: AsyncSession, line_id: str, new: NewLine, car: Car) -> Entry:
+    async def _line(self, db: AsyncSession, line_id: str, new: NewLine) -> Entry:
         values: dict[str, Any] = {
             "line_id": line_id,
             "kind": new.kind,
@@ -571,9 +570,10 @@ class Toolbox:
                 line, label, kind = await self._past_line(db, new.past_line)
                 if kind == "hours":
                     # A starting point only. It counts once the user gives the hours.
-                    theirs = (await history.vehicles(db)).get(int(new.past_line.split(".")[0]))
-                    other = differs(car, theirs or Car())
-                    source = f"Hours from {label}"[:100] + (f" ({other[:57]})" if other else "")
+                    key = int(new.past_line.partition(".")[0])
+                    theirs = (await history.vehicles(db)).get(key, Car()).text()
+                    vehicle = clean(theirs)[:57] or "vehicle not entered"
+                    source = f"Hours from {label}"[:100] + f" ({vehicle})"
                     values |= {"quantity": line["quantity"], "source": source}
         else:
             values["quantity"] = new.quantity.strip() or None
