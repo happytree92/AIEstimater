@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, model_validator
 
-ENGINE_VERSION = "manual-2"
+ENGINE_VERSION = "manual-3"
 CENT = Decimal("0.01")
 HUNDRED = Decimal(100)
 
@@ -42,18 +42,22 @@ class Line(Record):
     line_id: str = Field(min_length=1, max_length=64)
     description: str = Field(min_length=1, max_length=500)
     kind: Kind
-    quantity: Quantity
+    quantity: Quantity | None = None
     taxable: StrictBool
     unit_price: Money | None = None
     unit_cost: Money | None = None
     markup_percent: Percent | None = None
     hours_confirmed: StrictBool = False
+    # Likely values that nobody accepted yet. Each one counts only where the real one is missing.
+    suggested_quantity: Quantity | None = None
+    suggested_unit_price: Money | None = None
 
     @model_validator(mode="after")
     def consistent_pricing(self) -> Line:
-        if self.kind in {"customer_supplied", "labour"} and any(
-            v is not None for v in (self.unit_price, self.unit_cost, self.markup_percent)
-        ):
+        if self.quantity is None and self.suggested_quantity is None:
+            raise ValueError("A line needs a quantity")
+        prices = (self.unit_price, self.unit_cost, self.markup_percent, self.suggested_unit_price)
+        if self.kind in {"customer_supplied", "labour"} and any(v is not None for v in prices):
             raise ValueError("This line does not accept individual prices")
         if self.markup_percent is not None and (
             self.unit_cost is None or self.unit_price is not None
@@ -89,6 +93,8 @@ class PricedLine(Record):
     amount: Decimal | None
     basis: Basis | None
     issues: tuple[Issue, ...]
+    # Whether a suggested value stands in for a missing one.
+    suggested: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class Totals(Record):
@@ -97,6 +103,8 @@ class Totals(Record):
     card_fee: Decimal | None = Field(default=None, exclude_if=lambda value: value is None)
     tax: Decimal
     total: Decimal
+    # Whether any amount in here rests on a suggested value.
+    suggested: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class Preview(Record):
@@ -115,12 +123,18 @@ def _money(value: Decimal) -> Decimal:
 def _price(line: Line, hourly_rate: Decimal | None) -> PricedLine:
     issues: list[Issue] = []
     basis: Basis | None = None
-    price = line.unit_price
+    quantity, price = line.quantity, line.unit_price
+    suggested = False
+    if quantity is None:
+        quantity, suggested = line.suggested_quantity, True
+    # A cost of the owner's sets the price, so an old charge can't stand in for a markup.
+    if price is None and line.unit_cost is None and line.suggested_unit_price is not None:
+        price, suggested = line.suggested_unit_price, True
     if line.kind == "customer_supplied":
         price, basis = Decimal(0), "customer_supplied"
     elif line.kind == "labour":
         price, basis = hourly_rate, "hourly_rate"
-        if not line.hours_confirmed:
+        if line.quantity is not None and not line.hours_confirmed:
             issues.append("confirm_hours")
         if price is None:
             issues.append("enter_hourly_rate")
@@ -135,9 +149,14 @@ def _price(line: Line, hourly_rate: Decimal | None) -> PricedLine:
         basis = "cost_plus"
 
     unit = None if price is None else _money(price)
-    amount = None if unit is None or issues else _money(unit * line.quantity)
+    amount = None if unit is None or quantity is None or issues else _money(unit * quantity)
     return PricedLine(
-        line_id=line.line_id, unit_price=unit, amount=amount, basis=basis, issues=tuple(issues)
+        line_id=line.line_id,
+        unit_price=unit,
+        amount=amount,
+        basis=basis,
+        issues=tuple(issues),
+        suggested=suggested,
     )
 
 
@@ -167,5 +186,6 @@ def preview(draft: Draft) -> Preview:
             card_fee=fee,
             tax=tax,
             total=_money(subtotal + (fee or 0) + tax),
+            suggested=any(line.suggested for line in lines),
         )
         return Preview(lines=lines, totals=totals)

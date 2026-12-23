@@ -113,7 +113,7 @@ def test_saved_draft_revisions(app: TestClient, fresh_db: str) -> None:
             saved = conn.scalar(select(Export.snapshot).where(Export.revision == 1))
             assert saved
             assert saved["document"]["tax_percent"] == "5"
-            assert saved["pricing"]["engine_version"] == "manual-2"
+            assert saved["pricing"]["engine_version"] == "manual-3"
         engine.dispose()
 
 
