@@ -156,8 +156,24 @@ def test_a_year_or_engine_that_the_owner_never_gave_is_pointed_out(shop: Shop) -
     assert "You did not give" not in quote
 
 
-def test_a_short_year_counts_as_given(shop: Shop) -> None:
-    assert "the year" not in shop.say("Brakes on a 16 F-150", [job(TRUCK)], "Started.")
+@pytest.mark.parametrize(
+    ("said", "year", "asked"),
+    [
+        ("Brakes on a 16 F-150", 2016, False),
+        ("Brakes on an 08 F-150", 2008, False),
+        ("Brakes on a '10 F-150", 2010, False),
+        ("2 rotors on an F-150", 2002, True),
+        ("10 hours on an F-150", 2010, True),
+    ],
+)
+def test_a_short_year_counts_as_given(shop: Shop, said: str, year: int, asked: bool) -> None:
+    quote = shop.say(said, [job(TRUCK | {"year": year})], "Started.")
+    assert ("the year" in quote) == asked
+
+
+def test_a_size_in_whole_liters_is_pointed_out_too(shop: Shop) -> None:
+    quote = shop.say("Brakes on a 2016 F-150", [job(TRUCK | {"engine": "5L"})], "Started.")
+    assert "**Check the engine (5.0).**" in quote
 
 
 @pytest.mark.parametrize(

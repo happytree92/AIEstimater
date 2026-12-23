@@ -1,6 +1,8 @@
 """Which vehicle a job is for. Compared by its fields, never by a label (docs/workspace.md)."""
 
 import re
+from collections.abc import Iterable
+from decimal import Decimal
 from typing import Annotated, Literal, NamedTuple
 
 from pydantic import AfterValidator, BeforeValidator, Field
@@ -32,7 +34,7 @@ class Car(Record):
 
     def sizes(self) -> list[str]:
         """The size of the engine, in whichever box it is."""
-        return _SIZE.findall(f"{self.model} {self.engine}".casefold())
+        return _SIZE.findall(f"{self.model.casefold()} {_liters(self.engine)}")
 
 
 # Four empty boxes are no vehicle.
@@ -42,9 +44,12 @@ type Entered = Annotated[
 
 _MAKES = {"chevy": "chevrolet", "vw": "volkswagen", "mercedes": "mercedesbenz"}
 _SIZE = re.compile(r"(?<![\d.])(\d\.\d)(?!\d)(?: ?l(?:it(?:er|re)s?)?\b)?")
-# Trims that people write behind the model. "Sport" and "S" also name other models.
+_SHORT_YEAR = re.compile(r"['\u2019](\d\d)\b|(?<![\w.,$/-])(0\d|1[3-9]|[2-9]\d)(?=\s+[A-Za-z])")
+_CYLINDERS = re.compile(r"[vil]\d{1,2}")
+# Trims that people write behind the model, and that never name another one, as Sport, XL and
+# Limited do.
 _TRIM = re.compile(
-    "base|se|sel|le|xle|xse|lx|ex|exl|limited|touring|premium|platinum|xl|xlt|lariat|lt|ls|ltz"
+    "base|se|sel|le|xle|xse|lx|ex|exl|premium|platinum|xlt|lariat|lt|ls|ltz"
     "|slt|sle|laramie|denali|gt|z71|4x4|[24a]wd"
 )
 
@@ -57,16 +62,26 @@ class _Read(NamedTuple):
     engine: set[str]  # every other word in the last box
 
 
+def short_years(messages: Iterable[str]) -> set[Decimal]:
+    """The years in "08 Silverado" and "'10 Mustang". A bare 10 could be hours."""
+    found = _SHORT_YEAR.findall("\n".join(messages))
+    years = [int(quoted or bare) for quoted, bare in found]
+    return {Decimal(year + (2000 if year < 50 else 1900)) for year in years}
+
+
 def _words(text: str) -> list[str]:
     return [word for part in text.casefold().split() if (word := re.sub(r"[\W_]", "", part))]
+
+
+def _liters(engine: str) -> str:
+    return re.sub(r"(?<![\w.])\d(?= ?l\b)", r"\g<0>.0", engine.casefold())  # 5L is 5.0L
 
 
 def _read(car: Car) -> _Read:
     make = "".join(_words(car.make))
     make = _MAKES.get(make, make)
-    engine = re.sub(r"(?<![\w.])\d(?= ?l\b)", r"\g<0>.0", car.engine.casefold())  # 5L is 5.0L
-    sizes = set(_SIZE.findall(f"{car.model.casefold()} {engine}"))
-    model = _words(_SIZE.sub(" ", car.model.casefold()))
+    engine = _liters(car.engine)
+    model = _words(_SIZE.sub(" ", re.sub(r"(?<=\d) ?hd\b", "", car.model.casefold())))
     if not make and len(model) > 1:
         make = _MAKES.get(model[0], model[0])
     for count in (2, 1):  # "Ford F-150" in the model box
@@ -78,7 +93,7 @@ def _read(car: Car) -> _Read:
     rest = _words(_SIZE.sub(" ", engine))
     trims = {word for word in (*model[1:], *rest) if _TRIM.fullmatch(word)}
     model = model[:1] + [word for word in model[1:] if word not in trims]
-    return _Read(make, model, trims, sizes, {*rest} - trims)
+    return _Read(make, model, trims, set(car.sizes()), {*rest} - trims)
 
 
 def _longer(one: list[str], other: list[str]) -> bool:
@@ -133,9 +148,19 @@ def differs(quote: Car, job: Car) -> str:
         if ours.make != theirs.make:
             names = [f"{car.make} {car.model}".strip() for car in (job, quote)]
         return ", not ".join(names)
-    unsure = [] if job.year or not quote.year else ["year not entered"]
-    # An engine of the same size needs no other word.
-    engine = theirs.sizes - ours.sizes or (not ours.sizes and theirs.engine - ours.engine)
-    if theirs.trims - ours.trims or engine:
-        unsure.append(f"{names[0]}, and this quote says {names[1]}")
-    return "; ".join(unsure)
+    unsure = ["year"] if quote.year and not job.year else []
+    if ours.sizes | ours.engine and not theirs.sizes | theirs.engine:
+        unsure.append("engine")
+    said = [" and ".join(unsure) + " not entered"] if unsure else []
+    more = theirs.sizes - ours.sizes or _names(theirs, ours) or theirs.trims - ours.trims
+    if more or (_names(ours, theirs) and "engine" not in unsure):
+        said.append(f"{names[0]}, and this quote says {names[1]}")
+    return "; ".join(said)
+
+
+def _names(one: _Read, other: _Read) -> set[str]:
+    """The words that only one side has for the engine, such as TDI. A size settles a V8."""
+    words = one.engine - other.engine
+    if one.sizes & other.sizes:
+        words = {word for word in words if not _CYLINDERS.fullmatch(word)}
+    return words

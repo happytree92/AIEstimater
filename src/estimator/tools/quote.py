@@ -26,7 +26,7 @@ from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
 from estimator.workspace.documents import Document, Entry, Preferences, Short, saved
 from estimator.workspace.suggest import IDENTIFIER
-from estimator.workspace.vehicle import Car, compare, differs
+from estimator.workspace.vehicle import Car, compare, differs, short_years
 
 log = get_logger(__name__)
 
@@ -330,7 +330,7 @@ class Toolbox:
             if record is None:
                 return None
             doc = saved(Document, record.document)
-            return block(record.id, doc, numbers(self._said))
+            return block(record.id, doc, numbers(self._said) | short_years(self._said))
 
     # --- Quote storage -------------------------------------------------------------
 

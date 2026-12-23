@@ -314,6 +314,7 @@ async def correct(db: AsyncSession, key: int, body: Correction) -> dict[str, Any
                 "version": row.decision,
                 "review": row.review,
                 "hours": row.hour_rows or [],
+                "car": row.car,
             },
         )
     )

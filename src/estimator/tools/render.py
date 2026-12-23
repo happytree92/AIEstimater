@@ -76,9 +76,7 @@ def _unsaid(car: Car | None, stated: Set[Decimal]) -> list[str]:
     """The year and engine size of the vehicle, if the user never wrote them."""
     if car is None:
         return []
-    found = (
-        [] if not car.year or {car.year, car.year % 100} & stated else [f"the year ({car.year})"]
-    )
+    found = [f"the year ({car.year})"] if car.year and car.year not in stated else []
     sizes = [size for size in car.sizes() if Decimal(size) not in stated]
     return found + [f"the engine ({size})" for size in sizes]
 

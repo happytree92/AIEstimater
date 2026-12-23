@@ -25,7 +25,7 @@ Option 2.
 - A quote and a past job each hold `car` with the four fields. The label is never read.
 - One pure function compares them (`estimator.workspace.vehicle.compare`): same, other year, other engine, or another vehicle. Make and model must match. A year or engine that one side lacks is a gap, not a difference.
 - A longer model name counts as another version, because it may be another model (Transit and Transit Connect). Common trims are known and are compared like the engine.
-- What isn't certain is said, never settled silently, such as a past job without a year, or with a trim that the quote doesn't give.
+- What isn't certain is said, never settled silently, such as a past job without a year or engine, or one engine size with another word (2.0 and 2.0 TDI).
 - A year or engine size on the quote that the owner never wrote is pointed out below the quote.
 - The chat's tools take the four fields. What differs is told in words, such as "2014, not 2016".
 - `vehicle`, the text that the quote shows, stays. It is written from the fields, and typing over it drops them.

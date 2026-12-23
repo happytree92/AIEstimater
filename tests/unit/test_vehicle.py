@@ -34,6 +34,8 @@ TRUCK = car(2016, "Ford", "F-150", "5.0L")
         (car(2016, "", "Ford F-150"), car(2016, "Ford", "F-150")),
         (car(2016, "Ram", "Ram 1500"), car(2016, "Ram", "1500")),
         (car(2016, "Mazda", "Mazda3"), car(2016, "Mazda", "3")),
+        (car(2016, "Chevy", "Silverado 2500"), car(2016, "Chevy", "Silverado 2500HD")),
+        (car(2016, "Chevy", "Silverado 2500 HD"), car(2016, "Chevy", "Silverado 2500HD")),
         (car(2016, "Chevrolet", "Chevy Silverado 1500"), car(2016, "Chevy", "Silverado 1500")),
         # One engine, written in different ways.
         (car(2015, "Ford", "Mustang", "5.0"), car(2015, "Ford", "Mustang", "5.0L")),
@@ -54,6 +56,20 @@ def test_the_same_vehicle_written_in_two_ways(one: Car, other: Car) -> None:
         (car(2018, "Toyota", "Camry"), car(2018, "Toyota", "Camry LE"), "LE"),
         (car(2015, "Ford", "Mustang"), car(2015, "Ford", "Mustang", "2.3L"), "2.3L"),
         (car(2015, "Ford", "Mustang"), car(None, "Ford", "Mustang"), "year not entered"),
+        (car(2015, "Ford", "Mustang", "V8"), car(2015, "Ford", "Mustang"), "engine not entered"),
+        (car(2022, "Ford", "F-150", "Lightning"), car(2022, "Ford", "F-150"), "engine not entered"),
+        (
+            car(2015, "Ford", "Mustang", "5.0L"),
+            car(None, "Ford", "Mustang"),
+            "year and engine not entered",
+        ),
+        # One size, and a word that names another engine.
+        (car(2018, "VW", "Jetta", "2.0"), car(2018, "VW", "Jetta", "2.0 TDI"), "2.0 TDI"),
+        (
+            car(2020, "Chevy", "Silverado 2500", "6.6L Duramax"),
+            car(2020, "Chevy", "Silverado 2500", "6.6L"),
+            "6.6L Duramax",
+        ),
         (car(2016, "Chevy", "Silverado 1500"), car(2016, "Chevy", "Silverado 1500 Z71"), "Z71"),
         (car(2022, "Ford", "F-150"), car(2022, "Ford", "F-150", "Lightning"), "Lightning"),
         (
@@ -70,9 +86,10 @@ def test_what_is_not_certain_is_said(quote: Car, job: Car, said: str) -> None:
 
 
 def test_what_only_the_quote_says_needs_no_word() -> None:
+    """A common trim, or the number of cylinders of an engine whose size is known."""
     known = car(2015, "Ford", "Mustang GT", "5.0L")
-    assert differs(known, car(2015, "Ford", "Mustang")) == ""
-    assert differs(known, car(2015, "Ford", "Mustang GT")) == ""
+    assert differs(known, car(2015, "Ford", "Mustang", "5.0L")) == ""
+    assert differs(car(2015, "Ford", "Mustang GT"), car(2015, "Ford", "Mustang")) == ""
     assert differs(known, car(2015, "Ford", "Mustang", "5.0L V8")) == "", "the size settles it"
 
 
@@ -107,6 +124,13 @@ def test_what_only_the_quote_says_needs_no_word() -> None:
             car(2016, "Ford", "Transit Connect"),
             "other_engine",
             ("Transit Connect", "Transit"),
+        ),
+        # These trims also name longer models.
+        (
+            car(2016, "GMC", "Yukon XL"),
+            car(2016, "GMC", "Yukon"),
+            "other_engine",
+            ("Yukon", "Yukon XL"),
         ),
         # One size, and two names for the engine.
         (

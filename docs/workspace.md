@@ -322,7 +322,7 @@ is skipped. Enter them in **Review invoice pairs** if an expected job is missing
   different years or engine sizes do.
 - The number must match: an F-150 is not an F-250, and a Silverado 1500 is not a Silverado.
 - The trim belongs in the fourth box, such as XLT 5.0L. A common trim behind the model
-  counts the same. Two different trims are treated like two engines.
+  counts the same, and so does HD on a 2500. Two different trims are treated like two engines.
 - The make may stand in the model box too, such as Ford F-150.
 - A longer model name is another version, because it may be another model: Camry and Camry
   Solara, Transit and Transit Connect.
