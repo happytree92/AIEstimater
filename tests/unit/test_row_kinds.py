@@ -133,6 +133,10 @@ NOT_HOURS: list[Row] = [
     ("Labor", "Machine shop"),
     ("Labor", "Parts"),
     ("Labor Saver", "Serpentine belt tool"),
+    ("Tire lbr", ""),
+    ("Lbr & parts", ""),
+    ("Total lbr", ""),
+    ("Outside lbr", ""),
 ]
 
 

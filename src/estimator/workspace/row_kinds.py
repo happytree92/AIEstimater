@@ -59,14 +59,14 @@ LABOR = re.compile(
 )
 # Labor in the wording, and yet the quantity is not hours that the shop worked.
 NOT_HOURS = re.compile(
-    r"labou?r[ -](?:day|saver|saving)\b"
+    r"(?:labou?r|lbr)[ -](?:day|saver|saving)\b"
     r"|\b(?:charge|price|fee)s?\s*$|\n\s*parts?\s*$"
     r"|\b(?:tire rotation|rotate tires|mount (?:and|&) balance)\b"
     r"|\b(?:flat|fixed|set|menu)[ -]?(?:rate|price|fee|charge|cost)|\bflat *(?:[,.;)\n]|$)|lump sum"
-    r"|(?:[&+/]|\b(?:and|with|plus|no|free|incl\w*\.?)) *(?:shop )?labou?r"
-    r"|labou?r *(?:[&+/,]|and) *(?:parts?|materials?|supplies)\b"
-    r"|labou?r (?:included|incl\b|fee|charge|warranty|guarantee|total|cost|price|deposit)"
-    r"|\b(?:tires?|balanc(?:e|ing)|mount(?:ing)?|machine shop|outside|total) labou?r"
+    r"|(?:[&+/]|\b(?:and|with|plus|no|free|incl\w*\.?)) *(?:shop )?(?:labou?r|lbr)"
+    r"|(?:labou?r|lbr) *(?:[&+/,]|and) *(?:parts?|materials?|supplies)\b"
+    r"|(?:labou?r|lbr) (?:included|incl\b|fee|charge|warranty|guarantee|total|cost|price|deposit)"
+    r"|\b(?:tires?|balanc(?:e|ing)|mount(?:ing)?|machine shop|outside|total) (?:labou?r|lbr)"
     r"|\b(?:parts?|materials?) incl(?:uded|\b)|\bincludes (?:parts|materials?)\b|\$|\bspecial\b"
     r"|\b(?:discount|refund|credit|sub-?let|subcontract\w*)\b"
 )
