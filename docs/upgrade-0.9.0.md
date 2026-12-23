@@ -34,9 +34,11 @@ empty column. Going back to 0.10.1 needs no restore.
 1. In the workspace, sign in as administrator and open **Job history → Review invoice pairs**.
 2. Open a job, fill in **Year, Make, Model, Engine and trim**, and click **Save vehicle**. An
    approved job stays approved. Until you do this, the chat finds the job by its work and
-   says "vehicle not entered".
+   says "vehicle not entered". **Check history** and the workspace assistant skip it on every
+   quote whose vehicle boxes are filled in, which includes every new chat quote.
 3. If a job says **To check**, some of its rows have no type, and the chat can't use their
-   hours. Click **Withdraw approval**, open the job again, click **Reprocess stored PDFs**,
+   hours. Click **Withdraw approval**. The list then says "rejected", and the chat doesn't use
+   the job until it is approved again. Open the job again, click **Reprocess stored PDFs**,
    check the type of every row, write a review note, save, and approve it again. Did you
    correct that job by hand before? Then choose **Correct lines or classifications** instead,
    because reprocessing starts from the PDFs again.
@@ -56,7 +58,10 @@ empty column. Going back to 0.10.1 needs no restore.
   (20x9), because prices are written the same way.
 - **The chat still refuses many ordinary answers,** and a first quote still has blanks. If it
   asks again, answer plainly: "$12 each", "use 11 hours".
-- **If you use your own prompt files,** copy the new versions of both prompts.
+- **If you use your own prompt files,** copy the new versions of both prompts, and name the
+  new files in the `system_prompt` line of both profiles.
+- **After going back to 0.10.1,** past jobs are matched by their labels again, so a 2014 can
+  count as a 2016. What you entered in the boxes is still there when you return.
 
 ## From 0.10.0 to 0.10.1
 

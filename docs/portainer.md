@@ -48,7 +48,7 @@ For the owner of the shop. Last tried on 2026-12-23 with invented data, on Porta
 
 - **Deployment error** names the missing value. Add it on the **Editor** tab and click **Update the stack**.
 - **`api` stays created:** another stack is using its ports. Stop that one, then click **Update the stack**.
-- **`migrate` ends as exited - code 1:** often a password that was changed, or that holds a symbol. **If the stack has ever held a quote, never delete its volumes.** Put the old values back, or ask for help. Only in a stack you have just made: delete it and its volumes, and start again.
+- **`migrate` ends as exited - code 1:** often a password that was changed, or that holds a symbol. **If the stack has ever held a quote, never delete its volumes.** Put the old values back, or ask for help. Only in a stack you have just made: delete it and start again under another name. Deleting a stack keeps its volumes. To use the same name again, first remove the two volumes that start with that name on the **Volumes** page.
 
 ## Open the two pages
 
@@ -106,6 +106,7 @@ Sign in to the workspace again and open an earlier quote.
 
 Follow **Update** with the older release's file and digest. Your records stay. In our trial, from 0.10.0 to 0.9.1, newer quotes opened with the same totals.
 
+- **From 0.11.0 or later to 0.10.0 or older** you need the backup from before the upgrade to 0.11.0. Those versions can't open a quote that holds the vehicle in its four boxes. Going back to 0.10.1 needs no backup.
 - **0.10.0 and older** have no such file. Keep yours and change both `estimator:` versions, such as to `0.10.0`.
 - **Before 0.10.0** the chat doesn't run on an OpenAI key.
 - **From 0.9.x or later to 0.8.x** you need the backup from before that upgrade. So does any release whose notes say so.
