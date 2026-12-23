@@ -4,7 +4,7 @@
 
 **At the start of a milestone:** read its findings, check its risks in [`project/risks.md`](project/risks.md), update its size, and split it into pull requests small enough to review in one sitting.
 
-**At the end:** run the live conversations again and compare them with the last run. Then run a `checkin` with the `project-lifecycle` skill and add it to [`project/STATUS.md`](project/STATUS.md). A milestone isn't done if any earlier result got worse.
+**At the end:** the Owner's session runs the [live conversations](project/live-conversations.md) again, and you compare them with the last run. Then run a `checkin` with the `project-lifecycle` skill and add it to [`project/STATUS.md`](project/STATUS.md). A milestone isn't done if any earlier result got worse.
 
 ## What the tests found
 

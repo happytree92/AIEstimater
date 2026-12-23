@@ -16,7 +16,7 @@
 | Integration, with PostgreSQL | Tools, storage, the chat with a scripted AI | Every pull request |
 | Contract | What Open WebUI sends | Every pull request |
 | Reply score (1.1) | Understood and misread, on 120 ordinary messages | Every pull request |
-| **Live conversations** | Ten jobs with the real AI, small and big | The Owner's session, after every milestone |
+| [**Live conversations**](live-conversations.md) | Ten chats with the real AI, small and big | The Owner's session, after every milestone |
 | Accessibility | Our pages and the PDF, with axe and a keyboard | Milestone 4, then each release that changes a page |
 | Speed | Large parts lists and job history | Milestone 5 |
 

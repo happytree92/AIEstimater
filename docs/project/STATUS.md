@@ -17,7 +17,7 @@ Newest entry first. Don't delete old ones. Scores follow the `project-lifecycle`
 | Security and threat model | [`security.md`](../security.md) |
 | Ways of working | [`CLAUDE.md`](../../CLAUDE.md), [`review-loop.md`](../review-loop.md) |
 | Plan | [`ROADMAP.md`](../ROADMAP.md), [`HANDOFF.md`](../HANDOFF.md) |
-| Testing, release and running | [`quality.md`](quality.md), [`runbooks/`](../runbooks/README.md) |
+| Testing, release and running | [`quality.md`](quality.md), [`live-conversations.md`](live-conversations.md), [`runbooks/`](../runbooks/README.md) |
 
 ---
 
