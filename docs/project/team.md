@@ -5,7 +5,7 @@ The Owner's choice (D-095): several agents on **one milestone at a time,** for s
 | Role | How many | Does | Never |
 |---|---|---|---|
 | **Lead** | 1, the main chat | Plans the waves, writes the briefs, reads every change, pushes, opens pull requests, reports to the Owner | Builds while a builder waits for an answer |
-| **Test writer** | 1 per change | Writes the failing tests from "done when", before the code exists | Sees or writes the solution |
+| **Test writer** | 1 per change | Writes the failing tests from [`acceptance.md`](acceptance.md), before the code exists | Sees or writes the solution |
 | **Builder** | Up to 3 at once | Builds one pull request in its own worktree | Changes the test writer's tests, pushes, or starts other agents |
 | **Reviewer** | 1 fresh one per change | Reads the whole change with the `pr-reviewer` rules | Sees the builder's own report first |
 | **Tester** | 1 fresh one per change | Runs every "done when" from a clean copy, then tries to break it | Trusts a pasted result |
@@ -41,13 +41,13 @@ The next wave starts after the last one is merged. Until then, prepare its brief
 - **One worktree and one branch each.** Nobody works in the lead's copy.
 - **One test database each,** such as `estimator_b1_test`, in `ESTIMATOR_TEST_DATABASE_URL`. The integration tests wipe their database, so two agents on one would break each other's results.
 - **Only the lead** pushes, edits `HANDOFF.md`, `audit-log.md`, `STATUS.md` and the decision register, and takes ADR, D and migration numbers.
-- **Nobody merges or releases** unless the Owner names that pull request, or has turned on an unattended run (below).
+- **Nobody merges or releases** unless the Owner names that pull request in writing, or has turned on an unattended run (below).
 
 ## What every brief contains
 
 An agent knows only its brief. Give it:
 
-1. The goal in one sentence, and the change, with its "done when" copied from the roadmap.
+1. The goal in one sentence, and the change, with its row from [`acceptance.md`](acceptance.md) or its "done when" from the roadmap.
 2. The files it may touch, and the pages to read.
 3. What was already tried or ruled out.
 4. Its worktree, branch and test database.
@@ -90,7 +90,7 @@ Open those as drafts, write down the question, and go on with the next change th
 
 ### Releases
 
-At the end of milestones 1, 2 and 3, the lead may also merge the release pull request, after the checklist in [`quality.md`](quality.md) except for "the Owner says go". A release publishes an image. **It installs nothing.** The Owner's running app doesn't change until they update it.
+At the end of milestones 1, 2 and 3, the lead may also merge the release pull request, after the checklist in [`quality.md`](quality.md), with its two reviews, except for "the Owner says go". A release publishes an image. **It installs nothing.** The Owner's running app doesn't change until they update it.
 
 ### Moving on without a live test
 

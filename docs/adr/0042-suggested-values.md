@@ -4,7 +4,7 @@
 - Date: 2026-12-22T21:50Z
 - Decided by: Owner (suggestions, marked and confirmed), agent-proposed (how replies are read, defaults)
 - PR: pending
-- Changes: ADR-0039 (hours from a past job "stay unpriced", unknown parts "always wait for the user", and the short lists of accepted wording), D-063, and D-082 where a price has no exact part number. ADR-0005 still holds.
+- Changes: ADR-0039 (hours from a past job "stay unpriced", unknown parts "always wait for the user", and the short lists of accepted wording), D-063, D-082 where a price has no exact part number, and the number filter in ADR-0022 and D-037. It answers the open question in D-087: the AI may pick a part quantity, marked for the owner to accept. ADR-0005 still holds for every price.
 
 ## Context
 
@@ -49,9 +49,9 @@ Option 2.
 
 - The model says which line and which kind of number a reply is for, and quotes the owner's words. Code reads the number from those words. The model still never passes a number.
 - The quoted words must be in the owner's messages exactly, and hold one number. Code refuses only a clear contradiction: words that name another line and not this one, the other kind of price, or money for hours.
-- Three protections stay from 0.9.1: a number is matched whole ("$45" is not in "$450"), one price is never charged on two lines, and a total for several items is never multiplied.
+- Four protections stay from 0.9.1: a number is matched whole ("$45" is not in "$450"), one price is never charged on two lines, a total for several items is never multiplied, and a listed or past price never lands on a different part.
 - `stated.py` and `meant.py` go.
-- **The filter on the AI's own sentences narrows to money.** The AI still never states a dollar amount. Hours show when they come from a record or the owner. Years, sizes, quantities, part numbers and specs show. A spec without a source is marked "not checked" (milestone 8).
+- **The filter on the AI's own sentences narrows to money.** The AI still never states a dollar amount. Hours show when they come from a record or the owner. Years, sizes, quantities, part numbers and specs show. A spec without a source is marked "not checked" from the same change on. Milestone 8 adds the links.
 
 **Accepting**
 
@@ -59,7 +59,7 @@ Option 2.
 - Accepting the quote accepts every value on the latest quote shown. The PDF can't be made before that, and doesn't show the marks.
 - This is the safety net that makes the lighter reading acceptable, so it ships first or together with it.
 
-**Working defaults,** to be tuned with the scored jobs
+**Working defaults,** to be tuned with the [live conversations](../project/live-conversations.md)
 
 - Hours: the median of similar jobs on the same vehicle model. With one similar job, that job's hours.
 - Price: the parts list first, then the latest charge for the same part number, then the latest charge for the same item on the same vehicle model.
@@ -68,8 +68,8 @@ Option 2.
 
 - Easier: the first quote is full, and the owner corrects it by talking. About 1,500 lines of word lists and their tests are replaced by a few hundred.
 - Harder: the engine needs a "suggested" state that counts in the total but blocks the PDF, with a new `ENGINE_VERSION`. Stored drafts gain a field, and older versions refuse drafts with fields they don't know. So a version that ignores unknown fields must be released first.
-- The prompt changes need the evaluation in ADR-0014, and the chat needs its own scored jobs for that.
-- How we would know this was wrong: with a real model, a wrong number gets through and is accepted. The scored messages, the sample jobs and the ten real jobs all count it.
+- The prompt changes need the evaluation in ADR-0014, and the live conversations give the chat its own.
+- How we would know this was wrong: with a real model, a wrong number gets through and is accepted. The scored messages, the live conversations and the ten real jobs all count it.
 
 ## Evidence
 

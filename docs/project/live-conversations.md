@@ -21,7 +21,7 @@ Run these with a real AI after every milestone, and compare with the last run in
 | `clutch` | Need a clutch in a 2015 Mustang GT | "yeah use that" for the hours | $2,162.40 |
 | `brakes` | 2016 F-150, front pads and rotors | "same parts as the 2014 one, 2.5 hours", "yes they fit" | $588.30, after saying that the past job was a 2014 |
 | `pump` | Water pump on a 2012 Camry | "it's the 2.5, use what we used last time" | $748.36 |
-| `plugs` | 4 spark plugs for a 2015 Mustang GT | "the plugs are $48", "$12 each, my cost", "1 hour" | It asks if $48 is for one or all four. Then $190.80. |
+| `plugs` | 4 spark plugs for a 2015 Mustang GT | "the plugs are $48, 1 hour", then "$12 each, my cost" | It asks if $48 is for one or all four. Then $190.80, because his own price beats the list. |
 | `alternator` | Alternator on a 2010 Outback | "the alternator costs me $180", "1.5 hours" | $429.30. It says that nothing similar is on record. |
 | `cam` | Want to quote a stage 2 cam swap on a 2010 Camaro SS | Automatic, daily driver, 16 hours, cam costs me 450, spring kit 380, tune is 600 to the customer. Then: "Customer is bringing the cam. Add an oil pump, 160 my cost. And give me a second version with new lifters." | Asks automatic or manual. Both versions keep every price. |
 | `rebuild` | Rebuild the 5.3 in a 2008 Silverado, it spun a bearing | 180k miles, stock rebuild, machine shop 1400, 18 hours out and in, 14 to assemble | Two labor lines, outside work, a total |

@@ -8,7 +8,7 @@
 | **Authority** | Source of truth for rules, architecture and security. **[`GOAL.md`](../GOAL.md) wins on scope and order** (ADR-0041). Changes go through a PR plus an ADR. |
 | **Owner** | "the Owner" — the human who approves PRs, holds all secrets and operates production |
 
-> **Read this entire document before writing any code.** If anything here conflicts with a later instruction, stop and ask the Owner. If something here says **verify**, check the current official documentation for the version you are pinning — do not rely on memory (environment variable names, action versions and APIs change).
+> **Read §2 before writing any code, and the sections your task touches.** If anything here conflicts with a later instruction, stop and ask the Owner. If something here says **verify**, check the current official documentation for the version you are pinning — do not rely on memory (environment variable names, action versions and APIs change).
 
 ---
 
@@ -526,7 +526,7 @@ Revert the version-bump commit in the deploy repo. Thanks to expand/contract, ve
 ## 10. Milestones
 
 **[`GOAL.md`](../GOAL.md) holds the current roadmap (ADR-0041, 2026-12-22).** Its
-five steps replace everything in this section, which is kept for reference.
+milestones 0 to 9 replace everything in this section, which is kept for reference.
 Don't plan work from the lists below.
 
 **Delivery order proposed 2026-12-14 (D-059, ADR-0032).** Validate M3

@@ -1,6 +1,6 @@
 # Project status
 
-Newest entry first. Don't delete old ones. Scores follow the `project-lifecycle` skill: 3 strong, 2 adequate, 1 weak, 0 missing.
+Newest entry first. Don't delete old ones. Scores follow the `project-lifecycle` skill: 3 strong (current, owned and shown to be used), 2 adequate (exists and is used, small gaps), 1 weak (partial, unowned or stale), 0 missing.
 
 ## Baseline
 
@@ -57,4 +57,4 @@ The branch with this page adds the missing records for phases 1, 2, 3, 5, 8 and 
 - One evening with a real AI taught us more than a thousand scripted tests.
 - Ask for the owner's real setup first. Two releases couldn't run on it.
 
-**Next check-in:** the end of milestone 1.
+**Next check-in:** the end of milestone 0.

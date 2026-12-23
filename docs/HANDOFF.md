@@ -24,7 +24,7 @@ Last updated: 2026-12-23, after 0.10.0.
 | 1.1 | `test: score how the chat reads ordinary messages` | S |
 | 1.2 | `fix: open drafts that a newer version saved` | S |
 | 1.3 | `chore: add one stack file for Portainer` | S |
-| 2.1 to 2.7 | Milestone 2, in order, after 0.1 is merged and 1.2 is released | S to M each |
+| 2.1 to 2.7 | Milestone 2, after 0.1 is merged and 1.2 is released | S to M each |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `stated.py` or `meant.py`.** 2.6 removes them.
 
@@ -36,6 +36,7 @@ Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `state
 |---|---|---|
 | Merge 0.1 | 2 to 9 | They wait |
 | Private vulnerability reporting, secret scanning, push protection, and `.github/rulesets/main.json` imported again (`security.md` §1) | 0 | Off |
+| Set a spending limit on the AI key | Now | Unknown |
 | Close the old milestone issues, two old pull requests and merged branches. Remove `review.yml`, which needs an Anthropic key? | 0 | Left as they are |
 | Where the year, make, model and engine appear on a real invoice. A description only. | 2.3 | Typed in on review |
 | Is labor taxed? | 2.7 | Taxed, as today |
@@ -47,7 +48,7 @@ Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `state
 | The column names of a QuickBooks Online export of past invoices. Never the data. | 5 | PDF import only |
 | Backups (ADR-0031), and Open WebUI letting users add models (`security.md` §3) | 5 | As written |
 | A changed hour row doesn't change an approved pair's edition | 5 | Unchanged |
-| One sample cart page, and how shipping and core charges are billed | 6 | Not started |
+| One sample cart page, how shipping and core charges are billed, and how the chat window's own copy of a paste is removed | 6 | Not started |
 | Written permission to send a repair-information page to an AI | 7 | Not started |
 | Confirm the ADRs still marked Proposed: 0006, 0013, 0015, 0016, 0029 to 0034 | Any time | Followed as written |
 
@@ -81,7 +82,7 @@ Then read `GOAL.md`, this page and `CLAUDE.md`. Open the plan or an ADR only whe
 
 ## 5. Rules that are easy to miss
 
-- **The Owner merges.** An agent merges only a PR the Owner names (D-055, D-056), or during an unattended run that the Owner turned on ([`team.md`](project/team.md), D-096).
+- **The Owner merges.** An agent merges only a PR the Owner names in writing (D-047), or during an unattended run that the Owner turned on ([`team.md`](project/team.md), D-096).
 - **The Owner has only an OpenAI key and deploys with Portainer.** Test any stack change with that key alone (D-088). Agents never use a live key or ask for one (D-086).
 - **Real records stay out** of this repository, its issues and coding sessions ([`privacy.md`](privacy.md)).
 - **`AIEstimater-archive` must never be made public** (ADR-0028). PR numbers and SHAs in records before audit log part 24 refer to it.

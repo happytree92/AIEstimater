@@ -29,8 +29,9 @@ unavailable, tell the Owner which step is pending. Never simulate clearance.
 - “Ideas” starts or resumes estimator_ideas in this chat. Relay its question
   to the Owner and pass replies back to the same agent. Stay in discussion
   until the Owner chooses a direction. “Back to Main” ends brainstorming.
-- “Review” calls estimator_reviewer for the specified diff. Otherwise Main
-  plans, implements, tests, updates records and reports results.
+- “Review” calls estimator_reviewer for the specified diff. In a
+  milestone, Main leads the team in docs/project/team.md. For upkeep, Main may
+  build alone. Main updates records and reports results.
 
 ## Before a large revision goes out
 
@@ -63,9 +64,9 @@ Consider cumulative scope, including a stack of small PRs.
   context. No execution, network or write tools. Provide extra source as
   needed. Never truncate the diff or silently omit checks for cost.
 - For changed inputs after fixes, re-review the new candidate with previous
-  finding IDs and resolutions. Batch fixes. Stop after three rounds and
+  finding IDs and resolutions. Batch fixes. Stop after two rounds and
   surface unresolved findings. Never treat the cap as clearance.
-- Keep the required Markdown and JSON privately. Hold readiness for missing
+- Write the review's result in the pull request. Hold readiness for missing
   or incomplete coverage, BLOCK or REQUEST_CHANGES. Report decisions and
   limitations. CI and Owner approval remain separate requirements.
 

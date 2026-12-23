@@ -15,7 +15,7 @@
 | Unit | Pricing, reading files, rules | Every pull request |
 | Integration, with PostgreSQL | Tools, storage, the chat with a scripted AI | Every pull request |
 | Contract | What Open WebUI sends | Every pull request |
-| Reply score (1.1) | Understood and misread, on 120 ordinary messages | Every pull request |
+| Reply score (1.1) | Understood and misread, on 120 ordinary messages. A script plays the AI, so it tests the app, not the AI. | Every pull request |
 | [**Live conversations**](live-conversations.md) | Ten chats with the real AI, small and big | The Owner's session, after every milestone |
 | Accessibility | Our pages and the PDF, with axe and a keyboard | Milestone 4, then each release that changes a page |
 | Speed | Large parts lists and job history | Milestone 5 |
@@ -44,7 +44,7 @@ All data is invented. Coverage finds gaps. It is not a goal.
 ## Before a release
 
 - [ ] CI is green, and no S1 or S2 is open
-- [ ] The independent review is written in the pull request
+- [ ] Two independent reviews of the release are written in the pull request (D-069)
 - [ ] Upgrade notes say what changes and how to go back
 - [ ] Going back one version was tried with invented data
 - [ ] After a milestone: the live conversations are no worse

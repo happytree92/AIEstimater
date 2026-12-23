@@ -104,7 +104,7 @@ These checks reduce risk; they do not replace review. Names, company details and
 
 | Risk | Found | Status |
 |---|---|---|
-| Open WebUI 0.14.0 "Tether" lets signed-in users add their own models, with no setting found to disable it. This weakens "estimator-api is the only model connection" (ADR-0008). | 2026-12-11, M1 research (`docs/open-webui.md`) | **Open: Owner decision before M3 sign-off.** Options: egress rules for `open-webui`, an older release, or an upstream switch. |
+| Open WebUI 0.14.0 "Tether" lets signed-in users add their own models, with no setting found to disable it. This weakens "estimator-api is the only model connection" (ADR-0008). | 2026-12-11, M1 research (`docs/open-webui.md`) | **Open: Owner decision before milestone 5 ends.** Options: egress rules for `open-webui`, an older release, or an upstream switch. |
 | `llm_calls` stores full prompts and answers with no retention period. | 2026-12-11, M1 PR C | **Open: Owner decision** (data deletion, plan §2.4). Rows are kept until a period is decided. |
 | In the dev stack, `open-webui` can reach the internet through the `app` network. Production must restrict its egress (relevant to the Tether risk above). | 2026-12-11, M1 PR E | Dev only; to be handled in the M3 production Compose file. |
 
@@ -121,7 +121,7 @@ Boundaries: browser to gateway, gateway to the chat and the workspace, the app t
 | **Text in an invoice, page or cart steers the AI** (tampering) | Tool results count as data. The AI can't set a price. | Test with hostile text for each new source (6, 7 and 8) |
 | **Nobody can say how a price came about** (repudiation) | Each line shows its source, and every AI call is recorded | Tie each quote to the signed-in user |
 | **Customer details leak** (disclosure) | Invented data only. Logs hold no chat text. Privacy checks run on every commit. | Decide what may go to the AI provider, how long it's kept, and how it's deleted |
-| **The app or the budget is used up** (denial of service) | A limit on the AI key | A cap in the app. Memory limits on the containers. |
+| **The app or the budget is used up** (denial of service) | – | A spending limit on the AI key, set by the Owner. A cap in the app. Memory limits on the containers. |
 | **A container gets more rights than it needs** (elevation) | The app doesn't run as root. The database has no way to the internet. | Drop the rights that the containers don't use |
 | **A bad dependency or image** (supply chain) | Everything is pinned, scanned, signed and built in CI | Turn on the GitHub settings in §1.4. Verify signatures when deploying. |
 

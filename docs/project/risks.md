@@ -33,4 +33,4 @@ Code from an experiment is thrown away. Only the answer is kept.
 | Can an AI read ordinary replies? | Yes. Two models read all 120 correctly. The app's own rules took 38. | 2026-12-22 |
 | Does a real AI pick sensible parts for big jobs? | Yes, but prices were missing, so none reached a total. | 2026-12-23 |
 | Can a pasted cart page be read exactly? | Open. Needs one real page. Half a day at most. | Before milestone 6 |
-| What does a QuickBooks Online export hold about the vehicle? | Open. Needs the column names. | Before 2.3 is final |
+| What does a QuickBooks Online export hold about the vehicle? | Open. Needs the column names. | Before milestone 5. Useful for 2.3. |

@@ -6,9 +6,9 @@ the assistant could state amounts of its own. Don't use 0.9.0 for real quotes.
 For the person or agent running the installation. Never paste keys, passwords,
 the contents of `.env.pilot` or shop records into a chat, issue or log.
 
-**Not proven yet:** no live AI model has run this chat. The upgrade and the
-conversation were rehearsed with invented records and a scripted stand-in for
-the model. Treat the first live run as a test.
+**Tested so far:** a real AI model ran 0.10.0 with invented records on 2026-12-23.
+Small jobs reached the right total and big ones didn't. Don't use it for real
+quotes or real customer records yet. See the [roadmap](ROADMAP.md).
 
 ## From 0.9.1 to 0.10.0
 
@@ -182,8 +182,8 @@ Then check:
 number nobody gave, or one chat shows another chat's quote. Report the version,
 the test number and the wording typed, using invented details only.
 
-After that, try about ten real jobs, compare each with what you would have
-quoted, and note what you had to correct and how long it took.
+Real jobs wait until real records are safe to load, which is milestone 5 of the
+[roadmap](ROADMAP.md).
 
 ## Known limits
 

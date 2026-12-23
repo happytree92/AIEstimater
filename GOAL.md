@@ -28,7 +28,7 @@ A major part is one the job can't be done without.
 4. The owner corrects it by talking. "Yes", "go with 11 hours" and "the customer has the clutch" all work.
 5. The owner accepts the quote and gets the PDF in the chat.
 
-With nothing similar on record, the line stays blank and the app asks. The AI never makes up a number: each one comes from the shop's records, its settings or the owner's words (ADR-0005, ADR-0042).
+With nothing similar on record, the line stays blank and the app asks. The AI never makes up a price or hours: each comes from the shop's records, its settings or the owner's words (ADR-0005, ADR-0042). A quantity it picks is marked for the owner to accept. A spec it remembers is marked "not checked".
 
 ## Not building
 
@@ -38,11 +38,11 @@ The workspace is the back office: settings, importing past records and editing a
 
 ## Roadmap
 
-One milestone at a time. [`docs/ROADMAP.md`](docs/ROADMAP.md) has the findings, the changes and the full "done when" for each. [HANDOFF](docs/HANDOFF.md) says which one is current.
+One milestone at a time. [`docs/ROADMAP.md`](docs/ROADMAP.md) has the findings, the changes and the full "done when" for each. [HANDOFF](docs/HANDOFF.md) says which one is current. "M0" to "M7" in older pages are the old plan's.
 
 | Milestone | Done when |
 |---|---|
-| **0. Follow our own rules** | The goal, requirements, risks, threat model and test rules are written, merged and in use |
+| **0. Follow our own rules** | The goal, requirements, risks, threat model and test rules are merged, and a check-in finds them in use |
 | **1. Measure and protect** | Every change shows its score, and going back a version is safe |
 | **2. Small jobs finish easily** | Five ordinary jobs reach the right total in three messages or fewer, with a real AI |
 | **3. Big jobs hold together** | A cam swap, an engine rebuild and a stroker build each reach a total, with no major part missing |

@@ -45,3 +45,11 @@ def test_every_finding_has_a_milestone() -> None:
         *(f"A{number}" for number in range(1, 12)),
     ]
     assert all(0 <= int(n) <= 9 for _, home in rows for n in home.split(","))
+
+
+def test_every_change_says_how_to_prove_it() -> None:
+    """Agents copy these rows into their briefs, so none may be missing."""
+    planned = re.findall(r"^\| ([23]\.\d) \|", (ROOT / "docs/ROADMAP.md").read_text(), re.M)
+    proof = (ROOT / "docs/project/acceptance.md").read_text()
+    assert planned
+    assert re.findall(r"^\| \*\*([23]\.\d)\*\*", proof, re.M) == planned
