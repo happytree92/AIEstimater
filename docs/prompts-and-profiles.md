@@ -10,8 +10,8 @@ A **profile** is what Open WebUI sees as a model. It pins the Claude model, the 
 │   ├── estimator.yaml          # file name must be <id>.yaml
 │   └── estimator-tasks.yaml
 └── prompts/
-    ├── estimator.v1.md
-    └── estimator-tasks.v1.md
+    ├── estimator.v3.md
+    └── estimator-tasks.v2.md
 ```
 
 - **Local development:** `ESTIMATOR_CONFIG_DIR` defaults to the current directory, so the examples at the repo root are used.
@@ -49,6 +49,12 @@ Open WebUI can send its own system prompt, tools and sampling settings. `estimat
 2. Any change to a profile or prompt changes its **hash**: a SHA-256 over the profile file and its prompt file. The hash is logged at startup and stored on every `llm_calls` row. This lets any answer be traced to the exact configuration that produced it.
 3. Changes to profiles, prompts or model IDs that ship to production need an ADR with the eval results (ADR-0014, DEVELOPER_PLAN §12.2). The eval harness arrives in M6. Until then, say in the PR how the change was checked.
 4. Changing `model` is a model upgrade. Read the model's migration notes and run the evals before shipping.
+
+## Suggested replies
+
+Open WebUI shows a few suggested replies under each chat message. A click sends one as the shop owner's own message, so each must be something the chat can do. Code owns the list: `SUGGESTED_REPLIES` in `src/estimator/orchestrator/replies.py`. The task model only picks from it. Anything else it writes is dropped, and if nothing is left, the first three on the list show. An empty list stays empty: before there is a quote, none of them does anything.
+
+A reply never holds a price, hours or a quantity, never accepts a quote, and never takes a price off a line. To change the list, change the code and the same words in a new version of the `estimator-tasks` prompt. A test compares the two, and another plays each reply against the tool behind it.
 
 ## The two example profiles
 

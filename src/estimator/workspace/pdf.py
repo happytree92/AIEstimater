@@ -89,7 +89,7 @@ def render(
     for i, (entry, price) in enumerate(zip(doc.lines, pricing.lines, strict=True), 1):
         if price.amount is None or price.unit_price is None:
             raise ValueError("Unpriced line")
-        kind = entry.kind.replace("_", " ").title()
+        kind = "Labor" if entry.kind == "labour" else entry.kind.replace("_", " ").title()
         rows.append(
             [
                 paragraph(str(i), 8),

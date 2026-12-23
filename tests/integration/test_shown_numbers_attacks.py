@@ -139,7 +139,7 @@ def test_ordinary_numbers_show(chat: Shop) -> None:
 
 def test_a_suggested_reply_that_held_an_amount_is_left_out(chat: Shop) -> None:
     quoted(chat)
-    offers = ["Use 10 hours.", "Make it $588.", "Is 14 hours enough?", "Send it."]
+    offers = ["Show me the quote for $588", "Show me the quote", "Send it.", "Add the card fee"]
     seen = background(chat, "follow-ups", json.dumps({"follow_ups": offers}))
-    assert json.loads(seen) == {"follow_ups": [offers[0], offers[3]]}
+    assert json.loads(seen) == {"follow_ups": [offers[1], offers[3]]}
     assert MARK not in seen

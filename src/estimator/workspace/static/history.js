@@ -35,7 +35,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
     money(row.variance) +
     "</strong>";
   const categories = {
-    unknown: "Unclassified", part: "Part", material: "Material", hours: "Labour hours",
+    unknown: "Unclassified", part: "Part", material: "Material", hours: "Labor hours",
     service: "Fixed service", fee: "Fee",
   };
   const labels = (doc, hours) => doc.categories ||
@@ -201,7 +201,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
               (item.note ? "<p>Review note · " + esc(item.note) + "</p>" : "") +
               (admin && item.categories ? "<p>To change classifications, withdraw approval in Review invoice pairs.</p>" : "") +
               (units
-                ? `<details><summary>Confirm invoice labour hours</summary><p>Mark only quantities billed in hours. Parts and fixed fees must stay unchecked.</p>
+                ? `<details><summary>Confirm invoice labor hours</summary><p>Mark only quantities billed in hours. Parts and fixed fees must stay unchecked.</p>
               ${item.invoice.lines.map((line, j) => `<label class="choice"><input type="checkbox" data-hour="${j}" ${units.rows.includes(j) ? "checked" : ""}>${esc(line.description)} · ${esc(line.quantity)} h</label>`).join("")}
               <button id="saveHours">Save confirmed units</button></details>`
                 : ""),
@@ -429,7 +429,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
           ${table(prior.review.invoice, prior.kinds)}<p>${esc(prior.review.note)}</p></details>
           <p>Saving archives the previous review and requires approval again. ${prior.fresh ?
             "Fresh extraction starts with unclassified rows. Check prior corrections." : ""}</p>` : "") +
-        "<p>Choose Labour hours only when the invoice quantity is time. Leave uncertain rows unclassified.</p>" +
+        "<p>Choose Labor hours only when the invoice quantity is time. Leave uncertain rows unclassified.</p>" +
         field("jobLabel", "Vehicle and work performed", prior?.review.label || "", "Searchable job label") +
         ["estimate", "invoice"]
           .map((k) => {

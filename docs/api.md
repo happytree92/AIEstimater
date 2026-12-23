@@ -130,7 +130,7 @@ The user's own dollar amounts are taken out too, because the quote may charge so
 
 The word lists are at the top of `prose.py`. A word missing from the lists that explain a number hides that number. The short lists of words that speak for a price (`_LEADS`, `_PRICED`) and that end a name (`_ENDS`) work the other way: a missing word there can show an amount. That takes an amount that looks like something else: a small count beside a part ("the 20 plugs"), a size with one decimal ("the 9.6 oil"), a year beside a capitalized word, a number up to twelve in words ("nine handles it"), or the user's own number. All but the last two are marked "(not checked)".
 
-A profile without tools writes chat titles, tags and suggested replies. There an amount is cut out with nothing in its place, inside the JSON that Open WebUI expects, and nothing is marked. A suggested reply that held an amount is left out whole, because the user could click on the rest of it. The conversation in the request is the source. `llm_calls` keeps the model's own text and `numbers_removed`.
+A profile without tools writes chat titles, tags and suggested replies. There an amount is cut out with nothing in its place, inside the JSON that Open WebUI expects, and nothing is marked. Suggested replies come from a fixed list of things the chat can do (`estimator.orchestrator.replies`). The model only picks from it, and the first three stand in if it picks something else. The conversation in the request is the source. `llm_calls` keeps the model's own text and `numbers_removed`.
 
 **Errors**
 
@@ -174,7 +174,7 @@ amount and any issues. The estimator can edit and resubmit the draft.
 
 Use one to 500 lines with distinct IDs. For part, fee, service or material,
 provide `unit_price` directly or `unit_cost` and `markup_percent`. An
-explicit selling price may retain cost but excludes markup. Labour uses
+explicit selling price may retain cost but excludes markup. Labor uses
 the common rate. Customer-supplied lines use `customer_supplied` and
 always contribute zero. Neither accepts individual prices. Set `taxable`
 on every line. Missing decisions yield HTTP 200 and null totals. Invalid

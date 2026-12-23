@@ -217,7 +217,7 @@ and get a quote (ADR-0039). It runs on OpenAI or Anthropic (ADR-0040), with the
 key and Compose file from section 5. With both, the chat uses Anthropic. Set a
 spending limit on the key, because the workspace's monthly call limit does not
 cover the chat. The provider ends local-only mode. Finish steps 1 to 4 first, and
-set the labour rate, tax and markup.
+set the labor rate, tax and markup.
 
 On OpenAI, every chat message, title and tag uses `PILOT_OPENAI_MODEL`. Installations created before 0.9.0 also need a session secret:
 

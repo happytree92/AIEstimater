@@ -109,13 +109,10 @@ TASK_REPLIES = {
         ['{"tags": ["Business", "Painting", "Budget of USD 5', '00"]}'],
         {"tags": ["Business", "Painting", "Budget"]},
     ),
+    # Only what the app can do is suggested. If nothing is left, it suggests its own.
     "task-follow-ups": (
-        [
-            '{"follow_ups": ["What does a budget of $2,000 cover?", ',
-            '"Should the ceilings get 2 coats?"]}',
-        ],
-        # A reply that held an amount goes: a stump of it could be clicked and sent.
-        {"follow_ups": ["Should the ceilings get 2 coats?"]},
+        ['{"follow_ups": ["What does a budget of $2,000 cover?", ', '"Show me the quote"]}'],
+        {"follow_ups": ["Show me the quote"]},
     ),
 }
 

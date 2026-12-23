@@ -13,7 +13,7 @@ export function stage(doc, additions, changes) {
     }
     delete line.source; // the chat's note about where the old value came from
     if (action === "hours") {
-      if (line.kind !== "labour") throw Error("Choose a labour line.");
+      if (line.kind !== "labour") throw Error("Choose a labor line.");
       line.quantity = hours;
       line.hours_confirmed = true;
       continue;
@@ -81,7 +81,7 @@ export function revisionTools({ api, esc, money, types, message }) {
         const matches = l.indices;
         return `<label>${esc(l.description)} · median ${esc(l.hours)} h (${esc(l.low)}–${esc(l.high)} h)
       <small>${esc(l.sources.join(" / "))}</small><select data-hours="${i}"><option value="">Skip hours</option>
-      ${matches.length ? options(matches) : '<option value="new">Confirm hours on new labour line</option>'}</select></label>`;
+      ${matches.length ? options(matches) : '<option value="new">Confirm hours on new labor line</option>'}</select></label>`;
       })
       .join("");
     return (
@@ -111,7 +111,7 @@ export function revisionTools({ api, esc, money, types, message }) {
             (l) => l.kind === "labour" && lineKey(l.description) === lineKey(description),
           )
         )
-          throw Error("Select the confirmed hours or the matching labour addition, not both.");
+          throw Error("Select the confirmed hours or the matching labor addition, not both.");
         if (el.value === "new")
           additions.push({ kind: "labour", description, quantity: hours, hours_confirmed: true });
         else changes.push({ action: "hours", index: Number(el.value), hours });

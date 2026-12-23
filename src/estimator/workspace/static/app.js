@@ -16,7 +16,7 @@ const money = (value) =>
 const num = (id) => "#" + String(id).padStart(4, "0");
 const types = {
   part: "Part",
-  labour: "Labour",
+  labour: "Labor",
   material: "Material",
   service: "Service",
   fee: "Fee",
@@ -265,7 +265,7 @@ function recalculate() {
   }, 180);
 }
 const problems = {
-  confirm_hours: "Confirm labour hours",
+  confirm_hours: "Confirm labor hours",
   enter_hourly_rate: "Set the hourly rate",
   enter_price: "Enter a selling price",
   enter_markup: "Set markup or selling price",
@@ -631,7 +631,7 @@ async function settings() {
       esc(p.contact) +
       "</textarea></label>" +
       '<div class="pair">' +
-      field("hourly", "Default labour rate ($/hr)", p.hourly_rate) +
+      field("hourly", "Default labor rate ($/hr)", p.hourly_rate) +
       field("taxRate", "Default tax (%)", p.tax_percent ?? "") +
       "</div>" +
       '<div class="pair">' +

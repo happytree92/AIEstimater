@@ -2,7 +2,7 @@
 # follow-up suggestions. Cheap and tool-less; set it as Open WebUI's task model so
 # these calls never run the estimating tool loop (DEVELOPER_PLAN §7.1).
 id: estimator-tasks
-version: 1
+version: 2
 display_name: Estimator (background tasks)
 enabled: true
 model: claude-haiku-5-5
@@ -10,7 +10,7 @@ max_tokens: 2048
 effort: low
 # Claude Haiku 5.5 has no server-side refusal fallback.
 refusal_fallback: none
-system_prompt: prompts/estimator-tasks.v1.md
+system_prompt: prompts/estimator-tasks.v2.md
 tools: []
 limits:
   max_tool_iterations: 0

@@ -134,10 +134,10 @@ _NEW_LINE = {
             enum=_KINDS,
         ),
         "description": _text("Short name of the part or work. No prices."),
-        "quantity": _text("How many, such as 1 or 2.5. Empty for labour or if unknown."),
+        "quantity": _text("How many, such as 1 or 2.5. Empty for labor or if unknown."),
         "part_id": _text("The part_id from find_parts for exactly this part, else empty."),
         "past_line": _text("The past_line from find_past_jobs for exactly this item, else empty."),
-        "hours_words": _text("Labour only: the user's exact words giving the hours, else empty."),
+        "hours_words": _text("Labor only: the user's exact words giving the hours, else empty."),
     },
     "required": ["kind", "description", "quantity", "part_id", "past_line", "hours_words"],
     "additionalProperties": False,
@@ -172,7 +172,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         ),
         _tool(
             "add_lines",
-            "Add parts, materials, labour, services or fees. The app prices each line.",
+            "Add parts, materials, labor, services or fees. The app prices each line.",
             lines={"type": "array", "items": _NEW_LINE, "description": "The lines to add."},
         ),
         _tool(
@@ -199,7 +199,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         ),
         _tool(
             "set_hours",
-            "Set the total labour hours the user gave for this line. Quote the user's exact words "
+            "Set the total labor hours the user gave for this line. Quote the user's exact words "
             "and the app reads the number. If they gave a change, or hours for each of several, "
             "ask for the total hours instead.",
             line=_LINE,
@@ -653,7 +653,7 @@ class Toolbox:
             }
             return self._save(record, self._replace(doc, line, Entry.model_validate(values)))
         if line.kind == "labour":
-            raise ToolError("Use set_hours for labour.")
+            raise ToolError("Use set_hours for labor.")
         try:
             changed = Entry.model_validate(line.model_dump() | {"quantity": body.quantity.strip()})
         except ValidationError:
@@ -671,7 +671,7 @@ class Toolbox:
         record, doc = await self._open(db)
         line = self._find(doc, body.line)
         if line.kind in ("labour", "customer_supplied"):
-            raise ToolError("Labour uses the shop rate, and customer-supplied parts have no price.")
+            raise ToolError("Labor uses the shop rate, and customer-supplied parts have no price.")
         others = [other for other in doc.lines if other is not line]
         meaning = "selling_price" if body.meaning == "selling_price" else "supplier_cost"
         # Every refused selling price holds the line, whatever the reason. An exception would be
@@ -796,7 +796,7 @@ class Toolbox:
         record, doc = await self._open(db)
         line = self._find(doc, body.line)
         if line.kind != "labour":
-            raise ToolError("That line is not labour.")
+            raise ToolError("That line is not labor.")
         hours, words, about = self._hours(body.words, line.description)
         others = [other for other in doc.lines if other is not line]
         self._unused_hours(words, others)
@@ -847,7 +847,7 @@ class Toolbox:
     def _unused_hours(self, words: str, others: Sequence[Entry]) -> None:
         """ "Clutch and brakes, 10 hours" must not become 10 hours on both."""
         if self._used_up(words, [other for other in others if other.kind == "labour"]):
-            raise ToolError("Another labour line already uses those hours. Ask how to split them.")
+            raise ToolError("Another labor line already uses those hours. Ask how to split them.")
 
     @staticmethod
     def _shown(value: Decimal, quoted: str) -> tuple[Decimal, str]:

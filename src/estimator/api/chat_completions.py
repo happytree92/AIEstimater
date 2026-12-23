@@ -38,6 +38,7 @@ from estimator.orchestrator.llm import (
     TextDelta,
 )
 from estimator.orchestrator.profiles import Profile, ProfileRegistry
+from estimator.orchestrator.replies import only_known_replies
 from estimator.tools import prose
 
 log = get_logger(__name__)
@@ -122,8 +123,9 @@ class ChatRun:
 
     def answer(self) -> str:
         """The whole reply as the user may see it: a title, tags or suggested replies."""
-        said = prose.known(message["content"] for message in self.llm_request.messages)
-        text, self.numbers_removed = prose.without_prices(self.text, said)
+        asked = [message["content"] for message in self.llm_request.messages]
+        text = only_known_replies(self.text, asked[-1])
+        text, self.numbers_removed = prose.without_prices(text, prose.known(asked))
         return text
 
     @property
@@ -145,8 +147,9 @@ class ChatRun:
             if self.parts:
                 yield self.answer()
             raise
-        if self.parts:
-            yield self.answer()
+        text = self.answer()
+        if self.parts or text:  # the fixed replies stand in for no answer at all
+            yield text
 
     async def receive(self) -> None:
         """Collect the provider's text, enforcing `limits.request_timeout_s` over the whole call."""
@@ -398,6 +401,7 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Res
     await run.record()
     if run.refused:
         content = f"{content}\n\n{REFUSAL_NOTE}" if content else REFUSAL_NOTE
+        content = only_known_replies(content, llm_request.messages[-1]["content"])
     return JSONResponse(
         {
             "id": f"chatcmpl-{uuid.uuid4().hex}",
