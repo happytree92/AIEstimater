@@ -114,7 +114,8 @@ TASK_REPLIES = {
             '{"follow_ups": ["What does a budget of $2,000 cover?", ',
             '"Should the ceilings get 2 coats?"]}',
         ],
-        {"follow_ups": ["What does a budget of cover?", "Should the ceilings get 2 coats?"]},
+        # A reply that held an amount goes: a stump of it could be clicked and sent.
+        {"follow_ups": ["Should the ceilings get 2 coats?"]},
     ),
 }
 
