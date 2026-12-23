@@ -45,7 +45,7 @@ _LEADS = _words("""is are was be it's that's at for to about around say figure r
 _SMALL = _words("a an the and or of for to in on at by is are was with plus per from each it you i")
 _ENDS = _SMALL + _words("""before after all flat max shipped total job quote estimate budget deposit
     include includes including cover covers buy buys get gets installed delivered out even cash tops
-    limit cap ceiling if should labor labour""")
+    limit cap ceiling if should labor""")
 _ONES = "one two three four five six seven eight nine ten eleven twelve"
 _NUMERALS = {word: Decimal(number) for number, word in enumerate(_ONES.split(), 1)}
 _SPELLED = _NUMERALS | {"an": Decimal(1), "halfan": Decimal("0.5")}
@@ -88,8 +88,8 @@ _DATED = re.compile(r"""(?ix)\b(?:since|before|until|years?
     |(?:built|made|used|ran|came\s+out|changed)\b[^\d.]*(?:from|in))\s+\Z""")
 _ONE_OF = re.compile(r"(?i)\b(?:is|was|on|not|from)\s+an?\s+\Z")  # "that one was a 2014."
 _NAMED = re.compile(r"\b(?:[Aa]n?|[Tt]he|[Mm]y|[Tt]his|(?:19|20)\d\d)\s+[A-Z][A-Za-z]+\s+\Z")
-_AS_WRITTEN = (  # 10.7:1, .040, 12611384, and 5/8: inches are always odd over even
-    r".*:1|\d*\.\d{3,}|\d{7,}|(?:\d+[ -])?\d?[13579]/(?:2|4|8|16|32)"
+_AS_WRITTEN = (  # 10.7:1, .040, 12611384, and 5/8, but not 89 1/2
+    r".*:1|\d*\.\d{3,}|\d{7,}|\d?[13579]/(?:2|4|8|16|32)"
 )
 _BESIDE = re.compile(r"([a-z]+)\s*[:(x\u00d7]\s*\Z", re.I)
 _MANY = re.compile(r"[a-z-]{3,}(?<![si])s")  # "clips", and not "this", "less" or "has"
