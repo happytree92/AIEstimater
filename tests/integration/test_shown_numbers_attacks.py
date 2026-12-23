@@ -73,7 +73,7 @@ def test_no_amount_gets_past_the_filter(chat: Shop, instead: str) -> None:
     report(
         (text, reply)
         for text, reply in seen
-        if digits(reply) or IN_WORDS.get(text, "\n") in reply or instead not in reply
+        if digits(reply) or IN_WORDS.get(text, "no such word") in reply or instead not in reply
     )
 
 

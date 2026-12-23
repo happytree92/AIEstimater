@@ -9,7 +9,6 @@ import json
 import time
 from collections.abc import AsyncIterator
 from dataclasses import replace
-from decimal import Decimal
 from typing import Any
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -35,7 +34,6 @@ class QuoteRun(ChatRun):
         self._said = [m["content"] for m in self.llm_request.messages if m["role"] == "user"]
         self._tools = Toolbox(self.services.sessions, self.conversation_ref, self._said)
         self._usage = Usage(0, 0, 0, 0)
-        self._rates: list[tuple[str, Decimal]] = []
         self.steps = 0
         if self._too_long(self.llm_request.messages):
             raise OpenAIError(
@@ -51,8 +49,10 @@ class QuoteRun(ChatRun):
         size = len(json.dumps(params, ensure_ascii=False).encode())
         return size > self.profile.spec.limits.max_input_tokens
 
-    async def _read_rates(self) -> None:
-        """The percentages in the shop's settings, each with the word it goes with."""
+    async def _read_given(self) -> None:
+        """Every number in the messages and the shop's settings. These stay the same all reply."""
+        replies = [m["content"] for m in self.llm_request.messages if m["role"] == "assistant"]
+        self._given = prose.known(self._said, replies=replies)
         if self.services.sessions is None:
             return
         try:
@@ -64,26 +64,33 @@ class QuoteRun(ChatRun):
             return
         card = prefs.card_fee.percent if prefs.card_fee else None
         rates = {"tax": prefs.tax_percent, "markup": prefs.markup_percent, "card": card}
-        self._rates = [(word, rate) for word, rate in rates.items() if rate is not None]
+        percentages = [(word, rate) for word, rate in rates.items() if rate is not None]
+        self._given |= prose.known((), percentages=percentages)
 
     def _known(self) -> prose.Known:
         """Every number that the owner, the settings, the quote or a record gave."""
         results = [json.loads(result) for result in self._tools.results]
         jobs = [job for result in results for job in result.get("jobs", ())]
+        lines = [line for result in results for line in result.get("lines", ())]
         # Not the whole result: it also holds IDs and quote numbers.
-        rows = [
-            row for result in results for key in ("parts", "lines") for row in result.get(key, ())
-        ]
-        rows += [row for job in jobs for row in job["billed"]]
+        records = [part for result in results for part in result.get("parts", ())]
+        records += [row for job in jobs for row in job["billed"]]
+        # The AI named the other lines itself.
+        records += [line for line in lines if line["part_number"]]
         names = [result.get("vehicle", "") for result in results]
         names += [name for job in jobs for name in (job["job"], *job["added_after_quoting"])]
-        return prose.known(
-            [*self._said, *names, *(row["description"] for row in rows)],
-            codes=[row.get("part_number") or row.get("item", "") for row in rows],
-            counts=[(row["quantity"], row["description"]) for row in rows if row.get("quantity")],
+        return self._given | prose.known(
+            [*names, *(row["description"] for row in records)],
+            codes=[row.get("part_number") or row.get("item", "") for row in records],
+            counts=[
+                (row["quantity"], row["description"])
+                for row in (*records, *lines)
+                if row.get("quantity")
+            ],
             hours=self._tools.hours,
-            percentages=self._rates,
-            replies=[m["content"] for m in self.llm_request.messages if m["role"] == "assistant"],
+            lines=max(
+                (len(result["lines"]) for result in results if "lines" in result), default=12
+            ),
         )
 
     def _filter(self, text: str) -> str:
@@ -118,7 +125,7 @@ class QuoteRun(ChatRun):
     async def _converse(self) -> AsyncIterator[str]:
         deadline = self._t0 + self.llm_request.timeout_s
         messages = list(self.llm_request.messages)
-        await self._read_rates()
+        await self._read_given()
         if quote := await self._tools.current():
             # Earlier tool results are not in the chat history, so the model needs the line IDs.
             note = f"\n\n[From the app, not the user. The current quote: {quote}]"
