@@ -1,12 +1,12 @@
 """Draw the quote for the chat. Every amount comes from the pricing engine."""
 
 import re
-from collections.abc import Set
+from collections.abc import Iterator, Set
 from decimal import Decimal
 
 from estimator.engine.preview import PricedLine, Totals
 from estimator.workspace.documents import Document, Entry
-from estimator.workspace.vehicle import Car
+from estimator.workspace.vehicle import Car, compare, differs
 
 START = "### Quote #"
 END = "_Saved as a draft. The app worked out every amount._"
@@ -78,13 +78,41 @@ def _unsaid(car: Car | None, stated: Set[Decimal]) -> list[str]:
     return found + [f"the engine ({size})" for size in sizes]
 
 
+def _from_a_job(line: Entry) -> bool:
+    """Whether the hours or the price on this line are suggested by a past job."""
+    likely = line.suggested
+    return likely is not None and (likely.unit_price is not None or line.kind == "labour")
+
+
+def _other_vehicles(doc: Document) -> Iterator[str]:
+    """What to check about lines whose past job was on another year, engine or model.
+
+    Worked out each time the quote is drawn, so it follows a corrected vehicle.
+    """
+    ours = doc.car or Car()
+    found: dict[str, list[str]] = {}
+    for position, line in enumerate(doc.lines, 1):
+        for car in line.suggested.cars if line.suggested and _from_a_job(line) else ():
+            said = [differs(ours, car)] if compare(ours, car) != "same" else []
+            if compare(ours, car) == "other_year":
+                # The engine may differ as well, and the year is said first.
+                one, other = (each.model_copy(update={"year": None}) for each in (ours, car))
+                said += [differs(one, other)] if compare(one, other) == "other_engine" else []
+            for note in said:
+                lines = found.setdefault(note, [])
+                lines += [str(position)] if str(position) not in lines else []
+    for note, lines in found.items():
+        which = f"Line {lines[0]} is" if len(lines) == 1 else f"Lines {', '.join(lines)} are"
+        yield f"**{which} suggested from a different vehicle:** {cell(note)}."
+
+
 def _source(line: Entry, *, rate: str) -> str:
     """Where the numbers on a line come from, with a mark on what nobody accepted yet."""
     likely = line.suggested
     picked = likely is not None and likely.quantity is not None and line.kind != "labour"
     if line.kind == "customer_supplied":
         source = "Customer supplies it"
-    elif likely and (likely.unit_price is not None or line.kind == "labour"):
+    elif likely and _from_a_job(line):
         source = f"Suggested from {likely.source}" if likely.source else "Suggested"
         agree = f"{likely.jobs} jobs agree" if likely.jobs > 1 else ""
         if notes := "; ".join(filter(None, [likely.differs, agree])):
@@ -154,6 +182,8 @@ def block(number: int, doc: Document, stated: Set[Decimal] = frozenset()) -> str
     if any(line.suggested for line in doc.lines):
         amount = "total" if finished else "amount"
         rows += ["", f"This {amount} includes suggested values. Check the lines that say so."]
+    for note in _other_vehicles(doc):
+        rows += ["", note]
     if finished and not doc.accepted():
         ask = "**Not accepted yet.** If it is right, say “looks good” to accept this quote."
         rows += ["", f"{ask} The PDF can only be made after that."]

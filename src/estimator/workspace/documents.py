@@ -66,6 +66,9 @@ class Suggested(Record):
     source: Short = ""  # the past job they come from
     jobs: int = Field(default=0, ge=0)  # how many similar jobs agree
     differs: Short = ""  # the vehicle of that job, such as "2014 Ford F-150"
+    # The same as fields. They are compared when the quote is drawn, because its own vehicle may
+    # be corrected later. Two if the value is between two jobs. An earlier version ignores them.
+    cars: tuple[Car, ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
 class Entry(Record):
