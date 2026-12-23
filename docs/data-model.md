@@ -259,7 +259,7 @@ A downgrade below 0011 removes the fields from pairs, drafts and exports. The `v
 A line in a draft may have `suggested`: likely values that nobody accepted yet
 ([ADR-0042](adr/0042-suggested-values.md), [ADR-0044](adr/0044-accepting-a-quote.md)).
 It holds a `quantity` and a `unit_price`, the past job they come from (`source`), how
-many similar jobs agree (`jobs`) and what is different there (`differs`). The real
+many similar jobs agree (`jobs`) and the vehicle of that job (`differs`). The real
 fields stay empty meanwhile. It is left out when there is none.
 
 - A price in the parts list is real. A charge on a past invoice and hours from a past job

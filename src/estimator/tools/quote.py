@@ -611,8 +611,8 @@ class Toolbox:
                     key = int(new.past_line.partition(".")[0])
                     theirs = (await history.vehicles(db)).get(key, Car()).text()
                     vehicle = clean(theirs)[:57] or "vehicle not entered"
-                    likely = {"quantity": line["quantity"], "jobs": 1}
-                    values["suggested"] = likely | {"source": f"{label[:100]} ({vehicle})"}
+                    likely = {"quantity": line["quantity"], "source": label[:160], "jobs": 1}
+                    values["suggested"] = likely | {"differs": vehicle}
         elif new.kind in ("part", "material"):
             values |= await self._known_price(db, new)
         try:

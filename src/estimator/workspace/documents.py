@@ -65,7 +65,7 @@ class Suggested(Record):
     unit_price: Money | None = None
     source: Short = ""  # the past job they come from
     jobs: int = Field(default=0, ge=0)  # how many similar jobs agree
-    differs: Short = ""  # what is different there, such as "2014, not 2016"
+    differs: Short = ""  # the vehicle of that job, such as "2014 Ford F-150"
 
 
 class Entry(Record):
