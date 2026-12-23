@@ -86,6 +86,26 @@ A quote from the chat can hold values that nobody typed: hours and prices from p
 jobs, and quantities that the AI picked. They count in the total and are marked
 **Suggested**, with the job they come from. There is no PDF until you accept the quote.
 
+The app picks the past job itself, and leaves a line open if it isn't sure:
+
+- **Hours** come from approved jobs for the same work on the same make and model. The words must be
+  the same, apart from ones like “replace”. Pads, rotors and calipers count as brakes. So a clutch
+  job gives nothing for a clutch slave cylinder, an adjustment or a drive belt. Front and rear never
+  mix. With several jobs you get the middle one, and the quote says how many took exactly as long.
+- **A labor row that only says “Labor”** counts for the one work in the job's title. If the title
+  names none, it counts for the most expensive part. Clear titles and rows give more suggestions.
+- **A price** comes from the parts list, then from the last invoice with the same part number, then
+  from a part with the same name on the same model and engine. A free part, or one that the customer
+  brought, has no price.
+- Only rows marked as hours lend hours, and a job without its vehicle lends neither hours nor a price
+  by name. Enter both in **Review invoice pairs**.
+- Below the quote you see it when a past job was on another year or engine.
+- **Known limits.** Hours for more work than you asked for can be suggested, such as a clutch job that
+  also did the flywheel. Different names for the same work get nothing, such as serpentine
+  belt and drive belt.
+
+To accept:
+
 - **In the chat,** say “looks good” or “yes” right after the quote is shown. You can also
   accept one line, such as “the hours are fine”. If the last reply didn't show the quote, or
   the quote changed since, it is shown again first. Only a plain yes counts: with a
@@ -358,8 +378,8 @@ Typing in the boxes writes **Vehicle on the quote**. A text that was there befor
 make and model are filled in. You can still change that text, but
 then the boxes are cleared, because the app can't read a vehicle from a text.
 **Job history** searches every vehicle. A draft with empty boxes matches on the work alone, except
-in the assistant, which needs them to suggest past work. In the chat, jobs on another
-vehicle are used too, and the AI is told what differs. Matching uses
+in the assistant, which needs them to suggest past work. In the chat the AI
+also sees jobs on another vehicle, and is told what differs. Values come only from the same model. Matching uses
 words and simple plurals. Different names for the same component can
 miss. Try another term in **Job history** for a broader search.
 

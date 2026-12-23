@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterable
 from decimal import Decimal
+from functools import lru_cache
 from typing import Annotated, Literal, NamedTuple
 
 from pydantic import AfterValidator, BeforeValidator, Field
@@ -80,6 +81,7 @@ def _liters(engine: str) -> str:
     return re.sub(r"(?<![\w.])\d(?= ?l\b)", r"\g<0>.0", engine.casefold())  # 5L is 5.0L
 
 
+@lru_cache(maxsize=4096)  # a quote is compared with every past job, line by line
 def _read(car: Car) -> _Read:
     make = "".join(_words(car.make))
     make = _MAKES.get(make, make)
@@ -104,6 +106,14 @@ def without(text: str, car: Car) -> str:
 
     Other words of the engine stay. In "Replace turbo" they are the work.
     """
+    text = text.casefold().replace("_", " ")
+    said = _said(car)
+    return said.sub(" ", text) if said else text
+
+
+@lru_cache(maxsize=4096)
+def _said(car: Car) -> re.Pattern[str] | None:
+    """The ways to write this vehicle, or None if nothing is known of it."""
     make, model = car.make.casefold(), car.model.casefold()
     alike = [short for short, full in _MAKES.items() if full == "".join(_words(make))]
     engine = [word for word in _words(car.engine) if _CYLINDERS.fullmatch(word)]
@@ -112,16 +122,16 @@ def without(text: str, car: Car) -> str:
     names = "|".join(
         r"[\W_]?".join(re.findall(r"[^\W\d_]+|\d+", word))  # F-150 is also F150 and F 150
         for word in sorted(set(told) - _ALSO_PARTS, key=len, reverse=True)
-        if len(word) > 1  # a lone 3 or S also counts or measures something
+        # A lone 3 or S also counts or measures something.
+        if len(_words(word)) == 1 and len(word) > 1
     )
-    found = [names] if names else []
+    found = [rf"{re.escape(size)} ?(?:l|lit(?:er|re)s?)?" for size in car.sizes()]
+    found += [names] if names else []
     if car.year:
         found += [str(car.year)]
         found += [rf"'?{car.year % 100:02}(?=[\W_]+(?:{names})(?![^\W_]))"] if names else []
-    found += [rf"{re.escape(size)} ?(?:l|lit(?:er|re)s?)?" for size in car.sizes()]
-    text = text.casefold().replace("_", " ")
     pattern = "|".join(found)
-    return re.sub(rf"(?<![^\W_])(?:{pattern})(?![^\W_])", " ", text) if found else text
+    return re.compile(rf"(?<![^\W_])(?:{pattern})(?![^\W_])") if found else None
 
 
 def _longer(one: list[str], other: list[str]) -> bool:

@@ -70,8 +70,7 @@ _NUMBER_OF_JOB = re.compile(r"\b(?:job|invoice|estimate|quote|no\.?|#)[ #-]*\d+\
 _NEXT = re.compile(r"\bw/|[,;:()\n&+\u2013\u2014]|[/.](?!\d)|\s-+\s|\b(?:and|with|plus)\b")
 _WORD = re.compile(r"(?<!\S)[+-]\d+(?:\.\d+)?|\d+(?:[./]\d+)+|[^\W_]+")
 _SPOTS = {
-    **{word: {"front"} for word in ("front", "frt")},
-    **{word: {"rear"} for word in ("rear",)},
+    **{"front": {"front"}, "frt": {"front"}, "rear": {"rear"}},
     **{word: {"left"} for word in ("left", "lh", "driver", "drivers")},
     **{word: {"right"} for word in ("right", "rh", "passenger", "passengers")},
     **{"lf": {"left", "front"}, "rf": {"right", "front"}},
@@ -101,12 +100,10 @@ def _work(text: str, usual: set[str]) -> Work:
 
 def _together(works: Sequence[Work]) -> Work:
     """The same thing, named more than once: "front pads and rear rotors" are brakes."""
-    first = works[0]
-    return first._replace(
-        ends=first.ends.union(*(work.ends for work in works)),
-        sides=first.sides.union(*(work.sides for work in works)),
-        several=any(work.several for work in works),
-    )
+    ends = frozenset[str]().union(*(work.ends for work in works))
+    sides = frozenset[str]().union(*(work.sides for work in works))
+    several = len(sides) > 1 or any(work.several for work in works)
+    return works[0]._replace(ends=ends, sides=sides, several=several)
 
 
 def _works(text: str, car: Car) -> list[Work]:
@@ -322,14 +319,16 @@ def _with_number(item: str, jobs: Sequence[PastJob]) -> list[Row]:
 
 
 def _with_name(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> list[Row]:
-    """The rows for this part by name, on the same model and engine."""
+    """The rows for this part by name, on the same model and engine, the closest year first."""
     ours = _placed(_part(item, vehicle), _works(work, vehicle))
     if not any(word.isalpha() for word in ours.words):
         return []
     found: list[Row] = []
     matched: list[Work] = []
     any_year = vehicle.model_copy(update={"year": None})
-    for job in jobs:
+    for job in _same_model(vehicle, jobs):
+        if compare(any_year, job.car) != "same":
+            continue
         for line, kind in zip(job.lines, job.kinds, strict=True):
             if kind not in ("part", "material"):
                 continue
@@ -338,7 +337,7 @@ def _with_name(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> l
                 continue
             if kind == "part":
                 theirs = _placed(theirs, _works(job.label, job.car))
-            if _fits(ours, theirs) and compare(any_year, job.car) == "same":
+            if _fits(ours, theirs):
                 found.append((job, line))
                 matched.append(theirs)
     return [] if _unclear(ours, matched) else found
@@ -354,7 +353,8 @@ def last_charge(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> 
     """What the shop last charged for one of this part. `jobs` come with the newest first.
 
     The part number in the item decides, whatever the vehicle. Without one, the name has to be
-    the same on the same model. Then the number on that row finds the newest charge.
+    the same on the same model and engine, and the closest year counts. Then the number on that
+    row finds the newest charge.
     """
     rows, car = _with_number(item, jobs), None
     if not rows:
