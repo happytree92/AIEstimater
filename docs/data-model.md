@@ -2,7 +2,7 @@
 
 The schema lives in `src/estimator/db/models.py` and changes only through Alembic migrations in `src/estimator/db/migrations/versions/` (ADR-0021). This page grows with every migration (DEVELOPER_PLAN §12.1).
 
-**Current revision:** `0010`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
+**Current revision:** `0011`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
 
 ```mermaid
 erDiagram
@@ -230,6 +230,20 @@ newest draft with that ID is the chat's current quote. A line's optional
 workspace removes it. Earlier versions cannot open drafts or exports that contain
 it, so a downgrade below 0010 removes it from both. The downgrade also drops the chat links for
 good: after upgrading again, an existing chat starts a new quote.
+
+## Vehicle fields (migration 0011)
+
+`reconciliations.car` holds the year, make, model and engine of a past job, as the
+owner entered them. It is null until then, and is never filled from the label. A pair
+made from one of our own exports takes the vehicle of that quote.
+
+A draft or export holds the same four fields as `car`, next to `vehicle`, the text the
+quote shows. `car` is left out when it is unknown. It is dropped when `vehicle` is typed
+over and no longer reads as those four fields, so the two never disagree.
+`estimator.workspace.vehicle.compare` is the only place that compares two vehicles.
+
+0.10.1 runs on this schema and opens these quotes. It drops `car` from a draft it saves.
+A downgrade below 0011 removes the fields from pairs, drafts and exports. The `vehicle` text stays.
 
 ## Revision branches (migration 0008)
 
