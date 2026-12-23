@@ -225,6 +225,44 @@ def test_the_assistant_can_correct_its_own_mistake(shop: Shop) -> None:
     assert "**Total $495.00**" in reply
 
 
+@pytest.mark.parametrize("before", ["a cost", "a price", "the parts list"])
+def test_no_earlier_price_stands_in_for_one_that_was_not_read(shop: Shop, before: str) -> None:
+    listed = "7001" if before == "the parts list" else ""
+    kit = add(new("part", "Clutch kit", part_id=listed))
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), kit], "Added.")
+    if before == "a cost":
+        shop.say("The clutch kit costs me $285", [COST], "Noted.")
+    if before == "a price":
+        shop.say("Sell the clutch kit at $500", [price("$500", "selling_price")], "Noted.")
+    assert saved(shop) != OPEN
+    reply = shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
+    assert saved(shop) == OPEN
+    assert "**needs your price**" in reply
+    assert "**Total $495.00**" in shop.say("Sell the clutch kit at $450", [SELL], "Noted.")
+
+
+def test_a_price_just_taken_survives_a_bad_retry(shop: Shop) -> None:
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    said = "Sell the clutch kit at $450. It costs me $285."
+    reply = shop.say(said, [COST, SELL], [price(said, "selling_price")], [COST], "Noted.")
+    assert "**Total $495.00**" in reply
+
+
+def test_very_long_words_count_as_a_price_too(shop: Shop) -> None:
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    said = "Sell the clutch kit for $450, it costs me $285. " + "He drives it to work. " * 12
+    shop.say(said, [price(said.strip(), "selling_price"), COST], "What do you want to charge?")
+    assert saved(shop) == OPEN
+
+
+def test_a_new_quote_starts_clean(shop: Shop) -> None:
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    said = "Sell the clutch kit for $450. Then a new quote. That clutch kit costs me $285."
+    again = [job(new_quote=True), add(new("part", "Clutch kit"))]
+    reply = shop.say(said, [SELL], again, [COST], "Done.")
+    assert "| $356.25 | $356.25 |" in reply
+
+
 def test_other_lines_are_not_held_up(shop: Shop) -> None:
     lines = add(new("part", "Clutch kit"), new("part", "Flywheel"))
     shop.say("Clutch kit and flywheel, 2015 Mustang GT", [job(), lines], "Added.")
