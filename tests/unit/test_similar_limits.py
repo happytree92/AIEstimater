@@ -50,7 +50,7 @@ def gets(work: str, job: PastJob) -> bool:
         # More work than the past job did, and less.
         ("Replace clutch and flywheel", "Replace clutch", False),
         ("Replace clutch and flywheel", "Clutch, flywheel", True),
-        ("Replace clutch", "Replace clutch and flywheel", True),
+        ("Replace clutch", "Replace clutch and flywheel", False),
         ("Remove clutch", "Replace clutch", False),
         ("Rebuild and reinstall engine", "Replace engine", False),
         ("Front brakes", "Front and rear brakes", False),
@@ -68,11 +68,11 @@ def test_more_or_less_work_is_not_the_same_work(work: str, row: str, expected: b
     assert gets(work, labor("Invoice 12", row)) is expected
 
 
-def test_a_plain_labor_row_goes_by_the_title_and_then_by_the_dearest_part() -> None:
+def test_a_plain_labor_row_goes_by_the_title_and_never_by_a_part() -> None:
     assert gets("Replace clutch", labor("2016 F150 clutch, invoice 1042", "Labor"))
     assert not gets("Replace clutch", labor("Clutch and front brakes", "Labor"))
     assert not gets("Replace radiator", labor("Water pump", "Labor", TRUCK, "Radiator"))
-    assert gets("Replace radiator", labor("Invoice_7", "Labor", TRUCK, "Radiator", "Thermostat"))
+    assert not gets("Replace radiator", labor("Invoice_7", "Labor", TRUCK, "Radiator"))
     assert not gets("Thermostat", labor("Invoice_7", "Labor", TRUCK, "Radiator", "Thermostat"))
     assert not gets("Replace clutch", labor("Clutch", "Bleed the hydraulics"))
 

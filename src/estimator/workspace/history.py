@@ -525,7 +525,7 @@ async def past_jobs(db: AsyncSession, *, exclude_chain: str | None = None) -> li
     if exclude_chain:
         stmt = stmt.where(Reconciliation.approved_chain != exclude_chain)
     return [
-        PastJob(label, saved(Car, car or {}), lines, kinds or by_hand(lines, marked))
+        PastJob(label, saved(Car, car or {}), lines, kinds or by_hand(lines, marked), not kinds)
         for label, car, lines, kinds, marked in await db.execute(stmt)
     ]
 

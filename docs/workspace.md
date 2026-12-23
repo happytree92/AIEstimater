@@ -88,21 +88,29 @@ jobs, and quantities that the AI picked. They count in the total and are marked
 
 The app picks the past job itself, and leaves a line open if it isn't sure:
 
-- **Hours** come from approved jobs for the same work on the same make and model. The words must be
-  the same, apart from ones like “replace”. Pads, rotors and calipers count as brakes. So a clutch
-  job gives nothing for a clutch slave cylinder, an adjustment or a drive belt. Front and rear never
-  mix. With several jobs you get the middle one, and the quote says how many took exactly as long.
-- **A labor row that only says “Labor”** counts for the one work in the job's title. If the title
-  names none, it counts for the most expensive part. Clear titles and rows give more suggestions.
+- **Hours** come from approved jobs for the same work on the same make and model. Both must name the
+  same works, apart from words like “replace”. So a clutch job gives nothing for a clutch slave
+  cylinder or an adjustment, and “clutch and flywheel” gives nothing for a clutch alone. Pads and
+  rotors count as brakes, and calipers are work of their own. Front and rear never mix, and one side
+  never gets the hours of both. Jobs with another engine count only if there is no other job. With
+  several jobs you get the middle one, and the quote says how many took exactly as long.
+- **A labor row that only says “Labor”**, “Mechanic rate” or “Shop rate” counts for the one work in
+  the job's title. If the title names none or several, it gives nothing. A short row, such as “Replace
+  axle” under “Left front CV axle”, counts for the work in the title. Clear titles and rows give
+  more suggestions.
 - **A price** comes from the parts list, then from the last invoice with the same part number, then
-  from a part with the same name on the same model and engine. A free part, or one that the customer
-  brought, has no price.
-- Only rows marked as hours lend hours, and a job without its vehicle lends neither hours nor a price
-  by name. Enter both in **Review invoice pairs**.
-- Below the quote you see it when a past job was on another year or engine.
-- **Known limits.** Hours for more work than you asked for can be suggested, such as a clutch job that
-  also did the flywheel. Different names for the same work get nothing, such as serpentine
-  belt and drive belt.
+  from a part with the same name on the same model and engine. If the quote has no engine and the past
+  jobs have different ones, the app asks. The price of a set, such as “Spark plugs” billed as one, is
+  only suggested for a quantity of one.
+- **Rows that give nothing:** a free part or one that the customer brought, a row with a quantity
+  or amount of zero, and a row that is still marked as unknown. A job without its vehicle gives
+  neither hours nor a price by name. Enter both in **Review invoice pairs**.
+- The quote names the vehicle behind a price by name, and the labor row if it was for pads and rotors
+  and you asked for only one of them. Below the quote you see it when a past job was on another year
+  or engine.
+- A suggestion that you cleared stays away until the vehicle or the work changes.
+- **Known limits.** Different names for the same work get nothing, such as serpentine belt and
+  drive belt. If the title names more work than the labor row, the row is believed.
 
 To accept:
 

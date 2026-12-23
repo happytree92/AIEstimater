@@ -284,8 +284,11 @@ def from_jobs(
     *,
     quantity: Decimal | None = None,
     unit_price: Decimal | None = None,
-) -> Suggested:
-    """A likely value, with the one or two past jobs that it comes from, and their labor rows."""
+) -> Suggested | None:
+    """A likely value, with the one or two past jobs that it comes from, and their labor rows.
+
+    None if no quote can hold the value, as after a typing mistake on an invoice.
+    """
     cars = tuple(tidy(job.car) for job in jobs)
     room = 160 // len(jobs) - (5 if len(jobs) > 1 else 0)  # for the " and " between two names
     labels = []
@@ -293,14 +296,17 @@ def from_jobs(
         # The row says that the hours are for more work, so a long title makes room for it.
         said = f", “{clean(row)[: room // 2]}”" if row else ""
         labels.append(job.label[: room - len(said)] + said)
-    return Suggested(
-        source=" and ".join(labels),
-        jobs=agree,
-        differs=" and ".join(dict.fromkeys(car.text() for car in cars))[:160],
-        cars=cars,
-        quantity=quantity,
-        unit_price=unit_price,
-    )
+    try:
+        return Suggested(
+            source=" and ".join(labels),
+            jobs=agree,
+            differs=" and ".join(dict.fromkeys(car.text() for car in cars))[:160],
+            cars=cars,
+            quantity=quantity,
+            unit_price=unit_price,
+        )
+    except ValidationError:
+        return None
 
 
 class Toolbox:
@@ -450,10 +456,21 @@ class Toolbox:
             doc = doc.model_copy(update={"needs_acceptance": True})
         elif record.shown_generation == record.generation:
             record.shown_generation = record.generation + 1  # still what the owner saw
-        try:
-            state = self._state(record.id, doc)
-        except ValueError:
-            raise ToolError("An amount is too large. Check the quantity or price.") from None
+        # A typing mistake in a past job is no reason to refuse what the user asks for.
+        kept = tuple(
+            line.model_copy(update={"suggested": None})
+            if line.suggested and line.suggested.source
+            else line
+            for line in doc.lines
+        )
+        for tried in (doc, doc.model_copy(update={"lines": kept})):
+            try:
+                state, doc = self._state(record.id, tried), tried
+                break
+            except ValueError:
+                continue
+        else:
+            raise ToolError("An amount is too large. Check the quantity or price.")
         record.document = doc.model_dump(mode="json")
         record.generation += 1
         self._show = True
@@ -750,7 +767,8 @@ class Toolbox:
         """A past price is only suggested, and only if there is a clear one."""
         if charge is None or charge.price is None:
             return {}
-        likely = from_jobs([charge.job], 1, unit_price=charge.price)
+        if not (likely := from_jobs([charge.job], 1, unit_price=charge.price)):
+            return {}
         # A part number is the same part on any vehicle. A name has to be checked.
         cars = tuple(map(tidy, [charge.car])) if charge.car else ()
         shown = {"differs": cars[0].text() if cars else "", "cars": cars, "one_set": charge.one_set}

@@ -43,7 +43,7 @@ Option 2.
 - Code picks every suggested value from approved past jobs. The model says which work it is, and code decides which past jobs are similar (`estimator.workspace.similar`). The model never passes, sees or states a price.
 - Each suggested value shows "Suggested", the job it came from, that job's date once dates are stored, and how many similar jobs agree. The total says that it includes suggestions.
 - Quantities the model chooses are suggestions too.
-- With nothing similar, the line stays blank and the app asks. The search returns unrelated jobs when nothing fits (5 of 8 requests in an invented set), so a value may come only from a job that names the same main work on the same vehicle model. If that is unclear, the app asks.
+- With nothing similar, the line stays blank and the app asks. The search returns unrelated jobs when nothing fits (5 of 8 requests in an invented set), so hours may come only from a job that names the same works, no more and no less, on the same vehicle model. If that is unclear, the app asks.
 
 **Reading the owner's words**
 
@@ -61,7 +61,7 @@ Option 2.
 
 **Working defaults,** to be tuned with the [live conversations](../project/live-conversations.md)
 
-- Hours: the median of similar jobs on the same vehicle model. With one similar job, that job's hours.
+- Hours: the median of similar jobs on the same vehicle model. With one similar job, that job's hours. Jobs on another engine count only if there is no other. A labor row that names no work goes by the job's title, never by its parts.
 - Price: the parts list first, then the latest charge for the same part number, then the charge for a part with the same name on the same vehicle model and engine, the closest year first.
 
 ## Consequences

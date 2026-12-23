@@ -247,7 +247,7 @@ own `card_fee`. Totals then include `card_fee`. The model never sets either.
 ## Suggested values and accepting a quote
 
 A line of a document may carry `suggested`, with `quantity`, `unit_price`, `source`, `jobs`,
-`differs` and `cars`, the vehicles of those past jobs. A document may carry `needs_acceptance`. Both are left out when unused
+`differs`, `one_set` and `cars`, the vehicles of those past jobs. A document may carry `needs_acceptance`. Both are left out when unused
 ([data model](data-model.md#suggested-values-and-accepting-migration-0012)).
 
 - `POST /estimates/{number}/accept` takes the `generation` and returns the accepted estimate.

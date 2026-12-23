@@ -260,14 +260,16 @@ A line in a draft may have `suggested`: likely values that nobody accepted yet
 ([ADR-0042](adr/0042-suggested-values.md), [ADR-0044](adr/0044-accepting-a-quote.md)).
 It holds a `quantity` and a `unit_price`, the past job they come from (`source`), how
 many similar jobs agree (`jobs`) and the vehicle of that job (`differs`, and `cars` as fields).
-Two jobs are named if the hours are between theirs. The real fields stay empty meanwhile. It is
-left out when there is none.
+Two jobs are named if the hours are between theirs. `source` also quotes the labor row if that
+did more than the quote asks for. `one_set` marks the price of a whole set, which is dropped on a save
+if the quantity is not one. The real fields stay empty meanwhile. It is left out when there is none.
 
 - A price in the parts list is real. A charge on a past invoice and hours from a past job
   are suggested. So is a quantity that the AI picked, unless it is 1 or a number the user wrote.
 - Code picks the past job, never the AI (`estimator.workspace.similar`). It does so when a line is
-  added and again when the vehicle or the work is corrected in the chat. A value that the owner
-  gave stays, and a line that waits for the owner's price gets none.
+  added and again when the vehicle or the work is corrected in the chat, but not when only the
+  customer's name is added. A value that the owner gave stays. A line that waits for the owner's
+  price or cost gets none, which its `source` marks.
 - The vehicle of the past job is compared with the quote's when the chat draws the quote. The
   comparison is never stored.
 - `Entry.effective_quantity` is the only place that chooses between the two quantities.

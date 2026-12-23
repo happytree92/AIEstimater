@@ -78,15 +78,16 @@ GETS = [
     ("Rear pads & rotors", F150, "rear brakes", "2.2"),
     ("Front brakes", F250, "F-250 brakes", "3.4"),
     ("Water pump replacement", CAMRY, "water pump", "4"),
-    ("Replace alternator", CAMRY, "alternator", "1.8"),
+    ("Replace alternator and drive belt", CAMRY, "alternator", "1.8"),
     ("Replace transmission", SILVERADO, "transmission", "8.5"),
     ("Front wheel bearing", OUTBACK, "wheel bearing", "2.1"),
-    ("Replace radiator", WRANGLER, "radiator", "3"),
 ]
 NOTHING = [
     # Billed on a job for something else.
     ("Replace drive belt", MUSTANG),
     ("Replace drive belt", CAMRY),  # one labor row names it, behind the alternator
+    ("Replace alternator", CAMRY),  # and that row was for the belt as well
+    ("Replace radiator", WRANGLER),  # only a part has this name, and no labor row or title
     ("Replace spark plugs", MUSTANG),
     ("Replace pilot bearing", MUSTANG),
     ("Coolant flush", CAMRY),

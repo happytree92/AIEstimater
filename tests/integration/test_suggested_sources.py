@@ -63,14 +63,14 @@ def test_the_engine_decides_between_two_prices(shop: Garage) -> None:
 
 
 def test_a_past_row_with_more_work_is_shown(shop: Garage) -> None:
-    rows = [["Labor", "Replace starter and flywheel", "7", "840.00", "hours"]]
-    bill(shop, "A", "Starter, " + "x" * 140, CAR, rows)
-    reply = start(shop, "Starter", [job(MUSTANG, "Starter"), add(labor("Replace starter"))])
-    assert "| 7 hr |" in row(reply, 1)
-    assert "Suggested from Starter, xxx" in row(reply, 1)
-    assert "“Replace starter and flywheel”" in row(reply, 1), "whatever the length of the title"
-    reply = start(shop, ASK, [job(MUSTANG, "Clutch"), add(labor("Replace clutch"))])
-    assert "“" not in row(reply, 1), "that row says no more than the work"
+    rows = [["Labor", "Replace front pads and rotors", "2", "240.00", "hours"]]
+    bill(shop, "A", "Brakes, " + "x" * 140, CAR, rows)
+    lines = add(labor("Replace front pads"), labor("Replace clutch"))
+    reply = start(shop, "Pads", [job(MUSTANG, "Front pads"), lines])
+    assert "| 2 hr |" in row(reply, 1)
+    assert "Suggested from Brakes, xxx" in row(reply, 1)
+    assert "“Replace front pads and rotors”" in row(reply, 1), "whatever the length of the title"
+    assert "“" not in row(reply, 2), "that row says no more than the work"
 
 
 def test_two_past_vehicles_on_one_line_are_one_sentence(shop: Garage) -> None:
@@ -157,3 +157,22 @@ def test_an_owners_cost_is_never_replaced_by_a_past_price(shop: Garage) -> None:
     again = {"line": "L1", "words": "$285 each, my cost", "meaning": "supplier_cost"}
     reply = tell(shop, "$285 each, my cost", [("set_price", again)])
     assert "| 2 | $356.25 | $712.50 |" in row(reply, 1)
+
+
+def test_a_typing_mistake_in_a_past_job_never_stops_the_chat(shop: Garage) -> None:
+    """Hours or a price that no quote can hold are left out, and the rest is added."""
+    much = "99999999"
+    rows = [
+        ["Labor", "Replace starter", much, "9.00", "hours"],
+        ["Labor", "Replace flywheel", much, "9.00", "hours"],
+        ["Labor", "R&R flywheel", much, "9.00", "hours"],
+        ["Part", "Knock sensor", "0.0001", "9000000000.00", "part"],
+    ]
+    bill(shop, "A", "Starter and flywheel", CAR, rows)
+    names = ("Replace starter", "Replace flywheel", "Replace clutch")
+    lines = add(*map(labor, names), new("part", "Knock sensor"))
+    reply = start(shop, "Starter", [job(MUSTANG, "Starter"), lines])
+    assert "**needs the hours**" in row(reply, 1)
+    assert "**needs the hours**" in row(reply, 2)
+    assert "Replace clutch" in row(reply, 3)
+    assert "**needs your price**" in row(reply, 4)

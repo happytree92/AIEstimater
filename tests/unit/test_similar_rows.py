@@ -89,11 +89,46 @@ def test_other_work_on_the_same_part_lends_nothing(work: str, row: str) -> None:
     assert hours(work, billed(row, ("Labor", "0.5"))) is None, "in the title"
 
 
-def test_the_item_can_name_the_other_work() -> None:
-    row = ("Water pump", "1")
-    assert hours("Water pump", billed("Invoice 12", row, item="Labor:Diagnostic")) is None
-    for usual in ("Labor", "Service", "Shop repairs"):
-        assert hours("Water pump", billed("Invoice 12", row, item=usual)) == "1", usual
+@pytest.mark.parametrize(
+    ("work", "row"),
+    [
+        ("Replace clutch", "Replace clutch and flywheel"),
+        ("Replace alternator", "Replace alternator and drive belt"),
+        ("Replace water pump", "Replace water pump and flush coolant"),
+        ("Long tube headers", "Long tube headers, clutch and camshaft"),
+        ("Clutch and flywheel", "Clutch, flywheel, camshaft"),
+        ("Replace clutch", "Clutch, manual steering rack"),
+        ("Replace clutch", "Clutch and manual transmission"),
+        ("Clutch and flywheel", "Replace clutch"),
+    ],
+)
+def test_the_hours_of_more_or_less_work_lend_nothing(work: str, row: str) -> None:
+    """One labor row often covers a whole big job."""
+    assert hours(work, billed("Invoice 12", (row, "146"))) is None
+    assert hours(work, billed(row, ("Labor", "146"))) is None, "in the title"
+    assert hours(row, billed("Invoice 12", (row, "146"))) == "146", "the very same works"
+
+
+LOOK_ALIKE = (
+    *("Front brakes", "Front calipers", "LF brake hose", "Bleed brakes", "Brake master cylinder"),
+    *("Radiator", "Radiator hose", "Radiator cap", "Water pump", "Water pump gasket", "Thermostat"),
+    *("Oil pan", "Oil pan gasket", "Oil change", "Valve cover gasket", "Valve cover gaskets"),
+    *("Clutch", "Adjust clutch", "Clutch slave cylinder", "Transmission", "Transmission mount"),
+    *("Rebuild transmission", "Transmission service", "Spark plug", "Spark plugs", "Test battery"),
+    *("Battery", "LF strut", "Front struts", "Front strut mounts", "Rear struts", "Tie rod ends"),
+    *("Left tie rod end", "Alternator", "Alternator belt", "Clutch and flywheel", "Rear axle seal"),
+)
+
+
+@pytest.mark.parametrize("work", LOOK_ALIKE)
+def test_work_that_only_looks_alike_never_mixes(work: str) -> None:
+    lent = [row for row in LOOK_ALIKE if hours(work, billed("Invoice 12", (row, "2")))]
+    assert lent == [work]
+
+
+def test_the_order_of_the_works_does_not_matter() -> None:
+    job = billed("Invoice 12", ("Flywheel, clutch", "9"))
+    assert hours("Replace clutch and flywheel", job) == "9"
 
 
 @pytest.mark.parametrize(
@@ -105,7 +140,6 @@ def test_the_item_can_name_the_other_work() -> None:
         ("Front brakes", "Front brakes: R&R pads, rotors"),
         ("Replace clutch", "Clutch - R&R"),
         ("Replace clutch", "Labor - replace clutch"),
-        ("Replace water pump", "Replace water pump and flush coolant"),  # replaced, and more
         ("Clutch slave cylinder", "Clutch - slave cylinder"),
         ("Clutch - slave cylinder", "Clutch - slave cylinder"),
         ("Adjust clutch", "Clutch - adjust"),
@@ -219,25 +253,20 @@ def test_a_number_in_front_of_a_title_is_no_word(title: str) -> None:
 
 
 def test_a_row_that_says_more_than_the_work_is_named() -> None:
-    """The hours are for more work. The owner can only see that if the quote says it."""
+    """Pads and rotors take longer than pads. The owner can only see that if the quote says it."""
 
     def named(work: str, *jobs: PastJob) -> list[str]:
         likely = ask(work, *jobs)
         assert likely is not None, work
         return likely.rows
 
-    both = billed("Clutch", ("Replace clutch and flywheel", "9"))
-    assert named("Replace clutch", both) == ["Replace clutch and flywheel"]
-    assert named("Replace clutch and flywheel", both) == [""]
-    assert named("Replace clutch", billed("Clutch", ("R&R clutch", "8"))) == [""]
-    assert named("Clutch", both, billed("Clutch", ("Labor", "7"))) == [
+    both = billed("Front brakes", ("Replace front pads and rotors", "2"))
+    assert named("Front pads", both) == ["Replace front pads and rotors"]
+    assert named("Front rotors and pads", both) == [""]
+    assert named("Front pads", billed("Front brakes", ("Labor", "3")), both) == [
+        "Replace front pads and rotors",
         "",
-        "Replace clutch and flywheel",
     ]
-    pads = billed("Brakes", ("Replace front pads and rotors", "2"))
-    assert named("Front pads", pads) == ["Replace front pads and rotors"]
-    two = billed("Clutch", ("Replace clutch and flywheel", "8"), ("Replace clutch and bleed", "1"))
-    assert named("Replace clutch", two) == ["Replace clutch and flywheel; Replace clutch and bleed"]
 
 
 # --- A labor row that says nothing --------------------------------------------------------
@@ -253,30 +282,36 @@ def test_the_name_of_a_rate_is_no_work(item: str) -> None:
     assert hours(item, job) is None
     assert hours("Water pump", billed("2012 Camry water pump", (item, "4"), item=item)) == "4"
     assert hours("Water pump", billed("Invoice 1042", (f"{item} - water pump", "4"))) == "4"
-    radiator = billed("Invoice 1042", ("", "3"), item=item, part=("Radiator", "1"))
-    assert hours("Radiator", radiator) == "3"
 
 
-def with_parts(job: PastJob, *names: str) -> PastJob:
-    """The job with these parts too, the dearest first."""
-    lines = [
-        {"item": f"P-{n}", "description": name, "quantity": "1", "amount": f"{900 - n}.00"}
-        for n, name in enumerate(names)
-    ]
-    return job._replace(lines=[*job.lines, *lines], kinds=[*job.kinds, *["part"] * len(names)])
+def test_no_part_says_what_a_labor_row_was_for() -> None:
+    """The hours of a cam swap are not for its pulley, and those of a radiator are not known."""
+    for name in ("Supercharger pulley", "Radiator"):
+        job = billed("Invoice 1042", ("Mechanic rate", "3"), part=(name, "1"))
+        assert hours(name, job) is None
 
 
-def test_the_dearest_part_speaks_only_for_a_small_job_with_one_labor_row() -> None:
-    small = ("Supercharger pulley", "Belt", "Bolt", "Seal", "Gasket")
-    one = billed("Invoice 1042", ("", "3"), item="Mechanic rate")
-    assert hours("Supercharger pulley", with_parts(one, *small)) == "3"
-    assert hours("Supercharger pulley", with_parts(one, *small, "Camshaft")) is None, "a big job"
-    for other in ("", "Replace radiator"):
-        two = billed("Invoice 1042", ("", "3"), (other, "2"), item="Mechanic rate")
-        assert hours("Supercharger pulley", with_parts(two, *small)) is None, "which row was it?"
-    # A title that names the work still speaks for a job of any size.
-    cam = billed("Cam swap", ("", "40"), item="Mechanic rate")
-    assert hours("Replace cam", with_parts(cam, *small, "Camshaft")) == "40"
+@pytest.mark.parametrize(
+    ("quantity", "amount"), [("0", "100.00"), ("-3", "-300.00"), ("3", "0.00"), ("3", "-300.00")]
+)
+def test_a_row_that_was_free_or_taken_back_lends_nothing(quantity: str, amount: str) -> None:
+    line = {"item": "P-10", "description": "Water pump", "quantity": quantity, "amount": amount}
+    for kind in ("hours", "part"):
+        job = PastJob("Water pump", SEDAN, [line], [kind])
+        assert hours("Water pump", job) is None
+        assert price("Water pump", job) is None
+        assert price("P-10", job) is None
+
+
+def test_a_row_that_nobody_could_place_lends_nothing() -> None:
+    """Also with its part number. Before rows had kinds, nobody was asked, so those still count."""
+    pump = {"item": "P-10", "description": "Water pump", "quantity": "1", "amount": "142.00"}
+    labor = {"item": "Labor", "description": "Labor", "quantity": "4", "amount": "480.00"}
+    mixed = PastJob("Water pump", SEDAN, [pump, labor], ["unknown", "hours"])
+    assert price("P-10", mixed) is None
+    assert price("P-10", mixed._replace(before_kinds=True)) == "142.00"
+    assert price("P-10", mixed._replace(kinds=["unknown", "unknown"])) == "142.00"
+    assert price("Water pump", mixed._replace(before_kinds=True)) is None, "only by its number"
 
 
 # --- Prices -------------------------------------------------------------------------------
