@@ -1026,3 +1026,7 @@ See ADR-0037 and D-078. No server deployment.
   and a fixed list of suggested replies. No real AI has read the new prompts yet. The live
   conversations show whether it asks at most two questions and never talks to the owner as the
   customer.
+- **2.4, labor rows of past jobs:** the import guesses what each invoice row is, and shows a labor
+  row as "11 hours". A pair with an unclassified row can't be approved. Pairs approved earlier
+  keep working and are marked "To check". Known limit: "Labor 3.5 hrs" with quantity 1 imports
+  as 1 hour, and the page shows "1 hour" beside it.
