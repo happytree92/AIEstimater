@@ -1,8 +1,8 @@
-# ADR-0041: One goal, three measures and a five-step roadmap
+# ADR-0041: One goal, three measures and one roadmap
 
 - Status: Accepted
 - Date: 2026-12-22T21:50Z
-- Decided by: Owner (goal, scope, measures), agent-proposed (steps, rules, thresholds)
+- Decided by: Owner (goal, scope, measures), agent-proposed (milestones, rules, thresholds)
 - PR: pending
 - Changes: DEVELOPER_PLAN §1 (goals) and §10 (milestones). Builds on D-081 and D-085.
 
@@ -24,17 +24,18 @@ Two releases later the same day, two more things showed what a missing shared pa
 
 Option 2: [`GOAL.md`](../../GOAL.md).
 
-- It holds the goal, the three measures, the Owner's setup, what is not being built, five steps and the rules for each change. The plan stays the source of truth for engineering rules, architecture and security.
+- It holds the goal, the three measures, the Owner's setup, what is not being built, the milestones and the rules for each change. [`docs/ROADMAP.md`](../ROADMAP.md) holds each milestone's findings, changes and "done when". The plan stays the source of truth for engineering rules, architecture and security.
 - The measures are the Owner's: 5 minutes, a total within 10 % with no major part missing, and a PDF ready to email with no other work. The Owner is the only user.
-- The five steps replace milestones M1 to M7 and the order in plan §10. Work left in the milestones that the goal still needs is part of a step. The rest is dropped.
-- The workspace gets fixes only, unless a step needs more.
-- **Keep, trim or rebuild is decided part by part, on evidence.** The Owner said that a complete rewrite is acceptable if it gives the best result. The pricing engine, records and tools fit the goal and work. The code that reads the owner's replies does not, so that part is rebuilt now (ADR-0042). The chat window and the workspace are decided after the live run in step 2.
+- Milestones 0 to 9 replace the old M1 to M7 and the order in plan §10. Work that the goal still needs is in one of them. The rest is dropped.
+- **The live tests of 2026-12-23 set the order.** Their findings come first, in milestones 1 to 5. The Owner's two ideas, a supplier's cart and a repair-information PDF, follow as milestones 6 and 7.
+- The workspace gets fixes only, unless a milestone needs more.
+- **Keep, trim or rebuild is decided part by part, on evidence.** The Owner said that a complete rewrite is acceptable if it gives the best result. The pricing engine, records and tools fit the goal and work. The code that reads the owner's replies does not, so that part is rebuilt (ADR-0042). The chat window stays, because the Owner liked it in the live tests.
 - **Two rounds of fixes to one rule, then stop.** The rules that read prices and hours went through more than three rounds, each fixing one sentence and breaking another.
 - `HANDOFF.md` becomes a short page about the current step and the next commits. A test keeps both pages short and keeps the entry points linked to `GOAL.md`.
 
 ## Consequences
 
-- Easier: an agent can tell in a minute whether a piece of work belongs. Reviews can reject work that moves no step.
+- Easier: an agent can tell in a minute whether a piece of work belongs. Reviews can reject work that moves no milestone.
 - Harder: useful ideas wait. Agents must show progress on a measure, not only passing tests.
-- Follow-up: the Owner approves new GitHub issues for the steps, then the milestone issues are closed.
+- Follow-up: the Owner approves closing the old milestone issues.
 - How we would know this was wrong: PRs keep being labelled upkeep, or ten real jobs meet the measures and the owner still doesn't use the app.

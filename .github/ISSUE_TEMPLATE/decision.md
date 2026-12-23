@@ -18,4 +18,4 @@ labels: [question]
 ## Default if there is no answer
 
 ## Needed before
-<!-- GOAL.md step or date. What is blocked meanwhile? -->
+<!-- Milestone or date. What is blocked meanwhile? -->

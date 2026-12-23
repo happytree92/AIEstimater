@@ -1,6 +1,6 @@
 # Goal and roadmap
 
-**Read this first.** This page decides what gets built and in what order. If any other document disagrees about scope or order, this page wins. Only the Owner changes the goal, the measures or the steps (ADR-0041).
+**Read this first.** This page decides what gets built and in what order. If any other document disagrees about scope or order, this page wins. Only the Owner changes the goal, the measures or the milestones (ADR-0041).
 
 ## The goal
 
@@ -34,34 +34,39 @@ With nothing similar on record, the line stays blank and the app asks. The AI ne
 
 Invoicing, payments, accounting sync, customer or job management, scheduling, stock control, technician tools, or anything else a shop management system does. No multi-user features. No more AI providers.
 
-The workspace is the back office: settings, importing past records and editing a quote when needed. It gets fixes, not features, unless a step below needs one.
+The workspace is the back office: settings, importing past records and editing a quote when needed. It gets fixes, not features, unless a milestone below needs one.
 
 ## Roadmap
 
-One step at a time, in order. [HANDOFF](docs/HANDOFF.md) says which step is current and lists the next commits.
+One milestone at a time. [`docs/ROADMAP.md`](docs/ROADMAP.md) has the findings, the changes and the full "done when" for each. [HANDOFF](docs/HANDOFF.md) says which one is current.
 
-| Step | Done when |
+| Milestone | Done when |
 |---|---|
-| **1. Numbers you can trust** | **Done in 0.9.1.** |
-| **2. A full quote first, by talking** | The first quote is full, with suggestions marked. At least 90 % of [120 ordinary messages](evals/ordinary_messages.json) are understood and none is misread. At least 15 invented jobs are scored on parts, hours, total and number of messages. The Owner has run them with their own AI key. |
-| **3. The PDF in the chat** | Accepting the quote gives a PDF there, with no second sign-in. The Owner has approved its look on an invented quote. |
-| **4. The shop's own history** | Hundreds of past quotes and invoices load in one go from QuickBooks Online exports. The owner checks only the doubtful ones. Before any real record goes in: access limits, data retention, a one-page threat model and a rehearsed restore. |
-| **5. Ten real jobs** | Ten real jobs meet all three measures. If one misses, fix the cause and run it again. This is 1.0. |
+| **0. Follow our own rules** | The goal, requirements, risks, threat model and test rules are written, merged and in use |
+| **1. Measure and protect** | Every change shows its score, and going back a version is safe |
+| **2. Small jobs finish easily** | Five ordinary jobs reach the right total in three messages or fewer, with a real AI |
+| **3. Big jobs hold together** | A cam swap, an engine rebuild and a stroker build each reach a total, with no major part missing |
+| **4. The PDF in the chat** | First message to finished PDF in five minutes or less, timed |
+| **5. Ready for real records** | Hundreds of past jobs load in one go. Access, retention, monitoring and recovery are proven. |
+| **6. Paste a supplier's cart** | A cart becomes priced lines, with no wrong number |
+| **7. Read a repair-information PDF** | Hours and parts come from the page, with proof. Needs the provider's permission. |
+| **8. Engine facts with a source** | Every spec shows a link or says "not checked" |
+| **9. Ten real jobs** | Ten real jobs meet all three measures. This is 1.0. |
 
 ## Keep, trim or rebuild
 
-Each part is judged on evidence, not the app as a whole. The live run at the end of step 2 settles the open ones. No other rewrite starts before that.
+Decided on evidence from the live tests of 0.10.0.
 
-| Part | Evidence on 0.10.0 | Decision |
-|---|---|---|
-| Pricing engine, records, document reader | Totals are right and every number has a source | **Keep** |
-| Code that reads the owner's replies | Takes 32 % of ordinary messages. Two AI models read all of them correctly. | **Rebuild now,** in step 2 (ADR-0042) |
-| Chat window (Open WebUI) | Works, but can't hand over the PDF, needs its own address and password, and cuts off the quote on a phone | Decide after the live run. Recommended: move the chat into the workspace, which fits a phone and already exports the PDF. |
-| Workspace | Needed for settings, imports and the PDF. Its older assistant is a second chat. | Trim after step 3, starting with that assistant |
+| Part | Decision |
+|---|---|
+| Pricing engine, records, document reader | **Keep.** Every total was exact. |
+| Chat window (Open WebUI) | **Keep.** The Owner likes it. |
+| Code that reads the owner's replies, and the filter that hides numbers | **Rebuild** in milestone 2. It refused 18 of 29 answers and hid 62 numbers. |
+| The workspace's older assistant | **Remove** in milestone 4 |
 
 ## Rules for every change
 
-1. **Name the step.** Each PR says which step it moves and what shows that it did. If it moves none, don't build it. Write the idea under "Later" in HANDOFF.
+1. **Name the milestone.** Each PR says which one it moves and what shows that it did. If it moves none, don't build it. Write the idea under "Later" in HANDOFF.
 2. **Upkeep is allowed:** bug fixes, security fixes and dependency updates. Label it "upkeep" and keep it small.
 3. **Ask before adding** a screen, setting, service, provider or dependency.
 4. **Prefer removing to adding.** Five minutes is lost one question at a time.

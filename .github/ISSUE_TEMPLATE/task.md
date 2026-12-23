@@ -1,6 +1,6 @@
 ---
 name: Task
-about: A unit of planned work that moves a step in GOAL.md
+about: A unit of planned work that moves a milestone in GOAL.md
 title: ""
 labels: []
 ---
@@ -14,7 +14,7 @@ domains, hostnames, IPs or real customer data. Use synthetic examples.
 <!-- What should be true when this is done? -->
 
 ## Scope
-<!-- Name the GOAL.md step. What is in and out? Link the plan sections or ADRs it touches. -->
+<!-- Name the milestone in GOAL.md. What is in and out? Link the plan sections or ADRs it touches. -->
 
 ## Definition of Done
 - [ ]

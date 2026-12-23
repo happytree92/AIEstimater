@@ -1,6 +1,6 @@
 # ADR-0042: Suggest likely values, let the AI read, and have the owner accept
 
-- Status: Accepted. Not built yet (step 2 of [GOAL](../../GOAL.md)).
+- Status: Accepted. Not built yet (milestone 2 of the [roadmap](../ROADMAP.md)).
 - Date: 2026-12-22T21:50Z
 - Decided by: Owner (suggestions, marked and confirmed), agent-proposed (how replies are read, defaults)
 - PR: pending
@@ -23,6 +23,8 @@ The owner's answers are then checked against word lists in `stated.py` and `mean
 Nine of the ten that the small check missed hold no number, such as "yes". Refused today: "yes", "go with 11 to be safe", "charge them 650 for the clutch kit", "make it 11 hrs please", "Kit is 455 and the flywheel is 320".
 
 The word lists do block more mistakes. When the assistant is made to pick the wrong line, they stop 86 % and the small check stops 61 %. When it mixes up cost and selling price, they stop 81 % and 56 %.
+
+**Confirmed with a real AI on 2026-12-23.** In ten live conversations the lists refused 18 of 29 prices and hours. The filter on the AI's own sentences has hidden 62 numbers so far, and none of those checked was wrong. The AI made up no price.
 
 Asked whether the app should fill in likely hours and prices from similar jobs, marked as suggestions and confirmed before sending, the Owner said: "yes, fill in likely hours and prices, marked as suggestions".
 
@@ -48,7 +50,8 @@ Option 2.
 - The model says which line and which kind of number a reply is for, and quotes the owner's words. Code reads the number from those words. The model still never passes a number.
 - The quoted words must be in the owner's messages exactly, and hold one number. Code refuses only a clear contradiction: words that name another line and not this one, the other kind of price, or money for hours.
 - Three protections stay from 0.9.1: a number is matched whole ("$45" is not in "$450"), one price is never charged on two lines, and a total for several items is never multiplied.
-- `stated.py` and `meant.py` go. The filter on the model's own sentences (`prose.py`) stays.
+- `stated.py` and `meant.py` go.
+- **The filter on the AI's own sentences narrows to money.** The AI still never states a dollar amount. Hours show when they come from a record or the owner. Years, sizes, quantities, part numbers and specs show. A spec without a source is marked "not checked" (milestone 8).
 
 **Accepting**
 
@@ -70,4 +73,4 @@ Option 2.
 
 ## Evidence
 
-The messages are in [`evals/ordinary_messages.json`](../../evals/ordinary_messages.json). The next commit adds the scoring, so that anyone can repeat this. The throwaway copy was not kept. The 120 messages were written and read by AI models, not by the Owner, and neither reader was OpenAI's. The live run replaces them as evidence.
+The messages are in [`evals/ordinary_messages.json`](../../evals/ordinary_messages.json). Milestone 1 adds the scoring, so that anyone can repeat this. The throwaway copy was not kept. The 120 messages were written and read by AI models, not by the Owner, and neither reader was OpenAI's. The live run replaces them as evidence.

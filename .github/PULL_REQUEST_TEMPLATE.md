@@ -1,5 +1,5 @@
-## Roadmap step
-<!-- Which GOAL.md step does this move, and what shows that it did? Or "upkeep". If neither, don't build it. -->
+## Milestone
+<!-- Which milestone in GOAL.md does this move, and what shows that it did? Or "upkeep". If neither, don't build it. -->
 
 ## What and why
 <!-- 2–5 sentences. Link the issue. -->

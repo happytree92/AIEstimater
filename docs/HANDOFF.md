@@ -1,65 +1,55 @@
 # Handoff: start here
 
-**The goal and roadmap are in [`GOAL.md`](../GOAL.md). Read it before this page.** This page says where the work stands and what the next commits are. Every session rewrites it and keeps it to about a page. History belongs in [`audit-log.md`](audit-log.md).
+**Read [`GOAL.md`](../GOAL.md) before this page.** This page says where the work stands and what comes next. Every session rewrites it and keeps it to about a page. History belongs in [`audit-log.md`](audit-log.md).
 
 Last updated: 2026-12-23, after 0.10.0.
 
 ## 1. Where things stand
 
-**Current step: 2, a full quote first, by talking.**
+**Current milestone: 0, follow our own rules.** Milestone 1 can start alongside it.
 
-- **0.10.0 is released.** The chat builds a quote on an OpenAI or Anthropic key, and the workspace exports the PDF. The published images were started, rolled back and restored with invented data.
-- **It is safe but too strict.** It takes 32 % of ordinary messages and never misread one (ADR-0042). The first quote is never complete: past hours don't count until the user types them.
-- **It finds similar past jobs well:** 26 of 28 in an invented set. With nothing relevant, it returned unrelated jobs 5 times of 8.
-- **No real AI has run the chat.** It isn't ready for real quotes.
+- **0.10.0 is released, and a real AI has run it.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
+- **The AI is good. The app around it gets in the way.** It refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016.
+- **It isn't ready for real quotes or real records.**
 
-Where to look: `src/estimator/tools/`, `src/estimator/api/quote_chat.py`, `prompts/estimator.v2.md`, `tests/integration/test_quote_chat.py`, ADR-0039 and ADR-0042.
+[`ROADMAP.md`](ROADMAP.md) has every finding and the milestone that closes it. Results to beat are in [`project/quality.md`](project/quality.md). The last check-in is in [`project/STATUS.md`](project/STATUS.md).
 
-## 2. The next commits
+## 2. The next pull requests
 
-One PR each. **Commits 2 to 4 can start now, in any order.** The Owner has a work order for them. The rest go in order, after commit 1. **Claim one before starting** with a draft PR. Take the next free ADR and D numbers from `main` just before merging.
+**Claim one before starting,** with a draft pull request. Take the next free ADR and D numbers from `main` just before merging.
 
-| # | Commit | Done when | Size |
-|---|---|---|---|
-| 1 | `docs: set the goal, its measures and the roadmap` | This page and `GOAL.md` are on `main` | S |
-| 2 | `test: score how the chat reads ordinary messages` | CI prints how many of [the 120](../evals/ordinary_messages.json) are understood and misread. It fails on any misread, or if the score differs from the recorded one. | S |
-| 3 | `fix: open drafts that a newer version saved` | Stored drafts ignore fields they don't know. Released as 0.10.1, before commit 5 adds one. | S |
-| 4 | `chore: add one stack file for Portainer` | One file starts everything in Portainer with an OpenAI key. One page covers install, update, backup, restore and rollback. | S |
-| 5 | `feat: suggest hours and prices in the first quote` | "Need a clutch in a 2015 Mustang GT" gets a full, marked total in the first reply. Nothing comes from an unrelated job. The export waits for acceptance. Each suggestion has its own field, so older versions show the value as missing. New `ENGINE_VERSION`. | M |
-| 6 | `feat: accept and correct a quote in ordinary words` | At least 90 % of the 120 messages are understood and none is misread. "Yes" accepts. `stated.py` and `meant.py` are gone, and the three protections in ADR-0042 have tests. | M |
-| 7 | `test: score the chat on 15 sample jobs` | CI prints parts, hours, total and messages needed. The Owner can run them live with an OpenAI key. | M |
+| # | Pull request | Size |
+|---|---|---|
+| 0.1 | `docs: set the goal, the roadmap and the project records` | M, no code |
+| 1.1 | `test: score how the chat reads ordinary messages` | S |
+| 1.2 | `fix: open drafts that a newer version saved` | S |
+| 1.3 | `chore: add one stack file for Portainer` | S |
+| 2.1 to 2.7 | Milestone 2, in order, after 0.1 is merged and 1.2 is released | S to M each |
 
-Then release 0.11.0. The Owner runs the 15 jobs live and settles the keep, trim or rebuild table in `GOAL.md`. Then step 3.
+Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `stated.py` or `meant.py`.** 2.6 removes them.
 
-**Don't extend `stated.py` or `meant.py`.** Commit 6 removes them.
-
-**Known gaps for later steps**
-
-- Step 3: the PDF takes six more steps and a second password. A link from the chat needs an ADR on access.
-- Step 4: each past job takes 13 clicks or entries to import and approve. An invoice without a quote can't be used, and invoice dates aren't stored.
-- Step 5: nothing monitors the app.
-
-**Later (moves no step, so don't build):** service research, more AI providers, supplier price comparison, browser setup, accounting links, a price list for fixed-price work.
+**Later (moves no milestone, so don't build):** more AI providers, comparing suppliers, placing orders, browser setup, accounting links, a price list for fixed-price work.
 
 ## 3. Waiting on the Owner
 
 | Item | Needed for | Default until answered |
 |---|---|---|
-| Merge the goal and roadmap (commit 1) | Commits 5 to 7 | They wait |
-| First live test of 0.10.0 with the OpenAI key and invented records. The Owner has a test sheet. | Commit 5 | No live evidence |
-| Turn on private vulnerability reporting, secret scanning and push protection (`security.md` §1.4). Re-import `.github/rulesets/main.json` so the arm64 build is required. | Now | Off |
-| The automatic PR review needs an Anthropic key, which the Owner doesn't have. Remove `review.yml`, or keep it switched off? | Any time | It passes by skipping. Agents record their review in the PR. |
-| Is labour taxed? | Commit 5 | Taxed, as today |
-| Phone or computer? It decides whether Open WebUI stays. | Step 3 | Both |
-| PDF: logo, terms and expiry date, and whether customers see part numbers | Step 3 | None, and part numbers shown |
-| May the customer's name go to the AI provider? The PDF needs a name, and anything typed in the chat is sent. Plan §13 Q8 says to keep it out. | Step 3 | It is sent when typed |
-| The column names of one QuickBooks Online export of past invoices, and of estimates. Never the data. | Step 4 | PDF import only |
-| How long to keep AI prompts and answers (`llm_calls`) | Step 4 | Kept forever |
-| Changing hour rows on an approved, unclassified pair doesn't change its edition, so an older proposal can still be saved. Recommended: advance the edition. | Step 4 | Unchanged |
-| Backups (ADR-0031): restic, deleting local dumps after 14 days, and not backing up files attached in chats | Step 4 | As listed |
-| Open WebUI lets signed-in users add their own models (`security.md` §3) | Step 5 | Accounts for the owner only |
-| Verify the signature of the release being deployed (`runbooks/deploy.md`) | Step 5 | Unverified |
-| Confirm or reject the ADRs still marked Proposed: 0006, 0013 (library), 0015, 0016, 0029 to 0034 | Any time | Followed as written |
+| Merge 0.1 | 2 to 9 | They wait |
+| Private vulnerability reporting, secret scanning, push protection, and `.github/rulesets/main.json` imported again (`security.md` §1) | 0 | Off |
+| Close the old milestone issues, two old pull requests and merged branches. Remove `review.yml`, which needs an Anthropic key? | 0 | Left as they are |
+| Where the year, make, model and engine appear on a real invoice. A description only. | 2.3 | Typed in on review |
+| Is labor taxed? | 2.7 | Taxed, as today |
+| What is missing from the cam, rebuild and stroker parts lists? | 3 | The AI's lists |
+| Is a rebuild quoted as one price or in sections? What markup goes on outside machine work? | 3 | Sections, and the usual markup |
+| PDF: logo, terms, expiry date, and whether customers see part numbers | 4 | None, and part numbers shown |
+| How the chat hands over the PDF without a second sign-in | 4 | The workspace |
+| May the customer's name go to the AI provider? How long are AI messages kept (`llm_calls`)? | 5 | Sent when typed, and kept |
+| The column names of a QuickBooks Online export of past invoices. Never the data. | 5 | PDF import only |
+| Backups (ADR-0031), and Open WebUI letting users add models (`security.md` §3) | 5 | As written |
+| A changed hour row doesn't change an approved pair's edition | 5 | Unchanged |
+| One sample cart page, and how shipping and core charges are billed | 6 | Not started |
+| Written permission to send a repair-information page to an AI | 7 | Not started |
+| Confirm the ADRs still marked Proposed: 0006, 0013, 0015, 0016, 0029 to 0034 | Any time | Followed as written |
 
 When you squash-merge, keep GitHub's default message or write your own. Never paste the PR description (D-035, D-038).
 

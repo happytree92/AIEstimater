@@ -918,3 +918,20 @@ See ADR-0037 and D-078. No server deployment.
   showing a quote in the chat saves it again. Commit 3 has to handle both. The restore
   command in `pilot.md` fails on a stack that has already started, because the tables
   exist by then. Commit 4 needs `--clean --if-exists`.
+
+## 2026-12-23 — Live tests, and one roadmap from the findings (agent)
+
+- **Context:** the Owner ran 0.10.0 on their own server with an OpenAI key and invented
+  records. A second session read the app's own log and held ten test conversations. The
+  Owner then asked for a robust roadmap: findings first, new ideas after, and a codebase
+  that follows the review rules (D-094).
+- **Checked against the raw log:** 227 AI calls, none failed, about $0.73 at list prices.
+  All four finished totals are exact. 18 of 29 prices and hours were refused. 62 numbers
+  were hidden.
+- **Causes found in the code:** hours are hidden when a past job's rows are unclassified,
+  which is the import default. The vehicle is read from the job's label, and a hyphen
+  before the year makes a 2014 truck match a 2016.
+- **Work done:** `ROADMAP.md`, the records in `docs/project/`, and a threat model in
+  `security.md`. The goal page, handoff and ADR-0041 now point to milestones 0 to 9.
+  ADR-0042 narrows the number filter to money. No application code changed.
+- **Not done:** no real records, no phone test, and no test of the PDF in this round.

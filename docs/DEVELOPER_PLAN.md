@@ -733,8 +733,8 @@ Eval results, benchmarks, links to official docs consulted (with access date).
 ### 14.3 PR template (`.github/PULL_REQUEST_TEMPLATE.md`)
 
 ```markdown
-## Roadmap step
-<!-- Which GOAL.md step does this move, and what shows that it did? Or "upkeep". If neither, don't build it. -->
+## Milestone
+<!-- Which milestone in GOAL.md does this move, and what shows that it did? Or "upkeep". If neither, don't build it. -->
 
 ## What and why
 <!-- 2–5 sentences. Link the issue. -->

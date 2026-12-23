@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-**Start with [`GOAL.md`](GOAL.md): what we are building, how we know it works, and the roadmap.** It wins on scope and order. Then read [`docs/HANDOFF.md`](docs/HANDOFF.md) for the current step and next action. If your work doesn't move the current step and isn't upkeep, don't build it.
+**Start with [`GOAL.md`](GOAL.md): what we are building, how we know it works, and the roadmap.** It wins on scope and order. Then read [`docs/HANDOFF.md`](docs/HANDOFF.md) for the current milestone and next action, and [`docs/ROADMAP.md`](docs/ROADMAP.md) for its "done when". If your work doesn't move the current milestone and isn't upkeep, don't build it.
 
 Rules for coding agents in this repository. This is a condensed copy of [DEVELOPER_PLAN §2](docs/DEVELOPER_PLAN.md#2-rules-of-engagement). **The plan is the source of truth for engineering rules, architecture and security**: read §2 before your first change, and other sections when your task touches them. If anything conflicts with a later instruction, stop and ask the Owner. Where the plan says **verify**, check current official docs for the pinned version.
 
@@ -95,7 +95,7 @@ Export `TZ=UTC` in your shell before committing.
 
 ## Definition of Done (every PR)
 
-- [ ] Names the `GOAL.md` step it moves, with evidence, or is marked upkeep
+- [ ] Names the `GOAL.md` milestone it moves, with evidence, or is marked upkeep
 - [ ] CI green (lint, types, tests, migration round-trip, secret scan, image build, vulnerability scan)
 - [ ] Tests added or updated; coverage thresholds met
 - [ ] Docs updated, including `.env.example` for any new variable

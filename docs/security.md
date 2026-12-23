@@ -1,6 +1,6 @@
 # Security
 
-This page holds the security checklists for the project. The full baseline is [DEVELOPER_PLAN §8](DEVELOPER_PLAN.md#8-security-baseline). A threat model is added here by milestone M7.
+This page holds the security checklists for the project. The full baseline is [DEVELOPER_PLAN §8](DEVELOPER_PLAN.md#8-security-baseline). The threat model is in §4.
 
 **Reporting a vulnerability:** do not open a public issue. Use GitHub private vulnerability reporting (the repository's **Security** tab → **Report a vulnerability**). See [`SECURITY.md`](../SECURITY.md).
 
@@ -108,9 +108,29 @@ These checks reduce risk; they do not replace review. Names, company details and
 | `llm_calls` stores full prompts and answers with no retention period. | 2026-12-11, M1 PR C | **Open: Owner decision** (data deletion, plan §2.4). Rows are kept until a period is decided. |
 | In the dev stack, `open-webui` can reach the internet through the `app` network. Production must restrict its egress (relevant to the Tether risk above). | 2026-12-11, M1 PR E | Dev only; to be handled in the M3 production Compose file. |
 
-## 4. Later sections
+## 4. Threat model
+
+Reviewed 2026-12-23, for 0.10.0. Repeat it when a new source, a new way in or real records are added. **What we protect:** customer details, the shop's prices and history, the AI key, and the trust that a quote is right.
+
+Boundaries: browser to gateway, gateway to the chat and the workspace, the app to the database, the app to the AI provider, and code from GitHub to the server.
+
+| Threat (STRIDE) | In place | Still to do, before real records (milestone 5) |
+|---|---|---|
+| **Someone else signs in** (spoofing) | Two separate workspace passwords. The chat has its own accounts, and new ones wait for approval. Ports are local only. | Set and test access limits at the gateway and in the app |
+| **A quote or record is changed** (tampering) | Code sets every price. Exports are frozen. The app's database role can't change tables. | – |
+| **Text in an invoice, page or cart steers the AI** (tampering) | Tool results count as data. The AI can't set a price. | Test with hostile text for each new source (6, 7 and 8) |
+| **Nobody can say how a price came about** (repudiation) | Each line shows its source, and every AI call is recorded | Tie each quote to the signed-in user |
+| **Customer details leak** (disclosure) | Invented data only. Logs hold no chat text. Privacy checks run on every commit. | Decide what may go to the AI provider, how long it's kept, and how it's deleted |
+| **The app or the budget is used up** (denial of service) | A limit on the AI key | A cap in the app. Memory limits on the containers. |
+| **A container gets more rights than it needs** (elevation) | The app doesn't run as root. The database has no way to the internet. | Drop the rights that the containers don't use |
+| **A bad dependency or image** (supply chain) | Everything is pinned, scanned, signed and built in CI | Turn on the GitHub settings in §1.4. Verify signatures when deploying. |
+
+- **Standard:** OWASP ASVS 5.0, level 1 now. Level 2 for sign-in, sessions, access and data protection before real records (proposed).
+- **Laws:** one shop in one country, not sold as a product. The EU Cyber Resilience Act and Accessibility Act don't apply unless that changes. The Owner checks local privacy rules before milestone 5.
+
+## 5. Later sections
 
 - Open WebUI hardening checklist: M3 (DEVELOPER_PLAN §8.2).
 - Network, Postgres roles and backups: M3 (DEVELOPER_PLAN §8.1).
 - Supply chain (image signing, provenance, scanning): M2 (DEVELOPER_PLAN §8.4).
-- Threat model: M7.
+- Threat model: done, see §4.

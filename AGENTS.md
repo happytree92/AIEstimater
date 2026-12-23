@@ -9,7 +9,7 @@ commit, push or PR. Never paste raw transcripts, filenames or tool output.
 Start with GOAL.md. It says what we are building, how we know it works and in
 what order, and it wins on scope. Then read docs/HANDOFF.md for the current
 step and CLAUDE.md for the rules. Open docs/DEVELOPER_PLAN.md when your task
-touches it. Work that moves no roadmap step and is not upkeep is not built.
+touches it. Work that moves no milestone and is not upkeep is not built.
 Follow the existing project rules, ADRs and docs/review-loop.md. Keep the
 pricing engine deterministic. Never invent business rules or use real data.
 Keep production, approval and merging with the Owner. No scheduled check-ins.
