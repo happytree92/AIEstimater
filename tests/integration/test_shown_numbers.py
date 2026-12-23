@@ -21,7 +21,7 @@ from estimator.orchestrator.llm import LlmEvent, LlmRequest, TextDelta
 from estimator.tools.render import END, START
 from tests.conftest import REPO_ROOT, auth_headers
 from tests.integration.test_quote_chat import (
-    CAR,
+    FIELDS,
     Call,
     Script,
     Shop,
@@ -52,10 +52,9 @@ ENGINE_QUESTION = (
     "What's the head bolt torque on an LS3, and can I reuse the bolts? I want springs for a "
     ".600 lift cam, and how much oil does it hold?"
 )
-SEE_CLUTCH_JOB: list[Call] = [("find_past_jobs", {"work": "Replace clutch", "vehicle": CAR})]
-SEE_BRAKE_JOB: list[Call] = [
-    ("find_past_jobs", {"work": "Front brakes", "vehicle": "2016 Ford F-150"})
-]
+TRUCK = {"year": "2016", "make": "Ford", "model": "F-150", "engine": ""}
+SEE_CLUTCH_JOB: list[Call] = [("find_past_jobs", {"work": "Replace clutch"} | FIELDS)]
+SEE_BRAKE_JOB: list[Call] = [("find_past_jobs", {"work": "Front brakes"} | TRUCK)]
 
 
 class Typing(Script):
@@ -113,6 +112,7 @@ def past_brake_job(shop: Shop) -> None:
         "original": sample_pdf("Estimate", "Q-BRAKES", "45.00"),
         "invoice": sample_pdf("Invoice", "I-BRAKES", "45.00"),
         "categories": [row[4] for row in rows],
+        "car": TRUCK | {"year": "2014"},
         "confirmation": {
             "verified": True,
             "label": "2014 Ford F-150 front brakes",
@@ -743,7 +743,7 @@ def brakes(chat: Shop) -> None:
         new("labour", "Front brakes", "", hours_words="Use 2.5 hours"),
     )
     said = "2016 F-150, front pads and 2 rotors. Use 2.5 hours. The pads cost me 89."
-    start = [job(vehicle="2016 Ford F-150", work="Front brakes"), lines]
+    start = [job(work="Front brakes", **TRUCK), lines]
     assert "$300.00" in chat.say(said, start, "Here is a start.")
 
 

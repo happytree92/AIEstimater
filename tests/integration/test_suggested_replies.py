@@ -19,7 +19,7 @@ from tests.unit.test_shop_owner_voice import suggested_replies
 
 shop = test_quote_chat.shop  # the same shop: its rates, card fee and parts list
 RECORDED = conftest.REPO_ROOT / "tests" / "contract" / "fixtures"
-PAST: Call = "find_past_jobs", {"work": "Replace clutch", "vehicle": test_quote_chat.CAR}
+PAST: Call = "find_past_jobs", {"work": "Replace clutch"} | test_quote_chat.FIELDS
 # Each reply, the tool that acts on it, and what that tool's result must hold. They are
 # clicked in this order in one chat. A reply without a row here fails.
 BEHIND: dict[str, tuple[Call, str]] = {
