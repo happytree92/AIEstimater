@@ -4,6 +4,7 @@ Closed by default: a word, a number or a question that this code doesn't know is
 the quote is shown again, which costs one more message. A wrong yes could cost real money.
 """
 
+import time
 from decimal import Decimal
 
 import pytest
@@ -11,7 +12,7 @@ import pytest
 from estimator.tools.agreed import doubt
 
 TOTAL = {Decimal("2162.40")}
-KNOWN = {"demo", "customer"}  # the name on the quote
+CUSTOMER = "Demo Customer"  # the name on the quote
 
 YES = [
     *("Yes", "yep", "Yeah", "ok", "Okay.", "Sure", "Perfect!", "yes please", "Go for it", "do it"),
@@ -45,6 +46,17 @@ NOT_YET = [
     # These mean yes. One more message is the price for the ones above.
     *("It\u2019s high but go with that", "Looks good, no flywheel needed", "Sure, why not"),
     *("What a day. Yes, go with that!", "Looks good, they pay by card"),
+    # A correction in a question, and an order to go on working.
+    *("Looks good, can you make it 9 hours?", "Ok, could you make it 2 bearings?"),
+    *(
+        "Looks good, can you make it 5% less?",
+        "Please correct the total",
+        "Please confirm the total",
+    ),
+    *("Let's confirm it with the customer", "Ok, let's look at the total", "ok now do the total"),
+    # Questions made only of ordinary words.
+    *("are you sure about that", "you sure", "do you agree", "is everything right"),
+    *("is his name right", "ok is everything good", "looks good right", "everything right"),
     # Nothing in it says yes.
     *("make me a quote for this", "do the total", "send me the total", "use", "go", "I like the"),
     *("", "?!", "the total", "That is the total", "11 hours", "Demo Customer", "thanks", "please"),
@@ -53,7 +65,7 @@ NOT_YET = [
 
 @pytest.mark.parametrize("message", YES)
 def test_ordinary_ways_to_say_yes(message: str) -> None:
-    assert doubt(message, message, names=KNOWN, numbers=TOTAL) is None
+    assert doubt(message, message, customer=CUSTOMER, numbers=TOTAL) is None
 
 
 @pytest.mark.parametrize("message", NOT_YET)
@@ -62,12 +74,12 @@ def test_anything_else_in_the_message_is_no_yes_to_the_whole_quote(message: str)
     words = message.split()
     quotes = {" ".join(words[a:b]) for a in range(len(words)) for b in range(a, len(words) + 1)}
     for quoted in quotes | {message}:
-        assert doubt(quoted, message, names=KNOWN, numbers=TOTAL), quoted
+        assert doubt(quoted, message, customer=CUSTOMER, numbers=TOTAL), quoted
 
 
 def test_the_words_must_be_in_the_latest_message() -> None:
     for quoted, message in (("Looks good", "Yes"), ("yes", "Yesterday was good"), ("", "Yes")):
-        assert doubt(quoted, message, names=KNOWN, numbers=TOTAL)
+        assert doubt(quoted, message, customer=CUSTOMER, numbers=TOTAL)
 
 
 KIT = {"clutch", "kit", "price"}
@@ -98,7 +110,7 @@ def test_a_yes_to_one_line_stands_in_its_own_clause(
     message: str, quoted: str, names: set[str], numbers: set[Decimal]
 ) -> None:
     assert doubt(quoted, message, names=names, numbers=numbers, whole=False) is None
-    assert doubt(quoted, message, names=KNOWN, numbers=TOTAL), "and never to the whole quote"
+    assert doubt(quoted, message, customer=CUSTOMER, numbers=TOTAL), "and never to the whole quote"
 
 
 @pytest.mark.parametrize(
@@ -112,7 +124,24 @@ def test_a_yes_to_one_line_stands_in_its_own_clause(
         ("10 hours is good", "10 hours is good", LABOR),
         ("The clutch kit", "The clutch kit", KIT),
         ("The kit is too high", "The kit is too high", KIT),
+        ("The price is too high", "The price is too high", {"high", "pressure", "hose", "price"}),
     ],
 )
 def test_other_words_are_no_yes_to_a_line(message: str, quoted: str, names: set[str]) -> None:
     assert doubt(quoted, message, names=names, numbers=HOURS, whole=False)
+
+
+def test_the_name_on_the_quote_allows_no_other_words() -> None:
+    """The AI writes that name."""
+    for message in ("Not just yes", "Looks good if he agrees"):
+        assert doubt(message, message, customer="Not Just If He Agrees", numbers=TOTAL)
+
+
+@pytest.mark.parametrize("part", ["looks good and ", "clutch kit ", "yes ", "the ", "go with "])
+def test_a_long_message_is_no_plain_yes_and_is_read_quickly(part: str) -> None:
+    for size in (290, 40_000):
+        message = (part * size)[:size] + " no"
+        for whole in (True, False):
+            started = time.perf_counter()
+            assert doubt("no", message, names=KIT, numbers=TOTAL, whole=whole)
+            assert time.perf_counter() - started < 1

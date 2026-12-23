@@ -905,8 +905,14 @@ class Toolbox:
         record, doc = await self._open(db)
         self._show = True  # also after a refusal, so that the next yes is about what is on screen
         names, numbers = self._about(doc, body.lines)
-        whole = not body.lines
-        if problem := doubt(body.words, self._answer, names=names, numbers=numbers, whole=whole):
+        if problem := doubt(
+            body.words,
+            self._answer,
+            customer=doc.customer,
+            names=names,
+            numbers=numbers,
+            whole=not body.lines,
+        ):
             raise ToolError(
                 f"{problem} Nothing is accepted. Make the change they ask for, if there is one. "
                 "Then ask them to check the quote and to say “looks good”."
@@ -934,9 +940,7 @@ class Toolbox:
         """The words and numbers that a yes to these lines, or to the whole quote, may hold."""
         if not line_ids:
             totals = price(doc)[1]
-            return set(re.findall(r"[\w']+", doc.customer.casefold())), (
-                {totals.total} if totals else set()
-            )
+            return set(), {totals.total} if totals else set()
         names: set[str] = set()
         numbers: set[Decimal] = set()
         for line in doc.lines:
