@@ -2,14 +2,16 @@
 
 **Read [`GOAL.md`](../GOAL.md) before this page.** This page says where the work stands and what comes next. Every session rewrites it and keeps it to about a page. History belongs in [`audit-log.md`](audit-log.md).
 
-Last updated: 2026-12-23, after 0.10.0.
+Last updated: 2026-12-23, at the end of milestone 1.
 
 ## 1. Where things stand
 
-**Current milestone: 1, measure and protect.** Milestone 0 waits only for the Owner's GitHub settings (§3). An unattended run started on 2026-12-23, in the lead's chat only, up to the end of milestone 3 ([`team.md`](project/team.md)).
+**Current milestone: 2, small jobs finish easily.** Milestone 1 is built, waiting for the live test. **0.10.1 is held back** by a wrong price that the Owner has to decide on (§3). Milestone 0 waits for the Owner (§3). An unattended run started on 2026-12-23, in the lead's chat only, up to the end of milestone 3 ([`team.md`](project/team.md)).
 
-- **0.10.0 is released, and a real AI has run it.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
+- **A real AI has run 0.10.0.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
 - **The AI is good. The app around it gets in the way.** It refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016.
+- **Every pull request now prints the reply score:** 38 of 120 ordinary messages understood, none misread. Milestone 2 has to reach 108.
+- **Going back a version is safe from 0.10.1 on,** and there is [one page for Portainer](portainer.md).
 - **It isn't ready for real quotes or real records.**
 
 [`ROADMAP.md`](ROADMAP.md) has every finding and the milestone that closes it. Results to beat are in [`project/quality.md`](project/quality.md). The last check-in is in [`project/STATUS.md`](project/STATUS.md).
@@ -20,10 +22,13 @@ Last updated: 2026-12-23, after 0.10.0.
 
 | # | Pull request | Size |
 |---|---|---|
-| 1.1 | `test: score how the chat reads ordinary messages` | S |
-| 1.2 | `fix: open drafts that a newer version saved` | S |
-| 1.3 | `chore: add one stack file for Portainer` | S |
-| 2.1 to 2.7 | Milestone 2, after 1.2 is released | S to M each |
+| 2.1 | `feat: show the numbers that aren't money` | M |
+| 2.2 | `feat: talk to the shop owner` | M |
+| 2.3 | The vehicle as fields | M |
+| 2.4 | Labor rows classified on import | S |
+| 2.5 | Suggestions and accepting a quote, in two parts | L |
+| 2.6 | Ordinary answers. Two parts are in 0.10.1: the owner's price stays when they also give a cost, and a price the app can't read leaves the line open. | M |
+| 2.7 | Never lose an answer | M |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `stated.py` or `meant.py`.** 2.6 removes them.
 
@@ -34,6 +39,7 @@ Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `state
 | Item | Needed for | Default until answered |
 |---|---|---|
 | Private vulnerability reporting, secret scanning, push protection, and `.github/rulesets/main.json` imported again (`security.md` §1) | 0 | Off |
+| **How to close the last wrong price before 0.10.1.** After "sell it for $450", which the app can't read, a message with only the cost finishes the line at cost plus markup. A third fix, publish as it is, or wait for 2.6? | 0.10.1, and with it milestone 2 | 0.10.1 waits |
 | Set a spending limit on the AI key | Now | Unknown |
 | Close the old milestone issues, two old pull requests and merged branches. Remove `review.yml`, which needs an Anthropic key? | 0 | Left as they are |
 | Where the year, make, model and engine appear on a real invoice. A description only. | 2.3 | Typed in on review |

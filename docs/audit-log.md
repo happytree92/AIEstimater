@@ -965,3 +965,35 @@ See ADR-0037 and D-078. No server deployment.
   blocks a release, the approved text is the one merged with #46, the merged commit itself must
   be green, and a found secret stops merging and releasing too. The Owner should know that
   prompt changes in milestones 2 and 3 are released before a real AI has tried them.
+
+## 2026-12-23 — Milestone 1: the score, safe rollback and one stack file (unattended run)
+
+- **Merged by the lead:** #46 (goal and rules), #48 (1.1), #49 (1.2), #50 (1.3), and two
+  price fixes, #52 and #53. Each had a
+  fresh reviewer and a fresh tester, and their results are in the pull request.
+- **1.1:** 38 of 120 messages understood, none misread, exactly as the roadmap expected. The
+  tester wrote a second scorer without seeing the first, and all 120 results agreed.
+- **1.2:** the test writer found a third trap that the roadmap didn't list: the page that
+  reviews an invoice pair sent the raw record too. Going back was tried with the real 0.10.0.
+- **1.3:** the first draft of the backup commands could overwrite a good backup and call a
+  cut-off one complete. Both are fixed and were run again, with good and broken files.
+- **Wrong prices found by the release review (S1), in 0.9.0 to 0.10.0:** "Sell the clutch kit
+  at $450, it costs me $285" was charged at cost plus markup if the cost was recorded last
+  (#52). With "sell it **for** $450" the app couldn't read the price, and the line looked
+  finished at cost plus markup (#53). The lead counted them as the first parts of 2.6. The roadmap doesn't list them by
+  themselves, so the Owner should know.
+- **Still open, and the reason that 0.10.1 isn't published (S1):** the owner writes "sell the
+  kit for $450", the app can't read it and asks, and the next message gives only the cost.
+  The line is then finished at cost plus markup. A fix would be the third round on one rule,
+  so it goes to the Owner (`GOAL.md` rule 5).
+- **Left for 2.6,** and only after a mistake by the AI: $450 recorded as a cost, a refused line
+  that is removed and added again from the parts list, "cost plus markup" used when the owner
+  didn't ask for it, or one amount for two parts put on one of them.
+- **Severity of what stays open:** A4 (labor always taxed) is S3 while taxed is the Owner's
+  default, and S1 the moment the Owner says that labor isn't taxed. L4 (a 2014 truck counts as
+  a 2016) is S3: the price is right for the part named, and the quote says to check the fit.
+- **Paused:** the account's usage limit stopped every agent from about 04:35 to 10:00 and
+  from 11:55 to 15:00 UTC.
+- **Seen, not done:** GitHub reports one moderate vulnerability, in Pillow 13.0.0. The app
+  doesn't use the function, and no fixed version exists yet.
+- **Not done:** no live run with a real AI, and nothing on the Owner's server.

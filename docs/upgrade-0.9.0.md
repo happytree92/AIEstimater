@@ -1,18 +1,22 @@
-# Upgrading from 0.8.x or 0.9.x to 0.10.0
+# Upgrading from 0.8.x or later
 
-**Install 0.10.0.** It is the first version whose chat runs on an OpenAI key. In 0.9.0 a price could land on the wrong line, and
-the assistant could state amounts of its own. Don't use 0.9.0 for real quotes.
+**Install the [latest release](https://github.com/happytree92/AIEstimater/releases/latest).** 0.10.0 is the first version whose chat runs on an OpenAI key. Up to 0.10.0 a price
+could be wrong in some cases (below). Don't use an earlier version than 0.10.1.
+With Portainer, follow the [Portainer guide](portainer.md) for the steps.
 
 For the person or agent running the installation. Never paste keys, passwords,
 the contents of `.env.pilot` or shop records into a chat, issue or log.
 
 **Tested so far:** a real AI model ran 0.10.0 with invented records on 2026-12-23.
-Small jobs reached the right total and big ones didn't. Don't use it for real
+Small jobs reached the right total and big ones didn't. No real AI has run 0.10.1 yet:
+it was tested with a script in the AI's place. Don't use it for real
 quotes or real customer records yet. See the [roadmap](ROADMAP.md).
 
 ## From 0.10.0 to 0.10.1
 
-There is no database change. Going back to 0.10.0 needs no restore. If 0.10.1 saved a
+Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md). Your
+quotes and totals stay as they are, and you sign in to the workspace again. There is no
+database change. Going back to 0.10.0 needs no restore. If 0.10.1 saved a
 draft with an empty tax rate, enter the rate in the workspace first. Until then the chat
 in 0.10.0 can't use that draft.
 
@@ -24,7 +28,8 @@ part, 0.9.0 to 0.10.0 dropped your price and charged the cost plus markup. Now:
   typed the price in the workspace, or the cost is as high as the price.
 - If the app can't read your selling price, such as "sell it for $450", the chat asks. The
   line no longer looks finished at the list price or at your cost plus markup. An earlier
-  price of your own stays until you give the new one.
+  price of your own stays until you give the new one. **Answer with the price,** such as
+  "sell it at $450". If you only give your cost next, the line uses cost plus markup.
 - Quotes already saved don't change. If you gave both in an open quote, check that line.
 
 ### Going back a version
@@ -67,8 +72,8 @@ The commands below assume a checkout with `.env.pilot`. If you paste a Compose f
 into a stack manager instead, make the same changes there:
 
 1. Back up first, with `pg_dump` in the database container.
-2. Change both `estimator` image tags to `0.10.0`. If those lines also have
-   `@sha256:…` or `@${PILOT_DIGEST}`, replace that digest with the one for 0.10.0 too,
+2. Change both `estimator` image tags to the new version. If those lines also have
+   `@sha256:…` or `@${PILOT_DIGEST}`, replace that digest with the new version's too,
    because Docker follows the digest and ignores the tag. Leave the database alone.
 3. Copy the `open-webui` service and its volume from `compose.chat.yaml`. Put it on a
    network the API is on, not on the database's.
@@ -155,7 +160,7 @@ Use the same base file as the current installation. The examples use
    ```sh
    pilot stop api
    git fetch --tags
-   git checkout v0.10.0
+   git checkout "$(git tag --sort=-v:refname | head -n 1)"
    sh scripts/prebuilt.sh
    ```
 
@@ -234,6 +239,10 @@ Real jobs wait until real records are safe to load, which is milestone 5 of the
 - Fixed-price work such as alignments or tunes waits for you to give a price.
 - Two-word makes can miss past jobs.
 - The app does not check that a part fits.
+- **A past job on another year can count as the same vehicle,** mostly when its label is
+  written with hyphens. Check that each part fits your year.
+- **Labor is always taxed in the chat.** If your labor isn't taxed, untick **Taxable** on
+  the labor line in the workspace before you export.
 - Open WebUI 0.14.0 lets signed-in users add models of their own, which would not
   use the shop's records or these rules. No setting to stop this was found, so
   give accounts only to people you trust (see [security.md](security.md)).
