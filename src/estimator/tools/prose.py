@@ -39,8 +39,8 @@ _COUNTED = _words("all both other those these first last next")
 _SIGN = "[$€£¥¢]"
 _MONEY = "(?:dollars?|bucks?|bills|cents?|usd|cad|euros?)"
 _PRICED = re.compile(r"(?i)\b(?:prices?|costs?|total|pays?|paid|charge|sells?|sold|spend|budget)\b")
-_LEADS = _words("""is are was be at for to about around say figure run runs cost costs roughly only
-    just under over than another""")
+_LEADS = _words("""is are was be it's that's at for to about around say figure run runs cost costs
+    roughly only just under over than another""")
 # These end the name of a thing: "8 spark plugs | and 2 rotors", "1950 | shipped".
 _SMALL = _words("a an the and or of for to in on at by is are was with plus per from each it you i")
 _ENDS = _SMALL + _words("""before after all flat max shipped total job quote estimate budget deposit
@@ -82,9 +82,8 @@ _PERCENT = re.compile(r"\s*(?:%|percent\b)(?P<sure>\s+sure\b)?", re.I)
 # The words before a number: "the hours would be 11", "wait 30 minutes", "since 2014", "built
 # from 2008 to 2017", "a Mazda 3", "2012 Porsche 911", "Spark plugs: 8", "Spark plugs x 8".
 _HOURS_ARE = re.compile(r"\b(?:hours|hrs)(?::|(?:\s+(?:would|will|be|are|were|to))*)\s+\Z", re.I)
-_WAIT = re.compile(
-    r"\b(?:wait|sit|cool|cure|idle|soak|check)(?:\s+(?:for|about|it|again|in))*\s+\Z", re.I
-)
+_WAIT = re.compile(r"""(?ix)\b(?:(?:wait|sit|cool|cure|idle|soak)(?:\s+(?:for|about|it))*
+    |check(?:\s+(?:it|again))*\s+in)\s+\Z""")
 _DATED = re.compile(r"""(?ix)\b(?:since|before|until|years?
     |(?:built|made|used|ran|came\s+out|changed)\b[^\d.]*(?:from|in))\s+\Z""")
 _ONE_OF = re.compile(r"(?i)\b(?:is|was|on|not|from)\s+an?\s+\Z")  # "that one was a 2014."
@@ -93,7 +92,7 @@ _AS_WRITTEN = (  # 10.7:1, .040, 12611384, and 5/8: inches are always odd over e
     r".*:1|\d*\.\d{3,}|\d{7,}|(?:\d+[ -])?\d?[13579]/(?:2|4|8|16|32)"
 )
 _BESIDE = re.compile(r"([a-z]+)\s*[:(x\u00d7]\s*\Z", re.I)
-_MANY = re.compile(r"[a-z-]{2,}(?<![si])s")  # "clips", and not "this", "less" or "has"
+_MANY = re.compile(r"[a-z-]{3,}(?<![si])s")  # "clips", and not "this", "less" or "has"
 _CODED = re.compile(r"\s+(?:(?:[a-z]+\s+)?of\s+)?N{4}")  # "2 QVX-30110", "2 jugs of CLT-GAL"
 _WORD = re.compile(r"[^\W_]+(?:['·-][^\W_]+)*|\S")
 # F-150, LS3 and V8 are names. QVX-30110, 5W-30, 225/45R17 and 4L60E are looked up. Digits
