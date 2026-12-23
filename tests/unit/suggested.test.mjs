@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { stage } from "../../src/estimator/workspace/static/revisions.js";
+import {
+  dropSuggested,
+  quantityOf,
+  suggestedNote,
+  waits,
+} from "../../src/estimator/workspace/static/suggested.js";
 
 const part = () => ({
   line_id: "L1",
@@ -34,4 +40,32 @@ test("other lines and the wait for a yes stay as they were", () => {
   const after = change("replace", { replacement: "Throwout bearing" });
   assert.deepEqual(after.lines[1], other());
   assert.equal(after.needs_acceptance, true);
+});
+
+test("the owner's own value replaces only the suggested one it is for", () => {
+  const line = part();
+  dropSuggested(line, "unit_price");
+  assert.equal(line.suggested.unit_price, null);
+  assert.equal(quantityOf(line), "2");
+  dropSuggested(line, "quantity");
+  assert.ok(!("suggested" in line), "nothing is left to accept");
+  assert.equal(quantityOf(line), null);
+  dropSuggested(line, "quantity");
+});
+
+test("each line says what is suggested and where it comes from", () => {
+  assert.equal(suggestedNote(part()), "Suggested from Example job · Quantity suggested");
+  const hours = { quantity: "11", unit_price: null, source: "Example job", jobs: 3 };
+  const labor = { kind: "labour", suggested: hours };
+  assert.equal(suggestedNote(labor), "Suggested from Example job (3 jobs agree)");
+  const picked = { kind: "part", suggested: { quantity: "2", source: "", jobs: 0 } };
+  assert.equal(suggestedNote(picked), "Quantity suggested");
+  assert.equal(suggestedNote({ kind: "part" }), "");
+});
+
+test("the page asks for a yes while anything waits for one", () => {
+  const settled = { lines: [{ line_id: "L1" }] };
+  assert.equal(waits(settled), false);
+  assert.equal(waits({ ...settled, needs_acceptance: true }), true);
+  assert.equal(waits({ lines: [part()] }), true);
 });

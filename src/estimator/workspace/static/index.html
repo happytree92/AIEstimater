@@ -171,9 +171,16 @@
               <section class="summary">
                 <div class="kicker">Estimate total</div>
                 <strong id="grand">—</strong>
+                <div id="rests" hidden>Includes suggested values</div>
                 <div><span>Subtotal</span><b id="sub">—</b></div>
                 <div id="feeRow" hidden><span id="feelabel">Card fee</span><b id="fee">—</b></div>
                 <div><span id="taxlabel">Sales tax</span><b id="tax">—</b></div>
+              </section>
+              <section class="panel accept" id="accept" hidden>
+                <p id="acceptNote" aria-live="polite"></p>
+                <button class="primary" data-act="accept">
+                  <i data-icon="check"></i>Accept this quote
+                </button>
               </section>
               <section class="panel rates">
                 <div class="section-title">

@@ -1,4 +1,5 @@
 import { lineKey } from "./history.js";
+import { dropSuggested, quantityOf, suggestedNote } from "./suggested.js";
 // Stage a copy. The saved document changes only through the generation-checked PUT.
 export function stage(doc, additions, changes) {
   const lines = structuredClone(doc.lines),
@@ -15,6 +16,7 @@ export function stage(doc, additions, changes) {
     if (action === "hours") {
       if (line.kind !== "labour") throw Error("Choose a labor line.");
       line.quantity = hours;
+      dropSuggested(line, "quantity");
       line.hours_confirmed = true;
       continue;
     }
@@ -22,7 +24,9 @@ export function stage(doc, additions, changes) {
       if (!["part", "material"].includes(line.kind))
         throw Error("Select a billable part or material.");
       line.kind = "customer_supplied";
+      dropSuggested(line, "unit_price");
     } else if (action === "replace" && replacement) {
+      delete line.suggested;
       Object.assign(line, {
         description: replacement,
         code: "",
@@ -131,11 +135,12 @@ export function revisionTools({ api, esc, money, types, message }) {
             types[l.kind],
             l.description,
             l.code,
-            l.quantity ?? "quantity pending",
+            quantityOf(l) ?? "quantity pending",
             l.unit,
             l.unit_price != null ? "unit " + money(l.unit_price) : "",
             l.unit_cost != null ? "cost " + money(l.unit_cost) : "",
             l.markup_percent != null ? l.markup_percent + "% markup" : "",
+            suggestedNote(l),
           ]
             .filter(Boolean)
             .join(" · ")

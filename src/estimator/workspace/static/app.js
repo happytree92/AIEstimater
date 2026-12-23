@@ -4,6 +4,7 @@ import { library } from "./references.js";
 import { draftKeys, jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
 import { cardFee, feeSetting, feeTyped, percentage, startingMarkup } from "./pricing.js";
+import { dropSuggested, quantityOf, suggestedNote, waits } from "./suggested.js";
 import { carBoxes, carText, typedCar, yearProblem } from "./vehicle.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -282,6 +283,19 @@ function renderTotals(pricing, error) {
   $("fee").textContent = money(total?.card_fee);
   if (d.card_fee) $("feelabel").textContent = "Card fee (" + d.card_fee.percent + "%)";
   $("taxlabel").textContent = "Sales tax (" + (d.tax_percent || "—") + "%)";
+  $("rests").hidden = !total?.suggested;
+  const waiting = waits(d);
+  $("accept").hidden = !waiting;
+  $("accept").querySelector("button").disabled = !total;
+  // While the prices are checked, the note keeps what it says.
+  if (pricing || error)
+    $("acceptNote").textContent =
+      "No PDF yet. " +
+      (!total
+        ? "Finish the quote first. “Before export” says what is missing."
+        : total.suggested
+          ? "Check the lines marked “Suggested”, then accept this quote."
+          : "Check this quote, then accept it.");
   const issues = [];
   if (!d.customer.trim()) issues.push("Enter the customer name");
   if (!d.vehicle.trim()) issues.push("Add vehicle details");
@@ -310,7 +324,7 @@ function renderTotals(pricing, error) {
     if (!line.description.trim()) issues.push(label + "Add a description");
     if (conflict(context(line)) && !line.decision)
       issues.push(label + "Resolve fitment in Details");
-    if (!line.quantity) issues.push(label + "Enter quantity");
+    if (!quantityOf(line)) issues.push(label + "Enter quantity");
     if (line.code && seen.has(line.code.trim().toLowerCase()))
       issues.push(label + "Check duplicate part number");
     if (line.code) seen.add(line.code.trim().toLowerCase());
@@ -320,6 +334,7 @@ function renderTotals(pricing, error) {
       row.querySelector("[data-key=unit_price]").placeholder = p.unit_price;
   });
   if (!issues.length && !total) issues.push("Checking prices…");
+  if (waiting && total) issues.push("Accept this quote");
   $("issues").innerHTML = issues.length
     ? issues.map((t) => "<p><i>" + icon("warn") + "</i>" + esc(t) + "</p>").join("")
     : '<p class="ok"><i>' + icon("check") + "</i>Ready to export</p>";
@@ -353,8 +368,11 @@ function draw() {
       const field = (key, label) =>
         "<input " +
         attr(label, key) +
-        ' inputmode="decimal" placeholder="' +
+        (l.suggested?.[key] != null ? ' class="suggested"' : "") +
+        ' inputmode="decimal" data-label="' +
         label +
+        '" placeholder="' +
+        esc(l.suggested?.[key] ?? label) +
         '" value="' +
         esc(l[key]) +
         '">';
@@ -396,6 +414,9 @@ function draw() {
         icon("close") +
         "</button>" +
         '<div class="details">' +
+        "<small data-suggested>" +
+        esc(suggestedNote(l)) +
+        "</small>" +
         (l.code ? "<small>" + esc(l.code) + "</small>" : "") +
         (l.unit ? "<small>" + esc(l.unit) + "</small>" : "") +
         (work
@@ -453,10 +474,21 @@ $("app").addEventListener("input", (e) => {
       }
       l.kind = el.value;
       delete l.source;
+      delete l.suggested;
+      draw();
+    } else if (key === "hours_confirmed" && el.checked && l.suggested) {
+      Object.assign(l, { quantity: l.suggested.quantity, hours_confirmed: true });
+      dropSuggested(l, "quantity");
       draw();
     } else {
       l[key] =
         el.type === "checkbox" ? el.checked : key === "description" ? el.value : el.value || null;
+      if (l.suggested?.[key] != null) {
+        dropSuggested(l, key);
+        el.classList.remove("suggested");
+        el.placeholder = el.dataset.label;
+        row.querySelector("[data-suggested]").textContent = suggestedNote(l);
+      }
       if (key === "unit_price") {
         delete l.source; // the price no longer comes from where the chat found it
         l.markup_percent = null;
@@ -500,7 +532,7 @@ function editLine(l) {
           field("cost", "Unit cost ($)", l.unit_cost) +
           field("markup", "Markup (%)", l.markup_percent) +
           "</div>" +
-          field("override", "Selling price ($)", l.unit_price)
+          field("override", "Selling price ($)", l.unit_price, l.suggested?.unit_price ?? "")
         : "") +
       '<details id="fitment" ' +
       (l.reference || l.expected_code || l.concern ? "open" : "") +
@@ -562,6 +594,7 @@ function editLine(l) {
         return message("Check your amounts and markup.");
       if ([cost, mark, price].some((n, i) => n !== [l.unit_cost, l.markup_percent, l.unit_price].map((v) => v ?? "")[i]))
         delete l.source;
+      if (cost || price) dropSuggested(l, "unit_price");
       Object.assign(l, {
         unit_cost: cost || null,
         markup_percent: mark || null,
@@ -859,6 +892,7 @@ const assistant = assistantTools({
 });
 async function exportPdf() {
   if (!current.document.lines.length) throw Error("Add items before exporting.");
+  if (waits(current.document)) throw Error($("acceptNote").textContent);
   const duplicates = new Set();
   for (const line of current.document.lines) {
     const key = line.code.trim().toLowerCase();
@@ -892,6 +926,17 @@ async function exportPdf() {
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     message("Revision " + current.revision + " saved. Further edits will keep this PDF intact.");
     await refreshList();
+  } finally {
+    $("app").inert = false;
+  }
+}
+async function acceptQuote() {
+  $("app").inert = true;
+  try {
+    await flush();
+    const { id, generation } = current;
+    openDraft(await api("estimates/" + id + "/accept", { generation }));
+    message("Quote accepted.");
   } finally {
     $("app").inert = false;
   }
@@ -1033,6 +1078,9 @@ async function perform(action, b) {
     }
     case "history":
       await revisions();
+      return;
+    case "accept":
+      await acceptQuote();
       return;
     case "export":
       await exportPdf();
