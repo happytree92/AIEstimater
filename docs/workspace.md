@@ -367,6 +367,8 @@ It cannot tell you how often a future quote will be right.
   The source revision and original invoice evidence remain unchanged.
 - While inputs are incomplete the checklist shows the subtotal of priced
   lines before tax. Complete all checks for final totals and PDF export.
+- A saved draft can be missing its tax rate. It opens and saves, but has no
+  total and no PDF until you enter the rate under **Pricing**.
 
 ## Import a batch of historical jobs
 

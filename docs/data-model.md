@@ -150,6 +150,21 @@ Exports advance both generation and revision and freeze the document,
 engine output, date, customer PDF and business header in one transaction.
 Changing the catalogue or settings never updates those records.
 
+### Records from a newer version
+
+After going back a version, the database can hold fields that the code doesn't
+know. Every read of saved JSON into a model goes through `documents.saved`, which
+ignores them at every level. Requests from the browser and tool calls from the
+model stay strict. The browser gets only the fields this version accepts, because
+it sends them back. A save writes this version's fields and drops the others from
+that record. Exports freeze the draft as it was stored.
+
+So a new field that changes a price, a quantity or the total must leave the old
+field empty. The earlier version then asks, instead of showing another amount.
+
+`tax_percent` is null or absent in a draft that waits for its rate. The lines have
+amounts and there are no totals. It is never treated as 0.
+
 ## Reconciliations (migration 0003)
 
 A confirmed pair includes an original estimate PDF or a composite reference
