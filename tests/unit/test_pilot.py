@@ -2,7 +2,9 @@
 
 import json
 import re
+from functools import reduce
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -70,15 +72,39 @@ def test_first_start_uses_pilot_services_with_published_images() -> None:
     assert yaml.safe_load((ROOT / "compose.first-start.yaml").read_text()) == expected
 
 
+def merge(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
+    """Merge two Compose files the way `docker compose -f base -f overlay` does.
+
+    Mappings merge key by key and the later file wins. Compose joins some lists and replaces
+    others, so a list that both files set stops here instead of being merged by a guess.
+    """
+    merged = dict(base)
+    for key, value in overlay.items():
+        if isinstance(merged.get(key), dict) and isinstance(value, dict):
+            merged[key] = merge(merged[key], value)
+        else:
+            assert not (key in merged and isinstance(value, list)), f"two files set the list {key}"
+            merged[key] = value
+    return merged
+
+
+def test_portainer_stack_is_the_three_files_merged() -> None:
+    parts = ("compose.first-start.yaml", "compose.openai.yaml", "compose.chat.yaml")
+    expected = reduce(merge, (yaml.safe_load((ROOT / part).read_text()) for part in parts))
+    del expected["name"]  # Portainer names the stack
+    assert yaml.safe_load((ROOT / "compose.portainer.yaml").read_text()) == expected
+
+
 def test_release_updates_every_first_start_version() -> None:
     """`prebuilt.sh --first-start` refuses a stack whose version differs from the tag."""
     config = json.loads((ROOT / "release-please-config.json").read_text())
     managed = {f["path"] for f in config["packages"]["."]["extra-files"] if f["type"] == "generic"}
-    assert managed == {"compose.first-start.yaml", "docs/pilot.md"}
-    stack = (ROOT / "compose.first-start.yaml").read_text().splitlines()
-    images = [line for line in stack if "happytree92/estimator:" in line]
-    assert len(images) == 2
-    assert all(line.endswith("# x-release-please-version") for line in images)
+    assert managed == {"compose.first-start.yaml", "compose.portainer.yaml", "docs/pilot.md"}
+    for name in ("compose.first-start.yaml", "compose.portainer.yaml"):
+        stack = (ROOT / name).read_text().splitlines()
+        images = [line for line in stack if "happytree92/estimator:" in line]
+        assert len(images) == 2, name
+        assert all(line.endswith("# x-release-please-version") for line in images), name
     guide = (ROOT / "docs/pilot.md").read_text()
     block = guide.split("x-release-please-start-version")[1].split("x-release-please-end")[0]
     assert re.findall(r"--branch v(\S+)", guide) == [VERSION]

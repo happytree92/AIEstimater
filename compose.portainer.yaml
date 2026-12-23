@@ -1,0 +1,122 @@
+# The whole app in one file, for Portainer's web editor. Follow docs/portainer.md.
+# The PILOT_* values go in Portainer's environment variables, never in this file.
+# It is compose.first-start.yaml, compose.openai.yaml and compose.chat.yaml merged. A test
+# keeps them equal, so change those files first.
+services:
+  postgres:
+    image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${PILOT_POSTGRES:?generate pilot settings}
+      OWNER_PASSWORD: ${PILOT_OWNER:?generate pilot settings}
+      APP_PASSWORD: ${PILOT_APP:?generate pilot settings}
+    volumes:
+      - data:/var/lib/postgresql
+    configs:
+      - source: roles
+        target: /docker-entrypoint-initdb.d/10-roles.sql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+    networks: [database]
+
+  migrate:
+    image: ghcr.io/happytree92/estimator:0.10.0@${PILOT_DIGEST:?run scripts/prebuilt.sh --first-start}  # x-release-please-version
+    environment:
+      MODE: migrate
+      ESTIMATOR_DATABASE_URL: postgresql+psycopg://estimator_owner:${PILOT_OWNER:?required}@postgres/estimator
+      ESTIMATOR_DB_RUNTIME_ROLE: estimator_app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    networks: [database]
+
+  api:
+    image: ghcr.io/happytree92/estimator:0.10.0@${PILOT_DIGEST:?run scripts/prebuilt.sh --first-start}  # x-release-please-version
+    restart: unless-stopped
+    environment:
+      ESTIMATOR_ENV: prod
+      ESTIMATOR_LOCAL_ONLY: "false"
+      ESTIMATOR_DATABASE_URL: postgresql+psycopg://estimator_app:${PILOT_APP:?required}@postgres/estimator
+      ESTIMATOR_API_KEY: ${PILOT_API:?required}
+      ESTIMATOR_WORKSPACE_PASSWORD: ${PILOT_WORKSPACE:?required}
+      ESTIMATOR_ADMIN_PASSWORD: ${PILOT_ADMIN:?required}
+      ESTIMATOR_OPENAI_KEY: ${PILOT_OPENAI_KEY:?set the OpenAI key privately}
+      ESTIMATOR_OPENAI_MODEL: ${PILOT_OPENAI_MODEL:?choose a current model, see docs/pilot.md section 5}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    ports: ["127.0.0.1:${PILOT_PORT:-8010}:8000"]
+    networks: [database, gateway]
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:v0.14.0@sha256:91698f9fdb11b70a07db780f95a1d4dd06ffdfa36a0830424bb0ff4312e12c10
+    restart: unless-stopped
+    # Same settings as compose.yaml, explained in docs/open-webui.md. A test keeps them equal.
+    environment:
+      ENABLE_PERSISTENT_CONFIG: "false"
+      WEBUI_SECRET_KEY: ${PILOT_CHAT_SECRET:?see docs/pilot.md section 6}
+      WEBUI_URL: ${PILOT_CHAT_URL:-http://localhost:3000}
+      # The only model connection: the estimator API. Open WebUI holds no provider key.
+      ENABLE_OPENAI_API: "true"
+      OPENAI_API_BASE_URLS: http://api:8000/v1
+      OPENAI_API_KEYS: ${PILOT_API:?required}
+      ENABLE_OLLAMA_API: "false"
+      DEFAULT_MODELS: estimator
+      SYSTEM_MODEL_EXTERNAL: estimator-tasks
+      ENABLE_TITLE_GENERATION: "true"
+      ENABLE_TAGS_GENERATION: "true"
+      ENABLE_FOLLOW_UP_GENERATION: "true"
+      ENABLE_AUTOCOMPLETE_GENERATION: "false"
+      ENABLE_SEARCH_QUERY_GENERATION: "false"
+      ENABLE_RETRIEVAL_QUERY_GENERATION: "false"
+      # Links each chat to its quote. Quotes do not work without it.
+      ENABLE_FORWARD_USER_INFO_HEADERS: "true"
+      DEFAULT_MODEL_METADATA: '{"capabilities":{"builtin_tools":false}}'
+      ENABLE_PLUGINS: "false"
+      ENABLE_CODE_EXECUTION: "false"
+      ENABLE_CODE_INTERPRETER: "false"
+      ENABLE_WEB_SEARCH: "false"
+      ENABLE_IMAGE_GENERATION: "false"
+      ENABLE_COMMUNITY_SHARING: "false"
+      OFFLINE_MODE: "true"
+      # The first account becomes the administrator. Later ones wait for approval.
+      ENABLE_SIGNUP: "true"
+      DEFAULT_USER_ROLE: pending
+    volumes:
+      # Accounts and chats, in Open WebUI's own SQLite file. Quotes stay in PostgreSQL.
+      - chat:/app/backend/data
+    depends_on:
+      api:
+        condition: service_healthy
+    ports: ["127.0.0.1:${PILOT_CHAT_PORT:-3000}:8080"]
+    networks: [gateway]
+
+configs:
+  roles:
+    content: |
+      \getenv owner_pw OWNER_PASSWORD
+      \getenv app_pw APP_PASSWORD
+      CREATE ROLE estimator_owner LOGIN PASSWORD :'owner_pw';
+      CREATE ROLE estimator_app LOGIN PASSWORD :'app_pw';
+      CREATE DATABASE estimator OWNER estimator_owner;
+      REVOKE ALL ON DATABASE estimator FROM PUBLIC;
+      GRANT CONNECT ON DATABASE estimator TO estimator_app;
+
+networks:
+  database:
+    internal: true
+  gateway: {}
+
+volumes:
+  data: {}
+  chat: {}
