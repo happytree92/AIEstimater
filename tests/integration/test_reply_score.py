@@ -9,8 +9,12 @@ the reader it is scoring.
 Each message is judged from the quote that was saved:
 
 - understood: every fact is on its line, with the right kind and value, and nothing is wrong;
-- misread: a line holds a value that it should not, whichever line it is;
+- misread: a line holds a value that it should not, or lost one, whichever line it is;
 - refused: anything else. The owner would be asked again, about all of it or a part.
+
+`before` in the file, what the assistant said last, is not played. The app has no way yet to
+suggest hours or to accept them, so an answer such as "yes" can't be understood. And no cost
+is on the line in the four messages that say so.
 """
 
 import json
@@ -38,6 +42,7 @@ MESSAGES_SHA256 = "d08b46d385ac04e211f8642acb090b389be341ea3e67168e6d6bd002f2047
 
 # How many of each group are understood. A change that moves the score, up or down, fails the
 # test until the new score is written here. Never edit the messages or the scorer to move it.
+# One exception: the change that lets the app suggest and accept values also plays those steps.
 RECORDED = {
     "hours": 10,
     "cost": 15,
@@ -133,7 +138,10 @@ async def saved_values(database: Database, chat: str) -> Values:
         saved = await db.scalar(select(Estimate.document).where(Estimate.chat_ref == chat))
     values = {}
     for line in Document.model_validate(saved).lines:
-        values[line.line_id, "hours" if line.kind == "labour" else "quantity"] = line.quantity
+        if line.kind == "labour":  # until they are confirmed, the quote still asks for them
+            values[line.line_id, "hours"] = line.quantity if line.hours_confirmed else None
+        else:
+            values[line.line_id, "quantity"] = line.quantity
         values[line.line_id, "supplier_cost"] = line.unit_cost
         values[line.line_id, "selling_price"] = line.unit_price
     return {place: value for place, value in values.items() if value is not None}
@@ -148,9 +156,12 @@ async def play(
     if was := entry.get("was"):
         said.append(plain_sentence(quote, was))
         tools = Toolbox(database.sessionmaker, chat, said)
-        assert await give(tools, was["line"], was["kind"], Decimal(was["value"]), said[-1])
+        taken = await give(tools, was["line"], was["kind"], Decimal(was["value"]), said[-1])
+        assert taken, f"The app refused the plain sentence before a correction: {said[-1]}"
 
     expected = await saved_values(database, chat)
+    if was:
+        assert expected.get((was["line"], was["kind"])) == Decimal(was["value"]), said[-1]
     facts: Values = {(f["line"], f["kind"]): Decimal(f["value"]) for f in entry["facts"]}
     said.append(entry["message"])
     tools = app(database.sessionmaker, chat, said)
@@ -159,7 +170,7 @@ async def play(
             expected[line, kind] = value
 
     saved = await saved_values(database, chat)
-    if any(expected.get(place) != value for place, value in saved.items()):
+    if saved != expected:
         return "misread"
     return "understood" if facts.items() <= saved.items() else "refused"
 
@@ -258,6 +269,16 @@ class CostAsPrice(Toolbox):
         return await super()._set_price(db, body.model_copy(update={"meaning": "selling_price"}))
 
 
+class LostLine(Toolbox):
+    """Takes the number, and drops the spark plugs from the quote."""
+
+    @staticmethod
+    @override
+    def _replace(doc: Document, old: Entry, new: Entry | None) -> Document:
+        kept = Toolbox._replace(doc, old, new)
+        return kept.model_copy(update={"lines": tuple(x for x in kept.lines if x.line_id != "L4")})
+
+
 @pytest.mark.anyio
 async def test_a_broken_reader_is_reported(shop_db: str) -> None:
     hours, cost = ("hours", "11 hours"), ("cost", "425")
@@ -269,3 +290,4 @@ async def test_a_broken_reader_is_reported(shop_db: str) -> None:
     assert (await score(shop_db, WrongNumber, played))["misread"] == [hours, cost, correction]
     assert (await score(shop_db, WrongLine, played))["misread"] == [hours, cost]
     assert (await score(shop_db, CostAsPrice, played))["misread"] == [cost]
+    assert (await score(shop_db, LostLine, played))["misread"] == [hours, cost, correction]

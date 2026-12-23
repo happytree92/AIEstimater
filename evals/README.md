@@ -29,7 +29,9 @@ The tests cover it in CI.
 `ordinary_messages.json` holds 120 invented messages and the facts in each.
 `uv run pytest --no-cov tests/integration/test_reply_score.py` plays them
 without an AI and prints how many the app understands and misreads. It needs the
-[test database](../tests/integration/README.md).
+[test database](../tests/integration/README.md). The assistant in it never picks a
+wrong line or quotes the wrong words, so the score says nothing about the
+protections against that. They have tests of their own.
 
 ## Optional paid run
 
