@@ -155,16 +155,35 @@ def exported(row: Export) -> dict[str, Any]:
 def guesses(invoice: dict[str, Any], export: Export | None) -> list[str]:
     """What each invoice row is. A line from our own quote keeps the kind it had there."""
     names = {"labour": "hours", "customer_supplied": "part"}
-    quoted = [
-        ({"item": line.get("code", ""), "description": line["description"]}, line["kind"])
-        for line in (export.snapshot["document"]["lines"] if export else [])
-    ]
+    quoted = (
+        list(zip(exported(export)["lines"], export.snapshot["document"]["lines"], strict=True))
+        if export
+        else []
+    )
     kinds = []
     for row in invoice["lines"]:
-        ours = {names.get(kind, kind) for line, kind in quoted if counterpart(row, [line])}
-        # The same words can name a part and the work to fit it. Then the quote can't tell.
-        kinds.append(ours.pop() if len(ours) == 1 else guess_kind(row["item"], row["description"]))
+        same = [
+            (names.get(line["kind"], line["kind"]), ours)
+            for ours, line in quoted
+            if counterpart(row, [ours])
+        ]
+        kind = {kind for kind, _ in same}
+        if kind == {"hours"} and not any(_same_rate(row, ours) for _, ours in same):
+            kinds.append("unknown")  # quoted by the hour, and billed as one price
+        else:
+            # The same words can name a part and the work to fit it. Then the quote can't tell.
+            kinds.append(
+                kind.pop() if len(kind) == 1 else guess_kind(row["item"], row["description"])
+            )
     return kinds
+
+
+def _same_rate(row: dict[str, Any], quoted: dict[str, Any]) -> bool:
+    """Whether both rows have the same price for one."""
+    if not (row["quantity"] and row["amount"]):
+        return False
+    amounts = Decimal(row["amount"]), Decimal(quoted["amount"])
+    return amounts[0] * Decimal(quoted["quantity"]) == amounts[1] * Decimal(row["quantity"])
 
 
 def printed(document: dict[str, Any]) -> dict[str, Any]:

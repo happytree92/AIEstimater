@@ -61,8 +61,10 @@ NOT_HOURS = re.compile(
     r"|\b(?:flat|fixed|set|menu)[ -]?(?:rate|price|fee|charge|cost)|\bflat *(?:[,.;)\n]|$)|lump sum"
     r"|(?:[&+/]|\b(?:and|with|plus|no|free|incl\w*\.?)) *(?:shop )?labou?r"
     r"|labou?r *(?:[&+/,]|and) *(?:parts?|materials?|supplies)\b"
-    r"|labou?r (?:included|incl\b|fee|charge|warranty|guarantee)"
-    r"|\b(?:discount|refund|credit|sub-?let|subcontract\w*|outside labou?r)\b"
+    r"|labou?r (?:included|incl\b|fee|charge|warranty|guarantee|total|cost|price|deposit)"
+    r"|\b(?:tires?|balanc(?:e|ing)|mount(?:ing)?|machine shop|outside|total) labou?r"
+    r"|\b(?:parts?|materials?) incl(?:uded|\b)"
+    r"|\b(?:discount|refund|credit|sub-?let|subcontract\w*)\b"
 )
 
 
@@ -91,10 +93,13 @@ def named(text: str) -> list[str]:
 def guess_kind(item: str, description: str) -> str:
     """One of the kinds in `history.Categories`. The item name counts before the description."""
     item = item.strip()
-    kinds = [*named(item), *named(description)]
+    heading = named(item)
+    kinds = [*heading, *named(description)]
     if "hours" in kinds:
         flat = NOT_HOURS.search(f"{item}\n{description}".casefold())
-        return "unknown" if flat or kinds[0] != "hours" else "hours"
+        # "Labor:Spark plugs" may count the plugs.
+        mixed = kinds[0] != "hours" or not {"hours", "unknown"}.issuperset(heading)
+        return "unknown" if flat or mixed else "hours"
     if kinds:
         return kinds[0]
     # A catalogue code or the heading "Parts", with a description that says no more.

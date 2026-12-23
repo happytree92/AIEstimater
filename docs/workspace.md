@@ -262,7 +262,10 @@ separation, see [ADR-0034](adr/0034-confirmed-job-history.md).
 Earlier versions could approve a pair with unclassified rows. Those pairs keep
 working, but the chat can't use the hours on those rows. **Review invoice
 pairs** shows “To check” on each one. To fix a pair, withdraw approval, choose
-**Reprocess stored PDFs**, check the rows, save and approve it again.
+**Reprocess stored PDFs**, check the rows, save and approve it again. If you
+corrected the pair by hand before, choose **Correct lines or classifications**
+instead, because reprocessing starts from the PDFs again. Only an administrator
+can do this. Without that sign-in, leave the pair approved.
 
 ## Check quantities and fitment
 

@@ -104,6 +104,19 @@ NOT_HOURS: list[Row] = [
     ("After hours drop-off", ""),
     ("Hour meter", ""),
     ("Oil analysis", "Laboratory report"),
+    # The item name also names a thing or a flat job, so the quantity counts those.
+    ("Labor:Spark plugs", ""),
+    ("Labor:Alignment", ""),
+    ("Labor:Disposal", "Old tires"),
+    ("Tire labor", "Mount and balance"),
+    ("Mount and balance labor", ""),
+    ("Machine shop labor", ""),
+    ("Labor", "Timing belt job, parts included"),
+    ("Total labor", ""),
+    ("Labor total", ""),
+    ("Labor cost", ""),
+    ("Labor deposit", ""),
+    ("Labor price", ""),
 ]
 
 
@@ -133,6 +146,9 @@ def test_a_price_is_never_taken_for_hours(item: str, description: str) -> None:
         ("Water pump - labor", "", "unknown"),
         ("Labor", "Fix flat tire", "hours"),  # not a flat price
         ("Labor", "Charge battery and test", "hours"),  # not a labor charge
+        ("Labor", "Water pump", "hours"),  # the work, named by its part
+        ("Labor:Replace clutch", "", "hours"),
+        ("Labor", "Mount and balance", "hours"),
         ("Shop labor charge", "", "unknown"),
         ("Parts", "Engine oil", "material"),  # a heading for any kind of part
         ("Oil pan", "", "part"),

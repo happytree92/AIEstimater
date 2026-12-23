@@ -213,6 +213,22 @@ def test_a_line_from_our_own_quote_needs_no_guess(shop: Shop) -> None:
     assert send(shop, "GET", f"/comparisons/{key}/hours") == {"rows": [1]}
 
 
+def test_labor_from_our_quote_that_was_billed_at_a_flat_price_is_not_one_hour(shop: Shop) -> None:
+    """Quoted 6 hours at $80. The invoice has the same words, once, for $480."""
+    number = send(shop, "POST", "/estimates", JOB)["id"]
+    export = f"{API}/estimates/{number}/export"
+    shop.client.post(export, json={"generation": 1}).raise_for_status()
+    page = Page()
+    page.put((X["#"], "Invoice no.: 79"))
+    page.heading()
+    page.row(["1.", "Fit clutch", "", "1", "$480.00", "$480.00"])
+    page.row(["2.", "Fit clutch", "", "5", "$80.00", "$400.00"])
+    for label in ("Subtotal", "Total"):
+        page.put((X["qty"], label), (X["amount"], "$880.00"))
+    pair = {"estimate_id": number, "revision": 1, "invoice": pdf(page)}
+    assert send(shop, "POST", "/pairs", pair)["categories"] == ["unknown", "hours"]
+
+
 def test_a_part_and_its_labor_under_one_name_are_not_mixed_up(shop: Shop) -> None:
     """Our quote has two lines called "Clutch". The invoice row could be either one."""
     fit = JOB["lines"][1] | {"description": "Clutch"}
