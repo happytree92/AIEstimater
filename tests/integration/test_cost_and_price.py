@@ -195,6 +195,7 @@ UNREAD = [
     "For the clutch kit charge $450, it costs me $285",
     "They pay $450 for the clutch kit, it costs me $285",
     "Clutch kit: they pay $450, I pay $285",
+    "They pay me $450 for the clutch kit, it costs me $285",
     "Sell the clutch kit for 450, it costs me $285",
 ]
 
@@ -379,4 +380,31 @@ def test_an_unclear_price_does_not_stand_in_for_a_clear_one(shop: Shop) -> None:
     reply = shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
     assert WAITING in reply
     shop.say("No, my cost for the clutch kit is $285", [COST], "And what do you charge?")
+    assert saved(shop) == OPEN
+
+
+@pytest.mark.parametrize(
+    ("message", "words"),
+    [
+        ("They pay me $450 for the clutch kit", "$450"),
+        ("Sell the clutch kit at $450ea", "$450ea"),
+        ("Sell the clutch kit at $450ea", "$450"),
+        ("Sell the clutch kit for $2k", "$2k"),
+        ("Sell the clutch kit for $2k", "$2000"),
+        ("Sell the clutch kit for four hundred fifty", "four hundred fifty"),
+    ],
+)
+def test_any_way_to_name_a_price_is_remembered(shop: Shop, message: str, words: str) -> None:
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    shop.say(message, [price(words, "selling_price")], "What do you want to charge?")
+    shop.say("The clutch kit costs me $285", [COST], "And what do you charge?")
+    assert saved(shop) == OPEN
+
+
+def test_a_mix_up_does_not_forget_an_earlier_price(shop: Shop) -> None:
+    """The assistant takes the cost for a price, and corrects itself. The $450 still counts."""
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
+    wrong = price("$285", "selling_price")
+    shop.say("The clutch kit costs me $285", [wrong], [COST], "And what do you charge?")
     assert saved(shop) == OPEN

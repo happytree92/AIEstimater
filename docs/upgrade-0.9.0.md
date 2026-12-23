@@ -30,7 +30,7 @@ part, 0.9.0 to 0.10.0 dropped your price and charged the cost plus markup. Now:
   line no longer looks finished at the list price or at your cost plus markup. The quote
   says that the line is waiting for your price, and your cost alone doesn't finish it.
   Answer with the price, such as "$450 each", or say "my cost plus markup". If you
-  had already given a clear price, that one stays until you give the new one.
+  had already said "sell it at $500", that one stays until you give the new one.
 - If you change the quantity of a line that you gave a price for, it waits for your price
   again, unless you had said "each".
 - Quotes already saved don't change. If you gave both in an open quote, check that line.
