@@ -668,21 +668,24 @@ class Toolbox:
         others = [other for other in doc.lines if other is not line]
         meaning = "selling_price" if body.meaning == "selling_price" else "supplier_cost"
         # A refusal of words about another line, or about a cost, says nothing on this price.
-        Refusal = UnreadPriceError if meaning == "selling_price" else ToolError  # noqa: N806
+        refusal = UnreadPriceError if meaning == "selling_price" else ToolError
         try:
             amount, words, each, about = self._price(body.words, line.description)
         except ToolError as exc:
-            raise (ToolError if "did not write" in str(exc) else Refusal)(str(exc)) from None
+            theirs = numbers([body.words]) & numbers(self._said)  # "$450" where they wrote 450
+            raise (refusal if theirs else ToolError)(str(exc)) from None
         if problem := wrong_line(about, line, others, doc.vehicle, each=each):
             elsewhere = problem.startswith("Those words are about ")
-            raise (ToolError if elsewhere else Refusal)(clean(problem))
-        self._belongs(wrong_meaning(about, meaning))
+            raise (ToolError if elsewhere else refusal)(clean(problem))
+        if problem := wrong_meaning(about, meaning):
+            is_cost = wrong_meaning(about, "supplier_cost") is None
+            raise (ToolError if is_cost else refusal)(clean(problem))
         if not each and self._used_up(words, others):
             # "$900 for the kit and flywheel" can't be charged on both.
-            raise Refusal("Another line already uses that price. Ask what each one costs.")
+            raise refusal("Another line already uses that price. Ask what each one costs.")
         if line.quantity != 1 and not each:
             # "4 plugs for $48" is not $48 each. Only the user can say which it is.
-            raise Refusal(
+            raise refusal(
                 "This line has more than one. Ask the user for the price of one, written "
                 "with each, such as $12 each."
             )
@@ -732,7 +735,10 @@ class Toolbox:
                 if (record.id, line_id) in self._sold_at:
                     return  # it took a price for this line a moment ago
                 self._unread.add((record.id, line_id))
-                theirs = line.unit_price is not None and line.source.startswith(YOU_WROTE)
+                typed = not line.source  # in the workspace
+                theirs = line.unit_price is not None and (
+                    typed or line.source.startswith(YOU_WROTE)
+                )
                 if not theirs and (line.unit_price is not None or line.unit_cost is not None):
                     self._save(record, self._replace(doc, line, line.model_copy(update=blank)))
         except (SQLAlchemyError, ToolError) as exc:

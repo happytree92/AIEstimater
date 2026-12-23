@@ -28,6 +28,16 @@ def saved(shop: Shop) -> dict[str, object]:
     return {key: document["lines"][0][key] for key in ("unit_price", "unit_cost", "markup_percent")}
 
 
+def type_price(shop: Shop, value: str) -> None:
+    """The way the workspace page does it: a typed price has no source."""
+    path = f"{API}/estimates/{shop.client.get(API + '/estimates').json()[0]['id']}"
+    opened = shop.client.get(path).json()
+    opened["document"]["lines"][0]["unit_price"] = value
+    opened["document"]["lines"][0].pop("source", None)
+    body = {"generation": opened["generation"], "document": opened["document"]}
+    shop.client.put(path, json=body).raise_for_status()
+
+
 @pytest.mark.parametrize("order", [[SELL, COST], [COST, SELL]], ids=["price first", "cost first"])
 @pytest.mark.parametrize("messages", ["one message", "two messages"])
 def test_the_owners_price_stays_whatever_the_cost(
@@ -142,11 +152,7 @@ def test_the_assistant_cannot_drop_a_price_from_the_same_message(shop: Shop) -> 
 
 def test_a_price_typed_in_the_workspace_is_not_dropped(shop: Shop) -> None:
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
-    path = f"{API}/estimates/{shop.client.get(API + '/estimates').json()[0]['id']}"
-    opened = shop.client.get(path).json()
-    opened["document"]["lines"][0]["unit_price"] = "450"
-    body = {"generation": opened["generation"], "document": opened["document"]}
-    shop.client.put(path, json=body).raise_for_status()
+    type_price(shop, "450")
     asked: list[dict[str, object]] = []
     shop.say("The clutch kit costs me $285", [COST], noting(asked, "Which one?"))
     assert "Ask which to charge" in str(asked[0]["error"])
@@ -186,6 +192,10 @@ UNREAD = [
     "Sell the clutch kit for $450, it costs me $285",
     "The customer pays $450 for the clutch kit, it costs me $285",
     "It costs me $285, charge them $450",
+    "For the clutch kit charge $450, it costs me $285",
+    "They pay $450 for the clutch kit, it costs me $285",
+    "Clutch kit: they pay $450, I pay $285",
+    "Sell the clutch kit for 450, it costs me $285",
 ]
 
 
@@ -239,10 +249,14 @@ def test_no_other_price_stands_in_for_one_that_was_not_read(shop: Shop, before: 
     assert "**Total $495.00**" in shop.say("Sell the clutch kit at $450", [SELL], "Noted.")
 
 
-def test_the_owners_earlier_price_is_not_lost(shop: Shop) -> None:
+@pytest.mark.parametrize("where", ["chat", "workspace"])
+def test_the_owners_earlier_price_is_not_lost(shop: Shop, where: str) -> None:
     """The assistant asks about the new one. Until then the last clear answer counts."""
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
-    shop.say("Sell the clutch kit at $500", [price("$500", "selling_price")], "Noted.")
+    if where == "chat":
+        shop.say("Sell the clutch kit at $500", [price("$500", "selling_price")], "Noted.")
+    else:
+        type_price(shop, "500")
     shop.say("Sell the clutch kit for $450", [SELL], "Is that $450 instead?")
     assert saved(shop)["unit_price"] == "500"
     assert "**Total $495.00**" in shop.say("Sell the clutch kit at $450", [SELL], "Noted.")
