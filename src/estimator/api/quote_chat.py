@@ -9,17 +9,21 @@ import json
 import time
 from collections.abc import AsyncIterator
 from dataclasses import replace
+from decimal import Decimal
 from typing import Any
+
+from sqlalchemy.exc import SQLAlchemyError
 
 from estimator.api.chat_completions import ChatRun
 from estimator.api.errors import OpenAIError
 from estimator.observability.llm_calls import CallStatus
 from estimator.observability.logging import get_logger
 from estimator.orchestrator.llm import ProviderError, ProviderErrorKind, Usage
-from estimator.orchestrator.numbers_guard import NumbersGuard
 from estimator.orchestrator.openai_llm import without_reasoning
-from estimator.tools.prose import without_numbers
+from estimator.tools import prose
 from estimator.tools.quote import Toolbox
+from estimator.tools.render import no_imitations
+from estimator.workspace.assistant import preferences
 
 log = get_logger(__name__)
 
@@ -31,6 +35,7 @@ class QuoteRun(ChatRun):
         self._said = [m["content"] for m in self.llm_request.messages if m["role"] == "user"]
         self._tools = Toolbox(self.services.sessions, self.conversation_ref, self._said)
         self._usage = Usage(0, 0, 0, 0)
+        self._rates: list[tuple[str, Decimal]] = []
         self.steps = 0
         if self._too_long(self.llm_request.messages):
             raise OpenAIError(
@@ -40,30 +45,53 @@ class QuoteRun(ChatRun):
                 code="context_length_exceeded",
             )
 
-    def guard(self) -> NumbersGuard | None:
-        return None
-
-    def content(self) -> str:
-        return self.text
-
     def _too_long(self, messages: list[dict[str, Any]]) -> bool:
         """Whether a request would pass the budget. Bytes never undercount tokens."""
         params = replace(self.llm_request, messages=without_reasoning(messages)).provider_params()
         size = len(json.dumps(params, ensure_ascii=False).encode())
         return size > self.profile.spec.limits.max_input_tokens
 
-    def _filter(self, text: str) -> str:
-        """Remove every number the app can't account for, and anything posing as the quote."""
-        tools = self._tools
-        text, removed = without_numbers(
-            text,
-            said=self._said,
-            results=tools.results,
-            hours=tools.hours,
-            names=tools.names,
-            counts=tools.counts,
-            instead="(see the quote)" if tools.has_quote else "(number left out)",
+    async def _read_rates(self) -> None:
+        """The percentages in the shop's settings, each with the word it goes with."""
+        if self.services.sessions is None:
+            return
+        try:
+            async with self.services.sessions() as db:
+                prefs = await preferences(db)
+        except (SQLAlchemyError, ValueError) as exc:
+            # The chat can still answer. It just can't repeat a rate.
+            log.error("rates_unavailable", error=type(exc).__name__)
+            return
+        card = prefs.card_fee.percent if prefs.card_fee else None
+        rates = {"tax": prefs.tax_percent, "markup": prefs.markup_percent, "card": card}
+        self._rates = [(word, rate) for word, rate in rates.items() if rate is not None]
+
+    def _known(self) -> prose.Known:
+        """Every number that the owner, the settings, the quote or a record gave."""
+        results = [json.loads(result) for result in self._tools.results]
+        jobs = [job for result in results for job in result.get("jobs", ())]
+        # Not the whole result: it also holds IDs and quote numbers.
+        rows = [
+            row for result in results for key in ("parts", "lines") for row in result.get(key, ())
+        ]
+        rows += [row for job in jobs for row in job["billed"]]
+        names = [result.get("vehicle", "") for result in results]
+        names += [name for job in jobs for name in (job["job"], *job["added_after_quoting"])]
+        return prose.known(
+            [*self._said, *names, *(row["description"] for row in rows)],
+            codes=[row.get("part_number") or row.get("item", "") for row in rows],
+            counts=[(row["quantity"], row["description"]) for row in rows if row.get("quantity")],
+            hours=self._tools.hours,
+            percentages=self._rates,
+            replies=[m["content"] for m in self.llm_request.messages if m["role"] == "assistant"],
         )
+
+    def _filter(self, text: str) -> str:
+        """Take out every amount and anything posing as the quote, and mark what is not checked."""
+        if not text:
+            return text
+        price = "(see the quote)" if self._tools.has_quote else "(price left out)"
+        text, removed = prose.checked(no_imitations(text), self._known(), price=price)
         self.numbers_removed += removed
         return text
 
@@ -90,6 +118,7 @@ class QuoteRun(ChatRun):
     async def _converse(self) -> AsyncIterator[str]:
         deadline = self._t0 + self.llm_request.timeout_s
         messages = list(self.llm_request.messages)
+        await self._read_rates()
         if quote := await self._tools.current():
             # Earlier tool results are not in the chat history, so the model needs the line IDs.
             note = f"\n\n[From the app, not the user. The current quote: {quote}]"
@@ -113,8 +142,7 @@ class QuoteRun(ChatRun):
             self.steps += 1
             text = ""
             try:
-                async for _ in step.text_deltas():
-                    pass
+                await step.receive()
                 before = self.numbers_removed
                 text = self._filter(step.text).strip()
                 step.numbers_removed = self.numbers_removed - before

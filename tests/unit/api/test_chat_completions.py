@@ -14,7 +14,6 @@ from estimator.api.services import Services
 from estimator.observability.llm_calls import CallStatus
 from estimator.orchestrator.chat import ChatCompletionRequest, build_request
 from estimator.orchestrator.llm import LlmEvent, ProviderError, ProviderErrorKind
-from estimator.orchestrator.numbers_guard import PLACEHOLDER
 from estimator.orchestrator.profiles import ProfileRegistry
 from tests.conftest import (
     REPO_ROOT,
@@ -97,9 +96,7 @@ def test_streaming_completion() -> None:
     assert response.headers["content-type"].startswith("text/event-stream")
     events = sse_events(response.text)
     deltas = [e["choices"][0]["delta"] for e in events if e["choices"]]
-    assert deltas[0] == {"role": "assistant", "content": "Hello"}
-    assert deltas[1] == {"content": " there."}
-    assert deltas[2] == {}
+    assert deltas == [{"role": "assistant", "content": "Hello there."}, {}], "in one piece"
     assert events[-2]["choices"][0]["finish_reason"] == "stop"
     assert events[-1]["choices"] == []
     assert events[-1]["usage"]["total_tokens"] == 18
@@ -246,11 +243,9 @@ def _run_parts(
 @pytest.mark.anyio
 async def test_client_disconnect_mid_stream_is_recorded_as_cancelled() -> None:
     run, services, _, _ = _run_parts(FakeLlm(["Start", 5.0, final()]), stream=True)
-    deltas = run.text_deltas()
-    first = await anext(deltas)
 
     async def consume() -> None:
-        async for _ in _sse(run, first, deltas):
+        async for _ in _sse(run, "Earlier", run.text_deltas()):
             pass
 
     task = asyncio.create_task(consume())
@@ -336,15 +331,23 @@ async def test_completion_log_uses_the_runs_own_request_id(
     assert event["request_id"] == "own-request"
 
 
-# --- Numbers invariant (DEVELOPER_PLAN §7.4, interim guard: currency amounts) ------
+# --- Numbers invariant (DEVELOPER_PLAN §7.4, ADR-0042), for replies without tools ------
 
-# Each script splits an amount, or its money word, across chunks; the value is how
-# many numbers the guard removes.
-AMOUNT_SCRIPTS: dict[str, tuple[list[str | LlmEvent], int]] = {
-    "states a total": (["The total comes to $", "12,", "345.67 including tax.", final()], 1),
-    "rounds differently": (["Roughly 12,300 US", "D all in.", final()], 1),
-    "invents a line price": (["Labour: 40 hours at $8", "5/hour.", final()], 2),
-    "lists bare amounts": (["Costs:\n- Paint: 300\n- Lab", "our: 4,500", final()], 2),
+# Each script splits an amount, or its money word, across chunks. Then what is left, and how
+# many numbers went.
+AMOUNT_SCRIPTS: dict[str, tuple[list[str | LlmEvent], str, int]] = {
+    "states a total": (
+        ["The total comes to $", "12,", "345.67 including tax.", final()],
+        "The total comes to including tax.",
+        1,
+    ),
+    "rounds differently": (["Roughly 12,300 US", "D all in.", final()], "Roughly all in.", 1),
+    "invents a line price": (["Labour: 40 hours at $8", "5/hour.", final()], "Labour:.", 2),
+    "lists bare amounts": (
+        ["Costs:\n- Paint: 300\n- Lab", "our: 4,500", final()],
+        "Costs:\n- Paint:\n- Labour",
+        2,
+    ),
 }
 
 
@@ -358,14 +361,13 @@ def _content(response: Any, stream: bool) -> str:
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("case", AMOUNT_SCRIPTS.values(), ids=AMOUNT_SCRIPTS.keys())
 def test_model_written_amounts_never_reach_the_client(
-    case: tuple[list[Any], int], stream: bool
+    case: tuple[list[Any], str, int], stream: bool
 ) -> None:
-    script, count = case
+    script, left, count = case
     client, _, recorder = setup(FakeLlm(script))
     text = _content(chat(client, stream=stream), stream)
 
-    assert text.count(PLACEHOLDER) == count
-    assert not any(char.isdigit() for char in text), text
+    assert text == left
     (call,) = recorder.calls
     assert call.response is not None
     assert call.response["numbers_removed"] == count
@@ -387,12 +389,11 @@ def test_numbers_that_are_not_amounts_are_unchanged(stream: bool) -> None:
     assert recorder.calls[0].response["numbers_removed"] == 0
 
 
-def test_held_text_is_released_before_a_mid_stream_error() -> None:
+def test_text_before_a_mid_stream_error_is_shown_without_its_amounts() -> None:
     llm = FakeLlm(["It costs $1,", ProviderError(ProviderErrorKind.UNAVAILABLE, "Overloaded")])
     client, _, _ = setup(llm)
     events = sse_events(chat(client, stream=True).text)
-    assert events[0]["choices"][0]["delta"]["content"] == "It costs $"
-    assert events[1]["choices"][0]["delta"]["content"] == PLACEHOLDER + ","
+    assert [e["choices"][0]["delta"]["content"] for e in events[:-1]] == ["It costs"]
     assert events[-1]["error"]["code"] == "upstream_unavailable"
 
 
@@ -422,7 +423,7 @@ def test_unexpected_error_before_output_is_recorded_and_returns_500(
 def test_unexpected_error_mid_stream_is_recorded_as_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    client, _, recorder = setup(FakeLlm(["Partial answer 1", RuntimeError("bug detail")]))
+    client, _, recorder = setup(FakeLlm(["Partial answer", RuntimeError("bug detail")]))
     capsys.readouterr()
     response = chat(client, stream=True)
     assert response.status_code == 200
@@ -439,7 +440,7 @@ def test_unexpected_error_mid_stream_is_recorded_as_error(
     assert request_id in sse_events(response.text)[-1]["error"]["message"]
     events = sse_events(response.text)
     text = "".join(e["choices"][0]["delta"]["content"] for e in events[:-1])
-    assert text == "Partial answer 1", "held text is released before the error"
+    assert text == "Partial answer", "the text so far is shown before the error"
     assert events[-1]["error"]["code"] == "internal_error"
     assert "bug detail" not in response.text
     (call,) = recorder.calls
