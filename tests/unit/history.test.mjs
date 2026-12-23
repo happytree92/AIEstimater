@@ -163,3 +163,31 @@ test("the page writes the vehicle like the server does", () => {
   for (const year of ["", null, "1932", "2027"]) assert.equal(yearProblem({ year }), "");
   for (const year of ["15", "201", "2099", "abcd"]) assert.ok(yearProblem({ year }), year);
 });
+
+import * as vehicle from "../../src/estimator/workspace/static/vehicle.js";
+
+test("a vehicle without a make or a model is missing something", () => {
+  const whole = { year: "", make: "Ford", model: "F-150", engine: "" };
+  assert.equal(vehicle.missingVehicle(whole), false, "year and engine may be left out");
+  for (const car of [
+    null,
+    undefined,
+    {},
+    { ...whole, make: "" },
+    { ...whole, model: "" },
+    { ...whole, make: null },
+    { ...whole, model: "  " },
+    { year: "2016", make: "", model: "", engine: "5.0L" },
+  ])
+    assert.equal(vehicle.missingVehicle(car), true, JSON.stringify(car));
+});
+
+test("the page says in plain words what a job without a vehicle can't do", () => {
+  assert.equal(
+    vehicle.NO_VEHICLE_WARNING,
+    "Without make and model this job can't suggest hours or prices.",
+  );
+  assert.equal(vehicle.vehicleGapText(0), "");
+  assert.equal(vehicle.vehicleGapText(1), "1 approved job has no make and model.");
+  assert.equal(vehicle.vehicleGapText(3), "3 approved jobs have no make and model.");
+});

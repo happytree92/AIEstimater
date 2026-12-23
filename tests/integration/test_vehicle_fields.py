@@ -392,6 +392,81 @@ def test_research_compares_the_fields_and_never_sends_them(shop: Shop) -> None:
     assert json.loads(sent["content"]) == {"vehicle": "Ford truck", "brief": WORK}
 
 
+# --- A past job without a vehicle --------------------------------------------------------
+# Three jobs were saved with empty boxes without a word, and nothing could be taken from them.
+
+
+def without_vehicle(shop: Shop) -> list[int]:
+    """The approved jobs that the review list and Job history point out."""
+    return list(send(shop, "GET", "/without-vehicle"))
+
+
+def test_approved_jobs_without_make_and_model_are_listed(shop: Shop) -> None:
+    assert without_vehicle(shop) == []
+    cars = [
+        None,
+        BLANK | {"make": "Ford"},
+        BLANK | {"model": "F-150"},
+        BLANK | {"year": 2016, "engine": "5.0L"},
+        BLANK | {"make": "Ford", "model": "F-150"},  # year and engine may be left out
+        TRUCK,
+    ]
+    keys = [past(shop, ref, f"Job {ref}", car) for ref, car in zip("ABCDEF", cars, strict=True)]
+    past(shop, "G", "Not approved yet", approve=False)
+    decide(shop.client, past(shop, "H", "Withdrawn"), "reject")
+    assert without_vehicle(shop) == keys[:4][::-1], "approved ones only, newest first"
+
+
+def test_adding_the_vehicle_takes_a_job_off_the_list_and_keeps_the_approval(shop: Shop) -> None:
+    key = past(shop, "A", "Invoice_1042")
+    before = pair(shop, key)
+    assert without_vehicle(shop) == [key]
+    send(shop, "PUT", f"/pairs/{key}/car", TRUCK)
+    assert without_vehicle(shop) == []
+    assert pair(shop, key) == before | {"car": TRUCK}
+
+
+def test_jobs_older_than_the_first_page_are_listed_too(shop: Shop) -> None:
+    """The review list shows 25 at a time and Job history 50. The count is of all of them."""
+    first = past(shop, "A", "Invoice_1042")
+    copies = text(
+        "INSERT INTO reconciliations SELECT (jsonb_populate_record(r, jsonb_build_object("
+        "'id', r.id + n, 'invoice_hash', 'i' || n, 'estimate_hash', 'e' || n, "
+        "'invoice_ref', 'ref' || n, 'approved_chain', 'import:' || n))).* "
+        "FROM reconciliations r, generate_series(1, 60) n"
+    )
+    engine = create_engine(shop.database)
+    with engine.begin() as db:
+        db.execute(copies)
+    engine.dispose()
+    assert without_vehicle(shop) == list(range(first + 60, first - 1, -1))
+
+
+def test_the_owner_sees_which_jobs_miss_a_vehicle_and_no_one_else(shop: Shop) -> None:
+    key = past(shop, "A", "Invoice_1042")
+    login(shop.client, OWNER)
+    assert without_vehicle(shop) == [key]
+    shop.client.cookies.clear()
+    send(shop, "GET", "/without-vehicle", status=401)
+
+
+def test_the_preview_of_our_own_quote_brings_its_vehicle(shop: Shop) -> None:
+    """The page asks about an empty vehicle, so it must know what the quote will fill in."""
+    cars = (TRUCK, None)
+    for number, car in enumerate(cars, 1):
+        quote = JOB | ({"vehicle": "2016 Ford F-150 5.0L", "car": car} if car else {})
+        key = send(shop, "POST", "/estimates", quote)["id"]
+        send(shop, "POST", f"/estimates/{key}/export", {"generation": 1})
+        bill = {"estimate_id": key, "revision": 1}
+        bill["invoice"] = sample_pdf("Invoice", f"I-{number}", "45.00")
+        assert send(shop, "POST", "/pairs", bill)["car"] == car
+    two_files = {
+        "original": sample_pdf("Estimate", "Q-9", "45.00"),
+        "invoice": sample_pdf("Invoice", "I-9", "45.00"),
+    }
+    assert send(shop, "POST", "/pairs", two_files).get("car") is None
+
+
 # --- The migration -----------------------------------------------------------------------
 
 
