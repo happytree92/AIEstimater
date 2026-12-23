@@ -28,7 +28,7 @@ part, 0.9.0 to 0.10.0 dropped your price and charged the cost plus markup. Now:
   typed the price in the workspace, or the cost is as high as the price.
 - If the app can't read your selling price, such as "sell it for $450", the chat asks. The
   line no longer looks finished at the list price or at your cost plus markup. The quote
-  says that the line is waiting for your price, and your cost alone doesn't finish it.
+  says "needs your price", and your cost alone doesn't finish the line.
   Answer with the price, such as "$450 each", or say "my cost plus markup". If you
   had already said "sell it at $500", that one stays until you give the new one.
 - If you change the quantity of a line that you gave a price for, it waits for your price

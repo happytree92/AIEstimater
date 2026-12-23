@@ -19,7 +19,7 @@ from estimator.db.models import Estimate, Part
 from estimator.engine.preview import CENT, Kind, Record
 from estimator.observability.logging import get_logger
 from estimator.tools.meant import names, same_item, says_selling, wrong_line, wrong_meaning
-from estimator.tools.render import block, missing, price
+from estimator.tools.render import WAITING, block, missing, price
 from estimator.tools.stated import About, numbers, stated_hours, stated_price, times_said
 from estimator.workspace import approvals, build, history
 from estimator.workspace.assistant import preferences
@@ -36,9 +36,6 @@ type LineId = Annotated[str, Field(min_length=1, max_length=64)]
 YOU_WROTE = "You wrote "
 AND = " · "  # between the user's words for a price and for the cost of the same line
 PLUS_MARKUP = ", plus markup"
-# The source of a line that the user named a selling price for, and that needs it again. Their
-# cost alone can't finish such a line.
-WAITING = "Waiting for your price, such as “$450 each”"
 
 
 class ToolError(Exception):
@@ -758,7 +755,10 @@ class Toolbox:
                 typed = line.unit_price is not None and not line.source  # in the workspace
                 theirs = typed or self._sold(line, line.source.partition(AND)[0])
                 if not theirs and line.source != WAITING:
+                    # A refusal alone shows no new quote, unless a price goes with it.
+                    shown = self._show or line.unit_price is not None or line.unit_cost is not None
                     self._save(record, self._replace(doc, line, line.model_copy(update=waiting)))
+                    self._show = shown
         except (SQLAlchemyError, ToolError) as exc:
             log.error("reopen_line_failed", error=type(exc).__name__)
 

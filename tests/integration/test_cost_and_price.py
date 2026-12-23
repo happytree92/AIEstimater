@@ -298,20 +298,17 @@ def test_other_lines_are_not_held_up(shop: Shop) -> None:
 # --- The line remembers it in the next message ---------------------------------------------
 
 
-WAITING = "Waiting for your price, such as “$450 each”"
-
-
 def test_a_cost_in_the_next_message_does_not_finish_the_line(shop: Shop) -> None:
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
-    reply = shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
-    assert f"| 1 | Clutch kit | 1 |  | **needs your price** | {WAITING} |" in reply
+    shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
     asked: list[dict[str, object]] = []
     shop.say("The clutch kit costs me $285", [COST], noting(asked, "And what do you charge?"))
     assert "what to charge" in str(asked[0]["error"])
     assert saved(shop) == OPEN
     # A card payment, another line or a new look at the quote changes nothing about it.
     more = [("set_card_payment", {"by_card": True}), add(new("part", "Flywheel"))]
-    assert WAITING in shop.say("Add a flywheel, he pays by card", more, "Here it is.")
+    reply = shop.say("Add a flywheel, he pays by card", more, "Here it is.")
+    assert "| 1 | Clutch kit | 1 |  | **needs your price** |  |" in reply
     shop.say("The clutch kit costs me $285", [COST], "And what do you charge?")
     assert saved(shop) == OPEN
 
@@ -332,7 +329,6 @@ def test_every_plain_answer_finishes_the_line(
     shop.say("The clutch kit costs me $285", [COST], "That price, or your cost plus markup?")
     reply = shop.say(answer, [call], "Done.")
     assert f"| {charged} | {charged} |" in reply
-    assert WAITING not in reply
 
 
 def test_a_price_typed_in_the_workspace_finishes_the_line(shop: Shop) -> None:
@@ -341,21 +337,20 @@ def test_a_price_typed_in_the_workspace_finishes_the_line(shop: Shop) -> None:
     type_price(shop, "450")
     reply = shop.say("Show me the quote", [("show_quote", {})], "Here it is.")
     assert "**Total $495.00**" in reply
-    assert WAITING not in reply
 
 
-def test_a_line_that_the_customer_supplies_waits_for_nothing(shop: Shop) -> None:
+def test_a_part_that_the_customer_supplies_waits_for_nothing(shop: Shop) -> None:
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
     shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
     his: Call = ("change_line", {"line": "L1", "action": "customer_supplies", "quantity": ""})
-    assert WAITING not in shop.say("He brings his own", [his], "Done.")
+    assert "Customer supplies it" in shop.say("He brings his own", [his], "Done.")
 
 
 def test_a_new_quantity_remembers_that_there_was_a_price(shop: Shop) -> None:
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
     shop.say("Sell the clutch kit at $450", [SELL], "Noted.")
     two: Call = ("change_line", {"line": "L1", "action": "set_quantity", "quantity": "2"})
-    assert WAITING in shop.say("Make it 2 clutch kits", [two], "What do you charge for each?")
+    shop.say("Make it 2 clutch kits", [two], "What do you charge for each?")
     cost = price("$285 each", "supplier_cost")
     shop.say("The clutch kits cost me $285 each", [cost], "And what do you charge?")
     assert saved(shop) == OPEN
@@ -367,7 +362,7 @@ def test_a_new_quantity_after_only_a_cost_asks_for_that(shop: Shop) -> None:
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
     shop.say("The clutch kit costs me $285", [COST], "Noted.")
     two: Call = ("change_line", {"line": "L1", "action": "set_quantity", "quantity": "2"})
-    assert WAITING not in shop.say("Make it 2 clutch kits", [two], "What does each cost you?")
+    shop.say("Make it 2 clutch kits", [two], "What does each cost you?")
     cost = price("$285 each", "supplier_cost")
     reply = shop.say("The clutch kits cost me $285 each", [cost], "Noted.")
     assert "| $356.25 | $712.50 |" in reply
@@ -377,8 +372,7 @@ def test_an_unclear_price_does_not_stand_in_for_a_clear_one(shop: Shop) -> None:
     """ "The kit is $285" was the cost. The $450 after it could not be read."""
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
     shop.say("The clutch kit is $285", [price("$285", "selling_price")], "Noted.")
-    reply = shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
-    assert WAITING in reply
+    shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
     shop.say("No, my cost for the clutch kit is $285", [COST], "And what do you charge?")
     assert saved(shop) == OPEN
 
