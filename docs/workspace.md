@@ -77,7 +77,7 @@ tick the box to use the new one.
 
 Quotes started in Open WebUI appear in **Estimates** as ordinary drafts. Open
 one to make detailed edits, check fitment and export the PDF. The chat uses the
-inventory, approved jobs, labour rate, tax, markup and card fee set here. The
+inventory, approved jobs, labor rate, tax, markup and card fee set here. The
 chat always shows the latest saved version, including changes made here.
 
 ## Estimating assistant
@@ -234,7 +234,7 @@ Close any open suggestion panels after changing approvals.
    previous edits or **Reprocess stored PDFs** to run extraction again.
    Compare the new rows with the previous review. Reprocessing starts with
    unclassified rows. Closing without saving leaves the last review intact.
-3. Mark only quantities billed in hours as **Labour hours**. Use **Fixed
+3. Mark only quantities billed in hours as **Labor hours**. Use **Fixed
    service** for flat charges. Mark shop charges as **Fee**. A fee never
    appears as missing work or an increased quantity on another job. Leave
    uncertain rows unclassified. They still prompt a check. Other categories

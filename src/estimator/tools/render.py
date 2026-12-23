@@ -21,7 +21,7 @@ WAITING = "Waiting for a selling price"
 NEEDS = {
     "enter_price": "your price",
     "enter_markup": "a markup in Administration",
-    "enter_hourly_rate": "a labour rate in Administration",
+    "enter_hourly_rate": "a labor rate in Administration",
     "confirm_hours": "you to confirm the hours",
     "quantity": "a quantity",
     "hours": "the hours",
@@ -100,7 +100,7 @@ def block(number: int, doc: Document, stated: Set[Decimal] = frozenset()) -> str
             waiting.append(position)
         else:
             amount = money(result.amount if result else None)
-        source = line.source or ("Shop labour rate" if rate and line.kind == "labour" else "")
+        source = line.source or ("Shop labor rate" if rate and line.kind == "labour" else "")
         if line.source == WAITING:
             source = ""
         if line.kind == "customer_supplied":

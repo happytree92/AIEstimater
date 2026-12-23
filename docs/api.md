@@ -174,7 +174,7 @@ amount and any issues. The estimator can edit and resubmit the draft.
 
 Use one to 500 lines with distinct IDs. For part, fee, service or material,
 provide `unit_price` directly or `unit_cost` and `markup_percent`. An
-explicit selling price may retain cost but excludes markup. Labour uses
+explicit selling price may retain cost but excludes markup. Labor uses
 the common rate. Customer-supplied lines use `customer_supplied` and
 always contribute zero. Neither accepts individual prices. Set `taxable`
 on every line. Missing decisions yield HTTP 200 and null totals. Invalid
