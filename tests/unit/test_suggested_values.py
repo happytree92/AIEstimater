@@ -426,6 +426,13 @@ def test_the_table_says_how_many_jobs_agree() -> None:
     assert "1 job" not in text
 
 
+def test_the_table_says_what_is_different_about_the_job() -> None:
+    other = LABOR["suggested"] | {"differs": "2014, not 2016"}
+    text = block(7, draft(LABOR | {"suggested": other}, BEARING))
+    assert f"Suggested from {JOB} (2014, not 2016; 3 jobs agree) |" in text
+    assert f"Suggested from {JOB} |" in text
+
+
 def test_the_quote_says_how_to_accept_it_until_it_is_accepted() -> None:
     doc = draft(KIT, BEARING, LABOR)
     for waiting in (doc, doc.accept(["L2"]), draft(KIT)):

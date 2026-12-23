@@ -86,7 +86,9 @@ def _source(line: Entry, *, rate: str) -> str:
         source = "Customer supplies it"
     elif likely and (likely.unit_price is not None or line.kind == "labour"):
         source = f"Suggested from {likely.source}" if likely.source else "Suggested"
-        source += f" ({likely.jobs} jobs agree)" if likely.jobs > 1 else ""
+        agree = f"{likely.jobs} jobs agree" if likely.jobs > 1 else ""
+        if notes := "; ".join(filter(None, [likely.differs, agree])):
+            source += f" ({notes})"
     elif line.source == WAITING:
         source = ""
     else:

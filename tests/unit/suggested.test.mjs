@@ -58,6 +58,8 @@ test("each line says what is suggested and where it comes from", () => {
   const hours = { quantity: "11", unit_price: null, source: "Example job", jobs: 3 };
   const labor = { kind: "labour", suggested: hours };
   assert.equal(suggestedNote(labor), "Suggested from Example job (3 jobs agree)");
+  hours.differs = "2014, not 2016";
+  assert.match(suggestedNote(labor), /Example job \(2014, not 2016; 3 jobs agree\)$/);
   const picked = { kind: "part", suggested: { quantity: "2", source: "", jobs: 0 } };
   assert.equal(suggestedNote(picked), "Quantity suggested");
   assert.equal(suggestedNote({ kind: "part" }), "");

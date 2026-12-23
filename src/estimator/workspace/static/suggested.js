@@ -14,13 +14,12 @@ export function dropSuggested(line, key) {
 
 export function suggestedNote({ kind, suggested }) {
   if (!suggested) return "";
-  const { quantity, unit_price, source, jobs } = suggested;
-  const found = unit_price != null || kind === "labour";
+  const { quantity, unit_price, source, jobs, differs } = suggested;
   const notes = [];
-  if (found)
-    notes.push(
-      "Suggested" + (source ? " from " + source : "") + (jobs > 1 ? ` (${jobs} jobs agree)` : ""),
-    );
+  if (unit_price != null || kind === "labour") {
+    const about = [differs, jobs > 1 ? jobs + " jobs agree" : ""].filter(Boolean).join("; ");
+    notes.push("Suggested" + (source ? " from " + source : "") + (about ? ` (${about})` : ""));
+  }
   if (quantity != null && kind !== "labour") notes.push("Quantity suggested");
   return notes.join(" · ");
 }
