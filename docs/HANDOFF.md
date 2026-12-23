@@ -9,7 +9,7 @@ Last updated: 2026-12-23, during milestone 2.
 **Current milestone: 2, small jobs finish easily.** Milestone 1 is released as 0.10.1, waiting for the live test. The Owner accepted two known cases in it (D-099). 2.1 to 2.4 are released as 0.11.0 (D-100). In the Owner's test with a real AI, four of five small jobs reached the exact total. 2.5 to 2.7 follow in the next release. Milestone 0 waits for the Owner (§3). An unattended run started on 2026-12-23, in the lead's chat only, up to the end of milestone 3 ([`team.md`](project/team.md)).
 
 - **A real AI has run 0.10.0.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
-- **The AI is good. The app around it gets in the way.** In 0.10.0 it refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016. The last two are fixed on `main`, not yet seen by a real AI.
+- **The AI is good. The app around it gets in the way.** In 0.10.0 it refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016. In the test of 0.11.0 the last two were fixed, except for one hidden number.
 - **Every pull request now prints the reply score:** 38 of 120 ordinary messages understood, none misread. Milestone 2 has to reach 108.
 - **Going back a version is safe from 0.10.1 on,** and there is [one page for Portainer](portainer.md).
 - **It isn't ready for real quotes or real records.**
@@ -25,9 +25,9 @@ Last updated: 2026-12-23, during milestone 2.
 | 2.5 | Suggestions, second part: which past job a value may come from | M |
 | 2.6 | Ordinary answers. Two parts are in 0.10.1: the owner's price stays when they also give a cost, and a price the app can't read leaves the line open. Only the owner's words since the current quote began may give a price or hours, not those from another car in the same chat. | M |
 | 2.7 | Never lose an answer | M |
-| 2.3b | A past job without a vehicle doesn't go unnoticed | S |
-| 2.4b | The shop's own row names, such as "Mechanic rate", are known on import | S |
-| 5, Load | **The QuickBooks import, before milestone 3** (D-102). Built and tested with invented files. | L |
+| 2.3b | Finishes 2.3 (finding L4). Saving or approving a past job without make and model asks once, and the list says how many have none. | S |
+| 2.4b | Finishes 2.4 (finding L5). More ordinary names for labor, fees and services are known on import. | S |
+| 5, Load | **The QuickBooks import, before milestone 3.** The Owner decided it (D-102). `GOAL.md` and `ROADMAP.md` say so once the Owner merges that change. Built and tested with invented files. | L |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `stated.py` or `meant.py`.** 2.6 removes them.
 

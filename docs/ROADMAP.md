@@ -42,7 +42,7 @@ Measured on 0.10.0 with invented records and a real AI.
 
 ## The milestones
 
-One at a time, in order, with two exceptions. 1 to 3 may run beside 0, and 6 to 8 may start any time after 2. **"Load" (5) follows 2** (D-102). Size is the expected number of pull requests.
+One at a time, in order, with two exceptions. 1 to 3 may run beside 0, and 6 to 8 may start any time after 2. Size is the expected number of pull requests.
 
 | # | Milestone | Size | Needs first |
 |---|---|---|---|
