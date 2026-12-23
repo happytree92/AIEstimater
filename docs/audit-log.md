@@ -1057,3 +1057,13 @@ See ADR-0037 and D-078. No server deployment.
   answer to "Which engine?" can be taken as a price or as hours, such as "it's 350" or "it's 5.0".
   And when the vehicle changes on a finished quote, its parts stay, with only the usual reminder
   to check the fit (2.7).
+- **0.11.0 published** at 18:00Z with 2.1 to 2.4, early, on the Owner's word (D-100). The update
+  from 0.10.1 was run once with the published files. The Owner has a testing pack.
+- **2.5, first part (ADR-0044):** hours and prices from past jobs count in the total, marked, and
+  no quote becomes a PDF before the owner accepts it. That gate held from the first version on.
+  What counts as the owner's yes did not: "Yes, but make it 9 hours" and "Other than the hours,
+  looks good" accepted the whole quote, and so did a yes to a single line. After two rounds a
+  message has to be built only from known phrases, and a line never settles the quote. The last
+  three small gaps were closed in the reviewer's own words, and checked again.
+- **Recorded for later (S4):** the chat's table doesn't show the customer's name. On a phone the
+  accept button is far down the page.

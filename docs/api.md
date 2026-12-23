@@ -177,7 +177,8 @@ provide `unit_price` directly or `unit_cost` and `markup_percent`. An
 explicit selling price may retain cost but excludes markup. Labor uses
 the common rate. Customer-supplied lines use `customer_supplied` and
 always contribute zero. Neither accepts individual prices. Set `taxable`
-on every line. Missing decisions yield HTTP 200 and null totals. Invalid
+on every line. `suggested_quantity` and `suggested_unit_price` stand in for a missing
+quantity or price, and the line and totals then say `suggested`. Missing decisions yield HTTP 200 and null totals. Invalid
 inputs or overflow yield HTTP 400. See [rounding rules](data-model.md).
 
 ## Workspace conversation
@@ -243,6 +244,18 @@ required `vehicle` text. `car` is never sent to the AI. In both, `unmatched` and
 Omitting either keeps its value and `null` clears it. A document may carry its
 own `card_fee`. Totals then include `card_fee`. The model never sets either.
 
+## Suggested values and accepting a quote
+
+A line of a document may carry `suggested`, with `quantity`, `unit_price`, `source`, `jobs` and
+`differs`. A document may carry `needs_acceptance`. Both are left out when unused
+([data model](data-model.md#suggested-values-and-accepting-migration-0012)).
+
+- `POST /estimates/{number}/accept` takes the `generation` and returns the accepted estimate.
+  It answers 409 if another tab changed the estimate or a line isn't finished, and names the line.
+- `PUT /estimates/{number}` ignores the `needs_acceptance` it is sent and keeps the stored one.
+- `POST /estimates/{number}/export` answers 409 until the quote is accepted.
+- `POST /progress` counts suggested values. The lines and totals that rest on one say `suggested`.
+
 ## Quotes in the chat
 
 A profile that lists `tools` runs a tool loop behind `POST /v1/chat/completions`
@@ -252,3 +265,8 @@ then the quote as a Markdown table drawn by the app. Quotes need the
 `ENABLE_FORWARD_USER_INFO_HEADERS` is on. A chat over the profile's
 `max_input_tokens` returns 400 with `context_length_exceeded`. Each model call
 writes its own `llm_calls` row with the same request ID.
+
+The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It
+works only if the last assistant message in the request holds the quote as the app drew it. So the
+client must send that message back unchanged, as Open WebUI does. The spacing may differ
+([ADR-0044](adr/0044-accepting-a-quote.md)).

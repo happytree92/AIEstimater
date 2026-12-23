@@ -578,6 +578,15 @@ main {
   margin: 0;
   padding: 8px;
 }
+.accept {
+  display: grid;
+  gap: 13px;
+  border-color: #d5a660;
+  background: #fffaf0;
+}
+.accept p {
+  color: var(--ink);
+}
 .check .section-title {
   margin-bottom: 15px;
 }
@@ -692,6 +701,19 @@ main {
 }
 .row .problem {
   border-color: #d5a660;
+}
+.row .suggested {
+  border: 1px dashed #b87729;
+  background: #fffaf0;
+}
+.row .suggested::placeholder {
+  color: var(--ink);
+}
+.details [data-suggested] {
+  color: #8a5a1c;
+}
+.details [data-suggested]:empty {
+  display: none;
 }
 .subrow {
   display: flex;

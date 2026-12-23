@@ -304,14 +304,14 @@ def calculate(document: Document) -> Preview | None:
 @private.post("/progress")
 async def progress(body: Document) -> dict[str, Any]:
     """Show a priced subtotal while keeping final totals behind the export checks."""
-    complete = tuple(row for row in body.lines if row.quantity is not None)
+    complete = tuple(row for row in body.lines if row.effective_quantity is not None)
     priced = calculate(body.model_copy(update={"lines": complete}))
     if not priced:
         return {"lines": [None] * len(body.lines), "totals": None}
     valid = {line.line_id: line for line in priced.lines if line.amount is not None}
     lines = iter(priced.lines)
     output = [
-        next(lines).model_dump(mode="json") if row.quantity is not None else None
+        next(lines).model_dump(mode="json") if row.effective_quantity is not None else None
         for row in body.lines
     ]
     if priced.totals and len(valid) == len(body.lines):
@@ -378,8 +378,9 @@ async def load(number: int, db: DB) -> dict[str, Any]:
 @private.post("/estimates")
 async def create(body: Document, db: DB) -> dict[str, Any]:
     calculate(body)
-    record = Estimate(generation=1, revision=0, document=body.model_dump(mode="json"))
-    await build.identities(db, record, body)
+    doc = body.tidied()
+    record = Estimate(generation=1, revision=0, document=doc.model_dump(mode="json"))
+    await build.identities(db, record, doc)
     db.add(record)
     await db.flush()
     return detail(record)
@@ -390,10 +391,17 @@ async def save(number: int, body: Save, db: DB) -> dict[str, Any]:
     calculate(body.document)
     record = await find(db, number, body.generation)
     await approvals.recheck(db, body)
-    await build.identities(db, record, body.document)
+    # Only the chat and an accept change whether the quote waits for the owner, never a page.
+    waits = saved(Document, record.document).needs_acceptance
+    doc = body.document.tidied().model_copy(update={"needs_acceptance": waits})
+    await build.identities(db, record, doc)
     if body.decisions is not None:
         record.build = body.decisions.model_dump()
-    record.document = body.document.model_dump(mode="json")
+    return await store(db, record, doc)
+
+
+async def store(db: AsyncSession, record: Estimate, doc: Document) -> dict[str, Any]:
+    record.document = doc.model_dump(mode="json")
     record.generation += 1
     await db.flush()
     await db.refresh(record)
@@ -402,6 +410,17 @@ async def save(number: int, body: Save, db: DB) -> dict[str, Any]:
 
 class Version(Record):
     generation: int
+
+
+@private.post("/estimates/{number}/accept")
+async def accept(number: int, body: Version, db: DB) -> dict[str, Any]:
+    """The owner accepts the quote as the page shows it. Nothing changes if it isn't finished."""
+    record = await find(db, number, body.generation)
+    try:
+        doc = saved(Document, record.document).accept()
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return await store(db, record, doc)
 
 
 def download(number: int, revision: int, data: bytes) -> Response:
@@ -419,14 +438,11 @@ def download(number: int, revision: int, data: bytes) -> Response:
 async def export(number: int, body: Version, db: DB) -> Response:
     record = await find(db, number, body.generation)
     doc = saved(Document, record.document)
-    for position, line in enumerate(doc.lines, 1):
-        if line.needs_review(doc.vehicle):
-            raise HTTPException(409, f"Line {position}: resolve the fitment conflict in Details.")
-    if doc.tax_percent is None:
-        raise HTTPException(409, "Enter the sales tax rate before exporting.")
-    result = calculate(doc)
-    if not doc.ready() or result is None or result.totals is None:
-        raise HTTPException(409, "Complete the customer, vehicle, descriptions, pricing and hours.")
+    calculate(doc)  # says so if an amount is too large
+    try:
+        result = doc.for_customer()
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
     shop = await preferences(db)
     revision = record.revision + 1
     # Export and chat completion serialize on the draft row.
@@ -480,10 +496,12 @@ async def branch(number: int, revision: int, body: Version, db: DB) -> dict[str,
         raise HTTPException(404, "Revision not found.")
     # Older exports have no reliable chat boundary. Never guess from timestamps.
     parent = {"id": number, "revision": revision, "last_turn": snapshot.get("last_turn", 0)}
+    # An export holds no mark. While the quote itself waits for the owner, so does a copy of it.
+    waits = not saved(Document, source.document).accepted()
     job = Estimate(
         generation=1,
         revision=0,
-        document=snapshot["document"],
+        document=snapshot["document"] | ({"needs_acceptance": True} if waits else {}),
         build=snapshot.get("decisions", {}),
         ancestors=[*(source.ancestors or []), parent],
     )

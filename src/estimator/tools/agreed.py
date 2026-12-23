@@ -1,0 +1,124 @@
+"""Whether the owner's words are a yes to what the chat showed (ADR-0044).
+
+The model decides what a reply is about and quotes the words. This code says yes only to a
+message that is built from nothing but the phrases below. Any other word, number, sign or
+question is no yes, so that a new wording can't slip through. Then the quote is shown again, and
+the next yes counts. Adding a phrase is safe only if it can mean nothing else.
+"""
+
+import re
+from collections.abc import Set
+from decimal import Decimal
+
+_LONGEST = 300  # a plain yes is short
+
+_GOOD = (
+    r"(?:(?:all|really|very|pretty|about|just) )?"
+    r"(?:good|great|fine|perfect|right|correct|ok|okay|nice|excellent|awesome)"
+    r"(?: (?:to|with|by|for) (?:me|us))?"
+)
+_IS = r"(?:is|are|looks?|sounds?|seems?)"
+_THAT = r"(?:it|that|this|everything|(?:the |this )?quote|(?:the )?total|N)"
+# "That look right" is a question without its "does".
+_THAT_IS = rf"(?:{_THAT} (?:is|looks|sounds|seems)|(?:they|these|those) (?:are|look|sound|seem))"
+_YES = "|".join(
+    (
+        r"yes|yep|yeah|yup|yea|ya|ok|okay|sure|good|great|perfect|fine|excellent|awesome|all good",
+        r"agreed|accepted|approved|go ahead|go for it",
+        rf"(?:looks|sounds|seems) {_GOOD}",
+        rf"{_THAT_IS} {_GOOD}",
+        rf"(?:{_THAT} )?works(?: (?:for|with) (?:me|us))?",
+        r"(?:let us )?(?:go with|use|do|send|print) (?:it|that|this|these|those|the quote)",
+        r"(?:i|we) (?:accept|approve|like|love|agree with) (?:it|that|this|(?:the|this) quote)",
+        r"(?:i|we) agree|(?:i am|we are) (?:happy|good|fine|ok|okay)(?: with (?:it|that|this))?",
+    )
+)
+_PDF = r"(?:make|send|print)(?: me)? (?:the|a) pdf"
+# They may stand beside a yes, and are none themselves.
+_BESIDE = "|".join(
+    (
+        rf"please|thanks|thank you|{_PDF}|(?:can|could|will|would) you (?:please )?{_PDF}\??",
+        r"no (?:(?:more|other|further) )?(?:changes?|problems?|issues?|questions?|complaints?)",
+        rf"(?:no|nope|nah)(?=[ ,.]+(?:{_THAT_IS} |looks |sounds |all ){_GOOD})",
+    )
+)
+_SIGNS = r"[ \n.,;:!()\u2014\u2013-]"
+_BETWEEN = rf"{_SIGNS}+(?:(?:and|so|then) )?"
+_CLAUSE = re.compile(r"[;!?\n()\u2014]|[.,:](?!\d)|\s[-\u2013]\s|\bbut\b")
+_NUMBER = re.compile(r"(?<![\w$.,-])(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?![\w%]|[.,]\d)")
+_SHORT = {
+    r"\b(that|it)'?s\b": r"\1 is",
+    r"\bthey're\b": "they are",
+    r"\bi'm\b": "i am",
+    r"\bwe're\b": "we are",
+    r"\blet'?s\b": "let us",
+}
+
+
+def _plain(text: str) -> str:
+    lines = text.casefold().replace("\u2019", "'").splitlines()
+    return "\n".join(" ".join(line.split()) for line in lines).strip()
+
+
+def _is_yes(text: str, *, beside: str, more: str, numbers: Set[Decimal]) -> bool:
+    """Whether the text is a row of phrases, and one of them is a yes."""
+    if len(text) > _LONGEST:
+        return False
+    for short, written in _SHORT.items():
+        text = re.sub(short, written, text)
+    text = _NUMBER.sub(
+        lambda found: "N" if Decimal(found[0].replace(",", "")) in numbers else found[0], text
+    )
+    yes = "|".join(filter(None, (more, _YES)))
+    phrase = rf"(?:{'|'.join(filter(None, (yes, beside, _BESIDE)))})"
+    row = re.compile(rf"{_SIGNS}*{phrase}(?:{_BETWEEN}{phrase})*{_SIGNS}*")
+    if not row.fullmatch(text):
+        return False
+    spoken = re.sub(beside, " ", text) if beside else text  # "OK Tire" is a name, not an ok
+    return re.search(rf"(?<!\w)(?:{yes})(?!\w)", spoken) is not None
+
+
+def _line(names: Set[str]) -> str:
+    """The yes phrases that name one line: "the hours are fine", "11 works", "bearing too"."""
+    words = "|".join(sorted(map(re.escape, names | {"N"}), key=len, reverse=True))
+    line = rf"(?:(?:the|these|those|that|your) )?(?:{words})(?: (?:{words})){{0,9}}"
+    return (
+        rf"{line} (?:{_IS} {_GOOD}|works|too|also)|{line} it is"
+        rf"|(?:use|do|go with) (?:the )?N(?: (?:{words}))?"
+    )
+
+
+def doubt(
+    quoted: str,
+    message: str,
+    *,
+    customer: str = "",
+    names: Set[str] = frozenset(),
+    numbers: Set[Decimal] = frozenset(),
+    whole: bool = True,
+) -> str | None:
+    """Why the latest message is no plain yes, or None if it is one.
+
+    `whole` means a yes to the whole quote. Then all of the message counts, and it may name the
+    `customer`. Otherwise only the clause around the quoted words counts, and it may use the
+    `names` of the lines. `numbers` are the total, or the quantities of those lines.
+    """
+    said, words = _plain(message), _plain(quoted).strip(" .,;:!?\"'\n")
+    found = re.search(rf"(?<!\w){re.escape(words)}(?!\w)", said) if words else None
+    if found is None:
+        return "The user did not write those words in the latest message."
+    beside = more = ""
+    about = said
+    if whole:
+        if customer:
+            beside = rf"(?:(?:it|that|this|the quote) is )?for {re.escape(_plain(customer))}"
+    else:
+        breaks = list(_CLAUSE.finditer(said))
+        start = max((mark.end() for mark in breaks if mark.end() <= found.start()), default=0)
+        after = (mark.start() for mark in breaks if mark.start() >= found.end())
+        end = min(after, default=len(said))
+        about = said[start:end].strip() + ("?" if said[end : end + 1] == "?" else "")
+        more = _line(names)
+    if _is_yes(about, beside=beside, more=more, numbers=numbers):
+        return None
+    return "That is not a plain yes: it asks, changes or leaves out something."

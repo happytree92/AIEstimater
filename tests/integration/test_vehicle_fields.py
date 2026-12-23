@@ -152,7 +152,9 @@ def test_hours_name_the_vehicle_of_the_past_job(shop: Shop) -> None:
     ):
         line = chat.new("labour", "Replace front brakes", "", past_line=f"{key}.1")
         started = [look, job(TRUCK, new_quote=True), chat.add(line)]
-        assert f"| Hours from {shown_as} |" in shop.say("Brakes, 2016 F-150 5.0L", started, "Ok.")
+        assert f"| Suggested from {shown_as} |" in shop.say(
+            "Brakes, 2016 F-150 5.0L", started, "Ok."
+        )
 
 
 def test_only_hours_that_the_ai_was_shown_are_on_record(shop: Shop) -> None:

@@ -56,6 +56,8 @@ sequenceDiagram
 
 The `estimator` profile runs a tool loop between the model, the shop's records and the pricing engine. The app then draws the quote under the reply (DEVELOPER_PLAN §3.2, ADR-0039). The model never receives the shop's prices. `estimator.tools.prose` takes out every amount the model writes, and hours that nobody gave, and marks other numbers that nobody gave as "not checked" (ADR-0042).
 
+Values from past jobs, and quantities the model picks, are suggested: they count in the total, marked, and there is no PDF until the owner accepts the quote in the chat or the workspace. `Document.for_customer` is the one gate before a PDF or a frozen export (ADR-0044).
+
 ## Code map
 
 | Module | Responsibility | ADR |
@@ -71,6 +73,8 @@ The `estimator` profile runs a tool loop between the model, the shop's records a
 | `estimator.orchestrator.llm` | The only code that calls Anthropic | 0022 |
 | `estimator.orchestrator.openai_llm` | The chat on OpenAI, when there is no Anthropic key | 0040 |
 | `estimator.tools.prose` | Takes amounts out of the model's sentences and marks what nobody checked | 0042 |
+| `estimator.tools.agreed` | Whether the owner's words can be a yes to the quote | 0044 |
+| `estimator.workspace.documents` | The quote: real and suggested values, accepting, and the gate before a PDF | 0042, 0044 |
 | `estimator.orchestrator.numbers_guard` | The older filter, only for the workspace's assistant until milestone 4 | 0022 |
 | `estimator.db` | Models, async sessions, migrations (`python -m estimator.db.migrate`) | 0021 |
 | `estimator.observability` | JSON logging; the `llm_calls` recorder | 0019, 0021 |

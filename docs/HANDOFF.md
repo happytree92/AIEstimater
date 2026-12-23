@@ -6,7 +6,7 @@ Last updated: 2026-12-23, during milestone 2.
 
 ## 1. Where things stand
 
-**Current milestone: 2, small jobs finish easily.** Milestone 1 is released as 0.10.1, waiting for the live test. The Owner accepted two known cases in it (D-099). 2.1 to 2.4 go out early as 0.11.0, so that the Owner can test them (D-100). 2.5 to 2.7 follow in the next release. Milestone 0 waits for the Owner (§3). An unattended run started on 2026-12-23, in the lead's chat only, up to the end of milestone 3 ([`team.md`](project/team.md)).
+**Current milestone: 2, small jobs finish easily.** Milestone 1 is released as 0.10.1, waiting for the live test. The Owner accepted two known cases in it (D-099). 2.1 to 2.4 are released as 0.11.0, waiting for the Owner's test with a real AI (D-100). 2.5 to 2.7 follow in the next release. Milestone 0 waits for the Owner (§3). An unattended run started on 2026-12-23, in the lead's chat only, up to the end of milestone 3 ([`team.md`](project/team.md)).
 
 - **A real AI has run 0.10.0.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
 - **The AI is good. The app around it gets in the way.** In 0.10.0 it refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016. The last two are fixed on `main`, not yet seen by a real AI.
@@ -22,7 +22,7 @@ Last updated: 2026-12-23, during milestone 2.
 
 | # | Pull request | Size |
 |---|---|---|
-| 2.5 | Suggestions and accepting a quote, in two parts | L |
+| 2.5 | Suggestions, second part: which past job a value may come from | M |
 | 2.6 | Ordinary answers. Two parts are in 0.10.1: the owner's price stays when they also give a cost, and a price the app can't read leaves the line open. Only the owner's words since the current quote began may give a price or hours, not those from another car in the same chat. | M |
 | 2.7 | Never lose an answer | M |
 

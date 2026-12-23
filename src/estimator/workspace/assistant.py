@@ -221,9 +221,10 @@ async def local(
                     pages.append(hit)
     checks = []
     seen = set()
-    for i, line in enumerate(doc.lines, 1):
+    for i, entry in enumerate(doc.lines, 1):
+        line = entry.accept()  # a suggested value is there to check, not missing
         key = (line.code or line.description).casefold()
-        flags = []
+        flags = ["check the suggested value"] if entry.suggested else []
         if key and key in seen:
             flags.append("possible duplicate")
         seen.add(key)

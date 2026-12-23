@@ -17,6 +17,7 @@ from estimator.api.chat_completions import ChatRun
 from estimator.api.errors import OpenAIError
 from estimator.observability.llm_calls import CallStatus
 from estimator.observability.logging import get_logger
+from estimator.orchestrator.chat import last_exchange
 from estimator.orchestrator.llm import ProviderError, ProviderErrorKind, Usage
 from estimator.orchestrator.openai_llm import without_reasoning
 from estimator.tools import prose
@@ -32,7 +33,12 @@ class QuoteRun(ChatRun):
         super().__init__(**values)
         self._http = values["request"]
         self._said = [m["content"] for m in self.llm_request.messages if m["role"] == "user"]
-        self._tools = Toolbox(self.services.sessions, self.conversation_ref, self._said)
+        self._tools = Toolbox(
+            self.services.sessions,
+            self.conversation_ref,
+            self._said,
+            last_exchange(self.body.messages),
+        )
         self._usage = Usage(0, 0, 0, 0)
         self.steps = 0
         if self._too_long(self.llm_request.messages):

@@ -25,7 +25,7 @@ def test_preview() -> None:
             URL, headers=auth_headers(), json=body | {"lines": [LINE | {"unit_price": "5"}]}
         )
         assert priced.json()["totals"]["total"] == "10.75"
-        assert priced.json()["engine_version"] == "manual-2"
+        assert priced.json()["engine_version"] == "manual-3"
 
 
 def test_refuse_invalid_rates_and_amount_overflow() -> None:
