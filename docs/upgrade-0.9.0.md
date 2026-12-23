@@ -136,7 +136,7 @@ These are the changes from 0.8.x. Existing totals stay the same.
    limit on the key itself.
 5. **Markup and card fee start empty.** A part priced from your cost waits for a
    markup. Set it, then ask the chat to show the quote again. A quote keeps the
-   labour rate and markup it already has.
+   labor rate and markup it already has.
 6. **Pairs imported before 0.9.0 can't supply part prices in the chat** when
    their part numbers sit inside the description. Withdraw approval, choose
    **Reprocess stored PDFs**, classify the rows, save and approve again.
@@ -189,17 +189,17 @@ a second checkout with its own `.env.pilot`, set `PILOT_PORT=8011`,
 `-p estimator-test` after `docker compose`. Its health checks then answer on
 ports 8011 and 3001.
 
-In Administration set a labour rate of 100, tax 10, markup 25, and a card fee of
+In Administration set a labor rate of 100, tax 10, markup 25, and a card fee of
 3 on the total with the fee taxed. No parts list is needed. The assistant's
 wording and the extra lines it suggests will vary. Remove extra lines before
 comparing totals.
 
 | # | Type in one new chat | Expect |
 |---|---|---|
-| 1 | Quote a pilot bearing replacement on a 2015 Mustang GT | A quote for that car with a bearing and a labour line. Both wait for you. No invented price or hours. |
-| 2 | The pilot bearing costs me $40 and use 10 hours | Bearing $50.00, labour $1,000.00, subtotal $1,050.00, tax $105.00, **total $1,155.00**. Each shows your words. |
+| 1 | Quote a pilot bearing replacement on a 2015 Mustang GT | A quote for that car with a bearing and a labor line. Both wait for you. No invented price or hours. |
+| 2 | The pilot bearing costs me $40 and use 10 hours | Bearing $50.00, labor $1,000.00, subtotal $1,050.00, tax $105.00, **total $1,155.00**. Each shows your words. |
 | 3 | The customer is paying by card | Card fee $34.65, tax $108.47, **total $1,193.12** |
-| 4 | Not paying by card, and the customer is supplying the bearing | Bearing $0.00, labour unchanged, **total $1,100.00** |
+| 4 | Not paying by card, and the customer is supplying the bearing | Bearing $0.00, labor unchanged, **total $1,100.00** |
 
 Use a new chat for each of these:
 

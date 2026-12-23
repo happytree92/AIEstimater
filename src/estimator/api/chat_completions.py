@@ -123,8 +123,9 @@ class ChatRun:
 
     def answer(self) -> str:
         """The whole reply as the user may see it: a title, tags or suggested replies."""
-        said = prose.known(message["content"] for message in self.llm_request.messages)
-        text, self.numbers_removed = prose.without_prices(self.text, said)
+        asked = [message["content"] for message in self.llm_request.messages]
+        text = only_known_replies(self.text, asked[-1])
+        text, self.numbers_removed = prose.without_prices(text, prose.known(asked))
         return text
 
     @property
@@ -399,7 +400,7 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Res
     await run.record()
     if run.refused:
         content = f"{content}\n\n{REFUSAL_NOTE}" if content else REFUSAL_NOTE
-    content = only_known_replies(content, llm_request.messages[-1]["content"])
+        content = only_known_replies(content, llm_request.messages[-1]["content"])
     return JSONResponse(
         {
             "id": f"chatcmpl-{uuid.uuid4().hex}",
