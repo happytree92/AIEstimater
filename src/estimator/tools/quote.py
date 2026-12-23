@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from estimator.db.models import Estimate, Part
 from estimator.engine.preview import CENT, Kind, Record
 from estimator.observability.logging import get_logger
-from estimator.tools.meant import names, same_item, wrong_line, wrong_meaning
+from estimator.tools.meant import names, same_item, says_selling, wrong_line, wrong_meaning
 from estimator.tools.render import block, missing, price
 from estimator.tools.stated import About, numbers, stated_hours, stated_price, times_said
 from estimator.workspace import approvals, build, history
@@ -34,10 +34,16 @@ type LineId = Annotated[str, Field(min_length=1, max_length=64)]
 
 
 YOU_WROTE = "You wrote "
+AND = " · "  # between the user's words for a price and for the cost of the same line
+PLUS_MARKUP = ", plus markup"
 
 
 class ToolError(Exception):
     """The model can fix this or tell the user. The message goes back to it."""
+
+
+class UnreadPriceError(ToolError):
+    """The user gave a selling price for the line, and the app could not use it."""
 
 
 class FindParts(Record):
@@ -77,8 +83,8 @@ class ChangeLine(Record):
 
 class SetPrice(Record):
     line: LineId
-    words: Annotated[str, Field(min_length=1, max_length=200)]
-    meaning: Literal["supplier_cost", "selling_price"]
+    words: Annotated[str, Field(min_length=1, max_length=4000)]
+    meaning: Literal["supplier_cost", "selling_price", "cost_plus_markup"]
 
 
 class SetHours(Record):
@@ -180,8 +186,10 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             words=_text("The few exact words the user wrote around the one number."),
             meaning=_text(
                 "supplier_cost if it is what the shop pays (the app adds the markup), or "
-                "selling_price if it is what the customer pays. Ask if unclear.",
-                enum=["supplier_cost", "selling_price"],
+                "selling_price if it is what the customer pays. Ask if unclear. A price the user "
+                "wants to charge stays when they also give their cost. Use cost_plus_markup only "
+                "when they said to charge their cost plus markup instead of a price they gave.",
+                enum=["supplier_cost", "selling_price", "cost_plus_markup"],
             ),
         ),
         _tool(
@@ -238,6 +246,9 @@ class Toolbox:
         self.names: list[str] = []  # names it may repeat, with the numbers in them
         self.counts: set[tuple[str, str]] = set()  # such as ("4", "plug")
         self.has_quote = False
+        # Lines, by quote and line ID, whose selling price this reply refused or took.
+        self._unread: set[tuple[int, str]] = set()
+        self._sold_at: set[tuple[int, str]] = set()
         self._handlers: dict[
             str,
             tuple[type[Record], Callable[[AsyncSession, Any], Coroutine[Any, Any, dict[str, Any]]]],
@@ -256,6 +267,7 @@ class Toolbox:
     async def run(self, name: str, payload: object) -> tuple[str, bool]:
         """The result for the model, and whether it is an error. Never raises for bad input."""
         error = "This tool does not exist."
+        body: Record | None = None
         if name in self._handlers:
             model, handler = self._handlers[name]
             try:
@@ -268,6 +280,8 @@ class Toolbox:
                 return result, False
             except ToolError as exc:
                 error = str(exc)
+                if isinstance(exc, UnreadPriceError) and isinstance(body, SetPrice):
+                    await self._reopen(body.line)
             except ValidationError as exc:
                 fields = sorted({".".join(map(str, e["loc"])) or "input" for e in exc.errors()})
                 error = "Check these fields: " + ", ".join(fields)
@@ -639,7 +653,7 @@ class Toolbox:
         except ValidationError:
             raise ToolError("Give a quantity above zero, such as 2 or 2.5.") from None
         if line.source.startswith(YOU_WROTE) and not re.search(
-            r"\b(?:each|ea|apiece)\b", line.source
+            r"\b(?:each|ea|apiece)\b", line.source.partition(AND)[0]
         ):
             # That price was for the old quantity. Ask again instead of multiplying it.
             blank = {"unit_price": None, "unit_cost": None, "markup_percent": None, "source": ""}
@@ -651,34 +665,115 @@ class Toolbox:
         line = self._find(doc, body.line)
         if line.kind in ("labour", "customer_supplied"):
             raise ToolError("Labour uses the shop rate, and customer-supplied parts have no price.")
-        amount, words, each, about = self._price(body.words, line.description)
         others = [other for other in doc.lines if other is not line]
-        self._belongs(wrong_line(about, line, others, doc.vehicle, each=each))
-        self._belongs(wrong_meaning(about, body.meaning))
+        meaning = "selling_price" if body.meaning == "selling_price" else "supplier_cost"
+        # A refusal of words about another line, or about a cost, says nothing on this price.
+        refusal = UnreadPriceError if meaning == "selling_price" else ToolError
+        try:
+            amount, words, each, about = self._price(body.words, line.description)
+        except ToolError as exc:
+            theirs = numbers([body.words]) & numbers(self._said)  # "$450" where they wrote 450
+            raise (refusal if theirs else ToolError)(str(exc)) from None
+        if problem := wrong_line(about, line, others, doc.vehicle, each=each):
+            elsewhere = problem.startswith("Those words are about ")
+            raise (ToolError if elsewhere else refusal)(clean(problem))
+        if problem := wrong_meaning(about, meaning):
+            is_cost = wrong_meaning(about, "supplier_cost") is None
+            raise (ToolError if is_cost else refusal)(clean(problem))
         if not each and self._used_up(words, others):
             # "$900 for the kit and flywheel" can't be charged on both.
-            raise ToolError("Another line already uses that price. Ask what each one costs.")
+            raise refusal("Another line already uses that price. Ask what each one costs.")
         if line.quantity != 1 and not each:
             # "4 plugs for $48" is not $48 each. Only the user can say which it is.
-            raise ToolError(
+            raise refusal(
                 "This line has more than one. Ask the user for the price of one, written "
                 "with each, such as $12 each."
             )
-        update: dict[str, Any] = {
-            "unit_price": amount,
-            "unit_cost": None,
-            "markup_percent": None,
-            "source": words,
-        }
-        if body.meaning == "supplier_cost":
+        update: dict[str, Any]
+        price, _, cost = line.source.partition(AND)
+        if meaning == "selling_price":
+            # A cost already given stays beside the price. It no longer sets what is charged.
+            if line.unit_price is None and price.startswith(YOU_WROTE):
+                cost = price.removesuffix(PLUS_MARKUP)
+            update = {"unit_price": amount, "markup_percent": None}
+            update["source"] = f"{words}{AND}{cost}"[:160] if cost else words
+            self._unread.discard((record.id, line.line_id))
+            self._sold_at.add((record.id, line.line_id))
+        elif (record.id, line.line_id) in self._unread:
+            raise ToolError(
+                "A selling price for this line was refused, so its cost alone can't price it. "
+                "Leave the line open and ask what to charge, such as “sell it at $450”."
+            )
+        elif body.meaning == "supplier_cost" and self._charges_their_price(line, price, amount):
+            update = {"unit_cost": amount, "source": f"{price}{AND}{words}"[:160]}
+        else:
+            sold = self._sold(line, price)
+            if body.meaning == "cost_plus_markup" and sold and not sold.replies:
+                raise ToolError(
+                    "The user gave a selling price in the same message, so it stays. Use "
+                    "supplier_cost for what the shop pays."
+                )
             prefs = await preferences(db)
-            update |= {
+            update = {
                 "unit_price": None,
                 "unit_cost": amount,
                 "markup_percent": prefs.markup_percent,
-                "source": f"{words}, plus markup"[:160],
+                "source": f"{words}{PLUS_MARKUP}"[:160],
             }
         return self._save(record, self._replace(doc, line, line.model_copy(update=update)))
+
+    async def _reopen(self, line_id: str) -> None:
+        """The user named a selling price that the app could not use. Until they give one that it
+        can, only an earlier price of their own stands, never the shop's or cost plus markup."""
+        if self._sessions is None:
+            return
+        blank = {"unit_price": None, "unit_cost": None, "markup_percent": None, "source": ""}
+        try:
+            async with self._sessions.begin() as db:
+                record, doc = await self._open(db)
+                line = self._find(doc, line_id)
+                if (record.id, line_id) in self._sold_at:
+                    return  # it took a price for this line a moment ago
+                self._unread.add((record.id, line_id))
+                typed = not line.source  # in the workspace
+                theirs = line.unit_price is not None and (
+                    typed or line.source.startswith(YOU_WROTE)
+                )
+                if not theirs and (line.unit_price is not None or line.unit_cost is not None):
+                    self._save(record, self._replace(doc, line, line.model_copy(update=blank)))
+        except (SQLAlchemyError, ToolError) as exc:
+            log.error("reopen_line_failed", error=type(exc).__name__)
+
+    def _sold(self, line: Entry, quoted: str) -> About | None:
+        """What the user wrote about this line's price, if it says that the customer pays it."""
+        if line.unit_price is None or not quoted.startswith(YOU_WROTE):
+            return None
+        try:
+            about = self._price(quoted.removeprefix(YOU_WROTE).strip("“”"), line.description)[3]
+        except ToolError:
+            return None
+        return about if says_selling(about) else None
+
+    def _charges_their_price(self, line: Entry, quoted: str, cost: Decimal) -> bool:
+        """Whether the customer pays a price the user gave, now that they also give a cost.
+
+        "Sell it at $450" stays when they add a lower cost, or any cost in the same message.
+        After "the kit is $285", "no, $285 is my cost" is a correction. Anything else could mean
+        either, so the user is asked.
+        """
+        typed = not line.source  # in the workspace, where a new price has no source
+        if line.unit_price is None or not (typed or quoted.startswith(YOU_WROTE)):
+            return False
+        sold = self._sold(line, quoted)
+        if sold and (cost < line.unit_price or not sold.replies):
+            return True
+        if not sold and not typed and cost == line.unit_price:
+            return False
+        raise ToolError(
+            "The user already gave a price for this line. Ask which to charge, and to answer in "
+            "words: that price, or their cost plus markup. Then use cost_plus_markup with the "
+            "same words as now, or leave the price as it is."
+        )
 
     async def _set_hours(self, db: AsyncSession, body: SetHours) -> dict[str, Any]:
         record, doc = await self._open(db)

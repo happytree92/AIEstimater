@@ -16,6 +16,17 @@ There is no database change. Going back to 0.10.0 needs no restore. If 0.10.1 sa
 draft with an empty tax rate, enter the rate in the workspace first. Until then the chat
 in 0.10.0 can't use that draft.
 
+**A wrong price is fixed.** If you gave a selling price and then your cost for the same
+part, 0.9.0 to 0.10.0 dropped your price and charged the cost plus markup. Now:
+
+- "Sell it at $450" stays when you also give a lower cost, whichever you say first.
+- The chat asks which to charge when it isn't clear: you only wrote "the kit is $285", you
+  typed the price in the workspace, or the cost is as high as the price.
+- If the app can't read your selling price, such as "sell it for $450", the chat asks. The
+  line no longer looks finished at the list price or at your cost plus markup. An earlier
+  price of your own stays until you give the new one.
+- Quotes already saved don't change. If you gave both in an open quote, check that line.
+
 ### Going back a version
 
 From 0.10.1 on, a version opens the quotes, settings and invoice pairs that a later
