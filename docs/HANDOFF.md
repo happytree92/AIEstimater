@@ -26,7 +26,6 @@ Last updated: 2026-12-23, during milestone 2.
 | 2.6 | Ordinary answers. Two parts are in 0.10.1: the owner's price stays when they also give a cost, and a price the app can't read leaves the line open. Only the owner's words since the current quote began may give a price or hours, not those from another car in the same chat. | M |
 | 2.7 | Never lose an answer | M |
 | 2.3b | Finishes 2.3 (finding L4). Saving or approving a past job without make and model asks once, and the list says how many have none. | S |
-| 2.4b | Finishes 2.4 (finding L5). More ordinary names for labor, fees and services are known on import. | S |
 | 5, Load | **The QuickBooks import, before milestone 3.** The Owner decided it (D-102). `GOAL.md` and `ROADMAP.md` say so once the Owner merges that change. Built and tested with invented files. | L |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `stated.py` or `meant.py`.** 2.6 removes them.
