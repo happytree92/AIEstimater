@@ -2,7 +2,7 @@
 # mounted read-only at ESTIMATOR_CONFIG_DIR. Bump `version` on any change, including
 # a change to the prompt file. Schema: docs/prompts-and-profiles.md (ADR-0020).
 id: estimator
-version: 2
+version: 3
 display_name: Estimator
 enabled: true
 model: claude-sonnet-5-5
@@ -11,7 +11,7 @@ effort: medium
 # On a safety-classifier refusal, let the API retry on Anthropic's recommended
 # fallback model. The model that actually answered is recorded per call.
 refusal_fallback: default
-system_prompt: prompts/estimator.v2.md
+system_prompt: prompts/estimator.v3.md
 tools:
   - find_parts
   - find_past_jobs
