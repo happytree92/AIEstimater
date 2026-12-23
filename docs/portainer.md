@@ -48,7 +48,7 @@ For the owner of the shop. Last tried on 2026-12-23 with invented data, on Porta
 
 - **Deployment error** names the missing value. Add it on the **Editor** tab and click **Update the stack**.
 - **`api` stays created:** another stack is using its ports. Stop that one, then click **Update the stack**.
-- **`migrate` ends as exited - code 1:** a password was changed, or holds a symbol. In a new, empty stack, delete the stack and its volumes and start again. If it holds records, put the old values back.
+- **`migrate` ends as exited - code 1:** often a password that was changed, or that holds a symbol. **If the stack has ever held a quote, never delete its volumes.** Put the old values back, or ask for help. Only in a stack you have just made: delete it and its volumes, and start again.
 
 ## Open the two pages
 
