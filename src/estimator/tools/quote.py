@@ -452,10 +452,11 @@ class Toolbox:
         rows = await self._past(db)
         cars = {row[0]: Car() for row in rows} | await history.vehicles(db)
         reviews = {key: review for key, _, _, review in rows}
-        jobs = []
+        jobs: list[dict[str, Any]] = []
         for match in ("same", "other_year", "other_engine", "other"):
             candidates = [row for row in rows if compare(body, cars[row[0]]) == match]
-            query = f"{body.text()} {body.work}"
+            # The words of the vehicle say nothing about the work. "Turbo" in the engine box may.
+            query = f"{body.model_copy(update={'engine': ''}).text()} {body.work}"
             for found in history.rank(candidates, query, for_draft=True, scope=body.work):
                 review = reviews[found["id"]]
                 kinds = review.get("categories") or ["unknown"] * len(review["invoice"]["lines"])
@@ -472,7 +473,6 @@ class Toolbox:
                     )
                     if kind != "fee"
                 ]
-                self.hours |= {item["quantity"] for item in items if item["kind"] == "hours"}
                 jobs.append(
                     {
                         "job": clean(found["label"]),
@@ -483,7 +483,11 @@ class Toolbox:
                         "added_after_quoting": [clean(text) for text in found["unmatched"][:12]],
                     }
                 )
-        return {"jobs": jobs[:3]}
+        shown = jobs[:3]
+        self.hours |= {
+            item["quantity"] for job in shown for item in job["billed"] if item["kind"] == "hours"
+        }
+        return {"jobs": shown}
 
     # --- Changes -------------------------------------------------------------------
 
@@ -540,7 +544,8 @@ class Toolbox:
         taken = [int(m[1]) for line in doc.lines if (m := re.fullmatch(r"L(\d+)", line.line_id))]
         first = max(taken, default=0) + 1
         added = [
-            await self._line(db, f"L{first + offset}", new) for offset, new in enumerate(body.lines)
+            await self._line(db, f"L{first + offset}", new, doc.car or Car())
+            for offset, new in enumerate(body.lines)
         ]
         for index, line in enumerate(added):
             if line.hours_confirmed:
@@ -550,7 +555,7 @@ class Toolbox:
                 self._belongs(wrong_line(about, line, others, doc.vehicle))
         return self._save(record, doc.model_copy(update={"lines": (*doc.lines, *added)}))
 
-    async def _line(self, db: AsyncSession, line_id: str, new: NewLine) -> Entry:
+    async def _line(self, db: AsyncSession, line_id: str, new: NewLine, car: Car) -> Entry:
         values: dict[str, Any] = {
             "line_id": line_id,
             "kind": new.kind,
@@ -566,7 +571,10 @@ class Toolbox:
                 line, label, kind = await self._past_line(db, new.past_line)
                 if kind == "hours":
                     # A starting point only. It counts once the user gives the hours.
-                    values |= {"quantity": line["quantity"], "source": f"Hours from {label}"}
+                    theirs = (await history.vehicles(db)).get(int(new.past_line.split(".")[0]))
+                    other = differs(car, theirs or Car())
+                    source = f"Hours from {label}"[:100] + (f" ({other[:57]})" if other else "")
+                    values |= {"quantity": line["quantity"], "source": source}
         else:
             values["quantity"] = new.quantity.strip() or None
             if new.kind in ("part", "material"):

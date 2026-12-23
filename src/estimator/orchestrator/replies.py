@@ -17,7 +17,6 @@ SUGGESTED_REPLIES = (
     "Look for these parts in my parts list",
     "Add the fluids and small parts this job needs",
     "Add the card fee",
-    "Start a separate quote for another car",
 )
 _DEFAULTS = SUGGESTED_REPLIES[:3]
 _MOST = 5  # Open WebUI asks for three to five

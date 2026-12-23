@@ -160,6 +160,12 @@ def test_what_only_the_quote_says_needs_no_word() -> None:
         ),
         (car(2016, "Tesla", "Model S"), car(2016, "Tesla", "Model X"), "other", ("X", "S")),
         (
+            car(2004, "Chevy", "Silverado 1500"),
+            car(2004, "Chevy", "Silverado 1500HD"),
+            "other",
+            ("1500HD", "1500"),
+        ),
+        (
             car(2016, "Jeep", "Grand Cherokee"),
             car(2016, "Jeep", "Cherokee"),
             "other",
