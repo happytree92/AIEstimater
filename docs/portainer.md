@@ -12,10 +12,10 @@ For the owner of the shop. Last tried on 2026-12-23 with invented data, on Porta
 
 ## Install
 
-**Already run a stack you merged by hand?** Follow **Update** in that stack instead, and keep its values. Your records stay if its volumes are called `data` and `chat`.
+**Already run a stack you merged by hand?** Follow **Update** in that stack instead, and keep its values. Your records stay if its volumes are called `data` and `chat`: see the last lines of your old file. If they have other names, stop. With the new file the app would start empty.
 
 1. **Get the file.** Open the [latest release](https://github.com/happytree92/AIEstimater/releases/latest) and note its version. Click its tag, open `compose.portainer.yaml` and copy all of it.
-2. **Get the digest,** the fingerprint of that release. On the server, with your version in place of `VERSION`:
+2. **Get the digest,** the fingerprint of that release. On the server, with your version in place of `VERSION`, without the `v`, such as `0.10.1`:
 
    ```sh
    docker pull ghcr.io/happytree92/estimator:VERSION
@@ -46,7 +46,9 @@ For the owner of the shop. Last tried on 2026-12-23 with invented data, on Porta
 
 6. Click **Deploy the stack**. "Stack successfully created" appears at once, but the download, about 2 GB, has only started. Wait until `api`, `open-webui` and `postgres` are **healthy**. `migrate` ends as **exited - code 0**, which is right.
 
-If you see **Deployment error**, it names the missing value. Add it on the **Editor** tab and click **Update the stack**.
+- **Deployment error** names the missing value. Add it on the **Editor** tab and click **Update the stack**.
+- **`api` stays created:** another stack is using its ports. Stop that one, then click **Update the stack**.
+- **`migrate` ends as exited - code 1:** a password was changed, or holds a symbol. In a new, empty stack, delete the stack and its volumes and start again. If it holds records, put the old values back.
 
 ## Open the two pages
 
@@ -59,7 +61,7 @@ ssh -L 8010:127.0.0.1:8010 -L 3000:127.0.0.1:3000 YOU@YOUR-SERVER
 1. **Chat:** open `http://localhost:3000`, click **Get started** and create your account right away. The first account becomes the administrator.
 2. **Workspace:** open `http://localhost:8010` and sign in with the `PILOT_ADMIN` value. Under **Administration**, set the labor rate, tax and markup, and click **Save settings**. For daily work, sign in with `PILOT_WORKSPACE`.
 
-To work without the tunnel, set up the [private gateway](pilot.md#3-connect-the-private-gateway) and set `PILOT_CHAT_URL` to the chat's address. Here its network is called `estimator_gateway`. Never open either port to the internet.
+To work without the tunnel, set up the [private gateway](pilot.md#3-connect-the-private-gateway) and set `PILOT_CHAT_URL` to the chat's address. Here its network is called `estimator_gateway`. Never open either port to the shop's own network or to the internet.
 
 ## Back up
 
@@ -67,18 +69,21 @@ Do this before every update, and every week. Portainer can't download a backup, 
 
 ```sh
 S=estimator    # the name of your stack
-D=estimator-backup-$(date +%F-%H%M)
-umask 077; mkdir "$D"
-docker inspect -f '{{.Config.Image}}' $S-api-1 > "$D/version.txt"
-docker exec $S-postgres-1 pg_dump -U postgres -Fc estimator > "$D/estimator.dump"
-docker stop $S-open-webui-1
-docker cp $S-open-webui-1:/app/backend/data - > "$D/chat.tar"
-docker start $S-open-webui-1
-docker exec -i $S-postgres-1 pg_restore --list < "$D/estimator.dump" | grep -q estimates &&
-  tar -tf "$D/chat.tar" | grep -q webui.db && echo "Backup complete: $D"
+D=estimator-backup-$(date +%F-%H%M%S)
+umask 077
+mkdir "$D" && {
+  docker inspect -f '{{.Config.Image}}' $S-api-1 > "$D/version.txt"
+  docker exec $S-postgres-1 pg_dump -U postgres -Fc estimator > "$D/estimator.dump"
+  docker stop $S-open-webui-1
+  docker cp $S-open-webui-1:/app/backend/data - > "$D/chat.tar"
+  docker start $S-open-webui-1
+  docker exec -i $S-postgres-1 pg_restore -f /dev/null < "$D/estimator.dump" &&
+    tar -tf "$D/chat.tar" > "$D/chat-files.txt" && grep -q webui.db "$D/chat-files.txt" &&
+    echo "Backup complete: $D" || echo "BACKUP FAILED. Don't rely on $D"
+}
 ```
 
-It must end with **Backup complete**. The chat is off for a few seconds. Then copy the folder to your own computer:
+It must end with **Backup complete**. The chat is off for a few seconds. Each backup takes about 300 MB. Then copy the folder to your own computer:
 
 ```sh
 scp -r YOU@YOUR-SERVER:FOLDER .
@@ -101,7 +106,7 @@ Sign in to the workspace again and open an earlier quote.
 
 Follow **Update** with the older release's file and digest. Your records stay. In our trial, from 0.10.0 to 0.9.1, newer quotes opened with the same totals.
 
-- **0.10.0** has no such file. Keep yours and change both `estimator:` versions to `0.10.0`.
+- **0.10.0 and older** have no such file. Keep yours and change both `estimator:` versions, such as to `0.10.0`.
 - **Before 0.10.0** the chat doesn't run on an OpenAI key.
 - **From 0.9.x or later to 0.8.x** you need the backup from before that upgrade. So does any release whose notes say so.
 
@@ -110,19 +115,24 @@ Follow **Update** with the older release's file and digest. Your records stay. I
 Always restore into a second, new stack, at the same version as the backup.
 
 1. Open `version.txt` in the backup. It holds the version and the digest.
-2. On the same server, open the old stack and click **Stop this stack**, so the new one can use its ports. Its records stay. Don't delete it or its volumes.
-3. Follow **Install** from step 3 with that version's file and digest. Name the stack `estimator2`. New secrets are fine.
+2. **Same server:** open the old stack and click **Stop this stack**, so the new one can use its ports. Its records stay. Don't delete it or its volumes. **New server:** copy the backup there first, with `scp -r FOLDER YOU@YOUR-SERVER:`
+3. Follow **Install** from step 3 with that version's file and digest. Name the stack `estimator2`, or another name you haven't used. New secrets are fine.
 4. When it is healthy, run this on the server, next to the backup folder:
 
    ```sh
    S=estimator2   # the NEW stack
    D=FOLDER       # the backup
-   docker stop $S-open-webui-1 $S-api-1
-   docker exec -i $S-postgres-1 pg_restore -U postgres -d estimator --clean --if-exists \
-     --exit-on-error --single-transaction < "$D/estimator.dump" && echo "Quotes restored"
-   docker cp - $S-open-webui-1:/app/backend < "$D/chat.tar" && echo "Chats restored"
-   docker start $S-api-1 $S-open-webui-1
+   docker stop $S-open-webui-1 $S-api-1 && tar -tf "$D/chat.tar" > /dev/null &&
+     docker exec -i $S-postgres-1 pg_restore -U postgres -d estimator --clean --if-exists \
+       --exit-on-error --single-transaction < "$D/estimator.dump" && echo "Quotes restored" &&
+     docker run --rm --volumes-from $S-open-webui-1 --entrypoint sh \
+       "$(docker inspect -f '{{.Config.Image}}' $S-open-webui-1)" \
+       -c 'rm -f /app/backend/data/webui.db*' &&
+     docker cp - $S-open-webui-1:/app/backend < "$D/chat.tar" && echo "Chats restored" &&
+     docker start $S-api-1 $S-open-webui-1
    ```
+
+   It replaces everything in the new stack. Both **Quotes restored** and **Chats restored** must appear. If one is missing, the new stack stays off and the old one still has everything. Try another backup.
 
 5. Sign in to the workspace with the new secrets, open a quote and compare its total. The chat keeps its old accounts and passwords.
 

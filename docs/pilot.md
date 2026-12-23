@@ -286,7 +286,8 @@ the recorded revision with a **new empty volume**. Restore the private file
 with mode 600, define `pilot`, pull and build as above, then run the following
 instead of starting the whole stack. Point `backup_dir` at the recovered
 directory. Never run a restore over the active pilot. If the whole new stack
-has already started, run `pilot stop` first.
+has already started, run `pilot stop` first. **This replaces everything in the
+database it runs on,** so check that `pilot` means the new project.
 
 ```sh
 pilot up -d --wait postgres
