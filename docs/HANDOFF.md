@@ -6,7 +6,7 @@ Last updated: 2026-12-23, at the end of milestone 1.
 
 ## 1. Where things stand
 
-**Current milestone: 2, small jobs finish easily.** Milestone 1 is built, waiting for the live test. 0.10.1 waits for the Owner (§3). Milestone 0 waits for the Owner (§3). An unattended run started on 2026-12-23, in the lead's chat only, up to the end of milestone 3 ([`team.md`](project/team.md)).
+**Current milestone: 2, small jobs finish easily.** Milestone 1 is built, waiting for the live test. The Owner accepted 0.10.1 with two known cases (D-099). It goes out after its last reviews. Milestone 0 waits for the Owner (§3). An unattended run started on 2026-12-23, in the lead's chat only, up to the end of milestone 3 ([`team.md`](project/team.md)).
 
 - **A real AI has run 0.10.0.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
 - **The AI is good. The app around it gets in the way.** It refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016.
@@ -39,7 +39,6 @@ Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `state
 | Item | Needed for | Default until answered |
 |---|---|---|
 | Private vulnerability reporting, secret scanning, push protection, and `.github/rulesets/main.json` imported again (`security.md` §1) | 0 | Off |
-| **May 0.10.1 go out with two known cases?** A total for several ("sell the 4 plugs for $48") or a discount isn't remembered while the chat asks: a list price stays, and a cost in the next message finishes the line. And labor can't have a fixed price. Both are in 0.10.0 too. | 0.10.1, and with it milestone 2 | 0.10.1 waits |
 | Set a spending limit on the AI key | Now | Unknown |
 | Close the old milestone issues, two old pull requests and merged branches. Remove `review.yml`, which needs an Anthropic key? | 0 | Left as they are |
 | Where the year, make, model and engine appear on a real invoice. A description only. | 2.3 | Typed in on review |

@@ -987,8 +987,8 @@ See ADR-0037 and D-078. No server deployment.
   was then finished at cost plus markup. A third round on one rule goes to the Owner
   (`GOAL.md` rule 5), who said to go ahead (D-098). The line now remembers that it waits for
   a price.
-- **Still possible in 0.10.1, without a mistake by the AI,** and older than this run. For the
-  Owner to accept or not (`HANDOFF.md` §3):
+- **Still possible in 0.10.1, without a mistake by the AI,** and older than this run. The
+  Owner accepted both for this release (D-099):
   1. A total for several, such as "sell the 4 plugs for $48", or a discount. The AI is told to
      ask for the price of one, so the app never hears the first number. A list price stays
      meanwhile, and a cost in the next message finishes the line.
