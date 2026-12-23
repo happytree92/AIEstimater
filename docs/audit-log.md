@@ -1067,3 +1067,7 @@ See ADR-0037 and D-078. No server deployment.
   three small gaps were closed in the reviewer's own words, and checked again.
 - **Recorded for later (S4):** the chat's table doesn't show the customer's name. On a phone the
   accept button is far down the page.
+- **Two made-up customer names looked like real companies.** They came in with #62, in a test, a
+  comment and the text of the pull request. The reviewer of the next change noticed. Pushing and
+  merging stopped until the Owner agreed to new names in a new commit (D-101). The privacy check
+  can't know company names, so invented ones must hold the word "Example".
