@@ -221,7 +221,12 @@ async def reconcile(pair: Pair, db: AsyncSession) -> dict[str, Any]:
             raise HTTPException(
                 409, f"Document already in pair #{exists}. Open Review invoice pairs to correct it."
             )
-        return {"estimate": quoted, "invoice": actual, "categories": guesses(actual, row)}
+        return {
+            "estimate": quoted,
+            "invoice": actual,
+            "categories": guesses(actual, row),
+            "car": car.model_dump() if car else None,
+        }
     if original is None and review.estimate != Reviewed.model_validate(quoted):
         raise HTTPException(409, "A frozen export cannot be changed.")
     if not review.note and (
@@ -294,6 +299,7 @@ async def reparse(db: AsyncSession, key: int, version: int) -> dict[str, Any]:
         else frozen(row).model_dump(mode="json"),
         "invoice": invoice,
         "categories": guesses(invoice, export),
+        "car": row.car,
     }
 
 
