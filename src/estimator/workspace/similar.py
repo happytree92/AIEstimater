@@ -29,6 +29,7 @@ class Likely(NamedTuple):
     hours: Decimal
     source: list[PastJob]  # one job that took exactly this long, or the two on either side
     agree: int  # how many similar jobs took exactly this long
+    rows: list[str]  # for each source, its labor row if that says more than the work, or ""
 
 
 class Charge(NamedTuple):
@@ -36,6 +37,7 @@ class Charge(NamedTuple):
     job: PastJob
     line: dict[str, Any]  # the row that names the part
     car: Car | None  # that row's vehicle, if only the name says that it is the same part
+    one_set: bool = False  # "Spark plugs", billed as one
 
 
 class Work(NamedTuple):
@@ -70,6 +72,10 @@ _USUAL = {
 _OTHER_WORK = re.compile(
     r"(?:adjust|bleed|bled|check|clean|diag|drain|flush|inspect|machin|program|rebuild|rebuilt"
     r"|remov|repair|reseal|resurfac|servic|test|tighten)(?:e|e?s|e?d|ing|ment|ion|nos\w+)?"
+)
+# What shops call their labor on an invoice.
+_JUST_LABOR = re.compile(
+    r"\b(?:mechanic|technician|tech|shop|labou?r|hourly)(?:'?s)? (?:labou?r |hourly )?rates?\b"
 )
 _REMOVE_AND_REPLACE = re.compile(
     r"\br ?(?:&|/|\+|and) ?r\b"
@@ -126,7 +132,7 @@ def _together(works: Sequence[Work]) -> Work:
 def _works(text: str, car: Car) -> list[Work]:
     """Each work that the text names, in order. Empty if it says no more than "Labor"."""
     text = _REMOVE_AND_REPLACE.sub(" replace ", vocabulary(without(text, car)))
-    text = _TIED.sub(lambda tied: tied[0][0], text)
+    text = _TIED.sub(lambda tied: tied[0][0], _JUST_LABOR.sub(" ", text))
     verbs = [w for w in _WORD.findall(text) if w in _REPLACE or _OTHER_WORK.fullmatch(w)]
     about = {*verbs[:1]} - _REPLACE  # what more is said about the first work
     found: dict[frozenset[str], Work] = {}
@@ -151,6 +157,11 @@ def _works(text: str, car: Car) -> list[Work]:
         return []
     works[-1] = _together([works[-1], *loose])
     return [works[0]._replace(words=works[0].words | about), *works[1:]]
+
+
+def same_request(one: str, other: str, car: Car) -> bool:
+    """Whether two ways to write the work of a quote name the same: "Clutch", "Replace clutch"."""
+    return _works(one, car) == _works(other, car)
 
 
 def _placed(work: Work, *hints: Sequence[Work]) -> Work:
@@ -228,17 +239,24 @@ class Labor(NamedTuple):
     says: frozenset[str]  # the words of that
 
 
+class Taken(NamedTuple):
+    job: PastJob
+    hours: Decimal
+    more: str
+
+
 def _labor(job: PastJob) -> list[Labor]:
     """What each labor row was for, and its hours.
 
     A row that only says "Labor" was for the one work in the title. If the title names none, as
-    "Invoice 1042", it was for the most expensive part.
+    "Invoice 1042", it was for the most expensive part of a small job. In a big one, the dearest
+    part says little: the hours of a cam swap are not for its pulley.
     """
     rows = list(zip(job.lines, job.kinds, strict=True))
     parts = [line for line, kind in rows if kind == "part"]
     title = _works(_NUMBER_OF_JOB.sub(" ", job.label.casefold().replace("_", " ")), job.car)
     whole = title if len(title) == 1 else []
-    if not title and parts:
+    if not title and 0 < len(parts) <= 5 and job.kinds.count("hours") == 1:
         dearest = max(parts, key=lambda line: Decimal(line["amount"]))
         whole = _works(dearest["description"], job.car)[:1]
     fitted = [
@@ -314,7 +332,7 @@ def likely_hours(
     found: list[Likely | None] = []
     for line in lines:
         ours = [_placed(own, whole) for own in _works(line, vehicle)] or whole
-        taken: list[tuple[PastJob, Decimal]] = []
+        taken: list[Taken] = []
         matched: list[Work] = []
         for place, (job, rows) in enumerate(billed):
             alike = [row for row in rows if _same_work(ours, row.works)]
@@ -322,17 +340,19 @@ def likely_hours(
             fit = _one_side(ours[0], alike) if alike else []
             billed[place] = job, [row for row in rows if row not in fit]
             if total := sum(row.hours for row in fit):
-                taken.append((job, total))
+                # "Clutch and flywheel" took longer than a clutch. The owner has to see that.
+                more = [row.text for row in fit if row.says - _said(ours) - {"brake"}]
+                taken.append(Taken(job, total, "; ".join(more)))
         # Jobs on another engine count only if there is no other.
-        taken = [row for row in taken if _same_engine(vehicle, row[0].car)] or taken
+        taken = [row for row in taken if _same_engine(vehicle, row.job.car)] or taken
         unclear = not taken or _unclear(ours[0], matched)
         found.append(None if unclear else _middle(taken))
     return found
 
 
-def _middle(taken: Sequence[tuple[PastJob, Decimal]]) -> Likely | None:
+def _middle(taken: Sequence[Taken]) -> Likely | None:
     """The middle of what the jobs took, so one odd job changes little."""
-    every = [hours for _, hours in taken]
+    every = [row.hours for row in taken]
     middle = every[0]
     if len(every) > 1:
         stats = historical_hours([[hours] for hours in every])
@@ -345,8 +365,9 @@ def _middle(taken: Sequence[tuple[PastJob, Decimal]]) -> Likely | None:
             max(hours for hours in every if hours < middle),
             min(hours for hours in every if hours > middle),
         }
-    source = [next(job for job, hours in taken if hours == one) for one in sorted(beside)]
-    return Likely(middle, source, every.count(middle))
+    named = [next(row for row in taken if row.hours == one) for one in sorted(beside)]
+    source, rows = [row.job for row in named], [row.more for row in named]
+    return Likely(middle, source, every.count(middle), rows)
 
 
 # --- Prices -------------------------------------------------------------------------------
@@ -422,7 +443,10 @@ def _with_name(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> l
             if _fits(ours, theirs):
                 found.append((job, line))
                 matched.append(theirs)
-    return [] if _unclear(ours, matched) else found
+    cars = [job.car for job, _ in found]
+    # Without the engine of the quote, parts for two engines are two parts.
+    torn = not vehicle.engine and any(not _same_engine(a, b) for a in cars for b in cars)
+    return [] if torn or _unclear(ours, matched) else found
 
 
 def _was_charged(line: dict[str, Any]) -> bool:
@@ -453,8 +477,14 @@ def last_charge(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> 
     if not charged:
         return Charge(None, *named, car)
     job = charged[0][0]
-    each = {Decimal(row["amount"]) / Decimal(row["quantity"]) for one, row in charged if one is job}
+    sold = [row for one, row in charged if one is job]
+    one_set = any(
+        Decimal(row["quantity"]) == 1 and _part(row["description"], job.car).several for row in sold
+    )
+    if one_set and car and not _part(item, vehicle).several:
+        return None  # "Spark plug" is one of them
+    each = {Decimal(row["amount"]) / Decimal(row["quantity"]) for row in sold}
     price = each.pop()
     # An older price would look right and be out of date.
     clear = not each and price == price.quantize(CENT)
-    return Charge(price.quantize(CENT) if clear else None, job, named[1], car)
+    return Charge(price.quantize(CENT) if clear else None, job, named[1], car, one_set)

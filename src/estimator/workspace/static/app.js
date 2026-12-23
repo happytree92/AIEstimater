@@ -4,7 +4,7 @@ import { library } from "./references.js";
 import { draftKeys, jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
 import { cardFee, feeSetting, feeTyped, percentage, startingMarkup } from "./pricing.js";
-import { dropSuggested, quantityOf, suggestedNote, waits } from "./suggested.js";
+import { dropSuggested, quantityOf, splitsSet, suggestedNote, waits } from "./suggested.js";
 import { carBoxes, carText, typedCar, yearProblem } from "./vehicle.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -483,10 +483,12 @@ $("app").addEventListener("input", (e) => {
     } else {
       l[key] =
         el.type === "checkbox" ? el.checked : key === "description" ? el.value : el.value || null;
-      if (l.suggested?.[key] != null) {
-        dropSuggested(l, key);
-        el.classList.remove("suggested");
-        el.placeholder = el.dataset.label;
+      const old = l.suggested?.[key] != null ? key : splitsSet(l) && "unit_price";
+      if (old) {
+        dropSuggested(l, old);
+        const box = row.querySelector("[data-key=" + old + "]");
+        box.classList.remove("suggested");
+        box.placeholder = box.dataset.label;
         row.querySelector("[data-suggested]").textContent = suggestedNote(l);
       }
       if (key === "unit_price") {

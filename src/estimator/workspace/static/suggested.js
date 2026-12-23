@@ -12,6 +12,10 @@ export function dropSuggested(line, key) {
   if (line.suggested.quantity == null && line.suggested.unit_price == null) delete line.suggested;
 }
 
+// The price of a whole set is not the price of each. The server leaves it out as well.
+export const splitsSet = (line) =>
+  !!line.suggested?.one_set && ![null, 1].includes(quantityOf(line) && Number(quantityOf(line)));
+
 export function suggestedNote({ kind, suggested }) {
   if (!suggested) return "";
   const { quantity, unit_price, source, jobs, differs } = suggested;

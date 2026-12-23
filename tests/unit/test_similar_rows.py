@@ -4,9 +4,11 @@ Shops write the same row in many ways: "Clutch - adjust", "Labor:Brakes", or a b
 axle" under a title that says which. Each case here once gave the hours of other work.
 """
 
+from decimal import Decimal
+
 import pytest
 
-from estimator.workspace.similar import Likely, PastJob, likely_hours
+from estimator.workspace.similar import Likely, PastJob, last_charge, likely_hours
 from estimator.workspace.vehicle import Car
 
 SEDAN = Car(year=2012, make="Toyota", model="Camry", engine="2.5L")
@@ -214,3 +216,103 @@ def test_the_title_says_what_a_terse_row_was_for(
 )
 def test_a_number_in_front_of_a_title_is_no_word(title: str) -> None:
     assert hours("Front brakes", billed(title, ("Labor", "2"))) == "2"
+
+
+def test_a_row_that_says_more_than_the_work_is_named() -> None:
+    """The hours are for more work. The owner can only see that if the quote says it."""
+
+    def named(work: str, *jobs: PastJob) -> list[str]:
+        likely = ask(work, *jobs)
+        assert likely is not None, work
+        return likely.rows
+
+    both = billed("Clutch", ("Replace clutch and flywheel", "9"))
+    assert named("Replace clutch", both) == ["Replace clutch and flywheel"]
+    assert named("Replace clutch and flywheel", both) == [""]
+    assert named("Replace clutch", billed("Clutch", ("R&R clutch", "8"))) == [""]
+    assert named("Clutch", both, billed("Clutch", ("Labor", "7"))) == [
+        "",
+        "Replace clutch and flywheel",
+    ]
+    pads = billed("Brakes", ("Replace front pads and rotors", "2"))
+    assert named("Front pads", pads) == ["Replace front pads and rotors"]
+    two = billed("Clutch", ("Replace clutch and flywheel", "8"), ("Replace clutch and bleed", "1"))
+    assert named("Replace clutch", two) == ["Replace clutch and flywheel; Replace clutch and bleed"]
+
+
+# --- A labor row that says nothing --------------------------------------------------------
+
+RATES = ("Mechanic rate", "Technician rate", "Shop rate", "Labor rate", "Hourly rate")
+
+
+@pytest.mark.parametrize("item", RATES)
+def test_the_name_of_a_rate_is_no_work(item: str) -> None:
+    """Some shops bill all labor as one item, and often write nothing beside it."""
+    job = billed("2012 Camry water pump", ("", "4"), item=item)
+    assert hours("Water pump", job) == "4"
+    assert hours(item, job) is None
+    assert hours("Water pump", billed("2012 Camry water pump", (item, "4"), item=item)) == "4"
+    assert hours("Water pump", billed("Invoice 1042", (f"{item} - water pump", "4"))) == "4"
+    radiator = billed("Invoice 1042", ("", "3"), item=item, part=("Radiator", "1"))
+    assert hours("Radiator", radiator) == "3"
+
+
+def with_parts(job: PastJob, *names: str) -> PastJob:
+    """The job with these parts too, the dearest first."""
+    lines = [
+        {"item": f"P-{n}", "description": name, "quantity": "1", "amount": f"{900 - n}.00"}
+        for n, name in enumerate(names)
+    ]
+    return job._replace(lines=[*job.lines, *lines], kinds=[*job.kinds, *["part"] * len(names)])
+
+
+def test_the_dearest_part_speaks_only_for_a_small_job_with_one_labor_row() -> None:
+    small = ("Supercharger pulley", "Belt", "Bolt", "Seal", "Gasket")
+    one = billed("Invoice 1042", ("", "3"), item="Mechanic rate")
+    assert hours("Supercharger pulley", with_parts(one, *small)) == "3"
+    assert hours("Supercharger pulley", with_parts(one, *small, "Camshaft")) is None, "a big job"
+    for other in ("", "Replace radiator"):
+        two = billed("Invoice 1042", ("", "3"), (other, "2"), item="Mechanic rate")
+        assert hours("Supercharger pulley", with_parts(two, *small)) is None, "which row was it?"
+    # A title that names the work still speaks for a job of any size.
+    cam = billed("Cam swap", ("", "40"), item="Mechanic rate")
+    assert hours("Replace cam", with_parts(cam, *small, "Camshaft")) == "40"
+
+
+# --- Prices -------------------------------------------------------------------------------
+
+
+def sold(name: str, count: str, amount: str, car: Car = SEDAN, item: str = "Part") -> PastJob:
+    line = {"item": item, "description": name, "quantity": count, "amount": amount}
+    return PastJob(f"{name} for {amount}", car, [line], ["part"])
+
+
+def price(item: str, *jobs: PastJob, car: Car = SEDAN) -> str | None:
+    found = last_charge(item, "Repair", car, jobs)
+    return str(found.price) if found and found.price is not None else None
+
+
+def test_a_name_that_fits_parts_for_two_engines_has_no_price() -> None:
+    four, six = sold("Water pump", "1", "142.00"), sold("Water pump", "1", "268.00", V6)
+    older = sold("Water pump", "1", "131.00", SEDAN.model_copy(update={"year": 2010}))
+    assert price("Water pump", four, six, car=ANY) is None
+    assert price("Water pump", six, older, car=ANY) is None, "whatever the year"
+    assert price("Water pump", four, older, car=ANY) == "142.00"
+    assert price("Water pump", six, car=ANY) == "268.00"
+    assert price("Water pump", four, six) == "142.00"
+    assert price("Water pump", four, six, car=V6) == "268.00"
+
+
+def test_the_price_of_a_set_says_so() -> None:
+    whole = sold("Spark plugs", "1", "96.00", item="SPK-9")
+    for item in ("Spark plugs", "SPK-9"):
+        found = last_charge(item, "Tune-up", SEDAN, [whole])
+        assert found is not None
+        assert (found.price, found.one_set) == (Decimal("96.00"), True)
+    assert price("Spark plug", whole) is None, "one plug is not the set"
+    each = sold("Spark plugs", "4", "48.00", item="SPK-9")
+    found = last_charge("Spark plug", "Tune-up", SEDAN, [each])
+    assert found is not None
+    assert (found.price, found.one_set) == (Decimal("12.00"), False)
+    # The number finds a newer charge, and that one was for a set.
+    assert price("Spark plug", whole, each) is None

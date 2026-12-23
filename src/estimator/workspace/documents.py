@@ -69,6 +69,8 @@ class Suggested(Record):
     # The same as fields. They are compared when the quote is drawn, because its own vehicle may
     # be corrected later. Two if the value is between two jobs. An earlier version ignores them.
     cars: tuple[Car, ...] = Field(default=(), exclude_if=lambda value: not value)
+    # The price is for a whole set, such as "Spark plugs" that were billed as one.
+    one_set: StrictBool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class Entry(Record):
@@ -101,11 +103,15 @@ class Entry(Record):
         return self.suggested.quantity
 
     def tidied(self) -> Entry:
-        """Without a suggested value that can't count: the real one is there, or no price fits."""
+        """Without a suggested value that can't count: the real one is there, or no price fits.
+
+        The price of a set is not the price of each piece, so it fits only a quantity of one.
+        """
         if self.suggested is None:
             return self
         fixed = self.kind in ("labour", "customer_supplied")
         priced = fixed or self.unit_price is not None or self.unit_cost is not None
+        priced |= self.suggested.one_set and self.effective_quantity not in (None, 1)
         quantity = self.suggested.quantity if self.quantity is None else None
         price = None if priced else self.suggested.unit_price
         left = self.suggested.model_copy(update={"quantity": quantity, "unit_price": price})

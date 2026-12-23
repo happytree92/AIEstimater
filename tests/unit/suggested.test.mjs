@@ -4,6 +4,7 @@ import { stage } from "../../src/estimator/workspace/static/revisions.js";
 import {
   dropSuggested,
   quantityOf,
+  splitsSet,
   suggestedNote,
   waits,
 } from "../../src/estimator/workspace/static/suggested.js";
@@ -70,4 +71,13 @@ test("the page asks for a yes while anything waits for one", () => {
   assert.equal(waits(settled), false);
   assert.equal(waits({ ...settled, needs_acceptance: true }), true);
   assert.equal(waits({ lines: [part()] }), true);
+});
+
+test("the price of a whole set is not the price of each", () => {
+  const line = { ...part(), quantity: "1", suggested: { unit_price: "96.00", one_set: true } };
+  assert.equal(splitsSet(line), false);
+  assert.equal(splitsSet({ ...line, quantity: "1.0" }), false);
+  assert.equal(splitsSet({ ...line, quantity: null }), false, "nobody said how many");
+  assert.equal(splitsSet({ ...line, quantity: "8" }), true);
+  assert.equal(splitsSet({ ...line, quantity: "8", suggested: { unit_price: "6.40" } }), false);
 });

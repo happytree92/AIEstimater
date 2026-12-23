@@ -18,6 +18,8 @@ SHOWN = "[The quote was shown here.]"
 # The source of a line that the user named a selling price for, and that needs it again. Their
 # cost alone can't finish such a line. The quote says "needs your price" and leaves this out.
 WAITING = "Waiting for a selling price"
+# The same after their cost, which may settle the line. No past price takes its place.
+WAITING_FOR_COST = "Waiting for a price or cost"
 
 NEEDS = {
     "enter_price": "your price",
@@ -90,17 +92,18 @@ def _other_vehicles(doc: Document) -> Iterator[str]:
     Worked out each time the quote is drawn, so it follows a corrected vehicle.
     """
     ours = doc.car or Car()
-    found: dict[str, list[str]] = {}
+    found: dict[str, list[str]] = {}  # the lines, by what differs on them
     for position, line in enumerate(doc.lines, 1):
+        notes: list[str] = []
         for car in line.suggested.cars if line.suggested and _from_a_job(line) else ():
             said = [differs(ours, car)] if compare(ours, car) != "same" else []
             if compare(ours, car) == "other_year":
                 # The engine may differ as well, and the year is said first.
                 one, other = (each.model_copy(update={"year": None}) for each in (ours, car))
                 said += [differs(one, other)] if compare(one, other) == "other_engine" else []
-            for note in said:
-                lines = found.setdefault(note, [])
-                lines += [str(position)] if str(position) not in lines else []
+            notes += said
+        if notes:
+            found.setdefault("; ".join(dict.fromkeys(notes)), []).append(str(position))
     for note, lines in found.items():
         which = f"Line {lines[0]} is" if len(lines) == 1 else f"Lines {', '.join(lines)} are"
         yield f"**{which} suggested from a different vehicle:** {cell(note)}."
@@ -117,7 +120,7 @@ def _source(line: Entry, *, rate: str) -> str:
         agree = f"{likely.jobs} jobs agree" if likely.jobs > 1 else ""
         if notes := "; ".join(filter(None, [likely.differs, agree])):
             source += f" ({notes})"
-    elif line.source == WAITING:
+    elif line.source in (WAITING, WAITING_FOR_COST):
         source = ""
     else:
         source = line.source or ("Shop labor rate" if rate and line.kind == "labour" else "")
