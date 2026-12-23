@@ -37,11 +37,16 @@ empty column. Going back to 0.10.1 needs no restore.
    says "vehicle not entered". **Check history** and the workspace assistant skip it on every
    quote whose vehicle boxes are filled in, which includes every new chat quote.
 3. If a job says **To check**, some of its rows have no type, and the chat can't use their
-   hours. Click **Withdraw approval**. The list then says "rejected", and the chat doesn't use
-   the job until it is approved again. Open the job again, click **Reprocess stored PDFs**,
-   check the type of every row, write a review note, save, and approve it again. Did you
-   correct that job by hand before? Then choose **Correct lines or classifications** instead,
-   because reprocessing starts from the PDFs again.
+   hours:
+   1. Open the job again and click **Withdraw approval**. The list then says "rejected".
+      That is expected. The chat doesn't use the job until you approve it again.
+   2. Open it again and click **Reprocess stored PDFs**. Did you correct that job by hand
+      before? Then click **Correct lines or classifications** instead, because reprocessing
+      starts from the PDFs again.
+   3. Check the type of every row, write a review note, tick **I checked the documents, lines
+      and totals** and click **Confirm and save**.
+   4. Open it once more, tick **The customer accepted this estimate…** and click **Approve
+      pair**.
 
 **What to know**
 

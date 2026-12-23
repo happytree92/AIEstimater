@@ -1044,3 +1044,10 @@ See ADR-0037 and D-078. No server deployment.
   saved on a past job can be overwritten by a correction page that was opened earlier, because
   that page always sends the four boxes. A workspace page left open during an update can't use
   **Check history** until it is reloaded.
+- **Release test of 0.11.0:** PASS. Data of 0.10.1 opened unchanged, and going back and forth lost
+  only the vehicle boxes of a quote saved in 0.10.1. The testing pack for the Owner was followed
+  word for word: the five totals are reached, with plainer answers in three chats.
+- **Found by that test, for 2.6** (S3, older than this release, after a mistake by the AI): the
+  answer to "Which engine?" can be taken as a price or as hours, such as "it's 350" or "it's 5.0".
+  And when the vehicle changes on a finished quote, its parts stay, with only the usual reminder
+  to check the fit (2.7).
