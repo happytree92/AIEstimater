@@ -225,19 +225,26 @@ def test_the_assistant_can_correct_its_own_mistake(shop: Shop) -> None:
     assert "**Total $495.00**" in reply
 
 
-@pytest.mark.parametrize("before", ["a cost", "a price", "the parts list"])
-def test_no_earlier_price_stands_in_for_one_that_was_not_read(shop: Shop, before: str) -> None:
+@pytest.mark.parametrize("before", ["a cost", "the parts list"])
+def test_no_other_price_stands_in_for_one_that_was_not_read(shop: Shop, before: str) -> None:
     listed = "7001" if before == "the parts list" else ""
     kit = add(new("part", "Clutch kit", part_id=listed))
     shop.say("Clutch kit, 2015 Mustang GT", [job(), kit], "Added.")
     if before == "a cost":
         shop.say("The clutch kit costs me $285", [COST], "Noted.")
-    if before == "a price":
-        shop.say("Sell the clutch kit at $500", [price("$500", "selling_price")], "Noted.")
     assert saved(shop) != OPEN
     reply = shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
     assert saved(shop) == OPEN
     assert "**needs your price**" in reply
+    assert "**Total $495.00**" in shop.say("Sell the clutch kit at $450", [SELL], "Noted.")
+
+
+def test_the_owners_earlier_price_is_not_lost(shop: Shop) -> None:
+    """The assistant asks about the new one. Until then the last clear answer counts."""
+    shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
+    shop.say("Sell the clutch kit at $500", [price("$500", "selling_price")], "Noted.")
+    shop.say("Sell the clutch kit for $450", [SELL], "Is that $450 instead?")
+    assert saved(shop)["unit_price"] == "500"
     assert "**Total $495.00**" in shop.say("Sell the clutch kit at $450", [SELL], "Noted.")
 
 

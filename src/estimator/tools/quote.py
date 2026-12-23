@@ -721,7 +721,7 @@ class Toolbox:
 
     async def _reopen(self, line_id: str) -> None:
         """The user named a selling price that the app could not use. Until they give one that it
-        can, the line has no price, so the quote never looks finished at another one."""
+        can, only an earlier price of their own stands, never the shop's or cost plus markup."""
         if self._sessions is None:
             return
         blank = {"unit_price": None, "unit_cost": None, "markup_percent": None, "source": ""}
@@ -732,7 +732,8 @@ class Toolbox:
                 if (record.id, line_id) in self._sold_at:
                     return  # it took a price for this line a moment ago
                 self._unread.add((record.id, line_id))
-                if line.unit_price is not None or line.unit_cost is not None:
+                theirs = line.unit_price is not None and line.source.startswith(YOU_WROTE)
+                if not theirs and (line.unit_price is not None or line.unit_cost is not None):
                     self._save(record, self._replace(doc, line, line.model_copy(update=blank)))
         except (SQLAlchemyError, ToolError) as exc:
             log.error("reopen_line_failed", error=type(exc).__name__)

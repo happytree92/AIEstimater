@@ -22,8 +22,9 @@ part, 0.9.0 to 0.10.0 dropped your price and charged the cost plus markup. Now:
 - "Sell it at $450" stays when you also give a lower cost, whichever you say first.
 - The chat asks which to charge when it isn't clear: you only wrote "the kit is $285", you
   typed the price in the workspace, or the cost is as high as the price.
-- If the app can't read your selling price, such as "sell it for $450", the line has no
-  price until you write it again. It no longer looks finished at another price.
+- If the app can't read your selling price, such as "sell it for $450", the chat asks. The
+  line no longer looks finished at the list price or at your cost plus markup. An earlier
+  price of your own stays until you give the new one.
 - Quotes already saved don't change. If you gave both in an open quote, check that line.
 
 ### Going back a version
