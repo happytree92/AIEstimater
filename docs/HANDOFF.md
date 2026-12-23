@@ -6,7 +6,7 @@ Last updated: 2026-12-23, at the end of milestone 1.
 
 ## 1. Where things stand
 
-**Current milestone: 2, small jobs finish easily.** Milestone 1 is built and goes out as 0.10.1. Milestone 0 waits only for the Owner's GitHub settings (§3). An unattended run started on 2026-12-23, in the lead's chat only, up to the end of milestone 3 ([`team.md`](project/team.md)).
+**Current milestone: 2, small jobs finish easily.** Milestone 1 is built and goes out as 0.10.1, waiting for the live test. Milestone 0 waits for the Owner (§3). An unattended run started on 2026-12-23, in the lead's chat only, up to the end of milestone 3 ([`team.md`](project/team.md)).
 
 - **A real AI has run 0.10.0.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
 - **The AI is good. The app around it gets in the way.** It refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016.
@@ -27,7 +27,7 @@ Last updated: 2026-12-23, at the end of milestone 1.
 | 2.3 | The vehicle as fields | M |
 | 2.4 | Labor rows classified on import | S |
 | 2.5 | Suggestions and accepting a quote, in two parts | L |
-| 2.6 | Ordinary answers. It must also keep a cost and a selling price given for the same line, which today erase each other. | M |
+| 2.6 | Ordinary answers. Two parts are in 0.10.1: the owner's price stays when they also give a cost, and a price the app can't read leaves the line open. | M |
 | 2.7 | Never lose an answer | M |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `stated.py` or `meant.py`.** 2.6 removes them.
