@@ -13,13 +13,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from estimator.workspace.similar import (
-    Likely,
-    PastJob,
-    last_charge,
-    likely_hours,
-    similar_jobs,
-)
+from estimator.workspace.similar import Likely, PastJob, last_charge, likely_hours
 from estimator.workspace.vehicle import Car
 
 type Row = tuple[str, str, str, str, str]  # item, description, quantity, amount, kind
@@ -129,7 +123,6 @@ NOTHING = [
 def test_similar_work_gets_the_hours_of_that_job(
     work: str, vehicle: Car, job: str, expected: str
 ) -> None:
-    assert names(similar_jobs(work, vehicle, JOBS)) == [job]
     likely = hours(work, vehicle, JOBS)
     assert likely is not None
     assert (likely.hours, names(likely.source), likely.agree) == (Decimal(expected), [job], 1)
@@ -137,7 +130,6 @@ def test_similar_work_gets_the_hours_of_that_job(
 
 @pytest.mark.parametrize(("work", "vehicle"), NOTHING)
 def test_other_work_gets_nothing(work: str, vehicle: Car) -> None:
-    assert similar_jobs(work, vehicle, JOBS) == []
     assert hours(work, vehicle, JOBS) is None
 
 
@@ -164,8 +156,11 @@ def test_the_riskiest_point_of_the_design() -> None:
 
 def test_a_job_without_marked_hours_has_none_to_give() -> None:
     """The owner never said that its labor row counts hours. It could be a price."""
-    assert names(similar_jobs("Replace starter", MUSTANG, JOBS)) == ["starter"]
     assert hours("Replace starter", MUSTANG, JOBS) is None
+    marked = RECORDS["starter"]._replace(kinds=["part", "hours"])
+    likely = hours("Replace starter", MUSTANG, [marked])
+    assert likely is not None, "only the mark was missing"
+    assert likely.hours == Decimal("1.2")
 
 
 def test_zero_hours_are_no_hours() -> None:
@@ -179,8 +174,11 @@ def test_zero_hours_are_no_hours() -> None:
 
 def test_brakes_without_an_end_are_not_guessed() -> None:
     """The front took 2.5 hours and the rear 2.2. Nobody said which end this is."""
-    assert set(names(similar_jobs("Brakes", F150, JOBS))) == {"front brakes", "rear brakes"}
     assert hours("Brakes", F150, JOBS) is None
+    for name in ("front brakes", "rear brakes"):
+        only = hours("Brakes", F150, [RECORDS[name]])
+        assert only is not None
+        assert names(only.source) == [name]
     likely = hours("Brakes", F150, FEW)
     assert likely is not None, "with only one of them on record, that one is named"
     assert likely.hours == Decimal("2.5")
@@ -312,8 +310,13 @@ def test_the_closest_vehicle_is_named_first_and_then_the_newest_job() -> None:
     truck = past("Clutch", F150, ("Labor", "Replace clutch", "9", "900.00", "hours"))
     unknown = past("Mustang GT clutch", Car(), ("Labor", "Replace clutch", "9", "900.00", "hours"))
     jobs = [truck, unknown, other_engine, newer, older, same]
-    assert similar_jobs("Replace clutch", MUSTANG, jobs) == [same, newer, older, other_engine]
-    for expected, left in ((same, jobs), (newer, jobs[:-1]), (other_engine, jobs[:3])):
+    without_newer = [truck, unknown, other_engine, older]
+    for expected, left in (
+        (same, jobs),
+        (newer, jobs[:-1]),
+        (older, without_newer),
+        (other_engine, jobs[:3]),
+    ):
         likely = hours("Replace clutch", MUSTANG, left)
         assert likely is not None
         assert likely.source == [expected]
