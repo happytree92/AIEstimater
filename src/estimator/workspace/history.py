@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from estimator.db.models import AssistantEvent, Export, Reconciliation
 from estimator.engine.preview import Money, Record, exact_decimal
-from estimator.workspace.documents import Notes
+from estimator.workspace.documents import Notes, saved
 from estimator.workspace.terms import PHRASES, vocabulary
 
 type FileData = Annotated[str, Field(min_length=1, max_length=6_666_668)]
@@ -232,6 +232,11 @@ async def reopen(db: AsyncSession, key: int, version: int, *, lock: bool) -> Rec
     return row
 
 
+def frozen(row: Reconciliation) -> Reviewed:
+    """The saved estimate. The browser sends one from an export back exactly as it got it."""
+    return saved(Reviewed, row.review["estimate"])
+
+
 async def reparse(db: AsyncSession, key: int, version: int) -> dict[str, Any]:
     row = await reopen(db, key, version, lock=False)
 
@@ -241,7 +246,7 @@ async def reparse(db: AsyncSession, key: int, version: int) -> dict[str, Any]:
     return {
         "estimate": await parse_pdf(row.original, "estimate")
         if row.original is not None
-        else row.review["estimate"],
+        else frozen(row).model_dump(mode="json"),
         "invoice": await parse_pdf(row.invoice, "invoice"),
     }
 
@@ -251,9 +256,7 @@ async def correct(db: AsyncSession, key: int, body: Correction) -> dict[str, Any
     review = body.confirmation
     if not review.note:
         raise HTTPException(422, "Explain why you are revising this pair.")
-    if row.estimate_id is not None and review.estimate != Reviewed.model_validate(
-        row.review["estimate"]
-    ):
+    if row.estimate_id is not None and review.estimate != frozen(row):
         raise HTTPException(409, "A frozen export cannot be changed.")
     indices = hours(body.categories, review)
     db.add(

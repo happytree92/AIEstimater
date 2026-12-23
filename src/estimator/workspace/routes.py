@@ -6,6 +6,7 @@ import secrets
 import time
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -38,7 +39,7 @@ from estimator.workspace import approvals, assistant, build, references
 from estimator.workspace import history as evidence
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize, read_catalogue
-from estimator.workspace.documents import Document, Preferences
+from estimator.workspace.documents import Document, Preferences, saved
 from estimator.workspace.evidence import components, project, relevant
 from estimator.workspace.pdf import render
 from estimator.workspace.suggest import Brief, resolve, review_payload
@@ -254,7 +255,7 @@ async def assembly(number: int, revision: int, db: DB) -> list[dict[str, Any]]:
     )
     if not snapshot:
         raise HTTPException(404, "Revision not found.")
-    lines = Document.model_validate(snapshot["document"]).lines
+    lines = saved(Document, snapshot["document"]).lines
     ids = {line.catalogue_id for line in lines if line.catalogue_id}
     products = {
         item.external_id: item.details
@@ -312,11 +313,14 @@ async def progress(body: Document) -> dict[str, Any]:
         next(lines).model_dump(mode="json") if row.quantity is not None else None
         for row in body.lines
     ]
-    if len(valid) == len(body.lines):
+    if priced.totals and len(valid) == len(body.lines):
         return priced.model_dump(mode="json")
-    subset = calculate(
-        body.model_copy(update={"lines": tuple(row for row in complete if row.line_id in valid)})
-    )
+    # The subtotal is before tax, so it doesn't need the rate.
+    ready = {
+        "lines": tuple(row for row in complete if row.line_id in valid),
+        "tax_percent": body.tax_percent or Decimal(0),
+    }
+    subset = calculate(body.model_copy(update=ready))
     return {
         "lines": output,
         "totals": None,
@@ -331,14 +335,15 @@ async def calculate_draft(body: Document) -> Preview | None:
 
 
 def detail(record: Estimate) -> dict[str, Any]:
+    # The browser sends this back, so it gets only what this version accepts.
     return {
         "id": record.id,
         "generation": record.generation,
         "revision": record.revision,
         "modified": record.modified,
-        "document": record.document,
+        "document": saved(Document, record.document).model_dump(mode="json"),
         "parent": record.ancestors[-1] if record.ancestors else None,
-        "decisions": record.build or {},
+        "decisions": saved(build.Decisions, record.build or {}).model_dump(),
     }
 
 
@@ -412,10 +417,12 @@ def download(number: int, revision: int, data: bytes) -> Response:
 @private.post("/estimates/{number}/export")
 async def export(number: int, body: Version, db: DB) -> Response:
     record = await find(db, number, body.generation)
-    doc = Document.model_validate(record.document)
+    doc = saved(Document, record.document)
     for position, line in enumerate(doc.lines, 1):
         if line.needs_review(doc.vehicle):
             raise HTTPException(409, f"Line {position}: resolve the fitment conflict in Details.")
+    if doc.tax_percent is None:
+        raise HTTPException(409, "Enter the sales tax rate before exporting.")
     result = calculate(doc)
     if not doc.ready() or result is None or result.totals is None:
         raise HTTPException(409, "Complete the customer, vehicle, descriptions, pricing and hours.")
@@ -479,7 +486,7 @@ async def branch(number: int, revision: int, body: Version, db: DB) -> dict[str,
         build=snapshot.get("decisions", {}),
         ancestors=[*(source.ancestors or []), parent],
     )
-    await build.identities(db, job, Document.model_validate(job.document))
+    await build.identities(db, job, saved(Document, job.document))
     db.add(job)
     await db.flush()
     return detail(job)
@@ -572,7 +579,8 @@ async def approval_review(key: int, db: DB) -> dict[str, Any]:
     row = await db.get(Reconciliation, key)
     if row is None:
         raise HTTPException(404, "Pair not found.")
-    return {"pair": approvals.summary(row), "review": row.review, "hours": row.hour_rows or []}
+    review = {**row.review, "estimate": evidence.frozen(row).model_dump(mode="json")}
+    return {"pair": approvals.summary(row), "review": review, "hours": row.hour_rows or []}
 
 
 @private.put("/approvals/{key}")
@@ -695,7 +703,7 @@ async def scope_review(number: int, db: DB) -> list[str]:
     prefs = await preferences(db)
     rules = [line for line in prefs.knowledge.splitlines() if line.startswith("[rule] ")]
     return rules + build.conflicts(
-        Document.model_validate(record.document), build.Decisions.model_validate(record.build or {})
+        saved(Document, record.document), saved(build.Decisions, record.build or {})
     )
 
 
@@ -727,7 +735,7 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
         raise HTTPException(503, "Storage unavailable.")
     async with services.sessions.begin() as db:
         record = await find(db, number, body.generation)
-        doc = Document.model_validate(record.document)
+        doc = saved(Document, record.document)
     proposals = None
     provider = "local"
     sources: tuple[str, ...] = ()
@@ -737,7 +745,7 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
     reviewed: dict[str, list[str]] = {}
     reviewed_ids: list[tuple[int, int]] = []
     status = "Local only"
-    decisions = build.Decisions.model_validate(record.build or {})
+    decisions = saved(build.Decisions, record.build or {})
     chain = approvals.chain(record)
     if public:
         text = " ".join((public.vehicle, public.brief, public.context, public.guidance)).casefold()
@@ -791,7 +799,7 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
             status = "Research failed · local only"
     async with services.sessions.begin() as db:
         record = await find(db, number, body.generation)
-        decisions = build.Decisions.model_validate(record.build or {})
+        decisions = saved(build.Decisions, record.build or {})
         result = await assistant.local(
             db,
             doc,

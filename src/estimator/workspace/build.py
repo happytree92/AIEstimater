@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from estimator.db.models import Customer, Estimate, Reconciliation, Vehicle
 from estimator.engine.comparison import historical_hours
 from estimator.engine.preview import Money, Record
-from estimator.workspace.documents import Document, Notes, Short
+from estimator.workspace.documents import Document, Notes, Short, saved
 from estimator.workspace.history import description_key, work_terms
 
 
@@ -214,7 +214,7 @@ def conflicts(doc: Document, decisions: Decisions) -> list[str]:
 
 def since_export(snapshot: dict[str, Any], doc: Document, decisions: Decisions) -> list[str]:
     """Explain scope changes locally without treating deleted work as a new request."""
-    original = Document.model_validate(snapshot["document"])
+    original = saved(Document, snapshot["document"])
     before = {line.line_id: line for line in original.lines}
     after = {line.line_id: line for line in doc.lines}
     changes = []
@@ -223,7 +223,7 @@ def since_export(snapshot: dict[str, Any], doc: Document, decisions: Decisions) 
     if doc.vehicle != original.vehicle:
         changes.append("Vehicle changed. Recheck fitment.")
     if "decisions" in snapshot:
-        previous = Decisions.model_validate(snapshot["decisions"])
+        previous = saved(Decisions, snapshot["decisions"])
         for field, label in (
             ("purpose", "Build purpose"),
             ("installed", "Already installed"),

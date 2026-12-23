@@ -24,7 +24,7 @@ from estimator.tools.stated import About, numbers, stated_hours, stated_price, t
 from estimator.workspace import approvals, build, history
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
-from estimator.workspace.documents import Document, Entry, Preferences, Short
+from estimator.workspace.documents import Document, Entry, Preferences, Short, saved
 from estimator.workspace.suggest import IDENTIFIER
 
 log = get_logger(__name__)
@@ -285,7 +285,7 @@ class Toolbox:
                 record = await self._current(db)
                 if record is None:
                     return None
-                doc = await self._filled(db, Document.model_validate(record.document))
+                doc = await self._filled(db, saved(Document, record.document))
                 state = self._state(record.id, doc)
         except (SQLAlchemyError, ValueError) as exc:
             # The chat can still answer. A tool call reports the problem if one is needed.
@@ -303,7 +303,7 @@ class Toolbox:
             record = await self._current(db)
             if record is None:
                 return None
-            doc = Document.model_validate(record.document)
+            doc = saved(Document, record.document)
             return block(record.id, doc, numbers(self._said))
 
     # --- Quote storage -------------------------------------------------------------
@@ -324,7 +324,7 @@ class Toolbox:
         record = await self._current(db, lock=True)
         if record is None:
             raise ToolError("There is no quote yet. Call set_job first.")
-        return record, await self._filled(db, Document.model_validate(record.document))
+        return record, await self._filled(db, saved(Document, record.document))
 
     @staticmethod
     async def _filled(db: AsyncSession, doc: Document) -> Document:
@@ -340,7 +340,8 @@ class Toolbox:
             for line in doc.lines
         )
         rate = prefs.hourly_rate if doc.hourly_rate is None else doc.hourly_rate
-        return doc.model_copy(update={"lines": lines, "hourly_rate": rate})
+        tax = prefs.tax_percent if doc.tax_percent is None else doc.tax_percent
+        return doc.model_copy(update={"lines": lines, "hourly_rate": rate, "tax_percent": tax})
 
     def _save(self, record: Estimate, doc: Document) -> dict[str, Any]:
         try:
@@ -482,7 +483,7 @@ class Toolbox:
             record.document = doc.model_dump(mode="json")
             await db.flush()
         else:
-            old = await self._filled(db, Document.model_validate(record.document))
+            old = await self._filled(db, saved(Document, record.document))
             doc = old.model_copy(
                 update={
                     "brief": body.work,
@@ -700,7 +701,7 @@ class Toolbox:
 
     async def _show_quote(self, db: AsyncSession, body: ShowQuote) -> dict[str, Any]:
         record, doc = await self._open(db)
-        if doc.model_dump(mode="json") != record.document:
+        if doc != saved(Document, record.document):
             return self._save(record, doc)  # a setting it was waiting for has arrived
         self._show = True
         return self._state(record.id, doc)
