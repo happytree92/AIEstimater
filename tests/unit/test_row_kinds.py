@@ -117,6 +117,18 @@ NOT_HOURS: list[Row] = [
     ("Labor cost", ""),
     ("Labor deposit", ""),
     ("Labor price", ""),
+    # Labor by its heading, and one price by its text.
+    ("Labor", "Diagnostic fee"),
+    ("Labor", "Diagnostic charge"),
+    ("Labor", "Package price"),
+    ("Labor", "Core charge"),
+    ("Labor", "Tire rotation"),
+    ("Labor", "Mount and balance"),
+    ("Labor", "Shop supplies"),
+    ("Labor", "Towing"),
+    ("Labor", "Machine shop"),
+    ("Labor", "Parts"),
+    ("Labor Saver", "Serpentine belt tool"),
 ]
 
 
@@ -148,7 +160,9 @@ def test_a_price_is_never_taken_for_hours(item: str, description: str) -> None:
         ("Labor", "Charge battery and test", "hours"),  # not a labor charge
         ("Labor", "Water pump", "hours"),  # the work, named by its part
         ("Labor:Replace clutch", "", "hours"),
-        ("Labor", "Mount and balance", "hours"),
+        ("Lbr", "Head gasket", "hours"),
+        ("Hourly rate", "Exhaust manifold studs", "hours"),
+        ("Labor", "Remove and replace tie rod, align", "hours"),
         ("Shop labor charge", "", "unknown"),
         ("Parts", "Engine oil", "material"),  # a heading for any kind of part
         ("Oil pan", "", "part"),

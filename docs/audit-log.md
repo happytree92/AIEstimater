@@ -1028,5 +1028,9 @@ See ADR-0037 and D-078. No server deployment.
   customer.
 - **2.4, labor rows of past jobs:** the import guesses what each invoice row is, and shows a labor
   row as "11 hours". A pair with an unclassified row can't be approved. Pairs approved earlier
-  keep working and are marked "To check". Known limit: "Labor 3.5 hrs" with quantity 1 imports
-  as 1 hour, and the page shows "1 hour" beside it.
+  keep working and are marked "To check". Known limits: "Labor 3.5 hrs" with quantity 1 imports
+  as 1 hour, and the page shows "1 hour" beside it. Hours that were marked by hand on an old pair
+  reach the chat only after the pair is sorted again.
+- **Seen, not done:** the PDF reader (unchanged since 0.10.1) leaves a discount row with a
+  negative amount without quantity and amount, and doesn't say so. The review can't be saved
+  until the owner fixes that row.

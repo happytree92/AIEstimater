@@ -54,10 +54,14 @@ WORK = re.compile(
     r"|check|clean|inspect|diagnose|troubleshoot)" + DONE
 )
 OUTSIDE_WORK = re.compile(r"(?:resurface|bore|hone|align|calibrate|flush|(?:re)?program)" + DONE)
-LABOR = re.compile(r"(?:\S+ )?labou?r\b|.* labou?r$|(?:shop )?(?:hours|hrs)$")
+LABOR = re.compile(
+    r"(?:\S+ )?labou?r\b|.* labou?r$|(?:shop )?(?:hours|hrs)$|(?:\S+ )?lbr\b|hourly(?: rate)?$"
+)
 # Labor in the wording, and yet the quantity is not hours that the shop worked.
 NOT_HOURS = re.compile(
-    r"labou?r[ -]day\b"
+    r"labou?r[ -](?:day|saver|saving)\b"
+    r"|\b(?:charge|price|fee)s?\s*$|\n\s*parts?\s*$"
+    r"|\b(?:tire rotation|rotate tires|mount (?:and|&) balance)\b"
     r"|\b(?:flat|fixed|set|menu)[ -]?(?:rate|price|fee|charge|cost)|\bflat *(?:[,.;)\n]|$)|lump sum"
     r"|(?:[&+/]|\b(?:and|with|plus|no|free|incl\w*\.?)) *(?:shop )?labou?r"
     r"|labou?r *(?:[&+/,]|and) *(?:parts?|materials?|supplies)\b"
@@ -97,9 +101,12 @@ def guess_kind(item: str, description: str) -> str:
     kinds = [*heading, *named(description)]
     if "hours" in kinds:
         flat = NOT_HOURS.search(f"{item}\n{description}".casefold())
-        # "Labor:Spark plugs" may count the plugs.
-        mixed = kinds[0] != "hours" or not {"hours", "unknown"}.issuperset(heading)
-        return "unknown" if flat or mixed else "hours"
+        # "Labor:Spark plugs" may count the plugs. "Labor" for a water pump is ordinary, and
+        # "Labor" for towing or supplies is one price.
+        mixed = not {"hours", "unknown"}.issuperset(heading) or {"fee", "service", "material"} & {
+            *kinds
+        }
+        return "unknown" if flat or mixed or kinds[0] != "hours" else "hours"
     if kinds:
         return kinds[0]
     # A catalogue code or the heading "Parts", with a description that says no more.
