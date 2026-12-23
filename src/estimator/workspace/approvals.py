@@ -70,7 +70,7 @@ async def decide(db: AsyncSession, key: int, body: Decision) -> dict[str, Any]:
         if rows := unclassified(row):
             named = f"rows {', '.join(map(str, rows))} are" if rows[1:] else f"row {rows[0]} is"
             raise HTTPException(
-                409, f"Invoice {named} unclassified. Choose what each one is, then approve."
+                409, f"Invoice {named} unclassified. Choose a type for every row, then approve."
             )
         ref = row.review["estimate"]["ref"].strip().casefold()
         if row.estimate_id is None:

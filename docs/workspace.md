@@ -205,13 +205,19 @@ Keep them and all backups outside Git. Customer share links are unavailable.
    Rows with something missing stay in the list with blanks, and cannot be
    saved until you complete them. **Check** notes above the rows name text under
    a row that was left out. A no-charge line may need its quantity entered.
+   Each invoice row also gets a type from its wording: part, material, labor
+   hours, fixed service or fee. For a pair made from an app estimate, a line
+   with the same name keeps its type from that estimate. Correct what is wrong.
+   A labor row reads “Labor: 11 hours”. If it says 1 hour for a flat price,
+   choose **Fixed service**. A row that isn't clear stays **Unclassified**.
 3. Confirm once. This saves original evidence and reviewed fields in the
    private database. Preview alone does not save anything. Duplicate invoices
    and repeated use of one revision are blocked.
 4. Open **Job history → Review invoice pairs**. The owner or administrator
    can inspect the saved pair, confirm customer acceptance of that revision
-   and approve the final invoice together. Reject a pair to keep it private
-   to this review queue. Existing pairs start pending after upgrade.
+   and approve the final invoice together. A pair with an unclassified row
+   can't be approved. Reject a pair to keep it private to this review queue.
+   Existing pairs start pending after upgrade.
 5. Search **Job history** by job label or description. The difference is
    billed total minus quoted total. **Check history** in a draft searches
    locally, even without a provider call. It flags invoice descriptions
@@ -232,14 +238,14 @@ Close any open suggestion panels after changing approvals.
    withdraw approval first. This immediately stops reuse.
 2. As administrator, choose **Correct lines or classifications** to keep
    previous edits or **Reprocess stored PDFs** to run extraction again.
-   Compare the new rows with the previous review. Reprocessing starts with
-   unclassified rows. Closing without saving leaves the last review intact.
+   Compare the new rows with the previous review. Reprocessing sorts the rows
+   again by their wording. Closing without saving leaves the last review intact.
 3. Mark only quantities billed in hours as **Labor hours**. Use **Fixed
    service** for flat charges. Mark shop charges as **Fee**. A fee never
-   appears as missing work or an increased quantity on another job. Leave
-   uncertain rows unclassified. They still prompt a check. Other categories
-   document the review. No category sets a price. Enter a reason,
-   verify both documents and save. A conflict requires refreshing the pair.
+   appears as missing work or an increased quantity on another job. Choose a
+   type for every row, or the pair can't be approved. No category sets a
+   price. Enter a reason, verify both documents and save. A conflict requires
+   refreshing the pair.
 4. Check **Earlier reviews** for the previous values. Approve the new
    review separately. Refresh any open suggestions before using them.
 
@@ -250,6 +256,13 @@ are skipped. Older pairs hold the item and description together.
 Choose **Reprocess stored PDFs** to separate them. Multiple final invoices, credits, OCR and
 replacement source files are unsupported. For extraction limits and data
 separation, see [ADR-0034](adr/0034-confirmed-job-history.md).
+
+### Check pairs approved earlier
+
+Earlier versions could approve a pair with unclassified rows. Those pairs keep
+working, but the chat can't use the hours on those rows. **Review invoice
+pairs** shows “To check” on each one. To fix a pair, withdraw approval, choose
+**Reprocess stored PDFs**, check the rows, save and approve it again.
 
 ## Check quantities and fitment
 

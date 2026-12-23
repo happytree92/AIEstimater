@@ -193,6 +193,10 @@ turns may omit these fields. The approval and generation checks still apply.
 Admin requests under the workspace API can supply an invoice `categories`
 array to `POST /pairs` with confirmation. Use one entry per invoice line.
 Valid values are `unknown`, `part`, `material`, `hours`, `service` and `fee`.
+The preview returns a guess for each row in `categories`. Send the checked list
+back beside `confirmation`, not inside it. `PUT /approvals/{key}` answers 409 to
+an approval while a row is `unknown` or the pair has no categories, and names the
+rows. `unclassified` in `GET /approvals` counts them.
 
 - `GET /pairs/{key}/extract?version=N` previews the original documents.
 - `PUT /pairs/{key}` accepts the current version, categories and a complete

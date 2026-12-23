@@ -208,6 +208,12 @@ and schema versions. External turns additionally record requested and served
 model information when available, profile version and a prompt fingerprint.
 These fields do not enter the customer PDF or provider context.
 
+The categories are `unknown`, `part`, `material`, `hours`, `service` and `fee`.
+The import guesses them (`workspace/row_kinds.py`) and the administrator
+corrects them. Only the corrected list is stored. A pair with an `unknown` row
+or no categories can't be approved. Earlier versions could approve one, and it
+stays approved. Its unsorted rows are counted when it is read, not stored.
+
 ## Pricing settings (migration 0009)
 
 `shop_settings.pricing` holds the default markup and the card fee. They have

@@ -106,8 +106,8 @@ export function jobHistory({ api, show, field, esc, money, message }) {
         <h3>Invoice ${esc(pair.invoice)} · ${money(review.invoice.total)}</h3>${table(review.invoice, labels(review, hours))}
         <p>${esc(review.note || "")}</p>
         ${pair.unclassified ? `<p class="hint">This invoice has ${unsorted(pair)}. ${pair.status === "approved" ?
-          "The job still works as before. To use its labor hours, withdraw approval, sort the rows and approve again." :
-          "Sort them before you approve."}${admin ? "" : " Sign in as administrator to sort rows."}</p>` : ""}
+          "The job still works as before. To use its labor hours, withdraw approval, choose a type for every row and approve again." :
+          "Choose a type for every row before you approve."}${admin ? "" : " Only the administrator can change rows."}</p>` : ""}
         ${admin ? `<p>Pair #${pair.id} · version ${pair.version}</p>
           ${pair.status === "approved" ? "<p>Withdraw approval first to revise this pair.</p>" :
           '<button id="editPair">Correct lines or classifications</button><button id="readPair">Reprocess stored PDFs</button>'}
