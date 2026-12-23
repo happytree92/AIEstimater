@@ -28,3 +28,11 @@ export const typedCar = (box) =>
 
 export const yearProblem = ({ year }) =>
   !year || /^(19\d\d|20[0-4]\d)$/.test(year) ? "" : "Enter the year with four digits";
+
+// Year and engine may be left out. Make and model must be there, or no job can be compared.
+export const missingVehicle = (car) => !car?.make?.trim() || !car?.model?.trim();
+
+export const NO_VEHICLE_WARNING = "Without make and model this job can't suggest hours or prices.";
+
+export const vehicleGapText = (n) =>
+  n ? n + (n === 1 ? " approved job has" : " approved jobs have") + " no make and model." : "";
