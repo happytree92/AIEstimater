@@ -1,6 +1,6 @@
 # Risks
 
-Reviewed at the start of every milestone. Last reviewed: 2026-12-23.
+Reviewed at the start of every milestone. Last reviewed: 2026-12-23, at the end of milestone 1.
 
 ## It is six months from now and this failed. Why?
 
@@ -23,6 +23,7 @@ Reviewed at the start of every milestone. Last reviewed: 2026-12-23.
 | R8 | An outside source changes or says no: AI model, cart page, repair data | Medium | Medium | Agent | Each has a fallback: typing it in. Pin the model and re-run the live tests before changing it. | A reader starts refusing pages |
 | R9 | Two agents build the same thing, or build off the roadmap | Medium | Medium | Owner | One milestone at a time. A draft pull request claims the work. | A pull request with no milestone |
 | R10 | Only one person can run the app | High | Medium | Owner | One-page Portainer guide (1.3), and recovery notes (5) | A question the guide doesn't answer |
+| R11 | The account's usage limit stops the agents mid-work | High | Low | Agent | Commit and push often, wake up every hour, run fewer agents at once | Several agents fail in the same minute |
 
 ## Short experiments
 

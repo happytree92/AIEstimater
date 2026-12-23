@@ -965,3 +965,18 @@ See ADR-0037 and D-078. No server deployment.
   blocks a release, the approved text is the one merged with #46, the merged commit itself must
   be green, and a found secret stops merging and releasing too. The Owner should know that
   prompt changes in milestones 2 and 3 are released before a real AI has tried them.
+
+## 2026-12-23 — Milestone 1: the score, safe rollback and one stack file (unattended run)
+
+- **Merged by the lead:** #46 (goal and rules), #48 (1.1), #49 (1.2) and #50 (1.3). Each had a
+  fresh reviewer and a fresh tester, and their results are in the pull request.
+- **1.1:** 38 of 120 messages understood, none misread, exactly as the roadmap expected. The
+  tester wrote a second scorer without seeing the first, and all 120 results agreed.
+- **1.2:** the test writer found a third trap that the roadmap didn't list: the page that
+  reviews an invoice pair sent the raw record too. Going back was tried with the real 0.10.0.
+- **1.3:** the first draft of the backup commands could overwrite a good backup and call a
+  cut-off one complete. Both are fixed and were run again, with good and broken files.
+- **Paused:** the account's usage limit stopped every agent from about 04:35 to 10:00 UTC.
+- **Seen, not done:** GitHub reports one moderate vulnerability, in Pillow 13.0.0. The app
+  doesn't use the function, and no fixed version exists yet.
+- **Not done:** no live run with a real AI, and nothing on the Owner's server.
