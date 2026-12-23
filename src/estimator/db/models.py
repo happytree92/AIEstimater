@@ -160,6 +160,8 @@ class Reconciliation(Base):
     decision: Mapped[int] = mapped_column(Integer, server_default="0")
     hour_rows: Mapped[list[int] | None] = mapped_column(JSONB)
     review: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # Year, make, model and engine, entered by the owner. Never read from the label.
+    car: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

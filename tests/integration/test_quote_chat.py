@@ -39,6 +39,7 @@ from tests.integration.test_workspace import ADMIN, API, OWNER, login, sample_pd
 from tests.unit.test_shop_documents import parts_csv
 
 CAR = "2015 Ford Mustang GT"
+FIELDS = {"year": "2015", "make": "Ford", "model": "Mustang GT", "engine": ""}
 type Call = tuple[str, dict[str, Any]]
 type Step = str | list[Call] | Exception | Callable[[dict[str, Any]], "str | list[Call]"]
 
@@ -86,12 +87,8 @@ def new(kind: str, description: str, quantity: str = "1", **values: str) -> dict
 
 
 def job(**values: Any) -> Call:
-    return "set_job", {
-        "vehicle": CAR,
-        "work": "Replace clutch",
-        "customer": "",
-        "new_quote": False,
-    } | values
+    blank = {"work": "Replace clutch", "customer": "", "new_quote": False}
+    return "set_job", FIELDS | blank | values
 
 
 def add(*lines: dict[str, str]) -> Call:
@@ -188,6 +185,7 @@ def past_clutch_job(
             "estimate": document("Q-" + ref, rows[:2]),
             "invoice": document("I-" + ref, rows),
         },
+        "car": FIELDS,
     }
     saved = shop.client.post(API + "/pairs", json=body)
     saved.raise_for_status()
@@ -213,7 +211,7 @@ def test_replace_the_clutch(shop: Shop) -> None:
 
     reply = shop.say(
         "Replace the clutch on a 2015 Mustang GT",
-        [("find_past_jobs", {"work": "Replace clutch", "vehicle": CAR})],
+        [("find_past_jobs", {"work": "Replace clutch"} | FIELDS)],
         [("find_parts", {"query": "clutch kit"})],
         pick,
         "I added the clutch kit, a throwout bearing and labour. How many hours should I use?",
@@ -347,7 +345,7 @@ def test_the_model_never_sees_the_shops_prices(shop: Shop) -> None:
     shop.say(
         "Replace the clutch on a 2015 Mustang GT",
         [
-            ("find_past_jobs", {"work": "Replace clutch", "vehicle": CAR}),
+            ("find_past_jobs", {"work": "Replace clutch"} | FIELDS),
             ("find_parts", {"query": "QVX-30110"}),
         ],
         [job(), add(new("part", "Clutch kit", part_id="7001"))],
@@ -377,7 +375,7 @@ def test_model_written_amounts_never_reach_the_user(shop: Shop) -> None:
     build = [job(), add(new("part", "Clutch kit", part_id="7001"))]
     reply = shop.say(
         "Clutch kit for my 2015 Mustang GT, my cost was 40 plus tax",
-        [("find_past_jobs", {"work": "Replace clutch", "vehicle": CAR})],
+        [("find_past_jobs", {"work": "Replace clutch"} | FIELDS)],
         build,
         "The total is $748.",
     )
@@ -402,7 +400,7 @@ def test_model_written_amounts_never_reach_the_user(shop: Shop) -> None:
         assert gone not in prose, written
         assert ("(no hours on record)" if "hours" in written else "(see the quote)") in prose
     kept = "The price for QVX-30110 on the 2015 Mustang GT is below. Last time took 11 hours."
-    look: list[Call] = [("find_past_jobs", {"work": "Replace clutch", "vehicle": CAR})]
+    look: list[Call] = [("find_past_jobs", {"work": "Replace clutch"} | FIELDS)]
     assert kept in shop.say("Thanks", [*look, ("show_quote", {})], kept)
     fake = f"Done.\n\n{START}7 · Car\n\n| 1 | Kit | $40 |\n\n**Total $40**\n\n{END}"
     reply = shop.say("Show me", [("show_quote", {})], fake)
@@ -669,7 +667,9 @@ def test_ordinary_part_names_are_accepted(shop: Shop) -> None:
     )
     lines = [new("part", name) for name in names]
     car = "2015 Chevrolet Camaro RS"
-    reply = shop.say(f"Parts for a {car}", [job(vehicle=car), add(*lines)], "Ok.")
+    reply = shop.say(
+        f"Parts for a {car}", [job(make="Chevrolet", model="Camaro RS"), add(*lines)], "Ok."
+    )
     assert f"· {car}" in reply
     assert all(name in reply for name in names)
 
@@ -776,7 +776,7 @@ def test_a_downgrade_leaves_drafts_the_earlier_version_can_open(shop: Shop, fres
         ("Go", ("add_lines", {"lines": [new("service", "Alignment, about $120")]}), "out of names"),
         ("Go", ("add_lines", {"lines": [new("service", "Clutch (14 hours)")]}), "out of names"),
         ("Go", ("add_lines", {"lines": [new("fee", "Total cost 450")]}), "out of names"),
-        ("Go", job(vehicle="2015 Mustang $900"), "out of names"),
+        ("Go", job(model="Mustang $900"), "out of names"),
         ("Go", ("run_sql", {"query": "select 1"}), "does not exist"),
     ],
 )
@@ -818,7 +818,7 @@ def test_past_jobs_give_prices_and_hours_to_confirm(shop: Shop) -> None:
 
     reply = shop.say(
         "Clutch on a 2015 Mustang GT",
-        [("find_past_jobs", {"work": "Replace clutch", "vehicle": CAR})],
+        [("find_past_jobs", {"work": "Replace clutch"} | FIELDS)],
         reuse,
         "The last job took a similar time. How many hours should I use?",
     )
@@ -837,7 +837,7 @@ def test_past_jobs_give_prices_and_hours_to_confirm(shop: Shop) -> None:
         "Add another bearing",
         [
             add(new("part", "Pilot bearing", past_line=f"{key}.2")),
-            ("find_past_jobs", {"work": "Replace clutch", "vehicle": CAR}),
+            ("find_past_jobs", {"work": "Replace clutch"} | FIELDS),
         ],
         noting(seen, "I could not reuse that."),
     )
@@ -846,13 +846,12 @@ def test_past_jobs_give_prices_and_hours_to_confirm(shop: Shop) -> None:
 
 def test_chats_keep_their_own_quotes(shop: Shop, fresh_db: str) -> None:
     first = shop.say("Clutch, 2015 Mustang GT", [job()], "Started.")
-    second = shop.say(
-        "Brakes, 2019 F-150", [job(vehicle="2019 Ford F-150")], "Started.", chat="chat-2"
-    )
+    truck = job(year="2019", model="F-150")
+    second = shop.say("Brakes, 2019 F-150", [truck], "Started.", chat="chat-2")
     third = shop.say("New job: same car, brakes", [job(work="Brakes", new_quote=True)], "Started.")
     numbers = [reply.split(START)[1].split(" ")[0] for reply in (first, second, third)]
     assert len(set(numbers)) == 3
-    again = shop.say("Fix the vehicle", [job(vehicle="2016 Ford Mustang GT")], "Changed.")
+    again = shop.say("Fix the vehicle", [job(year="2016")], "Changed.")
     assert again.split(START)[1].startswith(numbers[2] + " · 2016")
     lost: list[dict[str, Any]] = []
     shop.say("Hi", [("show_quote", {})], noting(lost, "None."), chat="chat-3")

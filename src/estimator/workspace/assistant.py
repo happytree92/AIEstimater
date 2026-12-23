@@ -246,7 +246,7 @@ async def local(
             checks.append(f"Line {i} · {line.description[:60]} — " + ", ".join(flags))
     rows = await history.records(db, exclude_chain=exclude_chain)
     matches = history.rank(
-        [r for r in rows if history.vehicle_overlap(doc.vehicle, r[3]["label"])],
+        await history.same_vehicle(db, rows, doc.car) if doc.car else [],
         doc.vehicle + " " + scope,
         for_draft=True,
         scope=scope,

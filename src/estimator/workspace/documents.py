@@ -3,7 +3,7 @@
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import Field, StrictBool
+from pydantic import Field, StrictBool, ValidationInfo, field_validator
 
 from estimator.engine.preview import (
     CardFee,
@@ -17,6 +17,7 @@ from estimator.engine.preview import (
     Record,
     preview,
 )
+from estimator.workspace.vehicle import Car, Entered
 
 Short = Annotated[str, Field(max_length=160)]
 Notes = Annotated[str, Field(max_length=1200)]
@@ -95,6 +96,8 @@ class Document(Record):
     customer: Short = ""
     address: Notes = ""
     vehicle: Short = ""
+    # The same vehicle as fields, to compare with past jobs. Left out when unknown.
+    car: Entered = Field(default=None, exclude_if=lambda value: value is None)
     notes: Notes = ""
     # Empty only in a saved draft that has to wait for the rate.
     tax_percent: Tax | None = None
@@ -103,6 +106,12 @@ class Document(Record):
     # Left out when unused, so earlier versions can still open the draft.
     card_fee: CardFee | None = Field(default=None, exclude_if=lambda value: value is None)
     lines: tuple[Entry, ...] = Field(default=(), max_length=500)
+
+    @field_validator("car")
+    @classmethod
+    def match_vehicle(cls, car: Car | None, info: ValidationInfo) -> Car | None:
+        """A vehicle typed over in the workspace never keeps the old fields."""
+        return car if car and car.text() == info.data.get("vehicle") else None
 
     def calculate(self) -> Preview | None:
         if not self.lines:

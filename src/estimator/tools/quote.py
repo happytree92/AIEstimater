@@ -26,6 +26,7 @@ from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
 from estimator.workspace.documents import Document, Entry, Preferences, Short, saved
 from estimator.workspace.suggest import IDENTIFIER
+from estimator.workspace.vehicle import Car, compare, differs
 
 log = get_logger(__name__)
 
@@ -55,13 +56,11 @@ class FindParts(Record):
     query: Annotated[str, Field(min_length=1, max_length=160)]
 
 
-class FindPastJobs(Record):
+class FindPastJobs(Car):
     work: Text
-    vehicle: Short
 
 
-class SetJob(Record):
-    vehicle: Annotated[str, Field(min_length=1, max_length=160)]
+class SetJob(Car):
     work: Annotated[str, Field(min_length=1, max_length=1200)]
     customer: Short
     new_quote: bool
@@ -123,6 +122,12 @@ def _tool(name: str, description: str, **properties: Any) -> dict[str, Any]:
     }
 
 
+_CAR = {
+    "year": _text("Model year, such as 2015. Empty if unknown."),
+    "make": _text("Make, such as Ford. Empty if unknown."),
+    "model": _text("Model, with the trim if known, such as Mustang GT. Empty if unknown."),
+    "engine": _text("Engine, such as 5.0L. Empty if unknown."),
+}
 _LINE = _text("The line's ID, such as L2, from the latest quote result.")
 _KINDS = ["part", "labour", "service", "material", "fee", "customer_supplied"]
 _NEW_LINE = {
@@ -154,15 +159,16 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         _tool(
             "find_past_jobs",
             "Find the shop's approved past jobs for similar work, with the items and hours that "
-            "were billed and what was added after quoting. Use it once at the start of a quote.",
+            "were billed and what was added after quoting. Use it once at the start of a quote. "
+            "If same_vehicle is false, tell the user what differs.",
             work=_text("The work, such as replace clutch."),
-            vehicle=_text("Year, make and model."),
+            **_CAR,
         ),
         _tool(
             "set_job",
             "Start the quote for this chat, or correct its vehicle, work or customer. Call it "
-            "before adding lines.",
-            vehicle=_text("Year, make and model, with engine or trim if known."),
+            "before adding lines. Give the whole vehicle each time.",
+            **_CAR,
             work=_text("The work the user asked for, in a few words."),
             customer=_text("The customer's name if the user gave it, else empty."),
             new_quote={
@@ -444,11 +450,12 @@ class Toolbox:
 
     async def _find_past_jobs(self, db: AsyncSession, body: FindPastJobs) -> dict[str, Any]:
         rows = await self._past(db)
-        same = [row for row in rows if history.vehicle_overlap(body.vehicle, row[3]["label"])]
+        cars = {row[0]: Car() for row in rows} | await history.vehicles(db)
         reviews = {key: review for key, _, _, review in rows}
         jobs = []
-        for candidates, matches in ((same, True), ([r for r in rows if r not in same], False)):
-            query = f"{body.vehicle} {body.work}"
+        for match in ("same", "other_year", "other_engine", "other"):
+            candidates = [row for row in rows if compare(body, cars[row[0]]) == match]
+            query = f"{body.text()} {body.work}"
             for found in history.rank(candidates, query, for_draft=True, scope=body.work):
                 review = reviews[found["id"]]
                 kinds = review.get("categories") or ["unknown"] * len(review["invoice"]["lines"])
@@ -469,7 +476,9 @@ class Toolbox:
                 jobs.append(
                     {
                         "job": clean(found["label"]),
-                        "same_vehicle": matches,
+                        "vehicle": clean(cars[found["id"]].text()),
+                        "same_vehicle": match == "same",
+                        "differs": clean(differs(body, cars[found["id"]])),
                         "billed": items[:40],
                         "added_after_quoting": [clean(text) for text in found["unmatched"][:12]],
                     }
@@ -479,7 +488,10 @@ class Toolbox:
     # --- Changes -------------------------------------------------------------------
 
     async def _set_job(self, db: AsyncSession, body: SetJob) -> dict[str, Any]:
-        no_amounts(body.vehicle, body.work, body.customer)
+        car = Car(year=body.year, make=body.make, model=body.model, engine=body.engine)
+        no_amounts(car.text(), body.work, body.customer)
+        if not car.text():
+            raise ToolError("Ask the user for the year, make and model first.")
         if self._chat is None:
             raise ToolError("Quotes need the chat window to send its chat ID. Tell the user.")
         record = None if body.new_quote else await self._current(db, lock=True)
@@ -493,7 +505,8 @@ class Toolbox:
             doc = Document(
                 brief=body.work,
                 customer=body.customer,
-                vehicle=body.vehicle,
+                vehicle=car.text(),
+                car=car,
                 tax_percent=prefs.tax_percent,
                 hourly_rate=prefs.hourly_rate,
             )
@@ -507,7 +520,8 @@ class Toolbox:
             doc = old.model_copy(
                 update={
                     "brief": body.work,
-                    "vehicle": body.vehicle,
+                    "vehicle": car.text(),
+                    "car": car,
                     "customer": body.customer or old.customer,
                 }
             )
