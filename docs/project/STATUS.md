@@ -42,11 +42,11 @@ Newest entry first. Don't delete old ones. Scores follow the `project-lifecycle`
 | 13 Review | 2 | 2 | This page |
 | **Total** | **18 of 39** | **24 of 39** | |
 
-**Milestone 0** stays open: phase 5 is at 1 until the Owner turns on the GitHub settings. The old issues, pull requests and branches also wait for the Owner. **Milestone 1** is built, waiting for the live test: every change shows its score, and going back a version is safe from 0.10.1 on.
+**Milestone 0** stays open: phase 5 is at 1 until the Owner turns on the GitHub settings. The old issues, pull requests and branches also wait for the Owner. **Milestone 1** is built, waiting for the live test: every change shows its score, and going back a version is safe from 0.10.1 on. **0.10.1 isn't published yet,** see R2.
 
 **Last actions:** 1 and 3 done. 2 waits for the Owner. 4 starts now.
 
-**Risks reviewed.** R2 (a wrong number reaches a customer): it happened, and it was in 0.9.0 to 0.10.0. A selling price that the owner gave could be dropped, and the quote charged cost plus markup (S1), when they also gave their cost or when the app couldn't read the price. Both are fixed for 0.10.1. The score counts misreads, 0 today, but it had no message that showed this. It did catch a mistake in the second fix. R6 (records are lost): the first draft of the backup steps could overwrite a good backup and call a broken one complete. The tester found it before it was published. R9 (two agents on the same thing): no clash, one branch and one copy each. New: the build is paced by the account's usage limit, which stopped all agents for hours once.
+**Risks reviewed.** R2 (a wrong number reaches a customer): the release review found wrong prices that a quote could show in 0.9.0 to 0.10.0 (S1). A selling price that the owner gave could be dropped, and the line charged at cost plus markup, when they also gave their cost or when the app couldn't read the price. Two fixes are merged. **One case is still open,** and it holds back 0.10.1: the app can't read "sell it for $450", asks, and the next message gives only the cost. The score counts misreads, 0 today, but it had no message that showed this. It did catch a mistake in the second fix. R6 (records are lost): the first draft of the backup steps could overwrite a good backup and call a broken one complete. The tester found it before it was published. R9 (two agents on the same thing): no clash, one branch and one copy each. New: the build is paced by the account's usage limit, which stopped all agents for hours once.
 
 **Actions**
 

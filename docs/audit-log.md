@@ -980,15 +980,20 @@ See ADR-0037 and D-078. No server deployment.
 - **Wrong prices found by the release review (S1), in 0.9.0 to 0.10.0:** "Sell the clutch kit
   at $450, it costs me $285" was charged at cost plus markup if the cost was recorded last
   (#52). With "sell it **for** $450" the app couldn't read the price, and the line looked
-  finished at cost plus markup (#53). Both were fixed before the release, because an S1 always
-  blocks. The lead counted them as the first parts of 2.6. The roadmap doesn't list them by
+  finished at cost plus markup (#53). The lead counted them as the first parts of 2.6. The roadmap doesn't list them by
   themselves, so the Owner should know.
-- **Left for 2.6,** and only after a mistake by the AI: $450 recorded as a cost, or a refused
-  line that is removed and added again from the parts list.
+- **Still open, and the reason that 0.10.1 isn't published (S1):** the owner writes "sell the
+  kit for $450", the app can't read it and asks, and the next message gives only the cost.
+  The line is then finished at cost plus markup. A fix would be the third round on one rule,
+  so it goes to the Owner (`GOAL.md` rule 5).
+- **Left for 2.6,** and only after a mistake by the AI: $450 recorded as a cost, a refused line
+  that is removed and added again from the parts list, "cost plus markup" used when the owner
+  didn't ask for it, or one amount for two parts put on one of them.
 - **Severity of what stays open:** A4 (labor always taxed) is S3 while taxed is the Owner's
   default, and S1 the moment the Owner says that labor isn't taxed. L4 (a 2014 truck counts as
   a 2016) is S3: the price is right for the part named, and the quote says to check the fit.
-- **Paused:** the account's usage limit stopped every agent from about 04:35 to 10:00 UTC.
+- **Paused:** the account's usage limit stopped every agent from about 04:35 to 10:00 and
+  from 11:55 to 15:00 UTC.
 - **Seen, not done:** GitHub reports one moderate vulnerability, in Pillow 13.0.0. The app
   doesn't use the function, and no fixed version exists yet.
 - **Not done:** no live run with a real AI, and nothing on the Owner's server.

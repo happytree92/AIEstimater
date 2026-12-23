@@ -28,7 +28,8 @@ part, 0.9.0 to 0.10.0 dropped your price and charged the cost plus markup. Now:
   typed the price in the workspace, or the cost is as high as the price.
 - If the app can't read your selling price, such as "sell it for $450", the chat asks. The
   line no longer looks finished at the list price or at your cost plus markup. An earlier
-  price of your own stays until you give the new one.
+  price of your own stays until you give the new one. **Answer with the price,** such as
+  "sell it at $450". If you only give your cost next, the line uses cost plus markup.
 - Quotes already saved don't change. If you gave both in an open quote, check that line.
 
 ### Going back a version
@@ -239,7 +240,7 @@ Real jobs wait until real records are safe to load, which is milestone 5 of the
 - Two-word makes can miss past jobs.
 - The app does not check that a part fits.
 - **A past job on another year can count as the same vehicle,** mostly when its label is
-  written with hyphens. Check the job's name on the quote.
+  written with hyphens. Check that each part fits your year.
 - **Labor is always taxed in the chat.** If your labor isn't taxed, untick **Taxable** on
   the labor line in the workspace before you export.
 - Open WebUI 0.14.0 lets signed-in users add models of their own, which would not
