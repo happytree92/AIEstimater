@@ -1067,3 +1067,9 @@ See ADR-0037 and D-078. No server deployment.
   three small gaps were closed in the reviewer's own words, and checked again.
 - **Recorded for later (S4):** the chat's table doesn't show the customer's name. On a phone the
   accept button is far down the page.
+- **2.5, second part:** code picks the past job, never the AI. The first work named must be the
+  same, word for word, on the same make and model. Otherwise the app asks. The first design was
+  looser and would have given an oil change the 6 hours of an oil pan gasket. The five small
+  live conversations now run on every pull request, with their exact totals.
+- **Known limits of 2.5:** "Replace clutch" also gets the hours of "Replace clutch and flywheel".
+  "Clutch" and "clutch kit" don't match, and neither do "serpentine belt" and "drive belt".
