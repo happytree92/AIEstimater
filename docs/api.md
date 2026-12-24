@@ -237,6 +237,17 @@ Both answer with:
 It answers 400 with the reason if the whole file can't be used, and 409 if it isn't the file that was
 checked. An error while saving saves nothing.
 
+`GET /past-invoices` lists what is saved, newest day first, then by number, 25 at a time. `page`
+starts at 1. `show` is `all`, `off` (left out), `flagged` or `duplicates`. It returns:
+
+- `count`: how many invoices there are on all pages.
+- `invoices`: each with `ref`, `day`, `total`, `off`, `rows` (how many, without notes), `items` (up to
+  three texts from the rows with the highest amounts), `flags` and `duplicates`. The flags are
+  `vehicle`, `estimate`, `amount` and `removed`. `duplicates` holds the other numbers that may be the
+  same invoice, also of a pair of PDFs. An invoice that is left out has none and is none.
+
+A `show` or `page` that isn't understood is refused with 422.
+
 `PUT /past-invoices` takes `ref` and `off`. True leaves a saved invoice out, false takes it back. It
 returns both, or 404 if there is no such invoice.
 

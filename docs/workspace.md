@@ -489,12 +489,34 @@ quote must stay unchanged. With a simulated provider, repeat with a failed
 response followed by a success. Check that retry sends the edited fields
 and that reopening shows the sent question.
 
+## Load past invoices from QuickBooks
+
+No quote uses these invoices yet. Sign in as admin.
+
+1. Choose **Administration → Load past invoices** and your CSV file. Its
+   [layout](#layout-of-the-past-invoices-file) is below, and the page has an empty example file.
+2. Choose **Check file**. The answer says what is new, already saved, different from what is saved,
+   imported as PDFs, refused and why, or possibly there twice. Nothing is saved yet. Lists show the
+   first 25, the counts are complete.
+3. Choose **Save … invoices**. If the connection fails meanwhile, check the file again. It shows
+   what was saved.
+
+**Saved invoices** shows them below, the newest day first and 25 at a time, with up to three of the
+items with the highest amounts.
+
+- **Need a look:** an amount isn't quantity times rate, something was removed, the vehicle isn't
+  clear, or the estimate number is not of this invoice alone.
+- **May be there twice:** another invoice, or a pair of PDFs, may be the same one. Leave out the
+  extra one. Then the others no longer name it.
+- **Leave out** keeps an invoice but it no longer counts. **Use again** takes it back. An invoice
+  with a total of zero or less starts as left out. Loading a file never changes your choice.
+
 ## Layout of the past invoices file
 
-For whoever prepares the file with past invoices from QuickBooks. For now it can be loaded only
-[by API](api.md#past-invoices), and no quote uses it yet. The page follows. It is a CSV file in
-UTF-8 with commas, one row per invoice line, and these headings in the first row, in any order.
-An empty file to start from has only this row:
+For whoever prepares the file with past invoices from QuickBooks. It is loaded
+[on the page](#load-past-invoices-from-quickbooks) or [by API](api.md#past-invoices). It is a CSV
+file in UTF-8 with commas, one row per invoice line, and these headings in the first row, in any
+order. An empty file to start from has only this row:
 
 ```text
 invoice_number,invoice_date,transaction_type,line_number,product_service,description,quantity,rate,amount,invoice_subtotal,invoice_tax,invoice_total,vehicle_year,vehicle_make,vehicle_model,vehicle_engine,vehicle_text,estimate_number
