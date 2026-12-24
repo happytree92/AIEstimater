@@ -23,7 +23,6 @@ Last updated: 2026-12-23, during milestone 2.
 | # | Pull request | Size |
 |---|---|---|
 | 2.7 | Never lose an answer | M |
-| 2.3b | Finishes 2.3 (finding L4). Saving or approving a past job without make and model asks once, and the list says how many have none. | S |
 | 5, Load | **The QuickBooks import, before milestone 3.** The Owner decided it (D-102). `GOAL.md` and `ROADMAP.md` say so once the Owner merges that change. Built and tested with invented files. | L |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).

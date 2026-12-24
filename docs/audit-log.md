@@ -1101,3 +1101,6 @@ See ADR-0037 and D-078. No server deployment.
   live conversations now run on every pull request, with their exact totals.
 - **Known limits of 2.5:** it asks more often than an owner may expect. "Clutch" and "clutch and
   flywheel", "clutch" and "clutch kit", or "serpentine belt" and "drive belt" don't match.
+- **2.3b, a past job without a vehicle.** Saving or approving one without make and model asks once
+  and never blocks. The lists count and mark such jobs, also those approved before 0.11.0. "Ford
+  F-150" typed in the model box alone is marked too, though the app can match it.
