@@ -464,19 +464,21 @@ def test_two_confirmations_at_the_same_time_save_each_invoice_once(
         "SELECT count(*) FROM pg_locks JOIN pg_database d ON d.oid = database"
         " WHERE d.datname = current_database() AND NOT granted"
     )
-    with ThreadPoolExecutor(2) as pool, engine.connect() as db:
-        # Until both want to write. Reading goes on, so both have found nothing in the table.
-        db.execute(text("LOCK TABLE past_invoices IN SHARE MODE"))
-        both = [
-            pool.submit(imports.post, file, checked=mark)
-            for file, mark in zip(files, marks, strict=True)
-        ]
-        until = time.monotonic() + 15
-        while time.monotonic() < until and (db.scalar(waiting) or 0) < 2:
-            time.sleep(0.05)
-        db.rollback()
-        answers = [told(future.result(timeout=60)) for future in both]
-    engine.dispose()
+    try:
+        with ThreadPoolExecutor(2) as pool, engine.connect() as db:
+            # Until both want to write. Reading goes on, so both have found nothing in the table.
+            db.execute(text("LOCK TABLE past_invoices IN SHARE MODE"))
+            both = [
+                pool.submit(imports.post, file, checked=mark)
+                for file, mark in zip(files, marks, strict=True)
+            ]
+            until = time.monotonic() + 15
+            while time.monotonic() < until and (db.scalar(waiting) or 0) < 2:
+                time.sleep(0.05)
+            db.rollback()
+            answers = [told(future.result(timeout=60)) for future in both]
+    finally:
+        engine.dispose()
     assert len(imports.saved()) == count
     assert sum(answer["new"] for answer in answers) == count, "each says what it saved itself"
     for answer in answers:
