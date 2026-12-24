@@ -36,6 +36,7 @@ import traceback
 from datetime import date
 from decimal import Decimal
 from io import StringIO
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -435,6 +436,13 @@ def test_a_file_with_too_many_rows_is_refused() -> None:
     headings, row = write(invoice(lines=LINES[:1]), headings=NEEDED).splitlines(keepends=True)
     with pytest.raises(ValueError, match="100,000 rows"):
         read_invoices(headings + row * 100_001)
+
+
+def test_the_headings_in_the_guide_are_those_that_are_read() -> None:
+    guide = (Path(__file__).parents[2] / "docs" / "workspace.md").read_text(encoding="utf-8")
+    (headings,) = re.findall(r"^invoice_number,.*$", guide, re.M)
+    assert sorted(headings.split(",")) == sorted(quickbooks.READ)
+    assert only(read_invoices(write(invoice(), headings=headings.split(",")))).ref == "T-1"
 
 
 # 4. Refused as one invoice
@@ -880,6 +888,24 @@ def test_a_file_full_of_long_descriptions_does_not_hang(text: str) -> None:
     started = time.perf_counter()
     assert len(read_invoices(content).invoices) == 200
     assert time.perf_counter() - started < 10
+
+
+def test_labor_with_thousands_of_empty_lines_does_not_hang() -> None:
+    """The guess of the kind looks for "parts" behind every line break."""
+    line: Line = ("Labor", "a" + "\n" * 3998 + "x", "1", "5.00", "5.00")
+    content = write(*(invoice(f"T-{n}", [line] * 10) for n in range(200)))
+    started = time.perf_counter()
+    reading = read_invoices(content)
+    assert time.perf_counter() - started < 10
+    assert {row.kind for found in reading.invoices for row in found.rows} == {"hours"}
+    assert reading.invoices[0].rows[0].description == line[1]
+
+
+def test_no_value_is_shown_when_a_result_is_printed() -> None:
+    """A description can hold a name that nothing recognizes."""
+    reading = read_invoices(write(invoice(vehicle_text="Orion of Quillax", vehicle_make="Orion")))
+    for shown in (reading, reading.invoices[0], reading.invoices[0].rows[0]):
+        assert not re.search("Orion|Clutch|680", f"{shown!r} {shown}")
 
 
 def test_20000_invoices_that_all_look_alike_do_not_hang() -> None:

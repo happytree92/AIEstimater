@@ -104,9 +104,10 @@ def read_invoices(content: str) -> Reading:
     )
     shared = {number for number, count in estimates.items() if number and count > 1}
     invoices, refused = [], []
-    for ref, rows in groups.items():
+    for ref in list(groups):
         try:
-            invoices.append(_invoice(ref, rows, shared))
+            # Taken out, because a large file doesn't fit in memory twice.
+            invoices.append(_invoice(ref, groups.pop(ref), shared))
         except _RefusedError as error:
             refused.append(Refused(ref=ref[:SHORT], reason=str(error)))
     return Reading(
@@ -153,7 +154,7 @@ def _table(content: str) -> Iterator[tuple[int, list[str]]]:
 def _columns(headings: list[str]) -> dict[str, int]:
     found = [heading.strip().casefold() for heading in headings]
     if missing := [name for name in NEEDED if name not in found]:
-        raise ValueError(f"These headings are missing: {', '.join(missing)}.")
+        raise ValueError(f"Row 1 must hold the headings. Missing: {', '.join(missing)}.")
     if twice := [name for name in READ if found.count(name) > 1]:
         raise ValueError(f"These headings are there more than once: {', '.join(twice)}.")
     return {name: found.index(name) for name in READ if name in found}
@@ -225,7 +226,8 @@ def _row(row: Cells) -> InvoiceRow:
         quantity=quantity,
         rate=rate,
         amount=amount,
-        kind=guess_kind(item, description),
+        # Without empty lines: the guess looks ahead from each, so a cell full of them takes long.
+        kind=guess_kind(item, re.sub(r"\n\s+", "\n", description)),
         flags=tuple(flag for flag, found in checks.items() if found),
     )
 
