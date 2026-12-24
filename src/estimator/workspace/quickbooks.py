@@ -13,7 +13,6 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from datetime import date
 from decimal import Decimal
-from functools import lru_cache
 from hashlib import sha256
 from io import StringIO
 from itertools import islice
@@ -61,8 +60,6 @@ _PHONE = re.compile(
 # One prefix, such as "INV 1001". More words may be a name.
 _NUMBER = re.compile(r"(?=.{1,21}$)(?:[A-Za-z]{2,4} )?(?=.*[0-9])[A-Za-z0-9/.#-]+")
 # What `guess_kind` splits on. Each begins another name to guess a kind from, and that takes time.
-# Which digit it is doesn't matter for the kind, except for the ".00" of a price.
-_ANY_DIGIT = str.maketrans("23456789", "11111111")
 _SEPARATOR = re.compile(r":|(?<=\s)[\u2013\u2014-]++(?=\s)")
 
 type Cells = dict[str, str]  # what one row says under the headings in READ, and its place
@@ -294,13 +291,6 @@ def _row(row: Cells) -> InvoiceRow:
 
 def row_kind(item: str, description: str) -> str:
     """What the row is, also for a description that is too long to guess from as it stands."""
-    if len(item) + len(description) > 200:
-        return guess_kind(item, _few_names(description))
-    return _known_kind(item.translate(_ANY_DIGIT), description.translate(_ANY_DIGIT))
-
-
-@lru_cache(maxsize=4096)  # each message in a chat guesses again for thousands of rows
-def _known_kind(item: str, description: str) -> str:
     return guess_kind(item, _few_names(description))
 
 

@@ -4,8 +4,7 @@ from collections.abc import Callable
 
 import pytest
 
-from estimator.workspace import similar
-from estimator.workspace.quickbooks import row_kind
+from estimator.workspace import past_invoices, similar
 from estimator.workspace.row_kinds import guess_kind
 from estimator.workspace.vehicle import Car, without
 
@@ -54,4 +53,4 @@ def test_only_so_many_are_kept(reader: Callable[[str, Car], object], read: list[
 def test_a_kept_kind_is_the_one_of_this_row(item: str, price: str) -> None:
     """Rows that differ only in their digits share one guess, and the ".00" of a price counts."""
     for text in (f"Replace clutch {price}", f"Clutch labor {price}", f"Oil {price} total"):
-        assert row_kind(item, text) == guess_kind(item, text)
+        assert past_invoices._kind(item, text) == guess_kind(item, text)

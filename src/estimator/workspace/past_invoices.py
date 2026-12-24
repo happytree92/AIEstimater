@@ -8,6 +8,7 @@ from collections import defaultdict
 from collections.abc import Collection, Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from functools import lru_cache
 from hashlib import sha256
 from json import loads
 from typing import Annotated, Any
@@ -340,6 +341,21 @@ async def _counted(db: AsyncSession) -> dict[int, Row[Any]]:
     return counted
 
 
+# Which digit it is doesn't matter for the kind, except for the ".00" of a price.
+_ANY_DIGIT = str.maketrans("23456789", "11111111")
+
+
+def _kind(item: str, description: str) -> str:
+    if len(item) + len(description) > 200:
+        return row_kind(item, description)
+    return _known_kind(item.translate(_ANY_DIGIT), description.translate(_ANY_DIGIT))
+
+
+@lru_cache(maxsize=4096)  # each message in a chat guesses again for thousands of rows
+def _known_kind(item: str, description: str) -> str:
+    return row_kind(item, description)
+
+
 def _by_the_hour(row: dict[str, Any], rate: Decimal) -> bool:
     """Whether a labor row bills hours, or "1 x 1100.00", a price for the job.
 
@@ -360,7 +376,7 @@ def _job(
     kinds = []
     for row in rows:
         # Guessed again, because the version that loaded it may have known less.
-        kind = row_kind(row["item"], row["description"])
+        kind = _kind(row["item"], row["description"])
         free = not _DOUBTFUL.isdisjoint(row.pop("flags"))
         if kind == "hours":
             said = f"{row['item']} {row['description']}"
