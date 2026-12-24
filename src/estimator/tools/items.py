@@ -83,6 +83,12 @@ def _code(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.casefold())
 
 
+def _noun(phrase: list[str]) -> str:
+    """The last word, which says what it is. A type behind it doesn't: "Headlight bulb H11"."""
+    named = [word for word in phrase if not any(c.isdigit() for c in word)]
+    return (named or phrase)[-1]
+
+
 def same_item(called: str, *record: str) -> bool:
     """Whether the shop's record, its name and its part numbers, can be the item called this.
 
@@ -98,6 +104,7 @@ def same_item(called: str, *record: str) -> bool:
         return False
     for phrase in (phrase for text in record for phrase in _phrases(text)):
         shared = set(wanted) & set(phrase)
-        if wanted[-1] == phrase[-1] and len(shared) >= min(2, len(set(wanted)), len(set(phrase))):
+        enough = min(2, len(set(wanted)), len(set(phrase)))
+        if _noun(wanted) == _noun(phrase) and len(shared) >= enough:
             return True
     return False

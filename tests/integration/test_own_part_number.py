@@ -101,7 +101,6 @@ def test_the_ai_cannot_pick_the_part_that_ours_replaces(shop: Garage) -> None:
         ("Water pump WP-21", ("TEST-1", "WG-5", "Gasket for water pump WP-21")),
         ("WP-21 water pump", ("TEST-1", "WG-5", "Gasket for water pump WP-21")),
         ("Water pump 2008-2010", ("TEST-1", "WP-21", "Water pump, 2011-2017")),
-        ("H11 bulb socket", ("TEST-1", "BLB-4", "Headlight bulb H11")),
         ("Clips BP2011", ("TEST-1", "BP2011", "Brake pads")),
     ],
 )

@@ -27,6 +27,9 @@ KIT = ("Clutch kit with release bearing", "QVX-30110", "")
         ("DOT 4 brake fluid", ("Brake and clutch fluid, sold by the bottle", "RBX-204", "")),
         ("5W-30 engine oil", ("Engine oil 5W-30, sold by the quart", "OIL-5W30-Q", "")),
         ("Input shaft bearing", ("Pilot bearing", "PB-77")),
+        # A type with a letter first can stand anywhere in the name.
+        ("H11 headlight bulb", ("Headlight bulb H11", "BLB-4")),
+        ("R134a refrigerant", ("Refrigerant R134a", "RF-1")),
     ],
 )
 def test_the_same_part(called: str, record: tuple[str, ...]) -> None:
@@ -43,6 +46,8 @@ def test_the_same_part(called: str, record: tuple[str, ...]) -> None:
         ("Oil pump", ("Oil filter", "FLT-118", "")),
         ("Brake hose", ("Brake pads",)),
         ("Flywheel bolts", ("Flywheel",)),
+        ("H11 bulb socket", ("Headlight bulb H11", "BLB-4")),
+        ("LS3 cam", ("LS7 cam",)),
         # The other side of the car.
         ("Front main seal", ("Rear main seal", "GKT-7781", "")),
         ("Rear brake pads", ("Front brake pads",)),
