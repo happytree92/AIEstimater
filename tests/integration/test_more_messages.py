@@ -73,6 +73,9 @@ async def careful(database: Database, quote: dict[str, Any], entry: dict[str, An
         if await give(tools, fact):
             expected[fact["line"], fact["kind"]] = Decimal(fact["value"])
             taken += 1
+        else:  # a refused price or time holds its line, so the old one doesn't count
+            expected.pop((fact["line"], fact["kind"]), None)
+    await tools.quote_block()
     assert await saved_values(database, chat) == expected, f"Misread: {entry['message']}"
     return taken == len(entry["facts"])
 

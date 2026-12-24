@@ -241,7 +241,7 @@ def test_a_very_long_message_is_read_quickly(repeated: str) -> None:
         # Nothing says that these are prices of the item.
         ("the belt is a 6 rib", set()),
         ("pump for a 350 small block", set()),
-        ("$300 for the pump labor", set()),
+        ("$300 for the pump labor", {PUMP_WORK}),
         ("the pump is in. it was 87", set()),
     ],
 )

@@ -37,6 +37,7 @@ type Code = Literal[
 _ASK = "Ask the owner for one plain number, and quote their answer."
 _TOO_MUCH = Decimal(100_000)
 _LONGEST_JOB = Decimal(500)
+_LONGEST_ANSWER = Decimal(100)  # to a question about hours, without the word itself
 # Up to this, "4 plugs" says how many. More is a time only if the owner or the question says so.
 _MANY = Decimal(24)
 _NEAR = 200  # how many characters around a number count. It also keeps the patterns fast.
@@ -68,11 +69,11 @@ _NUMBER = re.compile(
       |\b(?P<words>(?:a\ (?=hundred|thousand|grand(?!\ total)))?{_WORD}(?:(?:\ and\ |[ -]){_WORD})*)
       |\b(?P<single>(?<!of\ )an?(?=\ (?:hour|hr)\b)|hour(?=\ and\ a\ half))
       |\b(?P<half>half(?:\ an?)?\b))
-    (?:\ and\ (?:a\ )?(?P<and>half|quarter)\b)?
+    (?:\ and\ (?:a\ )?(?P<and>half|quarter)\b(?!\ (?:the|of|my)\b))?
     (?:(?P<money>\ ?\$(?!\d)|[ -]?(?:dollars?|bucks?|usd|cad)\b)|(?P<hours>[ -]?{_HOUR})
       |(?P<minutes>[ -]?min(?:ute)?s?\b))?
-    (?:\ and\ (?:a\ )?(?P<later>half|quarter)\b)?
-    (?P<each>\ ?(?:each|ea|apiece)\b|\ (?:for\ )?(?:per|each|every)\b
+    (?:\ and\ (?:a\ )?(?P<later>half|quarter)\b(?!\ (?:the|of|my)\b))?
+    (?P<each>\ ?(?:each|ea|apiece)\b|\ (?:for\ )?(?:per(?!\ (?:the\ )?book)|each|every)\b
       |\ an?(?=\ (?:{_UNIT}|{_SHARED}))|\ ?/(?=\ ?(?:ea\b|each\b|{_UNIT}|{_SHARED})))?""",
     re.X,
 )
@@ -82,6 +83,14 @@ _PIECE_BEFORE = re.compile(
     r"|\b(?:group|model|stage|size|line|invoice|sku|code|part (?:number|no))(?: is)? $"
 )
 _PIECE_AFTER = re.compile(r"[a-z]|[/:,]\d")
+# "45 n 50 cents" and "7 & 3/4": the rest of the number would be lost.
+_AND_A_HALF = re.compile(
+    r"(?<=\w) ?(?:&|\b(?:an|n|and)\b)'? ?(?:an? )?(half|quarter)\b(?! (?:the|of|my)\b)"
+)
+_REST_AFTER = re.compile(
+    r" ?(?:&|\b(?:an|n|and)\b)'? ?(?:an? )?(?:third\b|\d+/\d|\d+ ?cents?\b)"
+    r"| ?(?:&|\bn\b)'? ?\$?\d+\b(?! \w)"
+)
 # These say that the number measures or counts something else.
 _MEASURE = re.compile(
     r" ?%|[ -]?(?:percent|pct|cents?|seconds?|days?|weeks?|months?|years?|miles?|mi"
@@ -98,16 +107,21 @@ _CHANGE = (
 )
 _BARE = r"(?: (?:the|it|that|this|price|cost|labou?r|time|hours|by|about|up|down))*"
 _CHANGED_BEFORE = re.compile(
-    rf"\b(?:another|extra|additional|minus|less|more|from|plus) $|\+ $|{_CHANGE}{_BARE} $"
+    rf"\b(?:another|extra|additional|minus|less|more|from|plus) $|\+ $"
+    rf"|(?:{_CHANGE}|\b(?:knock|take|cut|shave) off){_BARE} $"
     rf"|{_CHANGE}(?: \S+){{1,5}} (?:price|cost|by) $"
+    r"|\b(?:discount|rebate)(?: is)?(?: (?!(?:to|is|now)\b)\w+){0,3} $"
 )
 # "Drop the price $20" changes it. "Drop links $20" and "drop the pan, 2 hours" don't.
 _CHANGED_MONEY = re.compile(
-    rf"\b(?:up|down) $|(?!\badd){_CHANGE} (?:the|it|that|this)\b(?!.*(?: to| at| is|:|=) $)"
+    rf"\b(?:up|down|under|below|over|above) $"
+    rf"|(?!\badd){_CHANGE} (?:the|it|that|this)\b(?!.*(?: to| at| is|:|=) $)"
 )
 _CHANGED_AFTER = re.compile(
     r" (?:more(?! or less)|less|extra|additional|minus|off|ago)\b"
-    r"| (?:over|above|on top of)\b(?: \w+){0,4} costs?\b"
+    r"|(?: \w+){0,3} (?:discount|rebate)\b|(?: \w+)? (?:cheaper\b|(?:lower|higher)\b(?! \w+ ?\w*$))"
+    r"| (?:over|under|above|below|on top of)\b(?: \w+){0,4}"
+    r" (?:costs?|pay|paid|invoice|wholesale|list|retail|book|quote|usual)\b"
 )
 _OFF = re.compile(r" ?(?:%|percent)? ?off\b")
 _CORRECTED = re.compile(r"[\s.!?;,]*(?:no|nope|wait|actually|make that)\b")
@@ -130,6 +144,11 @@ _SELLS = re.compile(
     rf"|\b(?:cost|costs|price) {_TO_THEM}|\bcustomer(?:'s)? (?:cost|price)\b"
     rf"|\bto (?:the |my )?(?:cust(?:omer)?|client)\b|\b{_THEM} gets?\b"
 )
+# These speak of a selling price too, but not so clearly that they could contradict the AI.
+_PRICE = re.compile(
+    r"\bpric(?:e|es|ed|ing)\b|% ?off\b|\bdiscount"
+    r"|\b(?:he|she|customer|client)(?:'ll| can| could| will) (?:do|go)\b"
+)
 _PAYS = re.compile(r"\b(?:pay|pays|paying|paid)\b")
 _THEY_PAY = re.compile(
     rf"{_PAYS.pattern} (?:me|us)\b|\b{_THEM} paid\b"
@@ -142,6 +161,7 @@ _TOTAL = re.compile(
     r"\b(?:total|altogether|whole|entire|everything|together|combined|both|pair"
     r"|all (?:of|them|this|that)|for the (?:set|lot|bunch))\b"
 )
+_FOR_ALL = re.compile(r"\b(?:pair|set|total|all|both|together|altogether|whole|lot|bunch)\b")
 # What joins two names, so that one number is for both.
 _JOIN = re.compile(r" ?(?:,|and|n|[&+]|w/|with|plus)(?: and)?(?: (?:the|an?|both|new|my))* ?")
 _NOT_THIS = re.compile(r"\b(?:skip|no|not|leave|forget|brought|supplied|reus\w+)\b")
@@ -212,19 +232,23 @@ class Number:
         about = _About(self.message, self.place, (), "selling_price")
         return "selling_price" in (_kinds(about.own) or _kinds(about.zone))
 
-    def message_sells(self) -> bool:
-        """Whether anything in the message speaks of what the customer pays."""
-        return "selling_price" in _kinds(self.message.text)
-
 
 class Unused(str):
     """The words around a price or time that no line has taken."""
 
-    __slots__ = ("is_time", "kinds", "lines", "value")
+    __slots__ = (
+        *("corrects", "is_price", "is_time", "kinds", "lines", "named", "places"),
+        *("sells", "value"),
+    )
+    places: frozenset[int]  # which numbers in the message: two for "8 to 10"
     value: Decimal | None  # None if it is unclear, as in "four fifty"
     is_time: bool | None  # None if the words don't say
     kinds: frozenset[What]  # what the words call it
-    lines: frozenset[str]  # with a price of their own, that it names
+    is_price: bool  # the owner's own words call it what the customer pays
+    sells: bool  # anything in the message speaks of what the customer pays
+    corrects: bool  # "no, make it 8"
+    named: frozenset[str]  # the lines that the words name
+    lines: frozenset[str]  # those right beside it, as in "the plugs are $48"
 
 
 def _plain(text: str) -> str:
@@ -233,6 +257,7 @@ def _plain(text: str) -> str:
     for sign, plain in signs + fractions:
         text = text.replace(sign, plain)
     lines = (" ".join(line.split()) for line in text.casefold().splitlines())
+    lines = (_AND_A_HALF.sub(r" and a \1", line) for line in lines)
     text = " ; ".join(line for line in lines if line)  # a new line is a new statement
     text = re.sub(rf"(?<=\d)(?=(?:{_HOUR}|(?:each|ea|ish)\b))", " ", text)  # 8hrs, 450ea
     return re.sub(r"\b(hrs?|ea)\. (?=[a-z])", r"\1 ", text)  # "8 hrs. for the clutch"
@@ -263,6 +288,10 @@ class _Message:
         self.text = _plain(text)
         found = (self._amount(match) for match in _NUMBER.finditer(self.text))
         self.amounts = [amount for amount in found if amount]
+        for at, one in enumerate(self.amounts):
+            if _REST_AFTER.match(self.text, one.end):  # neither number is one of its own
+                both = self.amounts[at : at + 2]
+                self.amounts[at : at + 2] = [amount._replace(value=None) for amount in both]
         self.clauses = self._split()
 
     def _amount(self, match: re.Match[str]) -> _Amount | None:
@@ -420,11 +449,19 @@ def number_at(messages: Sequence[str], at: int, place: int, *, each: bool) -> Nu
     return Number(value, each, at, place, message.statement(place), message)
 
 
-def holds(quoted: str, number: Number) -> bool:
-    """Whether these words of the owner have this number in them."""
-    amount = number.message.amounts[number.place]
-    spots = _spots(quoted, number.message.text)
-    return any(start < amount.end and end > amount.start for start, end in spots)
+def places(quoted: str, messages: Sequence[str], *, since: int = 0) -> tuple[int, set[int]] | None:
+    """The latest message with these words, and which numbers of it are in them."""
+    for at in reversed(range(since, len(messages))):
+        message = _message(messages[at])
+        if spots := _spots(quoted, message.text):
+            inside = {
+                place
+                for start, end in spots
+                for place, amount in enumerate(message.amounts)
+                if amount.start < end and amount.end > start
+            }
+            return at, inside
+    return None
 
 
 def wants_markup(message: str) -> bool:
@@ -457,10 +494,13 @@ def _is_each(message: _Message, place: int, item: str) -> bool:
     between = message.text[message.amounts[place - 1].end :] if place else ""
     counted = between.startswith(head) and re.fullmatch(r"(?: \w+){0,3} ?(?:@|at) ", head)
     named = re.match(r" an? ([a-z]+)", tail)
+    clause = message.clause(message.amounts[place])
+    # "2 rotors at 140 for the pair"
+    for_all = _FOR_ALL.search(message.text, clause.start, clause.end) is not None
     return (
         message.amounts[place].each
         or re.search(r"\b(?:each|ea|apiece)\b", f"{head} {tail}") is not None
-        or bool(counted and count is not None and 1 < count <= _MANY)
+        or bool(counted and not for_all and count is not None and 1 < count <= _MANY)
         or (named is not None and stem(named[1]) in names(item))
     )
 
@@ -582,55 +622,80 @@ def _sorted(message: _Message, lines: Sequence[Entry]) -> tuple[list[_Amount], s
     return prices, counts
 
 
+def _ranges(message: _Message, prices: Sequence[_Amount]) -> list[list[_Amount]]:
+    """The prices and times, with "8 to 10 hours" as one."""
+    found = list[list[_Amount]]()
+    for amount in prices:
+        last = found[-1][-1] if found else None
+        near = last is not None and amount.start - last.end < _NEAR
+        if last and near and _run_together(message.text, last, amount):
+            found[-1].append(amount)
+        else:
+            found.append([amount])
+    return found
+
+
 def unused(said: str, used: Set[int], lines: Sequence[Entry], question: str = "") -> list[Unused]:
     """The prices and times in a message that no line has used. `used` has their places.
 
     A bare number without a name may answer the `question` that came before, about the vehicle.
     """
     message = _message(said)
-    taken = [message.amounts[place] for place in used]
-    left = [amount for amount in _sorted(message, lines)[0] if amount not in taken]
     about_car = _is_about_the_car(question)
+    sells = "selling_price" in _kinds(message.text)
     found = list[Unused]()
-    for amount in left[:_MOST]:
-        about = _About(message, message.amounts.index(amount), lines, "selling_price")
-        if about_car and amount.kind == "bare" and not about.named:
+    for group in _ranges(message, _sorted(message, lines)[0]):
+        amount, places = group[0], frozenset(map(message.amounts.index, group))
+        if places <= used or len(found) == _MOST:
+            continue
+        about = _About(message, min(places), lines, "selling_price")
+        kind = next((one.kind for one in group if one.kind != "bare"), "bare")
+        if about_car and kind == "bare" and not about.named:
             continue
         clause = message.clause(amount)
         one = Unused(message.text[clause.start : clause.end].strip()[:_SHOWN])
-        labor = _LABOR.search(about.own) is not None
-        one.value = amount.value
-        one.is_time = amount.kind == "hours" or (None if amount.kind == "bare" else False)
+        one.places, one.value = places, amount.value if len(group) == 1 else None
+        one.is_time = kind == "hours" or (None if kind == "bare" else False)
         one.kinds = frozenset(_kinds(about.own) or _kinds(about.zone))
-        # "$800 for the clutch labor" says nothing about the clutch kit.
-        one.lines = frozenset() if labor else _lines_beside(about, one, lines)
+        called_price = _PRICE.search(about.own) and "supplier_cost" not in one.kinds
+        one.is_price = "selling_price" in one.kinds or bool(called_price)
+        one.sells = sells
+        one.corrects = _CORRECTED.match(one) is not None
+        one.named, one.lines = _lines_named(about, one, lines)
         found.append(one)
     return found
 
 
-def _lines_beside(about: _About, price: Unused, lines: Sequence[Entry]) -> frozenset[str]:
-    """The lines, except labor, whose item stands beside this price.
+def _lines_named(
+    about: _About, price: Unused, lines: Sequence[Entry]
+) -> tuple[frozenset[str], frozenset[str]]:
+    """The lines whose item the words name, and those of them right beside the number.
 
-    "The belt is a 6 rib" gives none.
+    A time is for labor, and "$800 for the clutch labor" says nothing about the clutch kit. "The
+    belt is a 6 rib" names the belt, and is no price for it.
     """
-    text, amount, said = about.message.text, about.amount, set[str]()
-    if not (about.is_own or "selling_price" in price.kinds):
-        return frozenset()
+    text, amount = about.message.text, about.amount
+    labor = {line.line_id: line.description for line in lines if line.kind == "labour"}
+    others = {line.line_id: line.description for line in lines if line.line_id not in labor}
+    is_work = price.is_time or _LABOR.search(about.own) is not None
+    kinds = [labor] if is_work else [others] if price.is_time is False else [others, labor]
+    named, beside = set[str](), set[str]()
     for mention in about.named:
+        words = names(text[mention.start : mention.end])
+        known = next((wanted for wanted in kinds if mention.lines & {*wanted}), {})
+        fits = {line: called(words, known[line]) for line in mention.lines if line in known}
+        best = {line for line, fit in fits.items() if fit == max(fits.values(), default=0)}
+        named |= best
         after = _ITS_PRICE.fullmatch(text[mention.end : amount.start][:_NEAR])
         before = _FOR_ITEM.fullmatch(text[amount.end : mention.start][:_NEAR])
-        if amount.kind != "bare" or amount.each or price.kinds or price.value is None:
-            pass  # surely a price
-        elif not (after if mention.end <= amount.start else before):
-            continue
-        words = names(text[mention.start : mention.end])
-        fits = {
-            line.line_id: called(words, line.description)
-            for line in lines
-            if line.line_id in mention.lines and line.kind != "labour"
-        }
-        said |= {line for line, fit in fits.items() if fit == max(fits.values(), default=0)}
-    return frozenset(said)
+        surely = price.is_time is not None or amount.each or price.kinds or price.value is None
+        if (about.is_own or price.is_price) and (
+            surely or (after if mention.end <= amount.start else before)
+        ):
+            beside |= best
+    if is_work and not price.is_time and not named and len(labor) == 1:
+        named = beside = {*labor}  # "labor is 800"
+    return frozenset(named), frozenset(beside)
 
 
 class _About:
@@ -758,8 +823,8 @@ def clash(
     if hours:
         if amount.kind == "money" or each or (bare and _kinds(own)):
             return Refusal("money", "That is a price, and no number of hours.")
-        timed = not bare or "hour" in question.casefold()
-        if number.value > (_LONGEST_JOB if timed else _MANY):
+        most = _LONGEST_ANSWER if "hour" in question.casefold() else _MANY
+        if number.value > (most if bare else _LONGEST_JOB):
             return Refusal("hours", "That is too long for one job. Ask what the number is.")
     else:
         if amount.kind == "hours" or (bare and _LABOR.search(own)):

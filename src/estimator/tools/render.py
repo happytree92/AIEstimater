@@ -5,7 +5,7 @@ from collections.abc import Iterator, Sequence, Set
 from decimal import Decimal
 
 from estimator.engine.preview import PricedLine, Totals
-from estimator.workspace.documents import Document, Entry
+from estimator.workspace.documents import YOU_WROTE, Document, Entry
 from estimator.workspace.vehicle import Car, compare, differs
 
 START = "### Quote #"
@@ -15,8 +15,8 @@ _WHOLE = re.compile(re.escape(START) + r"\d+.*?" + re.escape(END), re.S)
 _REST = re.compile(re.escape(START) + r"\d+.*\Z", re.S)
 _TABLE = re.compile(re.escape(START) + r"\d+[^\n]*(?:\n[ \t]*(?:\|[^\n]*)?(?=\n|\Z))*")
 SHOWN = "[The quote was shown here.]"
-# The source of a line that the user named a selling price for, and that needs it again. Their
-# cost alone can't finish such a line. The quote says "needs your price" and leaves this out.
+# The source of a line that waits for the owner's selling price. Their cost alone can't finish it.
+# The quote says "needs your price" and leaves this out. 0.10.1 and 0.11.0 know only these marks.
 WAITING = "Waiting for a selling price"
 # The same after their cost, which may settle the line. No past price takes its place.
 WAITING_FOR_COST = "Waiting for a price or cost"
@@ -116,6 +116,19 @@ def _other_vehicles(doc: Document) -> Iterator[str]:
         yield f"**{which} suggested from a different vehicle:** {cell(note)}."
 
 
+def _was(line: Entry) -> str:
+    """The owner's own price or hours, and the words that put them in doubt."""
+    kept = line.held.kept if line.held else None
+    if line.held is None or kept is None or not line.held.words:
+        return ""
+    old = money(kept.unit_price)
+    if line.kind == "labour":
+        old = "" if kept.quantity is None else f"{kept.quantity.normalize():f} hr"
+    elif kept.source and not kept.source.startswith(YOU_WROTE):
+        old = ""  # the shop's price, or one from a past job
+    return f"Was {old}, until you wrote \u201c{line.held.words}\u201d" if old else ""
+
+
 def _source(line: Entry, *, rate: str) -> str:
     """Where the numbers on a line come from, with a mark on what nobody accepted yet."""
     likely = line.suggested
@@ -127,8 +140,10 @@ def _source(line: Entry, *, rate: str) -> str:
         agree = f"{likely.jobs} jobs agree" if likely.jobs > 1 else ""
         if notes := "; ".join(filter(None, [likely.differs, agree])):
             source += f" ({notes})"
+    elif line.held:
+        source = _was(line)
     elif line.source in (WAITING, WAITING_FOR_COST):
-        source = ""
+        source = ""  # saved by an earlier version
     else:
         source = line.source or ("Shop labor rate" if rate and line.kind == "labour" else "")
     if picked:  # no past job says how many, the model does

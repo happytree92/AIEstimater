@@ -461,7 +461,8 @@ def test_an_answer_about_the_vehicle_is_no_price(shop: Shop, question: str, answ
     assert "$680.00" in row(shop), "a cost that the owner never gave changes nothing"
     shop.say("And now?", "How many hours for the clutch?")
     refused, _ = told(shop, answer, hours(words, "L2"))
-    assert refused == [False], "the same words answer another question"
+    # The same words answer another question. But 350 is no time unless the owner says "hours".
+    assert refused == [words == "350"]
 
 
 def test_a_price_beside_the_answer_about_the_vehicle(shop: Shop) -> None:
@@ -480,7 +481,8 @@ def test_a_typed_price_ends_the_wait_and_an_ordinary_answer_replaces_it(shop: Sh
     type_price(shop, "500")
     assert "$500.00" in row(shop)
     told(shop, "knock $50 off the kit", sell("$50 off"))
-    assert saved(shop)["unit_price"] == "500", "the owner's own price stands until a clear one"
+    assert saved(shop) == OPEN, "a price that changes is no price"
+    assert "Was $500.00" in row(shop)
     refused, _ = told(shop, "go 450 on the kit", sell("go 450 on the kit"))
     assert refused == [False]
     assert saved(shop) == OPEN | {"unit_price": "450"}

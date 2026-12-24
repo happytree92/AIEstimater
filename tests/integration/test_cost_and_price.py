@@ -152,12 +152,11 @@ def test_the_assistant_cannot_drop_a_price_from_the_same_message(shop: Shop) -> 
 
 
 def test_a_price_typed_in_the_workspace_is_not_dropped(shop: Shop) -> None:
+    """It is the owner's own, so a cost in the chat only goes beside it."""
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
     type_price(shop, "450")
-    asked: list[dict[str, object]] = []
-    shop.say("The clutch kit costs me $285", [COST], noting(asked, "Which one?"))
-    assert "Ask which to charge" in str(asked[0]["error"])
-    assert saved(shop) == {"unit_price": "450", "unit_cost": None, "markup_percent": None}
+    shop.say("The clutch kit costs me $285", [COST], "Noted.")
+    assert saved(shop) == {"unit_price": "450", "unit_cost": "285", "markup_percent": None}
     reply = shop.say("Sell the clutch kit at $450", [SELL], "Noted.")
     assert "**Total $495.00**" in reply
 
@@ -255,14 +254,15 @@ def test_no_other_price_stands_in_for_one_that_was_not_read(shop: Shop, before: 
 
 @pytest.mark.parametrize("where", ["chat", "workspace"])
 def test_the_owners_earlier_price_is_not_lost(shop: Shop, where: str) -> None:
-    """The assistant asks about the new one. Until then the last clear answer counts."""
+    """The assistant asks about the new one. Until then the old one shows, and doesn't count."""
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
     if where == "chat":
         shop.say("Sell the clutch kit at $500", [price("$500", "selling_price")], "Noted.")
     else:
         type_price(shop, "500")
-    shop.say("Sell the clutch kit for four fifty", [UNCLEAR], "Is that a new price?")
-    assert saved(shop)["unit_price"] == "500"
+    reply = shop.say("Sell the clutch kit for four fifty", [UNCLEAR], "Is that a new price?")
+    assert saved(shop) == OPEN
+    assert "**needs your price** | Was $500.00, until you wrote" in reply
     assert "**Total $495.00**" in shop.say("Sell the clutch kit at $450", [SELL], "Noted.")
 
 

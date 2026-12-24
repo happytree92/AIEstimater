@@ -48,6 +48,7 @@ class Preferences(Record):
 
 
 LAST_CHARGED = "Last charged on"  # the start of the source of an accepted past price
+YOU_WROTE = "You wrote "  # the same for a price or hours in the owner's words
 
 
 class FitmentDecision(Record):
@@ -78,9 +79,32 @@ class Said(Record):
     """Which number of the owner's in the chat a value was read from."""
 
     message: int = Field(ge=0)
-    # Its place in that message. None if a price there couldn't be used and the line waits.
-    number: int | None = Field(default=None, ge=0)
+    number: int = Field(ge=0)  # its place in that message
     each: StrictBool = False  # the price of one, so another quantity keeps it
+
+
+class Kept(Record):
+    """What a line said before it had to wait. The real fields stay empty meanwhile."""
+
+    quantity: Quantity | None = None  # of labor
+    unit_price: Money | None = None
+    unit_cost: Money | None = None
+    markup_percent: Percent | None = None
+    source: Short = ""
+    said: Said | None = None
+    cost_said: Said | None = None
+    suggested: Suggested | None = None
+
+
+class Held(Record):
+    """A price or time of the owner's that the app couldn't use. The line waits for a clear one."""
+
+    words: Short = ""
+    message: int = Field(ge=0)
+    numbers: tuple[int, ...] = ()  # their places in that message
+    # Only a price or "cost plus markup" settles it. Otherwise their cost does too.
+    price: StrictBool = False
+    kept: Kept | None = None
 
 
 class Entry(Record):
@@ -104,6 +128,8 @@ class Entry(Record):
     # What the price or the hours were read from, and the cost. An earlier version ignores both.
     said: Said | None = Field(default=None, exclude_if=lambda value: value is None)
     cost_said: Said | None = Field(default=None, exclude_if=lambda value: value is None)
+    # While it is there the line has no price, or no hours. An earlier version asks for them too.
+    held: Held | None = Field(default=None, exclude_if=lambda value: value is None)
     decision: FitmentDecision | None = None
     # Left out when there is none. An earlier version ignores it and asks for the value.
     suggested: Suggested | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -121,6 +147,13 @@ class Entry(Record):
         """Without a suggested value that can't count: the real one is there, or no price fits."""
         if self.one_set and self.effective_quantity not in (None, 1):
             return self._without_set_price().tidied()
+        if self.held and (
+            self.kind == "customer_supplied"
+            or self.unit_price is not None
+            or self.unit_cost is not None
+            or (self.kind == "labour" and self.quantity is not None)
+        ):
+            return self.model_copy(update={"held": None}).tidied()  # settled in the workspace
         if self.suggested is None:
             return self
         fixed = self.kind in ("labour", "customer_supplied")
@@ -183,6 +216,12 @@ class Entry(Record):
         )
 
 
+class TakenOff(Record):
+    description: str = Field(max_length=500)
+    labor: StrictBool = False
+    held: Held
+
+
 class Document(Record):
     brief: Notes = ""
     customer: Short = ""
@@ -198,9 +237,8 @@ class Document(Record):
     # Left out when unused, so earlier versions can still open the draft.
     card_fee: CardFee | None = Field(default=None, exclude_if=lambda value: value is None)
     lines: tuple[Entry, ...] = Field(default=(), max_length=500)
-    # Items that the chat took off while they waited for the owner's price. They wait again if
-    # they come back.
-    unpriced: tuple[Short, ...] = Field(default=(), exclude_if=lambda value: not value)
+    # Lines that the chat took off while they waited. They wait again if they come back.
+    taken_off: tuple[TakenOff, ...] = Field(default=(), exclude_if=lambda value: not value)
     # Set when the chat changes the quote, until the owner accepts it. Left out when not set.
     needs_acceptance: StrictBool = Field(default=False, exclude_if=lambda value: not value)
 

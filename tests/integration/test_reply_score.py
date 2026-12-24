@@ -10,7 +10,8 @@ Each message is judged from the quote that was saved:
 
 - understood: every fact is on its line, with the right kind and value, and nothing is wrong;
 - misread: a line holds a value that it should not, or lost one, whichever line it is;
-- refused: anything else. The owner would be asked again, about all of it or a part.
+- refused: anything else. The owner would be asked again, about all of it or a part, or the quote
+  says that it didn't use a number, although it used every fact.
 
 In the group `accept_hours` the quote first shows 11 hours, suggested from a past job, and the
 assistant may answer with `accept`. Otherwise `before` in the file, what the assistant said last,
@@ -209,10 +210,11 @@ async def play(
         if await give(tools, line, kind, value, entry["message"], suggested=likely):
             expected[line, kind] = value
 
+    noted = "Not used from your message" in (await tools.quote_block() or "")
     saved = await saved_values(database, chat)
     if saved != expected:
         return "misread"
-    return "understood" if facts.items() <= saved.items() else "refused"
+    return "understood" if facts.items() <= saved.items() and not noted else "refused"
 
 
 # --- The score ---------------------------------------------------------------------
@@ -342,7 +344,8 @@ async def test_a_broken_reader_is_reported(shop_db: str) -> None:
 
     assert (await score(shop_db, only=played))["misread"] == []
     assert (await score(shop_db, WrongNumber, played))["misread"] == [hours, cost, correction]
-    assert (await score(shop_db, WrongLine, played))["misread"] == [hours, cost]
+    # The third time names the clutch. So the plugs don't take it, and the clutch waits.
+    assert (await score(shop_db, WrongLine, played))["misread"] == [hours, cost, correction]
     assert (await score(shop_db, CostAsPrice, played))["misread"] == [cost]
     assert (await score(shop_db, LostLine, played))["misread"] == [hours, cost, correction]
 

@@ -22,20 +22,17 @@ from estimator.tools.agreed import doubt
 from estimator.tools.answers import (
     AND,
     PLUS_MARKUP,
-    YOU_WROTE,
     Answers,
     RefusedNumberError,
     ToolError,
     clean,
-    has_price,
-    held,
+    has_value,
+    hold,
     own_price,
 )
 from estimator.tools.items import names, same_item
 from estimator.tools.owner_words import What, numbers
 from estimator.tools.render import (
-    WAITING,
-    WAITING_FOR_COST,
     block,
     from_a_job,
     missing,
@@ -59,7 +56,17 @@ from estimator.tools.schemas import (
 from estimator.workspace import approvals, build, history
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
-from estimator.workspace.documents import Document, Entry, Preferences, Said, Suggested, saved
+from estimator.workspace.documents import (
+    YOU_WROTE,
+    Document,
+    Entry,
+    Held,
+    Preferences,
+    Said,
+    Suggested,
+    TakenOff,
+    saved,
+)
 from estimator.workspace.similar import (
     Charge,
     PastJob,
@@ -204,8 +211,8 @@ class Toolbox:
                 return result, False
             except ToolError as exc:
                 error = str(exc)
-                if isinstance(exc, RefusedNumberError) and isinstance(body, SetPrice):
-                    await self._hold(body, exc)
+                if isinstance(exc, RefusedNumberError):
+                    await self._hold(exc)
             except ValidationError as exc:
                 fields = sorted({".".join(map(str, e["loc"])) or "input" for e in exc.errors()})
                 error = "Check these fields: " + ", ".join(fields)
@@ -237,7 +244,7 @@ class Toolbox:
         """The quote to show under this reply, if a tool changed it or was asked to show it."""
         if self._sessions is None:
             return None
-        await self._hold_unused()
+        await self._settle()
         if not self._show:
             return None
         async with self._sessions.begin() as db:
@@ -272,6 +279,7 @@ class Toolbox:
         if not self._opened:
             self._opened = True
             self._seen = (record.id, doc) if self._was_shown(record, doc) else None
+            self._answers.before = doc
         return record, doc
 
     @staticmethod
@@ -490,14 +498,15 @@ class Toolbox:
             if line.kind == "labour" and new.hours_words:
                 others = [other for other in (*doc.lines, *added) if other is not line]
                 added[index] = self._timed(record, new.hours_words, line, others)
-        # What waited for the owner's price waits again, whatever the parts list says.
-        left = list(doc.unpriced)
+        # What waited for the owner waits again, whatever the parts list or a past job says.
+        left = list(doc.taken_off)
         for index, new in enumerate(body.lines):
-            again = [name for name in left if self._is_item(added[index], name, new.description)]
-            if again:
-                added[index] = held(added[index], self._answers.latest)
-                left = [name for name in left if name not in again]
-        doc = doc.model_copy(update={"lines": (*doc.lines, *added), "unpriced": tuple(left)})
+            again = [off for off in left if self._is_same(off, added[index], new.description)]
+            left = [off for off in left if off not in again]
+            if again and not added[index].hours_confirmed:
+                waits = hold(added[index], again[-1].held)
+                added[index] = waits.model_copy(update={"held": again[-1].held})
+        doc = doc.model_copy(update={"lines": (*doc.lines, *added), "taken_off": tuple(left)})
         return self._save(record, self._with_hours(doc, jobs, added))
 
     async def _line(
@@ -547,7 +556,7 @@ class Toolbox:
                 }
             )
             for line in lines
-            if line.kind == "labour" and line.quantity is None
+            if line.kind == "labour" and line.quantity is None and line.held is None
         }
         after = tuple(changed.get(line.line_id, line) for line in doc.lines)
         return doc.model_copy(update={"lines": after})
@@ -656,8 +665,7 @@ class Toolbox:
         self, db: AsyncSession, line: Entry, old: Document, doc: Document, jobs: Sequence[PastJob]
     ) -> Entry:
         priced = line.unit_price is not None or line.unit_cost is not None
-        waits = line.source in (WAITING, WAITING_FOR_COST)
-        if line.kind not in ("part", "material") or priced or waits:
+        if line.kind not in ("part", "material") or priced or line.held:
             return line
         values: dict[str, Any] = {"suggested": None, "one_set": False}
         if line.catalogue_id:
@@ -680,7 +688,7 @@ class Toolbox:
         record, doc = await self._open(db)
         line = self._find(doc, body.line)
         if body.action == "remove":
-            return self._save(record, self._still_unpriced(self._replace(doc, line, None), line))
+            return self._save(record, self._still_held(self._replace(doc, line, None), line))
         if body.action == "customer_supplies":
             if line.kind not in ("part", "material", "customer_supplied"):
                 raise ToolError("Only a part or material can be customer supplied.")
@@ -689,7 +697,7 @@ class Toolbox:
             if line.effective_quantity is None:
                 values["quantity"] = Decimal(1)
             supplied = self._replace(doc, line, Entry.model_validate(values))
-            return self._save(record, self._still_unpriced(supplied, line))
+            return self._save(record, self._still_held(supplied, line))
         if line.kind == "labour":
             raise ToolError("Use set_hours for labor.")
         try:
@@ -699,34 +707,37 @@ class Toolbox:
         spot = line.cost_said if line.unit_price is None else line.said
         if line.source.startswith(YOU_WROTE) and not (spot and spot.each):
             # That price was for the old quantity. Ask again instead of multiplying it.
-            source = WAITING_FOR_COST if line.unit_price is None else WAITING
-            changed = held(changed, spot.message if spot else self._answers.latest, source)
-            changed = changed.model_copy(update={"cost_said": None})
+            since = spot.message if spot else self._answers.latest
+            changed = hold(changed, Held(message=since, price=line.unit_price is not None))
+        if changed.held:
+            waits = changed.held.model_copy(update={"kept": None})
+            changed = changed.model_copy(update={"held": waits})
         return self._save(record, self._replace(doc, line, changed))
 
     async def _set_price(self, db: AsyncSession, body: SetPrice) -> dict[str, Any]:
         record, doc = await self._open(db)
         line = self._find(doc, body.line)
-        if not own_price(line):
-            raise ToolError("Labor uses the shop rate, and customer-supplied parts have no price.")
-        others = [other for other in doc.lines if other is not line]
         selling = body.meaning == "selling_price"
         kind: What = "selling_price" if selling else "supplier_cost"
+        if not own_price(line):
+            problem = "Labor uses the shop rate, and customer-supplied parts have no price."
+            raise RefusedNumberError(problem, "hours", line, kind, body.words)
+        others = [other for other in doc.lines if other is not line]
         number = self._answers.heard(record.id, body.words, kind, line, others)
         amount, words = self._shown(number.value, number.clause)
         spot = Said(message=number.at, number=number.place, each=number.each)
         update: dict[str, Any]
         if selling:
             # A cost already given stays beside the price. It no longer sets what is charged.
-            cost = self._answers.cost(line)
+            old = line.held.kept if line.held and line.held.kept else line
+            cost = self._answers.number(old.cost_said, old.unit_cost)
             beside = f"{AND}{YOU_WROTE}\u201c{cost.clause}\u201d" if cost else ""
             source = words + (beside if cost and cost.clause != number.clause else "")
             update = {"unit_price": amount, "markup_percent": None, "said": spot}
             update["source"] = source if len(source) <= 160 else words
-            if cost and line.source == WAITING:
-                update["unit_cost"] = cost.value
-        elif body.meaning == "supplier_cost" and self._answers.joins(record.id, line, number):
-            beside = f"{AND}{words}"
+            update |= {"unit_cost": old.unit_cost, "cost_said": old.cost_said}
+        elif body.meaning == "supplier_cost" and self._answers.joins(line, number):
+            beside = f"{AND}{words}" if line.source else ""  # one typed in the workspace has none
             fits = beside not in f"{AND}{line.source}" and len(line.source + beside) <= 160
             update = {"unit_cost": amount, "cost_said": spot}
             update["source"] = line.source + beside if fits else line.source
@@ -742,90 +753,83 @@ class Toolbox:
                 "said": None,
                 "cost_said": spot,
             }
-        self._answers.mixed_up.pop((record.id, line.line_id), None)
+        update["held"] = None
         return self._save(record, self._replace(doc, line, line.model_copy(update=update)))
 
-    async def _hold(self, body: SetPrice, refused: RefusedNumberError) -> None:
-        """Every selling price that the app refused holds the line, whatever comes next.
-
-        Until the owner gives one that it can use, only an earlier clear price of their own
-        stands, never the shop's or a cost's. An exception would be a way for a price to get lost.
-        """
-        number, selling = refused.number, body.meaning == "selling_price"
-        if self._sessions is None or not (selling or refused.code == "kind"):
+    async def _hold(self, refused: RefusedNumberError) -> None:
+        """Every price or time that the app refused holds its line, whatever comes next."""
+        if self._sessions is None:
             return
         try:
             async with self._sessions.begin() as db:
                 record, doc = await self._open(db)
-                line, key = self._find(doc, body.line), (record.id, body.line)
-                if self._answers.is_retry(line, body.words, refused):
-                    return
-                if number and selling and refused.code == "kind" and not number.message_sells():
-                    # The model took a cost for a price. Nobody spoke of what the customer pays.
-                    cost = self._answers.cost(line)
-                    if cost and (cost.at, cost.place) == (number.at, number.place):
-                        return
-                    if line.source != WAITING:
-                        self._answers.mixed_up[key] = (number.at, number.place)
-                else:
-                    self._answers.mixed_up.pop(key, None)
-                if line.source != WAITING and not self._answers.is_theirs(line):
-                    self._put_on_hold(record, doc, {line.line_id: WAITING})
+                own = refused.line
+                new = own.line_id not in {line.line_id for line in doc.lines}
+                lines = (*doc.lines, own) if new else doc.lines
+                holds = self._answers.refused(record.id, lines, refused)
+                if new and (held := holds.pop(own.line_id, None)):
+                    # A labor line that isn't added now. It waits when it is.
+                    off = TakenOff(description=own.description, labor=True, held=held)
+                    doc = doc.model_copy(update={"taken_off": (*doc.taken_off, off)})
+                after = tuple(
+                    hold(line, holds[line.line_id]) if line.line_id in holds else line
+                    for line in doc.lines
+                )
+                self._save_holds(record, doc.model_copy(update={"lines": after}))
         except (SQLAlchemyError, ToolError) as exc:
             log.error("hold_line_failed", error=type(exc).__name__)
 
-    def _put_on_hold(self, record: Estimate, doc: Document, lines: dict[str, str]) -> None:
-        """Take every price off these lines, and say in their source what they wait for."""
-        # A refusal alone shows no new quote, unless a price goes with it.
-        shown = self._show or any(has_price(ln) for ln in doc.lines if ln.line_id in lines)
-        for line in doc.lines:
-            if line.line_id in lines:
-                doc = self._replace(
-                    doc, line, held(line, self._answers.latest, lines[line.line_id])
-                )
-        self._save(record, doc)
-        self._show = shown
-
-    async def _hold_unused(self) -> None:
-        """A price that the model left out, or that was refused as a cost, holds the lines that it
-        names. Otherwise a finished total would still show the old price."""
-        if self._sessions is None or self._chat is None or not self._said:
+    async def _settle(self) -> None:
+        """At the end of a reply: hold what the model left out, and free what it put right."""
+        if self._sessions is None or self._chat is None:
             return
         try:
             async with self._sessions.begin() as db:
-                record = await self._current(db, lock=True)
-                if record is None:
-                    return
-                doc = saved(Document, record.document)
-                lines = self._answers.outdated(doc)
-                if lines:
-                    self._put_on_hold(record, doc, lines)
+                if await self._current(db):
+                    record, doc = await self._open(db)
+                    self._save_holds(record, self._answers.settled(doc))
         except (SQLAlchemyError, ToolError, ValueError) as exc:
-            log.error("hold_line_failed", error=type(exc).__name__)
+            log.error("settle_failed", error=type(exc).__name__)
 
-    def _still_unpriced(self, doc: Document, line: Entry) -> Document:
-        """The quote after this line went. If it waited for a price, the same item still does."""
-        if line.source != WAITING:
+    def _save_holds(self, record: Estimate, doc: Document) -> None:
+        """Nothing new is shown for a hold alone, unless a price or hours went with it."""
+        before = saved(Document, record.document)
+        held = {line.line_id: line.held for line in before.lines}
+        if (
+            any(line.held != held.get(line.line_id) for line in doc.lines)
+            or doc.taken_off != before.taken_off
+        ):
+            gone = {line.line_id for line in before.lines if has_value(line)}
+            gone -= {line.line_id for line in doc.lines if has_value(line)}
+            show = self._show or bool(gone)
+            self._save(record, doc)
+            self._show = show
+
+    def _still_held(self, doc: Document, line: Entry) -> Document:
+        """The quote after this line went. If it waited for the owner, the same item still does."""
+        if line.held is None:
             return doc
-        name = line.description[:160]
+        labor = line.kind == "labour"
+        off = TakenOff(description=line.description, labor=labor, held=line.held)
         for other in doc.lines:
-            if own_price(other) and self._is_item(other, name):
-                if self._answers.is_theirs(other) or self._answers.number(
-                    other.said, other.unit_price
-                ):
-                    return doc
-                return self._replace(doc, other, held(other, self._answers.latest))
-        return doc.model_copy(update={"unpriced": (*doc.unpriced, name)})
+            if self._is_same(off, other):
+                # A line with a price or hours that the owner gave is settled.
+                value = other.quantity if labor else other.unit_price
+                said = other.held or self._answers.number(other.said, value)
+                return doc if said else self._replace(doc, other, hold(other, line.held))
+        return doc.model_copy(update={"taken_off": (*doc.taken_off, off)})
 
     @staticmethod
-    def _is_item(line: Entry, name: str, called: str = "") -> bool:
-        return own_price(line) and same_item(name, line.description, line.code, called)
+    def _is_same(off: TakenOff, line: Entry, called: str = "") -> bool:
+        kind = line.kind == "labour" if off.labor else own_price(line)
+        return kind and same_item(off.description, line.description, line.code, called)
 
     async def _set_hours(self, db: AsyncSession, body: SetHours) -> dict[str, Any]:
         record, doc = await self._open(db)
         line = self._find(doc, body.line)
         if line.kind != "labour":
-            raise ToolError("That line is not labor.")
+            problem = "That line is not labor."
+            raise RefusedNumberError(problem, "money", line, "hours", body.words)
         others = [other for other in doc.lines if other is not line]
         changed = self._timed(record, body.words, line, others)
         return self._save(record, self._replace(doc, line, changed))
@@ -836,7 +840,7 @@ class Toolbox:
         hours, source = self._shown(number.value, number.clause)
         spot = Said(message=number.at, number=number.place)
         values = {"quantity": hours, "hours_confirmed": True, "source": source, "said": spot}
-        return line.model_copy(update=values)
+        return line.model_copy(update=values | {"held": None})
 
     async def _set_card_payment(self, db: AsyncSession, body: SetCardPayment) -> dict[str, Any]:
         record, doc = await self._open(db)
