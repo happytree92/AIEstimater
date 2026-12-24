@@ -85,6 +85,55 @@ def test_the_ai_cannot_pick_the_part_that_ours_replaces(shop: Garage) -> None:
         assert "| $19.00 | $19.00 | Parts list |" in quoted(shop, name, part_id="TEST-076")
 
 
+@pytest.mark.parametrize(
+    ("name", "part"),
+    [
+        ("Brake pad clips, fits BP-501", ("TEST-1", "BP-501", "Front brake pads")),
+        ("Oil filter gasket, fits OF-33", ("TEST-1", "OF-33", "Oil filter")),
+        ("Clutch disc for CK-350", ("TEST-1", "CK-350", "Clutch kit")),
+        ("Pilot bearing, was PB-76", ("TEST-1", "PB-76", "Pilot bearing")),
+        ("Gasket for WP-21", ("TEST-1", "WP-21", "Water pump with gasket")),
+        # The list only mentions this number.
+        ("Pilot bearing PB-76", ("TEST-1", "PB-78", "Pilot bearing, replaces PB-76")),
+        ("Water pump F-250", ("TEST-1", "WP-21", "Water pump")),
+    ],
+)
+def test_a_picked_part_needs_every_word_beside_a_number(
+    shop: Garage, name: str, part: tuple[str, str, str]
+) -> None:
+    list_parts(shop, (*part, "19.00"))
+    start(shop, ASK, [job(F150, "Repair"), add(new("part", name, part_id="TEST-1"))])
+    assert "Ask the user which part" in str(shop.script.last()["error"])
+    assert newest(shop).saved()["document"]["lines"] == []
+
+
+@pytest.mark.parametrize(
+    ("name", "part"),
+    [
+        ("F-150 water pump WP-21", ("TEST-1", "WP-21", "Water pump")),
+        ("Water pump for F-150", ("TEST-1", "WP-21", "Water pump")),
+        ("Front brake pads", ("TEST-1", "BP-501", "Brake pads")),
+        ("8x spark plugs", ("TEST-1", "SPK-7", "Spark plugs")),
+        ("Engine oil 5W-30", ("TEST-1", "OIL-9", "Engine oil")),
+        ("Pilot bearing PB-79", ("TEST-1", "Pilot bearing PB-79", "Bearing")),
+        ("PB-90 Pilot bearing, replaces PB-76", ("TEST-1", "PB-90", NAME)),
+        # The AI copies the name from the list. The number is in its own column there.
+        (NAME, ("TEST-1", "PB-90", NAME)),
+    ],
+)
+def test_a_picked_part_with_its_own_name_or_number_stays(
+    shop: Garage, name: str, part: tuple[str, str, str]
+) -> None:
+    list_parts(shop, (*part, "19.00"))
+    assert "| $19.00 | $19.00 | Parts list |" in quoted(shop, name, part_id="TEST-1")
+
+
+def test_a_line_as_it_is_listed_finds_its_price(shop: Garage) -> None:
+    list_parts(shop, ("TEST-1", "PB-90", NAME, "31.00"), ("TEST-2", "PB-76", "Bearing", "19.00"))
+    assert "(PB-90) | 1 | $31.00 | $31.00 | Parts list |" in quoted(shop, f"PB-90 {NAME}")
+    assert ASKS in quoted(shop, "PB-76 Pilot bearing, replaces PB-90")
+
+
 def test_a_part_listed_without_a_price_finds_only_its_own_number(shop: Garage) -> None:
     list_parts(shop, ("TEST-078", "PB-78", "Pilot bearing, see PB-76", "0.00"))
     sell(shop, "A", "PB-78", "Pilot bearing", "31.00")

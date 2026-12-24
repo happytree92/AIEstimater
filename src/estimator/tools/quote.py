@@ -736,10 +736,18 @@ class Toolbox:
                 f"That part_id is “{clean(item[0] or item[1])}”, not “{new.description}”. "
                 "Search for the right part, or add the line without a part_id."
             )
-        if part_numbers(new.description) - part_numbers(" ".join(item)):
+        car, own = doc.car or Car(), set().union(*map(part_numbers, item[1:]))
+        if (
+            part_numbers(new.description, car)
+            # The list's own name can mention another part. Then the AI copied it.
+            and new.description.casefold().split() != item[0].casefold().split()
+            and not any(
+                same_part(new.description, one, " ".join(item), *own, car=car) for one in own
+            )
+        ):
             raise ToolError(
-                f"“{new.description}” has a part number that isn't in the parts list for this "
-                "part_id. Search for the right part, or add the line without a part_id."
+                f"“{new.description}” has a part number, and the parts list doesn't have all of "
+                f"that for “{clean(item[0] or item[1])}”. Ask the user which part it is."
             )
         return await self._listed(db, part.details, doc, jobs)
 
