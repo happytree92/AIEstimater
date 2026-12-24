@@ -134,6 +134,10 @@ async def _duplicates(
     db: AsyncSession, usable: dict[str, PastInvoice], known: Known, pairs: dict[str, Decimal]
 ) -> list[list[str]]:
     """Numbers that may be the same invoice, in the file or saved. One of them is in the file."""
+    # The owner has already decided about these.
+    out = {key for key, row in known.items() if row.off}
+    usable = {key: found for key, found in usable.items() if key not in out}
+    known = {key: row for key, row in known.items() if key not in out}
     paid: defaultdict[Any, set[str]] = defaultdict(set)
     for key, found in usable.items():
         paid[found.day, found.total].add(key)

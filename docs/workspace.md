@@ -507,7 +507,7 @@ items with the highest amounts.
 - **Need a look:** an amount isn't quantity times rate, something was removed, the vehicle isn't
   clear, or the estimate number is not of this invoice alone.
 - **May be there twice:** another invoice, or a pair of PDFs, may be the same one. Leave out the
-  extra one. Then the others no longer name it.
+  extra one. Then the others no longer name it, and the next check of a file doesn't either.
 - **Leave out** keeps an invoice but it no longer counts. **Use again** takes it back. An invoice
   with a total of zero or less starts as left out. Loading a file never changes your choice.
 

@@ -232,7 +232,7 @@ Both answer with:
   invoice from the future is refused too.
 - `duplicates`: groups of numbers with the same day, rows and total, in the file or saved. A pair of
   PDFs is in a group if its number has the same digits and its total is the same, such as 8100 and
-  INV 8100. The invoices are saved like the others.
+  INV 8100. The invoices are saved like the others. A saved invoice that is left out is in no group.
 
 It answers 400 with the reason if the whole file can't be used, and 409 if it isn't the file that was
 checked. An error while saving saves nothing.
