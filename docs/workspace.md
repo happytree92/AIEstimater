@@ -454,8 +454,8 @@ and that reopening shows the sent question.
 
 ## Layout of the past invoices file
 
-For whoever prepares the file with past invoices from QuickBooks. The app has no upload for
-it yet. It is a CSV file in UTF-8 with commas, one row per invoice line, and these headings in
+For whoever prepares the file with past invoices from QuickBooks. For now it can be loaded only
+[by API](api.md#past-invoices), and no quote uses it yet. The page follows. It is a CSV file in UTF-8 with commas, one row per invoice line, and these headings in
 the first row, in any order. An empty file to start from has only this row:
 
 ```text
@@ -493,3 +493,8 @@ that is too long: 4,000 characters in a description or about the vehicle, 160 in
 
 A row is only marked if quantity times rate isn't its amount, or if one of them is negative or
 zero. An invoice is marked if its vehicle isn't clear or another one has the same estimate number.
+
+**You can load a file again,** also a longer one. Invoices that are already saved stay as they are.
+If one says something else now, it is listed and not replaced. An invoice that you already
+imported as a pair of PDFs is skipped, also if you rejected that pair. An invoice dated in the
+future is refused.
