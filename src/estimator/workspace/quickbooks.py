@@ -174,7 +174,7 @@ def _columns(headings: list[str]) -> dict[str, int]:
     if missing := [name for name in NEEDED if name not in found]:
         if any("invoice_number" in name and {";", "\t"} & {*name} for name in found):
             raise ValueError(
-                "Save the file with commas between the columns. The headings are not apart."
+                "The headings need commas. Save the file with commas between the columns."
             )
         raise ValueError(f"Row 1 must hold the headings. Missing: {', '.join(missing)}.")
     if twice := [name for name in READ if found.count(name) > 1]:
