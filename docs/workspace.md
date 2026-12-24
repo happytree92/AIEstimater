@@ -97,8 +97,8 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   only if together they cover the title. A row that only says “Labor” or “Mechanic rate” names
   nothing. A shorter name, such as “axle” under “Left front CV axle”, is the same thing. An item such
   as “Diagnostic labor” counts as work too, so call plain labor just that.
-- **With several jobs** you get the middle one, and the quote says how many took exactly as long. Our own
-  engine and our own side come first. If the quote has no engine and the jobs have different ones,
+- **With several jobs** you get the middle one, and the quote says how many took exactly as long. The
+  same engine and the same side come first. If the quote has no engine and the jobs have different ones,
   the app asks.
 - **A price** comes from the parts list, then from the last invoice with the same part number, then
   from a part with the same name on the same model and engine. The quote names that vehicle.

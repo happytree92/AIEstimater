@@ -249,6 +249,7 @@ def test_another_engine_counts_only_if_there_is_no_other_job() -> None:
         ("Clutch", "Clutch - adjust", "Clutch", False),
         ("Clutch fork", "Clutch fork", "Clutch and clutch fork", False),
         ("Replace clutch", "Clutch B", "Replace clutch", True),
+        ("Replace clutch", "Job B", "Replace clutch", True),
     ],
 )
 def test_the_title_says_what_a_terse_row_was_for(

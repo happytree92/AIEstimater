@@ -129,7 +129,7 @@ def _works(text: str, car: Car) -> list[Work]:
         count = re.fullmatch(r"\s*(?:[2-9]|[1-9]\d)\s*", part)
         several = work.several or words == {"brake"} or bool(count)
         work = work._replace(words=words, several=several)
-        if any(word.isalpha() for word in words):
+        if any(word.isalpha() and len(word) > 1 for word in words):  # "Job B" names nothing
             same = [found[words]] if words in found else []
             found[words] = _together([work, *same, *loose])
             loose = []
