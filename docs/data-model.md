@@ -285,10 +285,14 @@ A line may also have `said` and `cost_said`: which number in the chat its price 
 cost, were read from. Each holds the place of the message among the user's messages, the place of the
 number in it, and whether the price is for each one. So one written price goes on one line, and
 another quantity keeps only a price for each. If the value or the message is another one by now, the app
-ignores them. `said` without a number marks when a line began to wait for the owner's price. `unpriced` on the
-draft names items that were taken off while they waited, so that they wait again if they come back. All
-three are left out when empty, and 0.10.1 and 0.11.0 ignore them. A line that waits has no price
-in any field, so those versions show it as missing.
+ignores them.
+
+`held` marks a line that waits because the app couldn't use a price or time of the owner's. It holds
+their words, where they are in the chat, whether only a price settles them (`price`), and what the line
+said before (`kept`). The real fields are empty meanwhile. A real price or hours, also typed in the
+workspace, ends it. `taken_off` on the draft lists lines that were removed while they waited, so that
+they wait again if they come back. All of these are left out when empty. 0.10.1 and 0.11.0 ignore them, and
+show a line that waits as missing.
 
 `estimates.shown_generation` is the version of the quote that the chat drew last, written in the
 same transaction. It is null for a quote that the chat hasn't shown since the upgrade.

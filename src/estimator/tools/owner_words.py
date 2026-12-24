@@ -111,7 +111,7 @@ _CHANGED_BEFORE = re.compile(
     rf"\b(?:another|extra|additional|minus|less|more|from|plus) $|\+ $"
     rf"|(?:{_CHANGE}|\b(?:knock|take|cut|shave) off){_BARE} $"
     rf"|{_CHANGE}(?: \S+){{1,5}} (?:price|cost|by) $"
-    r"|\b(?:discount|rebate)(?: is)?(?: (?!(?:to|is|now)\b)\w+){0,3} $"
+    r"|\b(?:discount|rebate|save|credit|deposit)(?: is)?(?: (?!(?:to|is|now)\b)\w+){0,3} $"
 )
 # "Drop the price $20" changes it. "Drop links $20" and "drop the pan, 2 hours" don't.
 _CHANGED_MONEY = re.compile(
@@ -120,7 +120,8 @@ _CHANGED_MONEY = re.compile(
 )
 _CHANGED_AFTER = re.compile(
     r" (?:more(?! or less)|less|extra|additional|minus|off|ago)\b"
-    r"|(?: \w+){0,3} (?:discount|rebate)\b|(?: \w+)? (?:cheaper\b|(?:lower|higher)\b(?! \w+ ?\w*$))"
+    r"|(?: \w+){0,3} (?:discount|rebate|credit|deposit)\b"
+    r"|(?: \w+)? (?:cheaper\b|(?:lower|higher)\b(?! \w+ ?\w*$))"
     r"| (?:over|under|above|below|on top of)\b(?: \w+){0,4}"
     r" (?:costs?|pay|paid|invoice|wholesale|list|retail|book|quote|usual)\b"
 )
@@ -333,8 +334,14 @@ class _Message:
             _PIECE_BEFORE.search(before) or (said["each"] != "/" and _PIECE_AFTER.match(after))
         )
         cut = before.endswith(("buck ", "point "))  # "a buck twenty", "one point six"
+        thousands = re.search(r"\.\d{3,}$", said["digits"])  # 1.200 can be 1,200
         spoiled = (
-            shared or piece or cut or _MEASURE.match(after) or (said["sign"] and said["hours"])
+            shared
+            or piece
+            or cut
+            or thousands
+            or _MEASURE.match(after)
+            or (said["sign"] and said["hours"])
         )
         # A bare 2015 is a model year, and "the 5.0" an engine.
         year = value is not None and 1950 <= value <= 2050 and value not in (1950, 2000, 2050)
@@ -551,6 +558,8 @@ def _run_together(text: str, first: _Amount, second: _Amount) -> bool:
     if first.kind == "bare" and second.kind == "hours" and gap in ("", "and"):
         # "8 and 10 hours" is, and "pads 65 1.5 hrs" is a price and a time.
         return not first.each and first.value is not None and first.value <= _MANY
+    if first.kind == "hours" and gap == "and" and second.kind == "bare":  # "an hour and 20"
+        return second.value < 60 and not text.startswith(" for ", second.end)
     unit = first.kind == "bare" != second.kind and not first.each  # "8 and 10 hours"
     between_two = unit or text[: first.start].endswith("between ")
     return (gap == "and" and between_two) or (not gap and text[second.start] not in "$€£")

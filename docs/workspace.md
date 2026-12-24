@@ -86,16 +86,20 @@ Say prices and hours as you would to a coworker: “kit runs me 285, flywheel's 
 figure 9 hours”. The AI says which line each number is for, and the app takes the number from your words.
 
 - **Price from** shows your whole sentence beside each number. Check it before you say yes.
-- **A price that isn't clear leaves its line open,** such as “four fifty”, “440 to 460”, “$50 off”, or
-  one price for two parts. The line then waits for your price, or for “cost plus markup”. Your cost
-  alone doesn't finish it, and no list price takes its place.
+- **A price or time that isn't clear leaves its line open,** such as “four fifty”, “440 to 460”, “$50
+  off”, “10 to 12 hours”, or one price for two parts. The line shows what it said before, such as “Was
+  $450.00, until you wrote …”, and the quote isn't finished until you give a clear one or say “cost plus
+  markup”. If you called it a price, your cost alone doesn't finish it.
 - **You can give both your cost and your price.** The customer pays your price.
 - **“Not used from your message”** below the quote lists a price or time that is on no line. If it names a
-  part, that part waits too.
+  line, that line waits too.
+- A name that fits two lines, such as “pads” with front and rear pads, is asked about. Short names such
+  as cam, alt, rad and trans are known.
+- A price that you typed here is yours. A cost in the chat only goes beside it.
 - One price goes on one line, unless you say “each”. For several of a part, say what one costs.
 - What you said for another car earlier in the chat doesn't count for the current quote.
-- **Known limits.** Labor can't have a fixed price. It is hours times the shop rate, and a price
-  for it is listed as not used. If you mention a price in passing, such as last year's, the part may wait
+- **Known limits.** Labor can't have a fixed price. It is hours times the shop rate, and with a price
+  for it the line asks for the hours. If you mention a price in passing, such as last year's, the part may wait
   for your answer.
 
 ### Accept a quote

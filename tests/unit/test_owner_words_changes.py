@@ -13,6 +13,7 @@ CHANGES = [
     *("50 on top of what we pay for the pump", "pump at 50 over invoice", "discount the pump 50"),
     *("a discount of 50 on the pump", "50 bucks shop discount on the pump", "pump under 50"),
     *("pump is 50 less than last time", "lower the pump by 50", "take 50 off the pump"),
+    *("save him 50 on the pump", "credit him 50 on the pump", "the pump with a 50 deposit"),
     *("a $50 mail in rebate on the pump", "50 below what I paid for the pump"),
 ]
 HOURS = [
@@ -41,6 +42,7 @@ def test_a_change_is_never_a_time(said: str) -> None:
         ("with the discount the pump is 199", "199"),
         ("9 hours per book", "9 hours"),
         ("9 hours by the book for the pump", "9 hours"),
+        ("9 hours and 48 for the pump", "9 hours"),
         ("over 9 hours last time, so 199 for the pump", "199"),
     ],
 )
@@ -76,6 +78,7 @@ def test_a_price_for_all_of_them_is_never_for_each(said: str) -> None:
         *(("7 hrs n a half", "7.5"), ("7 and half hours", "7.5"), ("7 n' a quarter", "7.25")),
         *(("a grand n a half", None), ("45 n 50 cents", None), ("45 and 50 cents", None)),
         *(("45 bucks & 50 cents", None), ("7 n a third", None), ("7 & 3/4", None)),
+        *(("1 hour and 20", None), ("1.200", None)),
         *(("450 n 50", None), ("7 hrs & 30", None), ("450 and half the bolts", "450")),
     ],
 )

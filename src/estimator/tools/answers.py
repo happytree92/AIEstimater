@@ -351,11 +351,13 @@ class Answers:
             price = left.is_price and not any(self._waits_now(line) for line in named)
             for line in named:
                 if self._is_outdated(line, left):
+                    # "450 for the kit, my cost is 285": then the 450 is the price.
+                    beside = self._is_fresh(self.number(line.cost_said, line.unit_cost))
                     held = Held(
                         words=str(left)[:160],
                         message=self.latest,
                         numbers=tuple(sorted(left.places)),
-                        price=price and line.kind != "labour",
+                        price=(price or beside) and line.kind != "labour",
                     )
                     lines[line.line_id] = hold(line, held)
         return doc.model_copy(update={"lines": tuple(lines.values())})

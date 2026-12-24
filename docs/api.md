@@ -272,7 +272,7 @@ writes its own `llm_calls` row with the same request ID.
 `set_price` and `set_hours` take the line and the user's exact words, never the number
 ([ADR-0042](adr/0042-suggested-values.md)). The app reads it from the user messages in the request,
 from the one that began the current quote on. It finds that one by the quote numbers in the
-assistant messages. A refusal tells the model what to ask. A refused selling price leaves the line open.
+assistant messages. A refusal tells the model what to ask. A refused price or time leaves its line open.
 Below the quote the app lists the prices and times in the latest message that no line took.
 
 The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It
