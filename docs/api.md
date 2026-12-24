@@ -284,6 +284,7 @@ required `vehicle` text. `car` is never sent to the AI. In both, `unmatched` and
 `percent` (above 0, up to 100), `base` (`total` or `subtotal`) and `taxable`.
 Omitting either keeps its value and `null` clears it. A document may carry its
 own `card_fee`. Totals then include `card_fee`. The model never sets either.
+It also accepts `tax_labor` (true by default): whether new labor lines are taxed. Left out, it stays as it is.
 
 ## Suggested values and accepting a quote
 

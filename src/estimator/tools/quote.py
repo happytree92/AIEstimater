@@ -26,6 +26,7 @@ from estimator.tools.answers import (
     RefusedNumberError,
     ToolError,
     clean,
+    clean_number,
     own_price,
 )
 from estimator.tools.fit import (
@@ -393,7 +394,7 @@ class Toolbox:
                     "line": line.line_id,
                     "kind": line.kind,
                     "description": clean(line.description),
-                    "part_number": clean(line.code),
+                    "part_number": clean_number(line.code),
                     "quantity": None if count is None else f"{count:f}",
                     "status": "needs " + ", ".join(needs) if needs else settled,
                 }
@@ -436,7 +437,7 @@ class Toolbox:
             "parts": [
                 {
                     "part_id": part.external_id,
-                    "part_number": clean(part.details["sku"] or part.details["name"]),
+                    "part_number": clean_number(part.details["sku"] or part.details["name"]),
                     "description": clean(part.details["description"]),
                     "unit": part.details["unit"],
                     "all_words_match": -hits == len(words),
@@ -465,7 +466,7 @@ class Toolbox:
                 items = [
                     {
                         "kind": kind,
-                        "item": clean(line.get("item", "")),
+                        "item": clean_number(line.get("item", "")),
                         "description": clean(line["description"]),
                         "quantity": line["quantity"],
                     }
@@ -589,7 +590,8 @@ class Toolbox:
             "taxable": True,
         }
         if new.kind == "labour":
-            values["unit"] = "hr"
+            usual = (await preferences(db)).tax_labor
+            values |= {"unit": "hr", "taxable": doc.taxes_labor(usual)}
         elif new.kind in ("part", "material"):
             values |= await self._known_price(db, new, doc, jobs)
         try:
@@ -686,20 +688,20 @@ class Toolbox:
         if part is None:
             raise ToolError("That part_id is not in the parts list. Search again.")
         item = [part.details[key] for key in ("description", "name", "sku")]
+        name = clean(item[0]) or clean_number(item[1])
         if not same_item(new.description, *item):
             raise ToolError(
-                f"That part_id is “{clean(item[0] or item[1])}”, not “{new.description}”. "
+                f"That part_id is “{name}”, not “{new.description}”. "
                 "Search for the right part, or add the line without a part_id."
             )
         own = set().union(*map(part_numbers, item[1:]))
         # The AI often copies the list's own name, whatever that says.
-        name = item[0] or item[1]
-        copied = new.description.casefold().split() == name.casefold().split()
+        copied = new.description.casefold().split() == (item[0] or item[1]).casefold().split()
         if not copied and not same_pick(new.description, " ".join(item), own, doc.car or Car()):
             self._doubts.append(
                 f"“{clean(new.description)}” has no price yet. The part_id you gave is "
-                f"“{clean(name)}”. Ask the user whether it is that part. If they say yes, "
-                f"remove this line and add it again as “{clean(name)}” with that part_id."
+                f"“{name}”. Ask the user whether it is that part. If they say yes, "
+                f"remove this line and add it again as “{name}” with that part_id."
             )
             return {}
         return await self._listed(db, part.details, doc, jobs)
@@ -716,6 +718,7 @@ class Toolbox:
             return {}
         # The invoice's own name for what was charged, not the model's.
         code = part_number(charge.line) and charge.line["item"].strip()
+        code = code if clean_number(code) == code else ""  # a phone number in that column
         name = clean(row_name(charge.line))
         details = await self._with_number(db, name, own_numbers(code), vehicle) if code else None
         if details and same_size(item, f"{details['name']} {details['description']}"):

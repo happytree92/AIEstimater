@@ -120,6 +120,7 @@ import {
   cardFee,
   feeSetting,
   feeTyped,
+  laborTaxed,
   percentage,
   startingMarkup,
 } from "../../src/estimator/workspace/static/pricing.js";
@@ -133,6 +134,18 @@ test("the usual markup starts only an unpriced special-order part", () => {
     assert.equal(startingMarkup(line, settings, typed), "");
   assert.equal(startingMarkup({ kind: "part" }, settings, { ...typed, markup: "5" }), "5");
   assert.equal(startingMarkup({ kind: "part" }, settings, { ...typed, price: "9" }), "");
+});
+
+test("more labor is taxed like the labor on the estimate, or else as the shop does", () => {
+  const labor = (taxable) => ({ kind: "labour", taxable });
+  const untaxed = { tax_labor: false };
+  assert.equal(laborTaxed([], {}), true, "settings from before the choice");
+  assert.equal(laborTaxed([{ kind: "part", taxable: true }], untaxed), false);
+  assert.equal(laborTaxed([labor(true)], untaxed), true);
+  assert.equal(laborTaxed([labor(false), null], {}), false);
+  assert.equal(laborTaxed([labor(true), labor(false)], untaxed), false);
+  const added = stage({ lines: [] }, [{ kind: "labour" }, { kind: "part" }], [], untaxed);
+  assert.deepEqual(added.lines.map((line) => line.taxable), [false, true]);
 });
 
 test("the card fee is copied, optional and never misread", () => {

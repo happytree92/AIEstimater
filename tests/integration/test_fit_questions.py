@@ -10,6 +10,7 @@ import pytest
 from estimator.tools.agreed import without_nos
 from tests.integration import test_similar_jobs as similar
 from tests.integration.test_fit import OLDER, YES, answer, doubts, waits_for_the_fit
+from tests.integration.test_long_numbers_and_labor_tax import LONG
 from tests.integration.test_quote_chat import add, new
 from tests.integration.test_similar_jobs import Garage, job, list_parts, newest, start, tell
 from tests.integration.test_suggested_quotes import accept, refused, row
@@ -126,3 +127,12 @@ def test_a_number_that_the_owner_turned_down_is_not_theirs(
 def test_only_the_clause_with_the_no_is_left_out() -> None:
     assert without_nos("Use PB-90, not PB-77") == "use pb-90"
     assert without_nos("No rush. Use PB-90") == " use pb-90"
+
+
+def test_the_question_names_a_long_part_number(shop: Garage) -> None:
+    """The list has only a ten-digit number for it, which could be a phone number elsewhere."""
+    list_parts(shop, ("TEST-1", LONG, "", "31.00"))
+    lines = add(new("part", f"Clips, fits {LONG}", part_id="TEST-1"))
+    start(shop, "Clips", [job(OLDER, "Bearing"), lines])
+    (ask,) = shop.script.last()["ask"]
+    assert f"add it again as “{LONG}”" in ask

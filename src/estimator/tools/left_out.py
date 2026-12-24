@@ -8,7 +8,7 @@ import re
 from collections.abc import Iterable, Sequence
 from typing import NamedTuple
 
-from estimator.tools.answers import clean
+from estimator.tools.answers import clean, clean_number
 from estimator.tools.items import same_item, same_noun
 from estimator.workspace.documents import Declined, Document
 from estimator.workspace.similar import (
@@ -94,7 +94,8 @@ def _parts(job: PastJob) -> list[PastPart]:
             continue
         item = str(line.get("item", "")).strip()
         description = str(line["description"]).strip() or item
-        name = " ".join(_MONEY.sub("", clean(description)).split())[:_LONGEST]
+        shown = clean_number(item) if description == item else clean(description)
+        name = " ".join(_MONEY.sub("", shown).split())[:_LONGEST]
         code = part_number(line)
         is_twice = any(
             name.casefold() == part.name.casefold()

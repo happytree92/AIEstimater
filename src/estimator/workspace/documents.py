@@ -43,6 +43,8 @@ class Preferences(Record):
     # Suggested when a cost is entered on a part that is not in the inventory.
     markup_percent: Percent | None = None
     card_fee: CardFee | None = None
+    # Left out while on, like the tax rate. An earlier version always taxes labor.
+    tax_labor: StrictBool = Field(default=True, exclude_if=lambda value: value)
     provider: Literal["auto", "anthropic", "openai", "local"] = "auto"
     monthly_calls: int = Field(default=100, ge=0, le=10000)
 
@@ -281,6 +283,11 @@ class Document(Record):
     def match_vehicle(cls, car: Car | None, info: ValidationInfo) -> Car | None:
         """A vehicle typed over in the workspace never keeps the old fields."""
         return car if car and car.text() == info.data.get("vehicle") else None
+
+    def taxes_labor(self, usual: bool) -> bool:
+        """Whether more labor is taxed: like the labor on the quote, or else as `usual`."""
+        here = {line.taxable for line in self.lines if line.kind == "labour"}
+        return here.pop() if len(here) == 1 else usual
 
     def calculate(self) -> Preview | None:
         if not self.lines:

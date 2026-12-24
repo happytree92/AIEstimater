@@ -294,6 +294,10 @@ workspace, ends it. `taken_off` on the draft lists lines that were removed while
 they wait again if they come back. All of these are left out when empty. 0.10.1 and 0.11.0 ignore them, and
 show a line that waits as missing.
 
+`tax_labor` is in `shop_settings.pricing` and left out while it is on. It only sets `taxable` on new labor lines,
+and only if the quote has no labor yet, or both kinds. The total comes from each line's own `taxable`, so
+every version reaches the same one. A save of the settings in 0.10.1 or 0.11.0 drops it.
+
 `concern` on a line holds one sentence on each line of text. The chat writes its own, about a past job or
 the vehicle before, in front of what the AI or the owner wrote. The owner's yes in the chat is an ordinary
 `decision`, with their words as the reason. So 0.10.1 and 0.11.0 hold back the PDF as well. Only a yes

@@ -13,10 +13,11 @@ export function assistantTools({
   missing,
   prompts,
   jobs,
+  shop,
   apply,
   active,
 }) {
-  const revisions = revisionTools({ api, esc, money, types, message });
+  const revisions = revisionTools({ api, esc, money, types, message, shop });
   function settings(p, info) {
     return `<h3>Estimating assistant</h3><div class="pair">
     <label>Research provider<select id="provider">${["auto", "local", "anthropic", "openai"].map((v) => `<option ${v === p.provider ? "selected" : ""}>${v}</option>`).join("")}</select></label>

@@ -70,6 +70,11 @@ An administrator sets these under **Administration**. Both start empty.
   is right for you. On an estimate, tick **Customer pays by card** to add it.
   The fee has its own row on screen and on the PDF.
 
+- **Charge sales tax on labor.** On unless you clear the box. It sets the **Taxable** box on new labor
+  lines, in the chat and on the page. Labor that you add to an estimate later is taxed like the labor on
+  it, so a started estimate stays as it was. Version 0.11.0 and older tax new labor lines, and saving the
+  settings there turns this back on.
+
 An estimate keeps the fee it was given. After changing the setting, untick and
 tick the box to use the new one.
 
@@ -119,6 +124,12 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
   to, or take off the quote, isn't named again. Saying yes to the whole quote also ends it.
 - **“Nothing similar on record”** stands above a new quote when no approved job did the same work on the
   same make and model.
+
+### Part numbers that look like phone numbers
+
+The app takes phone numbers, email addresses and VINs out of what the AI reads. Ten digits in a row in the
+part number column are a part number, so they show. With dashes, dots or spaces they count as a phone
+number, and so do ten digits in a description.
 
 ### Check the fit
 

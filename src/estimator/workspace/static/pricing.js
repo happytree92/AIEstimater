@@ -6,6 +6,12 @@ export const startingMarkup = (line, settings, { cost, markup, price }) =>
     ? (settings.markup_percent ?? "")
     : markup;
 
+// More labor is taxed like the labor on the estimate, or else as the shop usually does.
+export function laborTaxed(lines, settings) {
+  const here = new Set(lines.filter((line) => line?.kind === "labour").map((line) => line.taxable));
+  return here.size === 1 ? [...here][0] : (settings.tax_labor ?? true);
+}
+
 // Copy the fee onto the estimate, so that changing the settings never alters it.
 export const cardFee = (settings, byCard) =>
   byCard && settings.card_fee ? { ...settings.card_fee } : null;

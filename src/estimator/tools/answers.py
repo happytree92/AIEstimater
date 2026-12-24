@@ -8,6 +8,7 @@ readable or not, until the owner settles it. The only exceptions are words that 
 are about the vehicle or the shop's rate, or that the owner never wrote.
 """
 
+import re
 from collections.abc import Sequence, Set
 from decimal import Decimal
 
@@ -73,6 +74,18 @@ class RefusedNumberError(ToolError):
 def clean(text: str) -> str:
     """Drop anything shaped like a VIN, phone number or email from a shop record."""
     return IDENTIFIER.sub("[removed]", text)
+
+
+def clean_number(text: str) -> str:
+    """The same for a field that holds a part number, where ten digits in a row are one.
+
+    With the dashes, dots or spaces of a phone number they go, and so does anything beside words.
+    """
+    if len(text.split()) != 1:
+        return clean(text)
+    return IDENTIFIER.sub(
+        lambda found: found[0] if re.fullmatch("[0-9]{10}", found[0]) else "[removed]", text
+    )
 
 
 def own_price(line: Entry) -> bool:
@@ -511,8 +524,12 @@ class Answers:
         before = {line.line_id: line for line in (self.before or doc).lines}
         names = [doc.brief, *(f"{line.description} {line.code}" for line in doc.lines)]
         known = numbers_written([doc.vehicle]) | numbers(names)  # "kit for a 350 small block"
+        codes = {line.code.casefold() for line in doc.lines if part_numbers(line.code)}
 
         def is_known(one: Unused) -> bool:
+            words = [word for word in one.split() if word.strip("()[],.;:#") not in codes]
+            if len(words) < len(one.split()) and not unused(" ".join(words), set(), doc.lines):
+                return True  # "Fork boot CFB-2, 2015 Mustang": only the part number
             if one.value is None or one.value in self.accepted:
                 return one.value is not None
             if one.changes and " too " not in one:  # "is 450 too much?" names the price itself
