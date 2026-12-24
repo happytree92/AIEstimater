@@ -60,6 +60,15 @@ def _phrases(text: str) -> list[list[str]]:
     return [[w for w in words if w not in _HOLDERS] or words for words in found if words]
 
 
+def called(words: set[str], description: str) -> int:
+    """How well these words fit the item itself: 2 for its own noun, 1 for another word of it.
+
+    "Bearing" is the pilot bearing, and not the clutch kit with one in the box.
+    """
+    first = next(iter(_phrases(description)), [])
+    return 2 if first and first[-1] in words else int(not words.isdisjoint(first))
+
+
 def _code(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.casefold())
 

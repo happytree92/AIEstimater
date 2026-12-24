@@ -74,6 +74,15 @@ class Suggested(Record):
     cars: tuple[Car, ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
+class Said(Record):
+    """Which number of the owner's in the chat a value was read from."""
+
+    message: int = Field(ge=0)
+    # Its place in that message. None if a price there couldn't be used and the line waits.
+    number: int | None = Field(default=None, ge=0)
+    each: StrictBool = False  # the price of one, so another quantity keeps it
+
+
 class Entry(Record):
     line_id: str = Field(min_length=1, max_length=64)
     kind: Kind
@@ -92,6 +101,9 @@ class Entry(Record):
     concern: Notes = ""
     # Where a price set in the chat came from. Left out when unused, like `card_fee`.
     source: Short = Field(default="", exclude_if=lambda value: not value)
+    # What the price or the hours were read from, and the cost. An earlier version ignores both.
+    said: Said | None = Field(default=None, exclude_if=lambda value: value is None)
+    cost_said: Said | None = Field(default=None, exclude_if=lambda value: value is None)
     decision: FitmentDecision | None = None
     # Left out when there is none. An earlier version ignores it and asks for the value.
     suggested: Suggested | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -186,6 +198,9 @@ class Document(Record):
     # Left out when unused, so earlier versions can still open the draft.
     card_fee: CardFee | None = Field(default=None, exclude_if=lambda value: value is None)
     lines: tuple[Entry, ...] = Field(default=(), max_length=500)
+    # Items that the chat took off while they waited for the owner's price. They wait again if
+    # they come back.
+    unpriced: tuple[Short, ...] = Field(default=(), exclude_if=lambda value: not value)
     # Set when the chat changes the quote, until the owner accepts it. Left out when not set.
     needs_acceptance: StrictBool = Field(default=False, exclude_if=lambda value: not value)
 

@@ -1,7 +1,7 @@
 """Draw the quote for the chat. Every amount comes from the pricing engine."""
 
 import re
-from collections.abc import Iterator, Set
+from collections.abc import Iterator, Sequence, Set
 from decimal import Decimal
 
 from estimator.engine.preview import PricedLine, Totals
@@ -20,6 +20,7 @@ SHOWN = "[The quote was shown here.]"
 WAITING = "Waiting for a selling price"
 # The same after their cost, which may settle the line. No past price takes its place.
 WAITING_FOR_COST = "Waiting for a price or cost"
+_MOST_UNUSED = 5
 
 NEEDS = {
     "enter_price": "your price",
@@ -35,6 +36,12 @@ def hide_quotes(text: str, *, by_user: bool) -> str:
     """Take quotes out of an earlier message. A user's own words after one are kept."""
     text = _WHOLE.sub(SHOWN, text)
     return (_TABLE if by_user else _REST).sub(SHOWN, text)
+
+
+def number_shown(reply: str) -> int | None:
+    """The number of the quote that the app drew in a reply."""
+    found = re.findall(re.escape(START) + r"(\d{1,18})\b", reply)
+    return int(found[-1]) if found else None
 
 
 def no_imitations(text: str) -> str:
@@ -179,14 +186,28 @@ def _drawn(number: int, doc: Document) -> list[str]:
     return rows
 
 
-def block(number: int, doc: Document, stated: Set[Decimal] = frozenset()) -> str:
-    """`stated` holds the numbers the user wrote. Another year or engine size is pointed out."""
+def block(
+    number: int,
+    doc: Document,
+    stated: Set[Decimal] = frozenset(),
+    unused: Sequence[str] = (),
+) -> str:
+    """`stated` holds the numbers the user wrote. Another year or engine size is pointed out.
+
+    `unused` are the prices and times in their latest message that no line took.
+    """
     rows, finished = _drawn(number, doc), price(doc)[1] is not None
     if any(line.suggested for line in doc.lines):
         amount = "total" if finished else "amount"
         rows += ["", f"This {amount} includes suggested values. Check the lines that say so."]
     for note in _other_vehicles(doc):
         rows += ["", note]
+    if left := list(dict.fromkeys(unused)):
+        more = f", and {len(left) - _MOST_UNUSED} more" if len(left) > _MOST_UNUSED else ""
+        rows += [
+            "",
+            f"**Not used from your message:** {'; '.join(map(cell, left[:_MOST_UNUSED]))}{more}.",
+        ]
     if finished and not doc.accepted():
         ask = "**Not accepted yet.** If it is right, say “looks good” to accept this quote."
         rows += ["", f"{ask} The PDF can only be made after that."]

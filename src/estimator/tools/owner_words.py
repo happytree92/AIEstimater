@@ -10,10 +10,11 @@ import re
 from collections.abc import Sequence, Set
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import lru_cache
 from itertools import pairwise
 from typing import Literal, NamedTuple
 
-from estimator.tools.items import names, opposite, stem
+from estimator.tools.items import called, names, opposite, stem
 from estimator.workspace.documents import Entry
 
 type What = Literal["hours", "supplier_cost", "selling_price"]
@@ -39,6 +40,9 @@ _LONGEST_JOB = Decimal(500)
 # Up to this, "4 plugs" says how many. More is a time only if the owner or the question says so.
 _MANY = Decimal(24)
 _NEAR = 200  # how many characters around a number count. It also keeps the patterns fast.
+_SHOWN = 130  # of the owner's words, beside a price on the quote
+_TAIL = 60  # of these, after the number. A correction comes there: "no, wait".
+_MOST = 30  # prices and times in one message that are looked at when no line has used them
 
 # --- Numbers --------------------------------------------------------------------------------
 
@@ -106,6 +110,9 @@ _CHANGED_AFTER = re.compile(
     r"| (?:over|above|on top of)\b(?: \w+){0,4} costs?\b"
 )
 _OFF = re.compile(r" ?(?:%|percent)? ?off\b")
+_CORRECTED = re.compile(r"[\s.!?;,]*(?:no|nope|wait|actually|make that)\b")
+_MARKUP = re.compile(r"\bmark(?:ed)?(?: (?:it|that|them))?[ -]?up\b|\bcost plus\b(?! ?[$\d])")
+_NONE = re.compile(r"(?:\b(?:no|not|without|skip|forget)|n't)(?: \w+){0,3} $")
 
 # --- Words that say what a number is for ----------------------------------------------------
 
@@ -138,6 +145,9 @@ _TOTAL = re.compile(
 # What joins two names, so that one number is for both.
 _JOIN = re.compile(r" ?(?:,|and|n|[&+]|w/|with|plus)(?: and)?(?: (?:the|an?|both|new|my))* ?")
 _NOT_THIS = re.compile(r"\b(?:skip|no|not|leave|forget|brought|supplied|reus\w+)\b")
+# What may stand between an item and its price: "kit is 450", "go 450 on the kit".
+_ITS_PRICE = re.compile(r"(?:'s|[ :=@-]|\b(?:is|are|was|be|should|at|for|to|about|around|now)\b)*")
+_FOR_ITEM = re.compile(r" ?\b(?:for|on)(?: (?:the|that|this|his|her|my|an?|each|new|both))* ")
 _IT = re.compile(r"\b(?:it|its|it's|that|that's|em)\b")
 _ABOUT_CAR = re.compile(
     r"\b(?:engine|motor|year|miles|mileage|odometer|trans(?:mission)?|automatic|manual|speed|model"
@@ -196,6 +206,25 @@ class Number:
     place: int  # which number in it
     clause: str  # the whole statement around it, for the owner to see
     message: _Message = field(repr=False)
+
+    def says_selling(self) -> bool:
+        """Whether the words beside it say that the customer pays it, as in "sell it at 450"."""
+        about = _About(self.message, self.place, (), "selling_price")
+        return "selling_price" in (_kinds(about.own) or _kinds(about.zone))
+
+    def message_sells(self) -> bool:
+        """Whether anything in the message speaks of what the customer pays."""
+        return "selling_price" in _kinds(self.message.text)
+
+
+class Unused(str):
+    """The words around a price or time that no line has taken."""
+
+    __slots__ = ("is_time", "kinds", "lines", "value")
+    value: Decimal | None  # None if it is unclear, as in "four fifty"
+    is_time: bool | None  # None if the words don't say
+    kinds: frozenset[What]  # what the words call it
+    lines: frozenset[str]  # that it names
 
 
 def _plain(text: str) -> str:
@@ -304,6 +333,29 @@ class _Message:
         clauses = [clause for clause in self.clauses if clause.sentence == number]
         return (clauses[0].start, clauses[-1].end) if clauses else (0, 0)
 
+    def statement(self, place: int) -> str:
+        """The owner's sentence with this number, and the next one if it may change the number.
+
+        So a condition or a "no, wait" beside it can be seen. A long one is cut at a word.
+        """
+        amount = self.amounts[place]
+        at = self.clause(amount).sentence
+        start, end = self.sentence(at)
+        after = self.sentence(at + 1)
+        if any(after[0] <= other.start < after[1] for other in self.amounts) or (
+            after[1] and _CORRECTED.match(self.text, after[0])
+        ):
+            end = after[1]
+        if end - start > _SHOWN:
+            first = max(start, min(amount.end + _TAIL, end) - _SHOWN)
+            if first > start:
+                space = self.text.find(" ", first, amount.start)
+                start = space + 1 if space >= 0 else amount.start
+            if end > start + _SHOWN:
+                space = self.text.rfind(" ", amount.end, start + _SHOWN)
+                end = space if space >= 0 else start + _SHOWN
+        return re.sub(r" (?=[;,])", "", self.text[start:end].strip())
+
     def around(self, place: int) -> tuple[str, str]:
         """The words before and after a number in its clause, up to the next number."""
         amount = self.amounts[place]
@@ -317,28 +369,68 @@ class _Message:
 # --- Reading the number ----------------------------------------------------------------------
 
 
-def read(quoted: str, messages: Sequence[str], item: str = "") -> Number:
+@lru_cache(maxsize=64)  # the same few messages are read for every line
+def _message(text: str) -> _Message:
+    return _Message(text)
+
+
+def _spots(quoted: str, text: str) -> list[tuple[int, int]]:
+    """Where these words stand in a message, as whole words."""
+    words = _plain(quoted).strip(" .,;:!?\"'\u201c\u201d")
+    spots = list[tuple[int, int]]()
+    spot = text.find(words) if words else -1
+    while spot >= 0 and len(spots) < 5:  # more is no answer
+        whole = not (words[0].isalnum() and re.search(r"\w$|\d[.,]$", text[:spot][-2:]))
+        if whole and not re.match(r"\w|[.,]\d", text[spot + len(words) :][:2]):
+            spots.append((spot, spot + len(words)))
+        spot = text.find(words, spot + 1)
+    return spots
+
+
+def _leaves_out_each(quoted: str, text: str) -> bool:
+    """ "$450" is not the whole word if the owner wrote "$450ea"."""
+    words, whole = (" ".join(each.casefold().split()) for each in (quoted, text))
+    return re.search(rf"(?<=\d)(?<={re.escape(words)})ea(?:ch)?\b", whole) is not None
+
+
+def read(quoted: str, messages: Sequence[str], item: str = "", *, since: int = 0) -> Number:
     """The one number in these words of the owner. Raises RefusedError.
 
-    `item` is the line's name: "9 a plug" is for each plug.
+    `item` is the line's name: "9 a plug" is for each plug. Messages before `since` don't count.
     """
-    words = _plain(quoted).strip(" .,;:!?\"'\u201c\u201d")
-    if not words:
-        raise RefusedError("not_said", "Quote the owner's exact words.")
-    for at in reversed(range(len(messages))):
-        text = _plain(messages[at])
-        spots = list[tuple[int, int]]()
-        spot = text.find(words)
-        while spot >= 0 and len(spots) < 5:  # more is no answer
-            whole = not (words[0].isalnum() and re.search(r"\w$|\d[.,]$", text[:spot][-2:]))
-            if whole and not re.match(r"\w|[.,]\d", text[spot + len(words) :][:2]):
-                spots.append((spot, spot + len(words)))
-            spot = text.find(words, spot + 1)
-        if spots:
-            return _number(_Message(messages[at]), at, spots, item)
+    for at in reversed(range(since, len(messages))):
+        message = _message(messages[at])
+        if spots := _spots(quoted, message.text):
+            if _leaves_out_each(quoted, messages[at]):
+                break
+            return _number(message, at, spots, item)
     raise RefusedError(
         "not_said", "The owner did not write those words. Quote them exactly, or ask."
     )
+
+
+def number_at(messages: Sequence[str], at: int, place: int, *, each: bool) -> Number | None:
+    """A number that was read before. None if the message is another one by now."""
+    message = _message(messages[at]) if at < len(messages) else None
+    if message is None or place >= len(message.amounts):
+        return None
+    value = message.amounts[place].value
+    if value is None:
+        return None
+    return Number(value, each, at, place, message.statement(place), message)
+
+
+def holds(quoted: str, number: Number) -> bool:
+    """Whether these words of the owner have this number in them."""
+    amount = number.message.amounts[number.place]
+    spots = _spots(quoted, number.message.text)
+    return any(start < amount.end and end > amount.start for start, end in spots)
+
+
+def wants_markup(message: str) -> bool:
+    """Whether the owner says to charge the cost plus the shop's markup."""
+    text = _plain(message)
+    return any(not _NONE.search(text[: said.start()][-60:]) for said in _MARKUP.finditer(text))
 
 
 def _number(message: _Message, at: int, spots: Sequence[tuple[int, int]], item: str) -> Number:
@@ -350,14 +442,12 @@ def _number(message: _Message, at: int, spots: Sequence[tuple[int, int]], item: 
     }
     if len(found) != 1:
         raise RefusedError(
-            "not_one", "Quote words that hold exactly one plain price or time, or ask."
+            "not_one", "Quote words that hold exactly one number, a plain price or time, or ask."
         )
     place, value = found.popitem()
     _check(message, place, value)
-    amount = message.amounts[place]
-    start, end = message.sentence(message.clause(amount).sentence)
-    clause = message.text[max(start, amount.start - _NEAR) : min(end, amount.end + _NEAR)].strip()
-    return Number(value, _is_each(message, place, item), at, place, clause, message)
+    each = _is_each(message, place, item)
+    return Number(value, each, at, place, message.statement(place), message)
 
 
 def _is_each(message: _Message, place: int, item: str) -> bool:
@@ -386,13 +476,17 @@ def _check(message: _Message, place: int, value: Decimal) -> None:
         if other is not amount and start <= other.start < end
     ]
     if not 0 < value < _TOO_MUCH or value != round(value, 2):
-        raise RefusedError("not_one", f"That is no price and no number of hours. {_ASK}")
+        raise RefusedError(
+            "not_one", f"A price or time is above zero with at most two decimals. {_ASK}"
+        )
     if any(_run_together(message.text, *sorted((amount, other))) for other in near):
         raise RefusedError("not_one", f"Those words give more than one number. {_ASK}")
     off = any(_OFF.match(message.text, other.end) for other in near)  # "take 10% off the $450"
     raised = amount.kind != "hours" and _CHANGED_MONEY.search(head)
     if off or raised or _CHANGED_BEFORE.search(head) or _CHANGED_AFTER.match(tail):
-        raise RefusedError("change", f"That is a change to a number, and not the new one. {_ASK}")
+        raise RefusedError(
+            "change", f"That is a change, and not one clear number of hours or price. {_ASK}"
+        )
 
 
 def _run_together(text: str, first: _Amount, second: _Amount) -> bool:
@@ -417,7 +511,7 @@ def _run_together(text: str, first: _Amount, second: _Amount) -> bool:
 def numbers(messages: Sequence[str]) -> set[Decimal]:
     """Every number the owner wrote, to tell which quantities they never mentioned."""
     counts = {"pair": 2, "couple": 2, "both": 2, "dozen": 12}
-    texts = [_Message(message) for message in messages]
+    texts = [_message(message) for message in messages]
     found = {amount.value for text in texts for amount in text.amounts}
     words = {word for text in texts for word in re.findall(r"[a-z]+", text.text)}
     return {value for value in found if value is not None} | {
@@ -482,17 +576,58 @@ def _sorted(message: _Message, lines: Sequence[Entry]) -> tuple[list[_Amount], s
             counts.add(amount)
             continue
         unclear = text[amount.start].isalpha() and not _MEASURE.match(text, amount.end)
+        unclear = unclear or _OFF.match(text, amount.end) is not None  # "10% off"
         if amount.value or amount.each or amount.kind != "bare" or unclear:
             prices.append(amount)
     return prices, counts
 
 
-def unused(said: str, used: Set[int], lines: Sequence[Entry]) -> list[str]:
-    """The prices and times in a message that no line has used. `used` has their places."""
-    message = _Message(said)
+def unused(said: str, used: Set[int], lines: Sequence[Entry], question: str = "") -> list[Unused]:
+    """The prices and times in a message that no line has used. `used` has their places.
+
+    A bare number without a name may answer the `question` that came before, about the vehicle.
+    """
+    message = _message(said)
     taken = [message.amounts[place] for place in used]
-    left = [message.clause(a) for a in _sorted(message, lines)[0] if a not in taken]
-    return list(dict.fromkeys(message.text[clause.start : clause.end].strip() for clause in left))
+    left = [amount for amount in _sorted(message, lines)[0] if amount not in taken]
+    about_car = _is_about_the_car(question)
+    found = list[Unused]()
+    for amount in left[:_MOST]:
+        about = _About(message, message.amounts.index(amount), lines, "selling_price")
+        if about_car and amount.kind == "bare" and not about.named:
+            continue
+        clause = message.clause(amount)
+        one = Unused(message.text[clause.start : clause.end].strip()[:_SHOWN])
+        labor = _LABOR.search(about.own) is not None
+        one.value = amount.value
+        one.is_time = amount.kind == "hours" or (None if amount.kind == "bare" else False)
+        one.kinds = frozenset(_kinds(about.own) or _kinds(about.zone))
+        # "$800 for the clutch labor" says nothing about the clutch kit.
+        one.lines = frozenset() if labor else _lines_beside(about, one, lines)
+        found.append(one)
+    return found
+
+
+def _lines_beside(about: _About, price: Unused, lines: Sequence[Entry]) -> frozenset[str]:
+    """The lines whose item stands beside this price. "The belt is a 6 rib" gives none."""
+    text, amount, said = about.message.text, about.amount, set[str]()
+    if not (about.is_own or "selling_price" in price.kinds):
+        return frozenset()
+    for mention in about.named:
+        after = _ITS_PRICE.fullmatch(text[mention.end : amount.start][:_NEAR])
+        before = _FOR_ITEM.fullmatch(text[amount.end : mention.start][:_NEAR])
+        if amount.kind != "bare" or amount.each or price.kinds or price.value is None:
+            pass  # surely a price
+        elif not (after if mention.end <= amount.start else before):
+            continue
+        words = names(text[mention.start : mention.end])
+        fits = {
+            line.line_id: called(words, line.description)
+            for line in lines
+            if line.line_id in mention.lines
+        }
+        said |= {line for line, fit in fits.items() if fit == max(fits.values())}
+    return frozenset(said)
 
 
 class _About:
@@ -628,21 +763,27 @@ def clash(
             return Refusal("hours", "That is a time, and no price.")
         if said and kind not in said:
             return Refusal(
-                "kind", "The owner says that it is the other kind: their cost, or what they charge."
+                "kind",
+                "The owner's words say the other kind: what the shop pays or what the customer "
+                "pays. Use that one, or ask.",
             )
         works = {*_WORK.findall(own)} - {*target.description.casefold().split()}
         if works and target.kind in ("part", "material"):
             return Refusal("work", "That includes the work. Ask what this item costs on its own.")
     if (about.named and not named) or opposite(names(about.zone), names(target.description)):
-        return Refusal("line", "Those words are about another line. Use that line, or ask.")
+        meant = {line for mention in about.named for line in mention.lines}
+        theirs = [other.description for other in others if other.line_id in meant] or [
+            "another line"
+        ]
+        return Refusal("line", f"Those words are about {theirs[0]}. Use that line, or ask.")
     if not each and about.is_shared(target, set() if hours else work):
-        return Refusal(
-            "several", "That is one number for more than one line. Ask for each line's own."
-        )
+        return Refusal("several", "That is one number for more than one line. Ask how to split it.")
     if not each and _TOTAL.search(own) and not about.is_own and (work or not hours):
         return Refusal("several", "That is a total. Ask for the number for this line.")
     if not (hours or each) and (about.several or target.effective_quantity not in (None, 1)):
-        return Refusal("several", "Ask whether that is for each one or for all of them.")
+        return Refusal(
+            "several", "Ask for the price of one. That may be for each or for all of them."
+        )
     return None
 
 

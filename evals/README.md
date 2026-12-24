@@ -33,6 +33,11 @@ without an AI and prints how many the app understands and misreads. It needs the
 wrong line or quotes the wrong words, so the score says nothing about the
 protections against that. They have tests of their own.
 
+`more_messages.json` holds 60 more, about another car, so that the reader isn't
+built for the first 120 only. `never` lists mistakes that a careless AI might
+make and that the app must refuse. `tests/integration/test_more_messages.py`
+plays both.
+
 ## Optional paid run
 
 Use a dedicated key with a spend limit, set in a private local environment.

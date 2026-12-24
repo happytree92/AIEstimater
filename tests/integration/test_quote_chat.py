@@ -240,9 +240,9 @@ def test_replace_the_clutch(shop: Shop) -> None:
         "Both are in. Is the customer supplying anything?",
     )
     # 680 + 40 x 1.25 + 10 x 100 = 1730, plus 10 % tax.
-    source = "You wrote “the bearing costs me $40”, plus markup"
+    source = "You wrote “the bearing costs me $40 and use 10 hours”, plus markup"
     assert f"| 2 | Throwout bearing | 1 | $50.00 | $50.00 | {source} |" in reply
-    source = "You wrote “$40 and use 10 hours”"
+    source = "You wrote “the bearing costs me $40 and use 10 hours”"
     assert f"| 3 | Replace clutch | 10 hr | $100.00/hr | $1,000.00 | {source} |" in reply
     assert "**Total $1,903.00**" in reply
 
@@ -553,7 +553,6 @@ def four_lines(shop: Shop) -> None:
     ("said", "call", "problem"),
     [
         ("The flywheel costs me $300", ("L1", "$300", "supplier_cost"), "about Flywheel"),
-        ("The clips cost me $3 each", ("L1", "$3 each", "supplier_cost"), "talking about “clip”"),
         ("It costs me $40", ("L2", "$40", "selling_price"), "what the shop pays or"),
         ("We sell it at $40", ("L2", "$40", "supplier_cost"), "what the shop pays or"),
         ("Flywheel and clutch kit cost me $900", ("L1", "$900", "supplier_cost"), "more than one"),

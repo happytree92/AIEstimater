@@ -188,21 +188,23 @@ def test_a_new_quantity_asks_for_the_price_again(shop: Shop) -> None:
 
 # --- A selling price that the app can't read -------------------------------------------
 
-
+UNCLEAR = price("four fifty", "selling_price")  # $450, or $4.50 for each of something small
 UNREAD = [
-    "Sell the clutch kit for $450, it costs me $285",
-    "The customer pays $450 for the clutch kit, it costs me $285",
-    "It costs me $285, charge them $450",
-    "For the clutch kit charge $450, it costs me $285",
-    "They pay $450 for the clutch kit, it costs me $285",
-    "Clutch kit: they pay $450, I pay $285",
-    "They pay me $450 for the clutch kit, it costs me $285",
-    "Sell the clutch kit for 450, it costs me $285",
+    "Sell the clutch kit for four fifty, it costs me $285",
+    "The customer pays four fifty for the clutch kit, it costs me $285",
+    "It costs me $285, charge them four fifty",
+    "For the clutch kit charge four fifty, it costs me $285",
+    "They pay four fifty for the clutch kit, it costs me $285",
+    "Clutch kit: they pay four fifty, I pay $285",
+    "They pay me four fifty for the clutch kit, it costs me $285",
+    "Sell the clutch kit for four fifty and it costs me $285",
 ]
 
 
 @pytest.mark.parametrize("message", UNREAD)
-@pytest.mark.parametrize("order", [[SELL, COST], [COST, SELL]], ids=["price first", "cost first"])
+@pytest.mark.parametrize(
+    "order", [[UNCLEAR, COST], [COST, UNCLEAR]], ids=["price first", "cost first"]
+)
 @pytest.mark.parametrize("steps", ["one step", "two steps"])
 def test_a_price_that_was_not_read_leaves_the_line_open(
     shop: Shop, message: str, order: list[Call], steps: str
@@ -245,7 +247,7 @@ def test_no_other_price_stands_in_for_one_that_was_not_read(shop: Shop, before: 
     if before == "a cost":
         shop.say("The clutch kit costs me $285", [COST], "Noted.")
     assert saved(shop) != OPEN
-    reply = shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
+    reply = shop.say("Sell the clutch kit for four fifty", [UNCLEAR], "What do you want to charge?")
     assert saved(shop) == OPEN
     assert "**needs your price**" in reply
     assert "**Total $495.00**" in shop.say("Sell the clutch kit at $450", [SELL], "Noted.")
@@ -259,7 +261,7 @@ def test_the_owners_earlier_price_is_not_lost(shop: Shop, where: str) -> None:
         shop.say("Sell the clutch kit at $500", [price("$500", "selling_price")], "Noted.")
     else:
         type_price(shop, "500")
-    shop.say("Sell the clutch kit for $450", [SELL], "Is that $450 instead?")
+    shop.say("Sell the clutch kit for four fifty", [UNCLEAR], "Is that a new price?")
     assert saved(shop)["unit_price"] == "500"
     assert "**Total $495.00**" in shop.say("Sell the clutch kit at $450", [SELL], "Noted.")
 
@@ -280,9 +282,9 @@ def test_very_long_words_count_as_a_price_too(shop: Shop) -> None:
 
 def test_a_new_quote_starts_clean(shop: Shop) -> None:
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
-    said = "Sell the clutch kit for $450. Then a new quote. That clutch kit costs me $285."
+    said = "Sell the clutch kit for four fifty. Then a new quote. That clutch kit costs me $285."
     again = [job(new_quote=True), add(new("part", "Clutch kit"))]
-    reply = shop.say(said, [SELL], again, [COST], "Done.")
+    reply = shop.say(said, [UNCLEAR], again, [COST], "Done.")
     assert "| $356.25 | $356.25 |" in reply
 
 
@@ -290,8 +292,8 @@ def test_other_lines_are_not_held_up(shop: Shop) -> None:
     lines = add(new("part", "Clutch kit"), new("part", "Flywheel"))
     shop.say("Clutch kit and flywheel, 2015 Mustang GT", [job(), lines], "Added.")
     other: Call = ("set_price", {"line": "L2", "words": "$300", "meaning": "supplier_cost"})
-    said = "Sell the clutch kit for $450. The flywheel costs me $300."
-    reply = shop.say(said, [SELL, other], "What do you want to charge for the clutch kit?")
+    said = "Sell the clutch kit for four fifty. The flywheel costs me $300."
+    reply = shop.say(said, [UNCLEAR, other], "What do you want to charge for the clutch kit?")
     assert "| 1 | Clutch kit | 1 |  | **needs your price** |" in reply
     assert "| 2 | Flywheel | 1 | $375.00 | $375.00 |" in reply
 
@@ -301,7 +303,7 @@ def test_other_lines_are_not_held_up(shop: Shop) -> None:
 
 def test_a_cost_in_the_next_message_does_not_finish_the_line(shop: Shop) -> None:
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
-    shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
+    shop.say("Sell the clutch kit for four fifty", [UNCLEAR], "What do you want to charge?")
     asked: list[dict[str, object]] = []
     shop.say("The clutch kit costs me $285", [COST], noting(asked, "And what do you charge?"))
     assert "what to charge" in str(asked[0]["error"])
@@ -326,7 +328,7 @@ def test_every_plain_answer_finishes_the_line(
     shop: Shop, answer: str, call: Call, charged: str
 ) -> None:
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
-    shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
+    shop.say("Sell the clutch kit for four fifty", [UNCLEAR], "What do you want to charge?")
     shop.say("The clutch kit costs me $285", [COST], "That price, or your cost plus markup?")
     reply = shop.say(answer, [call], "Done.")
     assert f"| {charged} | {charged} |" in reply
@@ -334,7 +336,7 @@ def test_every_plain_answer_finishes_the_line(
 
 def test_a_price_typed_in_the_workspace_finishes_the_line(shop: Shop) -> None:
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
-    shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
+    shop.say("Sell the clutch kit for four fifty", [UNCLEAR], "What do you want to charge?")
     type_price(shop, "450")
     reply = shop.say("Show me the quote", [("show_quote", {})], "Here it is.")
     assert "**Total $495.00**" in reply
@@ -342,7 +344,7 @@ def test_a_price_typed_in_the_workspace_finishes_the_line(shop: Shop) -> None:
 
 def test_a_part_that_the_customer_supplies_waits_for_nothing(shop: Shop) -> None:
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
-    shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
+    shop.say("Sell the clutch kit for four fifty", [UNCLEAR], "What do you want to charge?")
     his: Call = ("change_line", {"line": "L1", "action": "customer_supplies", "quantity": ""})
     assert "Customer supplies it" in shop.say("He brings his own", [his], "Done.")
 
@@ -373,7 +375,7 @@ def test_an_unclear_price_does_not_stand_in_for_a_clear_one(shop: Shop) -> None:
     """ "The kit is $285" was the cost. The $450 after it could not be read."""
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
     shop.say("The clutch kit is $285", [price("$285", "selling_price")], "Noted.")
-    shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
+    shop.say("Sell the clutch kit for four fifty", [UNCLEAR], "What do you want to charge?")
     shop.say("No, my cost for the clutch kit is $285", [COST], "And what do you charge?")
     assert saved(shop) == OPEN
 
@@ -381,14 +383,11 @@ def test_an_unclear_price_does_not_stand_in_for_a_clear_one(shop: Shop) -> None:
 @pytest.mark.parametrize(
     ("message", "words"),
     [
-        ("They pay me $450 for the clutch kit", "$450"),
-        ("Sell the clutch kit at $450ea", "$450ea"),
+        ("They pay me four fifty for the clutch kit", "four fifty"),
         ("Sell the clutch kit at $450ea", "$450"),
-        ("Sell the clutch kit for $2k", "$2k"),
         ("Sell the clutch kit for $2k", "$2000"),
-        ("Sell the clutch kit for four hundred fifty", "four hundred fifty"),
-        ("Sell the clutch kit for a grand", "a grand"),
-        ("Sell it at $450. We're reusing the flywheel", "$450"),
+        ("Sell the clutch kit for 440 to 460", "460"),
+        ("Knock $50 off the clutch kit", "$50 off"),
         ("Sell it at $450 with the flywheel reused", "Sell it at $450"),
     ],
 )
@@ -403,7 +402,7 @@ def test_any_way_to_name_a_price_is_remembered(shop: Shop, message: str, words: 
 def test_a_mix_up_does_not_forget_an_earlier_price(shop: Shop) -> None:
     """The assistant takes the cost for a price, and corrects itself. The $450 still counts."""
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
-    shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
+    shop.say("Sell the clutch kit for four fifty", [UNCLEAR], "What do you want to charge?")
     wrong = price("$285", "selling_price")
     shop.say("The clutch kit costs me $285", [wrong], [COST], "And what do you charge?")
     assert saved(shop) == OPEN
@@ -413,5 +412,5 @@ def test_a_list_price_from_the_workspace_does_not_stand_in(shop: Shop) -> None:
     """The page adds a part from the inventory with its price, and with no source."""
     shop.say("Clutch kit, 2015 Mustang GT", [job(), add(new("part", "Clutch kit"))], "Added.")
     type_price(shop, "680", catalogue_id="7001")
-    shop.say("Sell the clutch kit for $450", [SELL], "What do you want to charge?")
+    shop.say("Sell the clutch kit for four fifty", [UNCLEAR], "What do you want to charge?")
     assert saved(shop) == OPEN
