@@ -22,6 +22,8 @@ from estimator.db.models import AssistantEvent, Export, Reconciliation
 from estimator.engine.preview import Money, Record, exact_decimal
 from estimator.workspace.documents import Document, Notes, saved
 from estimator.workspace.row_kinds import guess_kind as guess_kind
+from estimator.workspace.similar import PastJob
+from estimator.workspace.similar import part_number as part_number
 from estimator.workspace.terms import PHRASES, vocabulary
 from estimator.workspace.vehicle import Car, Entered, compare
 
@@ -79,8 +81,11 @@ def hours(categories: Categories, review: Confirmation) -> list[int]:
 
 def classified(review: dict[str, Any], marked: list[int] | None) -> list[str]:
     """The kind of each invoice row. Older pairs only have the hours that were marked by hand."""
-    rows = range(len(review["invoice"]["lines"]))
-    return review.get("categories") or ["hours" if i in (marked or []) else "unknown" for i in rows]
+    return review.get("categories") or by_hand(review["invoice"]["lines"], marked)
+
+
+def by_hand(lines: list[dict[str, Any]], marked: list[int] | None) -> list[str]:
+    return ["hours" if i in (marked or []) else "unknown" for i in range(len(lines))]
 
 
 class Pair(Record):
@@ -221,7 +226,12 @@ async def reconcile(pair: Pair, db: AsyncSession) -> dict[str, Any]:
             raise HTTPException(
                 409, f"Document already in pair #{exists}. Open Review invoice pairs to correct it."
             )
-        return {"estimate": quoted, "invoice": actual, "categories": guesses(actual, row)}
+        return {
+            "estimate": quoted,
+            "invoice": actual,
+            "categories": guesses(actual, row),
+            "car": car.model_dump() if car else None,
+        }
     if original is None and review.estimate != Reviewed.model_validate(quoted):
         raise HTTPException(409, "A frozen export cannot be changed.")
     if not review.note and (
@@ -294,6 +304,7 @@ async def reparse(db: AsyncSession, key: int, version: int) -> dict[str, Any]:
         else frozen(row).model_dump(mode="json"),
         "invoice": invoice,
         "categories": guesses(invoice, export),
+        "car": row.car,
     }
 
 
@@ -355,12 +366,6 @@ def description_key(text: str) -> str:
     """Preserve dimensions, fractions, signs and thread pitches when comparing lines."""
     # Normalize only the kit label. A compact minus can indicate a negative offset.
     return re.sub(r"(?<!\S)kit-(?=[0-9])", "kit ", " ".join(text.lower().split()))
-
-
-def part_number(line: dict[str, Any]) -> str:
-    """The item name when it looks like a catalogue code, such as QVX-30110."""
-    item = str(line.get("item", "")).strip()
-    return item.casefold() if re.fullmatch(r"(?=.*\d)\S+", item) else ""
 
 
 def title(line: dict[str, Any]) -> str:
@@ -507,6 +512,28 @@ async def vehicles(db: AsyncSession) -> dict[int, Car]:
         Reconciliation.approved_chain.is_not(None), Reconciliation.car.is_not(None)
     )
     return {key: saved(Car, car) for key, car in await db.execute(stmt)}
+
+
+async def past_jobs(db: AsyncSession, *, exclude_chain: str | None = None) -> list[PastJob]:
+    """The approved jobs that can lend hours and prices to a quote, the newest first."""
+    review = Reconciliation.review
+    stmt = (
+        select(
+            review["label"].astext,
+            Reconciliation.car,
+            review["invoice"]["lines"],
+            review["categories"],
+            Reconciliation.hour_rows,
+        )
+        .where(Reconciliation.approved_chain.is_not(None))
+        .order_by(Reconciliation.id.desc())
+    )
+    if exclude_chain:
+        stmt = stmt.where(Reconciliation.approved_chain != exclude_chain)
+    return [
+        PastJob(label, saved(Car, car or {}), lines, kinds or by_hand(lines, marked), not kinds)
+        for label, car, lines, kinds, marked in await db.execute(stmt)
+    ]
 
 
 async def same_vehicle(db: AsyncSession, rows: list[JobRow], car: Car) -> list[JobRow]:

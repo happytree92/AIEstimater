@@ -85,11 +85,11 @@ def approved_before(shop: Shop, categories: list[str] | None) -> int:
     return key
 
 
-def billed(shop: Shop) -> list[tuple[str, str]]:
+def billed(shop: Shop, work: str = "Replace clutch") -> list[tuple[str, str]]:
     """The rows of the past job that the chat finds for the same work, with their kind."""
     seen: list[dict[str, Any]] = []
-    look = ("find_past_jobs", {"work": "Replace clutch"} | FIELDS)
-    shop.say("Clutch on a 2015 Mustang GT", [look], noting(seen, "I looked."))
+    look = ("find_past_jobs", {"work": work} | FIELDS)
+    shop.say(f"{work} on a 2015 Mustang GT", [look], noting(seen, "I looked."))
     return [(row["kind"], row["quantity"]) for past in seen[0]["jobs"] for row in past["billed"]]
 
 
@@ -186,6 +186,47 @@ def test_wrong_categories_are_refused(shop: Shop, wrong: dict[str, Any]) -> None
     # The kinds belong to the pair. Among the documents they would be lost without a word.
     send(shop, "POST", "/pairs", body | {"confirmation": review | {"categories": KINDS}}, 422)
     assert send(shop, "GET", "/approvals") == []
+
+
+# An invented invoice in this style (change 2.4b): item, description, quantity, rate, amount
+# and the kind the owner would choose. Labor is "Mechanic rate", often with no description.
+HEADER_JOB = [
+    ("QVX-71120", "Long tube header set", "1", "$910.00", "$910.00", "part"),
+    ("BPD-2231", "Header gasket pair", "2", "$18.00", "$36.00", "part"),
+    ("Mechanic rate", "", "14", "$130.00", "$1,820.00", "hours"),
+    ("Mechanic rate", "Install headers and gaskets", "2.5", "$130.00", "$325.00", "hours"),
+    ("Powder coat", "", "1", "$240.00", "$240.00", "service"),
+    ("Job supplies", "", "1", "$35.00", "$35.00", "material"),
+    ("Dex-Cool", "", "2", "$22.00", "$44.00", "material"),
+    ("3% charge", "", "1", "$102.30", "$102.30", "fee"),
+]
+
+
+def shop_page(number: str) -> str:
+    page = Page()
+    page.put((X["#"], number))
+    page.heading()
+    for line, row in enumerate(HEADER_JOB, 1):
+        page.row([f"{line}.", *row[:5]])
+    for label in ("Subtotal", "Total"):
+        page.put((X["qty"], label), (X["amount"], "$3,512.30"))
+    return pdf(page)
+
+
+def test_an_invoice_in_the_shops_words_is_approved_without_a_correction(shop: Shop) -> None:
+    pair = {
+        "original": shop_page("Estimate no.: 81"),
+        "invoice": shop_page("Invoice no.: 81"),
+    }
+    shown = send(shop, "POST", "/pairs", pair)
+    assert shown["categories"] == [row[5] for row in HEADER_JOB]
+    review = confirmed(shown) | {"label": f"{CAR} headers"}
+    body = pair | {"confirmation": review, "categories": shown["categories"]}
+    key = send(shop, "POST", "/pairs", body)["id"]
+    assert decide(shop, key, "approve_pair")["unclassified"] == 0
+    assert send(shop, "GET", f"/comparisons/{key}/hours") == {"rows": [2, 3]}
+    rows = billed(shop, "Install headers")
+    assert [quantity for kind, quantity in rows if kind == "hours"] == ["14", "2.5"]
 
 
 def test_a_line_from_our_own_quote_needs_no_guess(shop: Shop) -> None:

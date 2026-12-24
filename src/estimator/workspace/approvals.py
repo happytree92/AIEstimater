@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
 from pydantic import Field
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -115,6 +115,15 @@ async def enter_car(db: AsyncSession, key: int, car: Car) -> dict[str, Any]:
         db.add(AssistantEvent(estimate_id=row.estimate_id, kind="pair_vehicle", data=change))
         row.car = entered
     return summary(row)
+
+
+async def without_vehicle(db: AsyncSession) -> list[int]:
+    """The approved jobs whose make or model is missing, newest first."""
+    unnamed = (
+        func.coalesce(Reconciliation.car[name].as_string(), "") == "" for name in ("make", "model")
+    )
+    stmt = select(Reconciliation.id).where(Reconciliation.approved_chain.is_not(None))
+    return list(await db.scalars(stmt.where(or_(*unnamed)).order_by(Reconciliation.id.desc())))
 
 
 class Template(Record):

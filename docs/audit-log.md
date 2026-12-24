@@ -1071,3 +1071,36 @@ See ADR-0037 and D-078. No server deployment.
   comment and the text of the pull request. The reviewer of the next change noticed. Pushing and
   merging stopped until the Owner agreed to new names in a new commit (D-101). The privacy check
   can't know company names, so invented ones must hold the word "Example".
+- **The Owner's test of 0.11.0 with a real AI and invented records.** Exact totals for the clutch,
+  the brakes, the plugs and the alternator. The pump came to $699.60 instead of $748.36, because
+  the AI saw the belt on the past job and left it out. It took 2 to 4 messages each. The PDF, the
+  suggested replies and the big jobs were not tested.
+  - The three past jobs had been approved with empty vehicle boxes, and the app had said nothing.
+    So their hours and prices were not used. The small change 2.3b makes
+    the app ask before it saves such a job.
+  - "Yeah use that" and "same price as last time" were refused, a finished-looking total showed
+    while a price was still open, and "2.5" in "Outback 2.5" was replaced. All go to 2.6.
+- **Scrubbed QuickBooks exports, seen in private.** No customer, price, part or number from
+  them is in the repository, only general wording such as "mechanic rate". They showed that the
+  app knew none of the shop's labor rows, which the small change 2.4b fixes, and that labor is
+  taxed (D-103). The Owner then moved the import of such files ahead of milestone 3 (D-102).
+- **2.4b, more ordinary names for invoice rows.** "Mechanic rate" and other names for an hourly
+  price are labor. Card charges are fees, and tuning, detailing and outsourced work are services.
+  Tried in private on the scrubbed exports: every labor row is known, none is wrong, and most
+  invoices need no correction. A text that names only a service, a fee or one price, such as
+  "Custom tune" or "Prepaid", stays open. Known limit: a price without cents or a dollar sign,
+  such as "Exhaust 450", still counts as hours. The owner sees each guess before approving.
+- **2.5, second part:** code picks the past job, never the AI. Both must name the same works, word
+  for word, on the same make and model. Otherwise the app asks. The first design was looser and
+  would have given an oil change the 6 hours of an oil pan gasket. The first check then found
+  that calipers got the hours of a pads job, and that one labor row for a whole big job lent all
+  its hours to a small quote. So extra work on the past job is no longer ignored. Only a past job
+  with one labor row suggests hours. They were for all that the title and the row name together: “Cam
+  swap, headers and clutch” with the row “Cam swap labor” is a job for all three. Pads get nothing
+  from pads and rotors, and the price of a set stays the price of a set after a yes. The five small
+  live conversations now run on every pull request, with their exact totals.
+- **Known limits of 2.5:** it asks more often than an owner may expect. "Clutch" and "clutch and
+  flywheel", "clutch" and "clutch kit", or "serpentine belt" and "drive belt" don't match.
+- **2.3b, a past job without a vehicle.** Saving or approving one without make and model asks once
+  and never blocks. The lists count and mark such jobs, also those approved before 0.11.0. "Ford
+  F-150" typed in the model box alone is marked too, though the app can match it.

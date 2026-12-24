@@ -31,6 +31,17 @@ YES = [
     *("I accept this quote", "accepted", "Approved, thank you", "send it", "yes, make the PDF"),
     *("Looks good. Can you make the PDF?", "Looks good, can you make the pdf?"),
     *("Yes\nIt is for Demo Customer", "It's for Demo Customer. Looks good"),
+    *("I accept", "We accept.", "accept it", "Yes, accept the quote", "yes sir", "Yes, sir!"),
+    *("good to go", "Looks good to go", "ok we're good to go", "It's all good to go"),
+    *(
+        "That will work",
+        "that'll work for me",
+        "it\u2019ll work",
+        "fine by me",
+        "That's fine by me",
+    ),
+    *("Sweet, let's do it", "alright let\u2019s do it", "cool, go ahead", "nice, looks good"),
+    *("\U0001f44d", "\U0001f44d\U0001f3fd", "\U0001f44d\ufe0f", "Looks good \U0001f44d"),
 ]
 NOT_YET = [
     # A no.
@@ -70,6 +81,15 @@ NOT_YET = [
     *("\U0001f44e ok", "? yes", "~yes"),
     # Nothing in it says yes.
     *("make me a quote for this", "do the total", "send me the total", "use", "go", "I like the"),
+    *("sweet", "Cool", "alright", "nice", "sir", "sir, the total", "accept", "accept the hours"),
+    *("I accept the kit", "accept it if he agrees", "I accept 10 hours", "do you accept it"),
+    # The new ways to say yes, as a question, a condition or a change.
+    *("good to go?", "are we good to go", "everything good to go", "not good to go", "to go"),
+    *("good to go with 10", "good to go once the bearing is in", "will that work", "that work"),
+    *("that will work if he pays", "That won't work", "that will not work", "it will work better"),
+    *("that will work for the kit", "is that fine by me", "fine by him", "not fine by me"),
+    *("sweet, what about the kit", "sweet but make it 9 hours", "let's do it Friday"),
+    *("\U0001f44d?", "\U0001f44d but not the hours", "\U0001f44d 10 hours", "\U0001f44d\U0001f44e"),
     *("", "?!", "the total", "That is the total", "11 hours", "Demo Customer", "thanks", "please"),
 ]
 
@@ -140,6 +160,38 @@ def test_a_yes_to_one_line_stands_in_its_own_clause(
 )
 def test_other_words_are_no_yes_to_a_line(message: str, quoted: str, names: set[str]) -> None:
     assert doubt(quoted, message, names=names, numbers=HOURS, whole=False)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "yes but make it 9 hours",
+        "Yes. The hours are too high though",
+        "ok, what does the kit cost?",
+        "sure, and add a flywheel",
+        "Go with that; the kit price is wrong",
+    ],
+)
+def test_a_yes_that_names_no_line_counts_only_if_nothing_else_is_said(message: str) -> None:
+    """The AI chose the lines, and the rest of the message may be about them."""
+    quoted = message.split(" but ")[0].split(",")[0].split(".")[0].split(";")[0]
+    for names, numbers in ((LABOR, HOURS), (KIT, set()), (KIT | LABOR, HOURS)):
+        assert doubt(quoted, message, names=names, numbers=numbers, whole=False), names
+
+
+@pytest.mark.parametrize(
+    ("message", "quoted"),
+    [
+        ("yes", "yes"),
+        ("Yes, go with that", "Yes"),
+        ("Yes, the hours are fine", "Yes"),  # the rest of it names the line
+        ("Yes. It's for Demo Customer", "Yes"),
+        ("\U0001f44d", "\U0001f44d"),
+    ],
+)
+def test_a_plain_yes_can_be_for_the_lines_that_were_asked_about(message: str, quoted: str) -> None:
+    given = {"customer": CUSTOMER, "names": LABOR, "numbers": HOURS}
+    assert doubt(quoted, message, **given, whole=False) is None  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("customer", ["OK Example", "Great Example Towing", "Good"])
