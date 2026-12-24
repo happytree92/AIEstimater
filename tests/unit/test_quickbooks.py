@@ -553,12 +553,78 @@ def test_a_file_with_other_separators_says_what_to_do(mark: str, quote: str) -> 
 
 @pytest.mark.parametrize(
     "second",
-    [write(invoice("T-2")), "\ufeff" + write(invoice("T-2"), headings=NEEDED).upper()],
-    ids=["same columns", "other columns"],
+    [
+        write(invoice("T-2")),
+        "\ufeff" + write(invoice("T-2"), headings=NEEDED).upper(),
+        write(invoice("T-2"), headings=HEADINGS[::-1]),
+        "," + write(invoice("T-2")),
+    ],
+    ids=["same columns", "other columns", "other order", "a cell further"],
 )
 def test_two_files_in_one_are_refused(second: str) -> None:
     with pytest.raises(ValueError, match=r"Row 5 .*headings again"):
         read_invoices(write(invoice()) + second)
+
+
+@pytest.mark.parametrize("heading", NEEDED)
+def test_a_text_that_reads_like_a_heading_is_only_a_text(heading: str) -> None:
+    lines: list[Line] = [(heading, heading.upper(), "1", "5.00", "5.00")]
+    found = only(read_invoices(write(invoice(lines=lines, vehicle_text=heading))))
+    (row,) = found.rows
+    assert (row.item, row.description) == (heading, heading.upper())
+    assert found.vehicle_text == heading
+
+
+def test_two_texts_that_read_like_headings_are_only_texts() -> None:
+    lines: list[Line] = [("Quantity", "invoice_number", "1", "5.00", "5.00")]
+    (row,) = only(read_invoices(write(invoice(lines=lines)))).rows
+    assert (row.item, row.description) == ("Quantity", "invoice_number")
+
+
+@pytest.mark.parametrize("missing", NEEDED)
+def test_a_second_file_without_one_of_the_headings_is_refused(missing: str) -> None:
+    """Its rows would be read under the first headings, and a customer become a description."""
+    headings = ["customer_name" if name == missing else name for name in NEEDED]
+    for shift in range(len(NEEDED)):
+        second = write(invoice("T-2"), headings=headings[shift:] + headings[:shift])
+        with pytest.raises(ValueError, match=r"Row 5 .*headings again") as caught:
+            read_invoices(write(invoice(), headings=NEEDED) + second)
+        assert secrets_in(str(caught.value)) == []
+
+
+@pytest.mark.parametrize(
+    ("cells", "again"),
+    [
+        ([""] * 5 + NEEDED[5:], True),
+        ([""] * 6 + NEEDED[6:], False),
+        ([NEEDED[-1]] * 11, False),
+        (['\ufeff"Invoice_Number"', *[""] * 10], True),
+        (["", "invoice_number", *[""] * 9], False),
+    ],
+    ids=["six", "five", "one of them often", "in its own column", "in another column"],
+)
+def test_half_of_the_headings_or_the_first_in_its_place_are_headings(
+    cells: list[str], again: bool
+) -> None:
+    content = write(
+        invoice(), [dict(zip(NEEDED, cells, strict=True))], invoice("T-2"), headings=NEEDED
+    )
+    if again:
+        with pytest.raises(ValueError, match=r"Row 5 .*headings again"):
+            read_invoices(content)
+        return
+    reading = read_invoices(content)
+    assert [(found.ref, len(found.rows), found.notes) for found in reading.invoices] == [
+        ("T-1", 3, ()),
+        ("T-2", 3, ()),
+    ]
+    assert len(reading.refused) == 1
+
+
+def test_headings_that_are_cut_off_are_refused_too() -> None:
+    for count in range(1, len(HEADINGS)):
+        with pytest.raises(ValueError, match=r"Row 5 has"):
+            read_invoices(write(invoice()) + ",".join(HEADINGS[-count:]) + "\r\n")
 
 
 # 4. Refused as one invoice

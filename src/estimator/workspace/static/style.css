@@ -50,7 +50,8 @@ button {
   padding: 9px 13px;
   transition: background 0.15s;
 }
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.55;
   cursor: wait;
 }
@@ -1218,6 +1219,9 @@ dialog h2 {
 }
 #savedInvoices[aria-busy="true"] {
   opacity: 0.55;
+}
+#savedInvoices[aria-busy="true"] button {
+  opacity: 1; /* or it would fade twice */
 }
 #savedInvoices .said {
   color: var(--green);

@@ -533,7 +533,9 @@ parts and of PDF pairs is **Past invoices from QuickBooks**.
 
 1. Choose **Load past invoices** and your CSV file. It needs its own
    [layout](#layout-of-the-past-invoices-file), which an ordinary QuickBooks export doesn't have.
-   The page has an empty example file.
+   Before you give the export to anyone who changes it, delete the customer columns, and take names,
+   addresses, phone numbers, e-mail addresses, VINs and license plates out of the descriptions. The
+   page has an empty example file.
 2. Choose **Check file**. The answer says what is new, already saved, different from what is saved,
    imported as PDFs, refused and why, or possibly there twice. Nothing is saved yet. Lists show the
    first 25, the counts are complete.
@@ -551,7 +553,8 @@ items with the highest amounts. On the same day numbers are sorted as text, so 1
   extra one. Then the others no longer name it, and the next check of a file doesn't either.
 - **Leave out** keeps an invoice but it no longer counts. **Use again** takes it back. An invoice
   with a total of zero or less starts as left out. Loading a file never changes your choice.
-  The buttons wait half a second after the list has changed, so a double click changes only one.
+  The buttons are gray and wait for half a second after the list has changed, so a double click
+  changes only one.
 
 ## Layout of the past invoices file
 
@@ -576,12 +579,13 @@ invoice_number,invoice_date,transaction_type,line_number,product_service,descrip
 - **A discount or shipping** has to be a row of its own, or the rows don't add up to the subtotal.
 - **A row with a description** and no quantity, rate and amount is a note. It is kept with the
   invoice.
-- **Don't open and save the file in Excel.** It changes dates and long numbers.
+- **Don't open the finished file in Excel and save it.** That changes dates and long numbers.
 - **Not read:** every other column, such as those about the customer. Leave them out if you can.
 - **Descriptions are kept,** so check them for names. In a description or about the vehicle, an
   e-mail address, a VIN or a phone number with its area code is replaced by `[removed]`. So is
   a part number of ten digits, which looks the same. Ten digits with a letter right before or
-  behind them stay, unless separators stand between their groups. In `product_service` and
+  behind them stay, unless separators stand between all three of their groups. So a phone number
+  with only one separator stays if it touches a letter. In `product_service` and
   `estimate_number` only an e-mail address is replaced.
 
 **The whole file is refused** if a needed heading is missing, a heading that is read is there
@@ -598,6 +602,7 @@ A row is only marked if quantity times rate isn't its amount, or if one of them 
 zero. An invoice is marked if its vehicle isn't clear or another one has the same estimate number.
 
 **You can load a file again,** also a longer one. Invoices that are already saved stay as they are.
-If one says something else now, it is listed and not replaced. An invoice that you already
-imported as a pair of PDFs is skipped, also if you rejected that pair. An invoice dated in the
-future is refused.
+If one says something else now, it is listed and not replaced. If an earlier version of the app
+read it in another way, only its date, subtotal, tax and total are compared, so a changed
+description isn't listed. An invoice that you already imported as a pair of PDFs is skipped, also if
+you rejected that pair. An invoice dated in the future is refused.
