@@ -202,6 +202,30 @@ def test_oil_that_is_billed_under_its_grade_keeps_its_price_by_name() -> None:
     assert price("Engine oil 0W-20", oil) is None
 
 
+def test_two_grades_are_never_the_same_oil() -> None:
+    """Not by the number in the column for it, by the number in the text, or by the name."""
+    oil = sold("OIL-9", "Engine oil 5W-30")._replace(car=SEDAN)
+    for grade in ("5W-30", "5w30", "5W30"):
+        assert price(f"Engine oil {grade}", oil, own={"oil-9"}) == "89.00"
+        assert price(f"Engine oil {grade} OIL-9", oil) == "89.00"
+        assert price(f"Engine oil {grade}", oil) == "89.00"
+    for other in ("Engine oil 0W-20", "Engine oil 0W20 instead of 5W-30"):
+        assert price(other, oil, own={"oil-9"}) is None
+        assert price(f"{other} OIL-9", oil) is None
+        assert price(other, oil) is None
+    assert price("Engine oil", oil, own={"oil-9"}) == "89.00", "only one of them names a grade"
+    plain = sold("OIL-9", "Engine oil")
+    assert price("Engine oil 0W-20", plain, own={"oil-9"}) == "89.00"
+
+
+def test_two_engine_sizes_are_never_the_same_part() -> None:
+    """Also when the size in the line is that of the quote's own vehicle."""
+    text = "Water pump 5.0L WP-21"
+    assert same_part(text, "WP-21", "Water pump 3.5L/5.0L", car=TRUCK)
+    assert same_part(text, "WP-21", "Water pump", car=TRUCK)
+    assert not same_part(text, "WP-21", "Water pump 3.5L", car=TRUCK)
+
+
 def test_a_number_that_is_known_to_be_its_own_needs_only_a_shared_word() -> None:
     """In the column for it, a number is the part's own, whatever the name says beside it."""
     ours, old = sold("PB-78", "Pilot bearing, late type"), sold("PB-76", "Pilot bearing", "19.00")

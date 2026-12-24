@@ -46,6 +46,7 @@ from estimator.workspace.similar import (
     same_name,
     same_part,
     same_request,
+    same_size,
 )
 from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import Car, compare, differs, same_fields, short_years
@@ -731,7 +732,7 @@ class Toolbox:
         if part is None:
             raise ToolError("That part_id is not in the parts list. Search again.")
         item = [part.details[key] for key in ("description", "name", "sku")]
-        if not same_item(new.description, *item):
+        if not (same_item(new.description, *item) and same_size(new.description, " ".join(item))):
             raise ToolError(
                 f"That part_id is “{clean(item[0] or item[1])}”, not “{new.description}”. "
                 "Search for the right part, or add the line without a part_id."
@@ -764,7 +765,8 @@ class Toolbox:
         # The invoice's own name for what was charged, not the model's.
         code = part_number(charge.line) and charge.line["item"].strip()
         name = clean(row_name(charge.line))
-        if code and (details := await self._with_number(db, name, own_numbers(code), vehicle)):
+        details = await self._with_number(db, name, own_numbers(code), vehicle) if code else None
+        if details and same_size(item, f"{details['name']} {details['description']}"):
             return await self._listed(db, details, doc, jobs)
         known = {"code": code} | ({"description": name} if name else {})
         return known | self._charged(charge)

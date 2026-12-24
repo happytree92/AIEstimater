@@ -74,6 +74,7 @@ _NUMBER_OF_JOB = re.compile(
 _TIED = re.compile(r"\b(?:a/(?=c\b)|[a-z]-(?=[a-z]))")  # A/C and U-joint are one word
 _GEARBOX = re.compile(r"[,(] *(?:manual|automatic) gearbox\b")  # after the work: about the car
 _NEXT = re.compile(r"\s-+\s|\bw/|[,;:()\n&+\u2013\u2014]|[/.](?!\d)|\b(?:and|with|plus)\b")
+_GRADE = re.compile(r"\b(\d{1,2}w)-?(\d{2,3})\b")  # 5W-30 is also 5W30
 _WORD = re.compile(r"(?<!\S)[+-]\d+(?:\.\d+)?|\d+(?:[./]\d+)+|[^\W_]+")
 _SPOTS = {
     **{"front": {"front"}, "frt": {"front"}, "rear": {"rear"}},
@@ -95,7 +96,8 @@ def _singular(word: str) -> str:
 
 def _work(text: str, usual: set[str]) -> Work:
     """The words of the text. Where it is on the car is kept apart."""
-    said = [word for word in _WORD.findall(text.replace("'", "")) if word not in usual]
+    text = _GRADE.sub(r"\1\2", text.replace("'", ""))
+    said = [word for word in _WORD.findall(text) if word not in usual]
     spots = {spot for word in said for spot in _SPOTS.get(word, ())}
     named = [word for word in said if word not in _SPOTS]
     sides = frozenset(spots & {"left", "right"})
@@ -353,6 +355,15 @@ def _pairs(text: str) -> set[tuple[str, str]]:
     return set(zip(["", *words], words, strict=False))
 
 
+def same_size(one: str, other: str) -> bool:
+    """Whether the second text, if it names oil grades or engine sizes, has those of the first."""
+    for shape in (_GRADE, re.compile(r"\b(\d\.\d) ?l\b")):
+        ours, theirs = (set(shape.findall(text.casefold())) for text in (one, other))
+        if theirs and not ours <= theirs:
+            return False
+    return True
+
+
 def same_part(item: str, code: str, name: str, *also: str, car: Car | None = None) -> bool:
     """Whether this number in a text is the part's own. `also` can hold others of the same part.
 
@@ -367,6 +378,7 @@ def same_part(item: str, code: str, name: str, *also: str, car: Car | None = Non
     if (
         code.strip().casefold() not in part_numbers(item)
         or part_numbers(item, car) - own - mentioned
+        or not same_size(item, name)
     ):
         return False
     said = _FOR_CAR.sub(" ", without(said, car, "\0"))
@@ -377,7 +389,7 @@ def same_part(item: str, code: str, name: str, *also: str, car: Car | None = Non
 def same_name(one: str, other: str, own: Collection[str]) -> bool:
     """Whether two names for a part that surely has these numbers don't disagree entirely."""
     ours, theirs = (_part(_beside(name, own), Car()).words for name in (one, other))
-    return not ours or not theirs or bool(ours & theirs)
+    return same_size(one, other) and (not ours or not theirs or bool(ours & theirs))
 
 
 def row_name(line: dict[str, Any]) -> str:

@@ -128,6 +128,31 @@ def test_a_picked_part_with_its_own_name_or_number_stays(
     assert "| $19.00 | $19.00 | Parts list |" in quoted(shop, name, part_id="TEST-1")
 
 
+def test_a_picked_oil_of_another_grade_is_refused(shop: Garage) -> None:
+    list_parts(shop, ("TEST-1", "OIL-9", "Engine oil 5W-30", "9.00"))
+    for grade in ("0W-20", "0w20"):
+        wrong = add(new("part", f"Engine oil {grade}", part_id="TEST-1"))
+        start(shop, ASK, [job(F150, "Oil change"), wrong])
+        assert "That part_id is" in str(shop.script.last()["error"]), grade
+        assert newest(shop).saved()["document"]["lines"] == []
+    for right in ("Engine oil 5W-30", "Engine oil 5W30", "Engine oil"):
+        assert "| $9.00 | $9.00 | Parts list |" in quoted(shop, right, part_id="TEST-1"), right
+
+
+def test_an_invoice_without_a_grade_does_not_lead_to_another_one(shop: Garage) -> None:
+    """The invoice fits the line and the list, and those two name different oils."""
+    list_parts(shop, ("TEST-1", "OIL-9", "Engine oil 5W-30", "9.00"))
+    sell(shop, "A", "OIL-9", "Engine oil", "7.00")
+    quoted(shop, "Engine oil 0W-20")
+    quote = newest(shop)
+    opened = quote.saved()
+    opened["document"]["lines"][0]["code"] = "OIL-9"
+    body = {"generation": opened["generation"], "document": opened["document"]}
+    quote.send("PUT", quote.path, body)
+    reply = tell(shop, "It is a 2012 Camry", [job(CAMRY, "Clutch")])
+    assert "$9.00" not in row(reply, 1)
+
+
 def test_a_line_as_it_is_listed_finds_its_price(shop: Garage) -> None:
     list_parts(shop, ("TEST-1", "PB-90", NAME, "31.00"), ("TEST-2", "PB-76", "Bearing", "19.00"))
     assert "(PB-90) | 1 | $31.00 | $31.00 | Parts list |" in quoted(shop, f"PB-90 {NAME}")
