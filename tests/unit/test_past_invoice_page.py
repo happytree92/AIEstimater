@@ -22,7 +22,8 @@ def test_the_page_says_what_is_read_before_a_file_is_chosen() -> None:
     "sentence",
     [
         "The file needs the layout of the example file, with dates like 2026-03-31.",
-        "An ordinary QuickBooks export has another layout.",
+        "An ordinary QuickBooks export has another layout."
+        " Ask someone, or an AI assistant, to turn it into the layout of the example file.",
         "Don't open and save the file in Excel, because it changes the dates.",
         "Quotes don't use these invoices yet.",
     ],
