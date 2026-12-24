@@ -22,6 +22,8 @@ WAITING = "Waiting for a selling price"
 WAITING_FOR_COST = "Waiting for a price or cost"
 PLUS_MARKUP = ", plus markup"  # how the source of a cost ends
 _MOST_UNUSED = 5
+_MOST_PARTS = 5
+ALSO_HAD = "also had"
 
 NEEDS = {
     "enter_price": "your price",
@@ -213,11 +215,13 @@ def block(
     stated: Set[Decimal] = frozenset(),
     unused: Sequence[str] = (),
     rates: Sequence[str] = (),
+    past: tuple[str, Sequence[str]] | None = None,
 ) -> str:
     """`stated` holds the numbers the user wrote. Another year or engine size is pointed out.
 
     `unused` are the prices and times in their latest message that no line took.
-    `rates` are their words for each rate that this reply has set.
+    `rates` are their words for each rate that this reply has set. `past`
+    is a similar past job, and what it had and this quote doesn't.
     """
     rows, finished = _drawn(number, doc), price(doc)[1] is not None
     if any(line.suggested for line in doc.lines):
@@ -234,6 +238,11 @@ def block(
             "",
             f"**Not used from your message:** {'; '.join(map(cell, left[:_MOST_UNUSED]))}{more}.",
         ]
+    if past:
+        job, parts = past
+        more = f" and {len(parts) - _MOST_PARTS} more" if len(parts) > _MOST_PARTS else ""
+        had = f"{cell(job)} {ALSO_HAD} {', '.join(map(cell, parts[:_MOST_PARTS]))}{more}"
+        rows += ["", f"**Not on this quote:** {had}. Say which to add, or \u201cno\u201d."]
     if finished and not doc.accepted():
         ask = "**Not accepted yet.** If it is right, say “looks good” to accept this quote."
         rows += ["", f"{ask} The PDF can only be made after that."]

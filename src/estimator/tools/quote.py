@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from estimator.db.models import Estimate, Part
 from estimator.engine.preview import Record
 from estimator.observability.logging import get_logger
-from estimator.tools.agreed import doubt
+from estimator.tools.agreed import doubt, no_doubt
 from estimator.tools.answers import (
     AND,
     Answers,
@@ -29,12 +29,15 @@ from estimator.tools.answers import (
 )
 from estimator.tools.held import has_value, hold, needs_price
 from estimator.tools.items import names, same_item
+from estimator.tools.left_out import also_had, declined, work_on_record
 from estimator.tools.owner_words import numbers
 from estimator.tools.price_words import What
 from estimator.tools.render import (
+    ALSO_HAD,
     PLUS_MARKUP,
     block,
     from_a_job,
+    hide_quotes,
     missing,
     price,
     shows,
@@ -46,6 +49,7 @@ from estimator.tools.schemas import (
     ChangeLine,
     FindParts,
     FindPastJobs,
+    LeaveOut,
     NewLine,
     SetCardPayment,
     SetHours,
@@ -59,6 +63,7 @@ from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
 from estimator.workspace.documents import (
     YOU_WROTE,
+    Declined,
     Document,
     Entry,
     Held,
@@ -91,6 +96,7 @@ log = get_logger(__name__)
 
 __all__ = ["SCHEMAS", "Accept", "SetPrice", "Toolbox"]
 
+NOTHING_SIMILAR = "**Nothing similar on record** to take the hours from."
 # What the owner may call a line when they agree to it.
 LABOR_WORDS = {"hour", "hours", "hr", "hrs", "labor", "time"}
 PART_WORDS = {"part", "parts", "price", "one", "ones"}
@@ -186,6 +192,9 @@ class Toolbox:
         # The quote that this reply took a yes to, as it was right after that.
         self._agreed: tuple[int, int] | None = None
         self._show = False
+        self._starts = False  # whether this reply has started the quote
+        # The past jobs that a quote may learn from, and whose own invoices are not among them.
+        self._past: tuple[str | None, Sequence[PastJob]] | None = None
         self._rates: dict[str, str] = {}  # the owner's words for each rate that this reply set
         self.results: list[str] = []
         self.hours: set[str] = set()  # hours from records or the quote, which it may repeat
@@ -206,6 +215,7 @@ class Toolbox:
             "set_hours": (SetHours, self._set_hours),
             "set_rate": (SetRate, self._set_rate),
             "set_card_payment": (SetCardPayment, self._set_card_payment),
+            "leave_out": (LeaveOut, self._leave_out),
             "show_quote": (ShowQuote, self._show_quote),
             "accept": (Accept, self._accept),
         }
@@ -245,6 +255,7 @@ class Toolbox:
                 record = await self._current(db)
                 if record is None:
                     return None
+                await self._past_jobs(db, record)
                 doc = await self._filled(db, saved(Document, record.document))
                 state = self._state(record.id, doc)
         except (SQLAlchemyError, ValueError) as exc:
@@ -270,12 +281,17 @@ class Toolbox:
             shown = {"shown_generation": record.generation, "modified": Estimate.modified}
             await db.execute(update(Estimate).where(Estimate.id == record.id).values(shown))
             doc = saved(Document, record.document)
-            return block(
+            jobs = await self._past_jobs(db, record)
+            had = also_had(doc, jobs)
+            # Once, so that the owner knows why everything is asked. Later replies don't say it.
+            nothing = self._starts and not work_on_record(doc, jobs).is_known
+            return f"{NOTHING_SIMILAR}\n\n" * nothing + block(
                 record.id,
                 doc,
                 numbers_written(self._said),
                 self._answers.not_used(doc),
                 list(self._rates.values()),
+                (had.job, had.names()) if had else None,
             )
 
     # --- Quote storage -------------------------------------------------------------
@@ -296,12 +312,20 @@ class Toolbox:
         record = await self._current(db, lock=True)
         if record is None:
             raise ToolError("There is no quote yet. Call set_job first.")
+        await self._past_jobs(db, record)
         doc = await self._filled(db, saved(Document, record.document))
         if not self._opened:
             self._opened = True
             self._seen = (record.id, doc) if self._was_shown(record, doc) else None
             self._answers.before = doc
         return record, doc
+
+    async def _past_jobs(self, db: AsyncSession, record: Estimate) -> Sequence[PastJob]:
+        """The approved jobs without this quote's own invoices, read once for each reply."""
+        own = approvals.chain(record)
+        if self._past is None or self._past[0] != own:
+            self._past = own, await history.past_jobs(db, exclude_chain=own)
+        return self._past[1]
 
     @staticmethod
     async def _filled(db: AsyncSession, doc: Document) -> Document:
@@ -364,6 +388,7 @@ class Toolbox:
                     "status": "needs " + ", ".join(needs) if needs else settled,
                 }
             )
+        had = also_had(doc, self._past[1] if self._past else ())
         rates = {"enter_hourly_rate": "labor rate", "enter_markup": "markup"}
         ask = ["sales tax rate"] if doc.tax_percent is None else []
         ask += [name for issue, name in rates.items() if issue in issues]
@@ -375,7 +400,9 @@ class Toolbox:
             "card_fee": doc.card_fee is not None,
             "finished": totals is not None,
             "needs_acceptance": not doc.accepted(),
-        } | ({"ask_for": ask} if ask else {})
+            **({"ask_for": ask} if ask else {}),
+            **({"past_job_also_had": had.names()} if had else {}),
+        }
 
     # --- Lookups -------------------------------------------------------------------
 
@@ -477,7 +504,8 @@ class Toolbox:
             db.add(record)
             record.document = doc.model_dump(mode="json")
             await db.flush()
-            self._rates = {}  # those were for the quote before
+            await self._past_jobs(db, record)
+            self._starts, self._rates = True, {}  # the rates were for the quote before
             if before is not None:
                 self._answers.begun[record.id] = self._answers.latest
         else:
@@ -491,9 +519,10 @@ class Toolbox:
                 }
             )
             await build.identities(db, record, doc)
+            jobs = await self._past_jobs(db, record)
             if not same_fields(car, old.car) or not same_request(old.brief, doc.brief, car):
                 # Otherwise a value that the owner cleared would come back with a customer's name.
-                doc = await self._picked_again(db, old, doc)
+                doc = await self._picked_again(db, old, doc, jobs)
         return self._save(record, doc)
 
     async def _add_lines(self, db: AsyncSession, body: AddLines) -> dict[str, Any]:
@@ -503,7 +532,7 @@ class Toolbox:
             raise ToolError("A quote holds up to 200 lines.")
         taken = [int(m[1]) for line in doc.lines if (m := re.fullmatch(r"L(\d+)", line.line_id))]
         first = max(taken, default=0) + 1
-        jobs = await history.past_jobs(db, exclude_chain=await self._own(db))
+        jobs = await self._past_jobs(db, record)
         self._doubts = []
         added = [
             await self._line(db, f"L{first + offset}", new, doc, jobs)
@@ -691,11 +720,12 @@ class Toolbox:
                 values |= self._charged(last_charge(item, doc.brief, car, jobs, own))
         return values
 
-    async def _picked_again(self, db: AsyncSession, old: Document, doc: Document) -> Document:
+    async def _picked_again(
+        self, db: AsyncSession, old: Document, doc: Document, jobs: Sequence[PastJob]
+    ) -> Document:
         """The suggestions for another vehicle or work. The owner's own values stay."""
         if not doc.lines:
             return doc
-        jobs = await history.past_jobs(db, exclude_chain=await self._own(db))
         lines = [await self._priced_again(db, line, old, doc, jobs) for line in doc.lines]
         doc = doc.model_copy(update={"lines": tuple(lines)})
         return self._with_hours(doc, jobs, doc.lines)
@@ -726,7 +756,11 @@ class Toolbox:
         record, doc = await self._open(db)
         line = self._find(doc, body.line)
         if body.action == "remove":
-            return self._save(record, self._still_held(self._replace(doc, line, None), line))
+            left = self._still_held(self._replace(doc, line, None), line)
+            if line.kind != "labour":  # taking it off is a no, so the app doesn't name it again
+                off = Declined(code=line.code, description=line.description)
+                left = left.model_copy(update={"declined": (*left.declined, off)})
+            return self._save(record, left)
         if body.action == "customer_supplies":
             if line.kind not in ("part", "material", "customer_supplied"):
                 raise ToolError("Only a part or material can be customer supplied.")
@@ -915,6 +949,35 @@ class Toolbox:
             raise ToolError("No card fee is set. An administrator can add it in the workspace.")
         return self._save(record, doc.model_copy(update={"card_fee": fee}))
 
+    async def _leave_out(self, db: AsyncSession, body: LeaveOut) -> dict[str, Any]:
+        """The owner says no to parts that the past job had. Only the sentence about them goes."""
+        record, doc = await self._open(db)
+        had = also_had(doc, await self._past_jobs(db, record))
+        if had is None:  # such as a second "no belt"
+            self._show = True
+            return self._state(record.id, doc)
+        parts = had.parts
+        chosen = [part for part in parts if part.is_on(("", item) for item in body.items)]
+        unknown = [item for item in body.items if not any(p.is_on([("", item)]) for p in parts)]
+        if unknown:
+            raise ToolError("Use names from past_job_also_had in the latest quote result.")
+        chosen = chosen or parts
+        about = {word for part in chosen for word in names(part.description)}
+        every = {word for part in parts for word in names(part.description)}
+        # A "no" alone answers the last question. It counts if that was about these parts.
+        asked = re.findall(r"[^.!?\n]*\?", hide_quotes(self._reply, by_user=False))
+        is_asked = ALSO_HAD in self._reply and (not asked or bool(names(asked[-1]) & about))
+        if problem := no_doubt(
+            body.words,
+            self._answer,
+            items=about if body.items else set(),
+            lines={word for ln in doc.lines for word in names(ln.description)} - every,
+            asked=is_asked,
+        ):
+            raise ToolError(f"{problem} Ask whether these parts belong on the quote.")
+        off = (*doc.declined, *declined(chosen))
+        return self._save(record, doc.model_copy(update={"declined": off}))
+
     async def _show_quote(self, db: AsyncSession, body: ShowQuote) -> dict[str, Any]:
         record, doc = await self._open(db)
         if doc != saved(Document, record.document):
@@ -950,6 +1013,9 @@ class Toolbox:
             after = doc.accept(body.lines)
         except ValueError as exc:
             raise ToolError(clean(str(exc))) from None
+        if not body.lines and (had := also_had(doc, await self._past_jobs(db, record))):
+            # They said yes to the quote without these.
+            after = after.model_copy(update={"declined": (*doc.declined, *declined(had.parts))})
         state = (
             self._state(record.id, doc)
             if after == stored

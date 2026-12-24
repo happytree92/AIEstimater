@@ -203,11 +203,12 @@ def test_only_parts_and_materials_that_were_charged(shop: Garage) -> None:
 def test_the_newest_of_several_jobs_counts(shop: Garage) -> None:
     pump_row = JOBS["water pump"]["billed"][0]
     rows = [pump_row, part("THM-1", "Thermostat"), hours("Replace water pump")]
-    bill(shop, "NEWER", "Camry pump, second car", JOBS["water pump"]["car"], rows)
+    # "Second car" in the title would be more work, and then the job lends no hours either.
+    bill(shop, "NEWER", "Camry water pump B", JOBS["water pump"]["car"], rows)
     reply = pump(shop, PUMP, LABOR)
     assert "thermostat" in named(reply)
     assert "belt" not in named(reply)
-    assert "Camry pump, second car" in also_had(reply)
+    assert "Camry water pump B" in also_had(reply)
 
 
 # --- The owner says no ------------------------------------------------------------------

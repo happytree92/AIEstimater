@@ -68,6 +68,11 @@ class SetCardPayment(Record):
     by_card: bool
 
 
+class LeaveOut(Record):
+    items: list[Text] = Field(max_length=40)
+    words: Annotated[str, Field(min_length=1, max_length=4000)]
+
+
 class ShowQuote(Record):
     pass
 
@@ -200,6 +205,17 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             "set_card_payment",
             "Add or remove the shop's card fee.",
             by_card={"type": "boolean", "description": "True if the customer pays by card."},
+        ),
+        _tool(
+            "leave_out",
+            "Call this when the user says no to parts in `past_job_also_had`. The app then stops "
+            "naming them. It changes no line.",
+            items={
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Their names from `past_job_also_had`. Empty for all of them.",
+            },
+            words=_text("The exact words in the user's latest message that say no."),
         ),
         _tool("show_quote", "Show the current quote again without changing it."),
         _tool(

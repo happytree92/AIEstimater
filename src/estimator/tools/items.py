@@ -89,6 +89,12 @@ def _noun(phrase: list[str]) -> str:
     return (named or phrase)[-1]
 
 
+def same_noun(one: str, other: str) -> bool:
+    """Whether both names end in the same word: a belt is no belt clip. An empty name can be all."""
+    nouns = [_noun(phrases[0]) for phrases in map(_phrases, (one, other)) if phrases]
+    return len(set(nouns)) < 2
+
+
 def same_item(called: str, *record: str) -> bool:
     """Whether the shop's record, its name and its part numbers, can be the item called this.
 

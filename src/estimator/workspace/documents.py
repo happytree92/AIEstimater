@@ -235,6 +235,13 @@ class TakenOff(Record):
     held: Held
 
 
+class Declined(Record):
+    """A part of the similar past job that the owner doesn't want on this quote."""
+
+    code: Short = ""
+    description: str = Field(max_length=500)
+
+
 class Document(Record):
     brief: Notes = ""
     customer: Short = ""
@@ -254,6 +261,8 @@ class Document(Record):
     lines: tuple[Entry, ...] = Field(default=(), max_length=500)
     # Lines that the chat took off while they waited. They wait again if they come back.
     taken_off: tuple[TakenOff, ...] = Field(default=(), exclude_if=lambda value: not value)
+    # The app doesn't name these again below the quote. An earlier version ignores them.
+    declined: tuple[Declined, ...] = Field(default=(), exclude_if=lambda value: not value)
     # Set when the chat changes the quote, until the owner accepts it. Left out when not set.
     needs_acceptance: StrictBool = Field(default=False, exclude_if=lambda value: not value)
 

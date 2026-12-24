@@ -41,6 +41,13 @@ class Charge(NamedTuple):
     one_set: bool = False  # "Spark plugs" or "Engine oil", billed as one
 
 
+class SameWork(NamedTuple):
+    """The past jobs that did the work of a quote."""
+
+    is_known: bool  # whether there is any
+    newest: list[PastJob]  # one for each labor line that has a clear one
+
+
 class Work(NamedTuple):
     """One thing that a text names, such as "front pads"."""
 
@@ -229,6 +236,9 @@ def _torn(vehicle: Car, jobs: Sequence[PastJob]) -> bool:
 # --- Hours --------------------------------------------------------------------------------
 
 
+type Lender = tuple[PastJob, list[Work], Decimal]  # a job, what its labor was for, and its hours
+
+
 def _labor(job: PastJob) -> tuple[list[Work], Decimal] | None:
     """What the labor of a job was for, and its hours. Only a job with one labor row lends them.
 
@@ -264,19 +274,49 @@ def likely_hours(
     A line that only says "Labor" is for the work of the quote. The hours of one past job go on
     one line, so all labor lines are needed here, also those that have their hours already.
     """
-    left = [(job, *labor) for job in _same_model(vehicle, jobs) if (labor := _labor(job))]
+    left = _with_hours(vehicle, jobs)
     whole = _works(work, vehicle)
     found: list[Likely | None] = []
     for line in lines:
-        ours = [_placed(own, whole) for own in _works(line, vehicle)] or whole
-        taken = [row for row in left if _same_work(ours, row[1])]
-        left = [row for row in left if row not in taken]
-        # Another engine counts only if there is no other job, and so does the other side.
-        taken = [row for row in taken if _same_engine(vehicle, row[0].car)] or taken
-        taken = [row for row in taken if _together(row[1]).sides == _together(ours).sides] or taken
+        ours = _named(line, whole, vehicle)
+        same = [row for row in left if _same_work(ours, row[1])]
+        left = [row for row in left if row not in same]
+        taken = _closest(ours, vehicle, same)
         unclear = not taken or _torn(vehicle, [job for job, _, _ in taken])
         found.append(None if unclear else _middle([(job, hours) for job, _, hours in taken]))
     return found
+
+
+def _with_hours(vehicle: Car, jobs: Sequence[PastJob]) -> list[Lender]:
+    return [(job, *labor) for job in _same_model(vehicle, jobs) if (labor := _labor(job))]
+
+
+def _named(line: str, whole: list[Work], vehicle: Car) -> list[Work]:
+    """The works of a labor line, or those of the quote if it only says "Labor"."""
+    return [_placed(own, whole) for own in _works(line, vehicle)] or whole
+
+
+def _closest(ours: Sequence[Work], vehicle: Car, same: list[Lender]) -> list[Lender]:
+    """Another engine counts only if there is no other job, and so does the other side."""
+    taken = [row for row in same if _same_engine(vehicle, row[0].car)] or same
+    return [row for row in taken if _together(row[1]).sides == _together(ours).sides] or taken
+
+
+def same_work(lines: Sequence[str], work: str, vehicle: Car, jobs: Sequence[PastJob]) -> SameWork:
+    """The past jobs that count as similar for hours. `jobs` come with the newest first.
+
+    `lines` are the labor lines of the quote. Without one, the work of the quote counts.
+    """
+    lenders, whole = _with_hours(vehicle, jobs), _works(work, vehicle)
+    is_known, newest = False, list[PastJob]()
+    for line in lines or [""]:
+        ours = _named(line, whole, vehicle)
+        same = _closest(ours, vehicle, [row for row in lenders if _same_work(ours, row[1])])
+        taken = [job for job, _, _ in same]
+        is_known = is_known or bool(taken)
+        if not _torn(vehicle, taken):
+            newest += [job for job in jobs if any(job is one for one in taken)][:1]
+    return SameWork(is_known, newest)
 
 
 def _middle(taken: Sequence[tuple[PastJob, Decimal]]) -> Likely | None:
@@ -462,7 +502,7 @@ def _with_name(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> l
     return [] if _torn(vehicle, [job for job, _ in found]) else found
 
 
-def _was_charged(line: dict[str, Any]) -> bool:
+def was_charged(line: dict[str, Any]) -> bool:
     """A free part, or one that the customer brought, says nothing about its price."""
     said = f"{line.get('item', '')} {line['description']}".casefold()
     return _counts(line) and not _BROUGHT.search(said)
@@ -499,7 +539,7 @@ def last_charge(
         if own:
             return None
         rows = _with_name(item, work, vehicle, jobs)
-        rows = [row for row in rows if _was_charged(row[1])] or rows
+        rows = [row for row in rows if was_charged(row[1])] or rows
         numbers = {part_number(line) for job, line in rows if job is rows[0][0]}
         if len(numbers) != 1 or (doubt and not numbers.isdisjoint({"", *known})):
             return None  # none, two parts of one job, or the one that is in doubt
@@ -508,7 +548,7 @@ def last_charge(
     code = part_number(named[1])
     if code and not _SIZE.fullmatch(code):
         rows = _with_number(part_numbers(code), jobs)
-    charged = [row for row in rows if _was_charged(row[1])]
+    charged = [row for row in rows if was_charged(row[1])]
     if not charged:
         return Charge(None, *named, car)
     job = charged[0][0]
