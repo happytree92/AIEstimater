@@ -540,8 +540,9 @@ invoice_number,invoice_date,transaction_type,line_number,product_service,descrip
 - **Not read:** every other column, such as those about the customer. Leave them out if you can.
 - **Descriptions are kept,** so check them for names. In a description or about the vehicle, an
   e-mail address, a VIN or a phone number with its area code is replaced by `[removed]`. So is
-  a part number of ten digits, which looks the same. In `product_service` and `estimate_number`
-  only an e-mail address is replaced.
+  a part number of ten digits, which looks the same. Ten digits with a letter right before or
+  behind them stay, unless separators stand between their groups. In `product_service` and
+  `estimate_number` only an e-mail address is replaced.
 
 **The whole file is refused** if a needed heading is missing, a heading that is read is there
 twice, the columns aren't separated by commas, two files are pasted together, a row has more or

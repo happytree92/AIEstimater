@@ -26,7 +26,7 @@ from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import Car
 
 # Raise it when the cleaning or the digest changes: then an old digest says nothing about a change.
-READER_VERSION = 1
+READER_VERSION = 2
 SUMS = ("invoice_subtotal", "invoice_tax", "invoice_total")
 ROW = ("line_number", "product_service", "description", "quantity", "rate", "amount")
 NEEDED = ("invoice_number", "invoice_date", *ROW, *SUMS)
@@ -50,10 +50,15 @@ _ADDRESS = re.compile(
     r"(?<!\S)(?:[^\s@]++@[^\W\d][^\s@.]*+|[^\w\s@]*+[^\W\d][^\s@]*+@\w[^\s@]*)\.[^\W\d]\S*+"
 )
 # IDENTIFIER knows only the plain ways to write a phone number.
-_GAP = r"[ ./_\u00a0\u2010-\u2015-]{0,3}"
+_BETWEEN = r"[ ./_\u00a0\u2010-\u2015-]"
+_GAP, _SEPARATED = _BETWEEN + "{0,3}", _BETWEEN + "{1,3}"
+_EXTENSION = r"(?: ?(?:x|ext\.?) ?\d{1,6})?"
 _PHONE = re.compile(
-    rf"(?:(?:\+|\b)1{_GAP}|\b|(?=\())(?:\(\d{{3}}\)|\d{{3}}){_GAP}\d{{3}}{_GAP}\d{{4}}"
-    r"(?: ?(?:x|ext\.?) ?\d{1,6})?\b",
+    # With separators a letter may touch it. Without them it could be a part number then.
+    rf"(?<!\d)(?:\+?1{_GAP})?(?:\(\d{{3}}\){_GAP}|\d{{3}}{_SEPARATED})"
+    rf"\d{{3}}{_SEPARATED}\d{{4}}{_EXTENSION}(?!\d)"
+    rf"|(?:(?:\+|\b)1{_GAP}|\b|(?=\())(?:\(\d{{3}}\)|\d{{3}}){_GAP}\d{{3}}{_GAP}\d{{4}}"
+    rf"{_EXTENSION}\b",
     re.I,
 )
 
