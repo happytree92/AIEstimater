@@ -874,9 +874,8 @@ class Toolbox:
                     return
                 if number and selling and refused.code == "kind" and not number.message_sells():
                     # The model took a cost for a price. Nobody spoke of what the customer pays.
-                    if line.cost_said == Said(
-                        message=number.at, number=number.place, each=number.each
-                    ):
+                    cost = self._cost(line)
+                    if cost and (cost.at, cost.place) == (number.at, number.place):
                         return
                     if line.source != WAITING:
                         self._mixed_up[key] = (number.at, number.place)
@@ -1126,7 +1125,7 @@ class Toolbox:
         # "Clutch and brakes, 10 hours" is not 10 hours on both, and "go 450 on that" one price.
         used = {(each.at, each.place) for other in others for each in self._numbers(other)}
         if not number.each and (number.at, number.place) in used:
-            ask = "how to split them" if kind == "hours" else "what each one costs"
+            ask = "how to split it" if kind == "hours" else "what each one costs"
             raise RefusedNumberError(
                 f"Another line already uses that number. Ask {ask}.", "used", number
             )
