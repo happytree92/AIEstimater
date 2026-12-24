@@ -2,7 +2,7 @@
 
 The schema lives in `src/estimator/db/models.py` and changes only through Alembic migrations in `src/estimator/db/migrations/versions/` (ADR-0021). This page grows with every migration (DEVELOPER_PLAN §12.1).
 
-**Current revision:** `0012`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
+**Current revision:** `0013`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
 
 ```mermaid
 erDiagram
@@ -302,6 +302,31 @@ know that a quote waits for acceptance, so check such a quote before you export 
 that it saves loses the new fields, and then counts as the owner's own. A downgrade drops only the column. The suggested values stay in the drafts, because taking them out
 would let an unaccepted quote pass after the next upgrade. Versions before 0.10.1 can't open those
 drafts.
+
+## Past invoices (migration 0013)
+
+`past_invoices` holds one row per invoice from a QuickBooks file
+([ADR-0045](adr/0045-past-invoices-from-quickbooks.md)). Nothing reads it for a quote yet. The
+file itself and its customer columns are never stored.
+
+- `ref` is the number as the file writes it. It is unique without regard to capitals.
+- `day`, `subtotal`, `tax` and `total` are a date and `NUMERIC(14,2)`. A total of zero or less is
+  possible.
+- `lines` is a list of `line`, `item`, `description`, `quantity`, `rate`, `amount`, `kind` and
+  `flags` (`amount`, `negative`, `zero`, `removed`). The numbers are decimal strings, exactly as in
+  the file. `kind` is a guess, as for a pair.
+- `notes` are rows without numbers. `estimates` are the estimate numbers. `vehicle_text` is the
+  text in the file, and `car` holds its four vehicle fields, or null.
+- `flags` are `removed`, `vehicle` and `estimate`: something was replaced, the vehicle isn't clear,
+  or another invoice has the same estimate. A later file can add `estimate` to a saved invoice.
+- `off` means that the invoice doesn't count. It starts as true if there was nothing to pay. From
+  then on only the owner changes it.
+- `digest` tells whether a later file says something else. It can be compared only between rows with
+  the same `reader_version`. Otherwise the day and the sums are compared.
+
+An invoice can also be in `reconciliations`, if its pair came later. Whoever reads both must count it
+once. 0.11.0 runs on this schema and ignores the table. A downgrade below 0013 deletes the
+imported invoices and nothing else.
 
 ## Revision branches (migration 0008)
 

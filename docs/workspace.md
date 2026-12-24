@@ -515,3 +515,51 @@ message appears with all three edited fields intact. The transcript and
 quote must stay unchanged. With a simulated provider, repeat with a failed
 response followed by a success. Check that retry sends the edited fields
 and that reopening shows the sent question.
+
+## Layout of the past invoices file
+
+For whoever prepares the file with past invoices from QuickBooks. For now it can be loaded only
+[by API](api.md#past-invoices), and no quote uses it yet. The page follows. It is a CSV file in
+UTF-8 with commas, one row per invoice line, and these headings in the first row, in any order.
+An empty file to start from has only this row:
+
+```text
+invoice_number,invoice_date,transaction_type,line_number,product_service,description,quantity,rate,amount,invoice_subtotal,invoice_tax,invoice_total,vehicle_year,vehicle_make,vehicle_model,vehicle_engine,vehicle_text,estimate_number
+```
+
+- **Needed:** all except `transaction_type`, `estimate_number` and the five about the vehicle.
+- **The same on every row of an invoice:** its date, subtotal, tax and total.
+- **An invoice number** has at most 21 characters and a digit: letters, digits, `-`, `/`, `.` and
+  `#`. A short prefix may stand before it, as in INV 1001. T-1 and t-1 are the same invoice.
+- **Empty** in the columns about the vehicle and the estimate is also N/A, NA, NaN, none, null,
+  unknown or -.
+- **Dates** are YYYY-MM-DD, from 1950 to 2099.
+- **Numbers** are plain, such as 1250.00 or -5: no currency sign, no comma, at most 12 digits,
+  4 decimals in a quantity and 2 in money. A rate may have 10 decimals and 16 digits.
+- **A discount or shipping** has to be a row of its own, or the rows don't add up to the subtotal.
+- **A row with a description** and no quantity, rate and amount is a note. It is kept with the
+  invoice.
+- **Don't open and save the file in Excel.** It changes dates and long numbers.
+- **Not read:** every other column, such as those about the customer. Leave them out if you can.
+- **Descriptions are kept,** so check them for names. In a description or about the vehicle, an
+  e-mail address, a VIN or a phone number with its area code is replaced by `[removed]`. So is
+  a part number of ten digits, which looks the same. In `product_service` and `estimate_number`
+  only an e-mail address is replaced.
+
+**The whole file is refused** if a needed heading is missing, a heading that is read is there
+twice, the columns aren't separated by commas, two files are pasted together, a row has more or
+fewer cells than the headings, a quotation mark is out of place, the text isn't UTF-8, or it has
+more than 20 MB or 100,000 rows.
+
+**One invoice is refused,** and the others still load, if its rows don't add up to its subtotal, or
+subtotal and tax to its total. The same goes for a line number that is there twice, a missing or
+unreadable date or number, a `transaction_type` other than Invoice, more than 500 rows, or a text
+that is too long: 4,000 characters in a description or about the vehicle, 160 in the others.
+
+A row is only marked if quantity times rate isn't its amount, or if one of them is negative or
+zero. An invoice is marked if its vehicle isn't clear or another one has the same estimate number.
+
+**You can load a file again,** also a longer one. Invoices that are already saved stay as they are.
+If one says something else now, it is listed and not replaced. An invoice that you already
+imported as a pair of PDFs is skipped, also if you rejected that pair. An invoice dated in the
+future is refused.

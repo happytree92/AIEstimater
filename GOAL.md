@@ -38,7 +38,7 @@ The workspace is the back office: settings, importing past records and editing a
 
 ## Roadmap
 
-One milestone at a time. [`docs/ROADMAP.md`](docs/ROADMAP.md) has the findings, the changes and the full "done when" for each. [HANDOFF](docs/HANDOFF.md) says which one is current. "M0" to "M7" in older pages are the old plan's.
+One milestone at a time, except that the QuickBooks import from milestone 5 comes right after 2 (D-102). [`docs/ROADMAP.md`](docs/ROADMAP.md) has the findings, the changes and the full "done when" for each. [HANDOFF](docs/HANDOFF.md) says which one is current. "M0" to "M7" in older pages are the old plan's.
 
 | Milestone | Done when |
 |---|---|
