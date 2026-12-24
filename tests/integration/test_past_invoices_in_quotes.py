@@ -566,10 +566,11 @@ def test_nothing_about_the_customer_reaches_the_ai_or_the_quote(shop: Shop) -> N
     """The file has the customer in its columns, a note and the text about the vehicle."""
     noted = f"Pilot bearing, call {PHONE}"
     cells = MUSTANG | {"vehicle_text": "Zephyrine's red one"}
-    found = billed("T-1", ("PB-77", noted, "1", "23.00", "23.00"), labor("11"), **cells)
+    found = billed("T-1", ("PB-77", noted, "1", "23.00", "23.00"), **cells)
     empty = dict.fromkeys(("product_service", "quantity", "rate", "amount"), "")
     note = found[0] | empty | {"description": "Zephyrine waits", "line_number": "9"}
-    load(shop, [*found, note])
+    hours = billed("T-2", labor("11"), **cells)  # with such a note there are none
+    load(shop, [*found, note], hours)
     look: Call = ("find_past_jobs", FIELDS | {"work": "Replace clutch"})
     reply = ask(shop, BEARING, CLUTCH)
     assert r"| 1 | Pilot bearing, call \[removed\] (PB-77) | 1 | $23.00 |" in row(reply, 1)

@@ -7,19 +7,21 @@ import pytest
 
 from tests.integration import test_quote_chat as chat
 from tests.integration.test_past_invoices_in_quotes import (
+    BEARING,
     CLUTCH,
     MUSTANG,
     NO_HOURS,
     ask,
+    bearing,
     billed,
     labor,
     load,
     newest,
 )
-from tests.integration.test_quote_chat import Shop
+from tests.integration.test_quote_chat import CAR, Shop
 from tests.integration.test_suggested_quotes import row
 from tests.integration.test_workspace import API
-from tests.unit.test_quickbooks import Line
+from tests.unit.test_quickbooks import Cells, Line
 
 shop = chat.shop  # labor is 100.00 an hour
 
@@ -84,3 +86,48 @@ def test_a_price_for_the_job_is_still_a_second_labor_row(shop: Shop) -> None:
     price = ("Labor", "Fit flywheel", "1", "400", "400")
     load(shop, billed("T-1", labor("11"), price, **MUSTANG))
     assert NO_HOURS in row(ask(shop, CLUTCH), 1)
+
+
+ELEVEN = labor("11", "Clutch")
+
+
+def noted(*notes: str, line: Line = ELEVEN) -> list[Cells]:
+    """An invoice with this line, and these rows without numbers."""
+    found = billed("T-1", line, **MUSTANG)
+    empty = dict.fromkeys(("product_service", "quantity", "rate", "amount"), "")
+    rows = [
+        found[0] | empty | {"description": note, "line_number": str(9 + place)}
+        for place, note in enumerate(notes)
+    ]
+    return [*found, *rows]
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "Replace clutch and flywheel",
+        "Flywheel",
+        "Front and rear",
+        "Both sides",
+        "Clutches",
+        "Clutch, customer waits",
+    ],
+)
+def test_notes_that_name_more_than_the_labor_row_lend_no_hours(shop: Shop, note: str) -> None:
+    load(shop, noted("Replace clutch", note))
+    assert NO_HOURS in row(ask(shop, CLUTCH), 1)
+
+
+def test_a_note_does_not_name_the_work_alone(shop: Shop) -> None:
+    load(shop, noted("Replace clutch", line=labor("11", "")))
+    assert NO_HOURS in row(ask(shop, CLUTCH), 1)
+
+
+def test_notes_that_say_the_same_change_nothing(shop: Shop) -> None:
+    load(shop, noted("Replaced the clutch", "Labor", f"{CAR} clutch"))
+    assert "| 11 hr |" in row(ask(shop, CLUTCH), 1)
+
+
+def test_notes_do_not_change_a_price(shop: Shop) -> None:
+    load(shop, noted("Flywheel", line=bearing("23.00")))
+    assert "| $23.00 | $23.00 |" in row(ask(shop, BEARING), 1)

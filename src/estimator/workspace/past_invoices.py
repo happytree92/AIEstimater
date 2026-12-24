@@ -47,7 +47,7 @@ from estimator.workspace.quickbooks import (
     read_invoices,
     row_kind,
 )
-from estimator.workspace.similar import PastJob, part_number, part_numbers
+from estimator.workspace.similar import PastJob, part_number, part_numbers, says_more
 from estimator.workspace.vehicle import Car, compare
 
 type Known = dict[str, ImportedInvoice]  # by the number in small letters, without the lines
@@ -266,7 +266,12 @@ async def jobs(
                 lines.setdefault(key, []).append(found)
     said = await db.scalar(select(Shop.preferences["hourly_rate"].astext).where(Shop.id == 1))
     rate = Decimal(said or 0)
-    return [(counted[key].day, _job(counted[key], lines[key], rate)) for key in sorted(lines)[::-1]]
+    noted = select(ImportedInvoice.id, ImportedInvoice.notes).where(_one_of(near))
+    notes = {row.id: row.notes for row in await db.execute(noted)}
+    return [
+        (counted[key].day, _job(counted[key], lines[key], notes.get(key, ()), rate))
+        for key in sorted(lines)[::-1]
+    ]
 
 
 async def _also_listed(db: AsyncSession, codes: set[str], texts: Sequence[str]) -> set[str]:
@@ -331,15 +336,23 @@ def _by_the_hour(row: dict[str, Any], rate: Decimal) -> bool:
     return rate / 2 <= Decimal(row["rate"]) <= rate * 3 / 2
 
 
-def _job(invoice: Row[Any], rows: list[dict[str, Any]], rate: Decimal) -> PastJob:
+def _job(
+    invoice: Row[Any], rows: list[dict[str, Any]], notes: Sequence[str], rate: Decimal
+) -> PastJob:
     """As a past job. What says nothing about a price or the hours counts as free."""
     lines, kinds = [], []
+    car = saved(Car, invoice.car or {})
     for row in rows:
         # Guessed again, because the version that loaded it may have known less.
         kind = row_kind(row["item"], row["description"])
-        # Another invoice may have the rest of the hours.
-        no_hours = "estimate" in invoice.flags or not _by_the_hour(row, rate)
-        free = (kind == "hours" and no_hours) or not _DOUBTFUL.isdisjoint(row["flags"])
+        free = not _DOUBTFUL.isdisjoint(row["flags"])
+        if kind == "hours":
+            said = f"{row['item']} {row['description']}"
+            free |= (
+                "estimate" in invoice.flags  # another invoice may have the rest of the hours
+                or not _by_the_hour(row, rate)
+                or any(says_more(note, said, car) for note in notes)  # they were for more work
+            )
         # A part number twice is no name.
         name = row["description"] if row["description"].casefold() != row["item"].casefold() else ""
         name = name or ("" if part_number(row) else row["item"])
@@ -349,5 +362,4 @@ def _job(invoice: Row[Any], rows: list[dict[str, Any]], rate: Decimal) -> PastJo
             | {"amount": amount}
         )
         kinds.append(kind)
-    car = saved(Car, invoice.car or {})
     return PastJob(f"Invoice {invoice.ref} (QuickBooks)", car, lines, kinds, title="")

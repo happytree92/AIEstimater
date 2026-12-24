@@ -148,6 +148,14 @@ def _works(text: str, car: Car) -> list[Work]:
     return [*works[:-1], _together([works[-1], *loose])] if works else []
 
 
+def says_more(text: str, than: str, car: Car) -> bool:
+    """Whether a text has any word or place on the car that the other one doesn't have."""
+    more, known = (_work(vocabulary(without(said, car)), {*_USUAL, "and"}) for said in (text, than))
+    return more.several > known.several or not (
+        more.words | more.ends | more.sides <= known.words | known.ends | known.sides
+    )
+
+
 def same_request(one: str, other: str, car: Car) -> bool:
     """Whether two ways to write the work of a quote name the same: "Clutch", "Replace clutch"."""
     return _works(one, car) == _works(other, car)
