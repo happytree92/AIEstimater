@@ -1120,3 +1120,13 @@ See ADR-0037 and D-078. No server deployment.
   a CSV file, check it, then save. The saved invoices are listed with filters, and each can be left
   out and used again. One that is left out is no possible duplicate any more. Part 4 came before
   part 3, because it was ready first.
+- **After 2.5: only a part's own number finds its price.** "Pilot bearing, replaces PB-76" got the
+  price of PB-76, from past jobs and from the parts list. A set that was billed with only a part
+  number was multiplied. Found while the import of past invoices was built. The search by number is
+  new since 0.11.0, but 0.11.0 has the fault when the AI picks a listed part for such a line, and
+  the line then shows that part's name. The lead first told the Owner that 0.11.0 is free of it,
+  and corrected that on the same day.
+  - A first fix with a list of words like "replaces" missed "Pad clips, fits BP-501". Now the record
+    has to have every other word of the line, and otherwise the app asks. That costs a question
+    for "OEM water pump WP-21". A part that the AI picks in doubt is added without a price.
+  - Oils of another grade, such as 0W-20 and 5W-30, no longer lend each other a price.
