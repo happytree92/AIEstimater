@@ -14,7 +14,8 @@ stands for exactly this file. Sent back with the same `content`, it saves. The a
 - `paired`: the numbers of invoices that a pair of PDFs already holds. They are skipped.
 - `refused`: `ref` and `reason`, from the reader, or because the date is in the future.
 - `duplicates`: groups of numbers with the same day, rows and total, at least one of them in the
-  file, the others in the file or the table. They are saved like all others.
+  file, the others in the file or the table. They are saved like all others. So is an invoice whose
+  number has the same digits as that of a pair of PDFs with the same total: INV 8100 may be 8100.
 
 400 is a file that can't be used, with the reader's sentence. 409 is another file than the checked
 one. `PUT /workspace/api/past-invoices` with `ref` and `off` leaves one invoice out, or takes it
@@ -26,10 +27,12 @@ The table `past_invoices` (migration 0013) has `ref` as the file writes it, `day
 as text. `off` starts as the reader's, and is the owner's from then on.
 """
 
+import asyncio
 import json
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -42,6 +45,7 @@ from sqlalchemy import create_engine, make_url, text
 
 from estimator.api.app import create_app
 from estimator.db import migrate
+from estimator.workspace import past_invoices, quickbooks
 from estimator.workspace.quickbooks import READER_VERSION
 from tests.conftest import make_settings
 from tests.integration import test_newer_drafts as drafts
@@ -379,6 +383,25 @@ def test_a_pair_of_pdfs_can_follow_an_imported_invoice(shop: chat.Shop) -> None:
     assert imports.saved() == before
 
 
+@pytest.mark.parametrize("ref", ["INV 8100", "#8100", "INV-8100"])
+def test_an_invoice_that_may_be_a_pair_of_pdfs_is_listed_and_saved(
+    shop: chat.Shop, ref: str
+) -> None:
+    pair(shop, "8100")  # its total is 35.00
+    rows(shop.database, "UPDATE reconciliations SET invoice_ref = '8100'")
+    imports = Imports(shop.client, shop.database)
+    same_total: list[Line] = [("Clutch kit", "", "1", "35.00", "35.00")]
+    content = write(
+        invoice(ref, same_total),
+        invoice("INV 81000", same_total, invoice_date="2026-03-05"),
+        invoice("A-8100", LINES[:1]),
+    )
+    says = NOTHING | {"new": 3, "duplicates": [sorted([ref, "8100"])]}
+    assert imports.load(content) == says
+    assert imports.saved().keys() == {ref, "INV 81000", "A-8100"}
+    assert imports.load(content) == says | {"new": 0, "unchanged": 3}
+
+
 # 5. Invoices that belong together
 
 
@@ -623,6 +646,25 @@ def test_2000_invoices_with_40000_rows_load_while_a_browser_waits(imports: Impor
     assert saved == {"jobs": 2000, "rows": 40_000}
 
 
+def test_other_requests_go_on_while_invoices_are_compared(
+    imports: Imports, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The comparison of a large file takes a second, so it must not run where requests wait."""
+    imports.load(write(invoice("T-1")))
+    blocking = []
+    compare = quickbooks.content
+
+    def watched(*values: Any) -> Any:
+        with suppress(RuntimeError):  # there is no event loop in a thread of its own
+            asyncio.get_running_loop()
+            blocking.append(values)
+        return compare(*values)
+
+    monkeypatch.setattr(past_invoices, "content", watched)
+    assert imports.check(write(invoice("T-2")))["duplicates"] == [["T-1", "T-2"]]
+    assert blocking == []
+
+
 def test_20000_saved_invoices_that_all_look_alike_do_not_hang(imports: Imports) -> None:
     line = write(invoice("T-0", LINES[:1], estimate_number="E-7")).split("\r\n")
     content = "\r\n".join([line[0], *(line[1].replace("T-0", f"T-{n}") for n in range(20_000))])
@@ -682,10 +724,16 @@ def test_an_invoice_with_nothing_to_pay_starts_out_left_out(imports: Imports) ->
     assert imports.saved()["T-1"]["off"] is False
 
 
-def test_only_a_saved_invoice_can_be_left_out(imports: Imports) -> None:
+@pytest.mark.parametrize("ref", ["T-9", "T-1\x00", "\x00", "T-1\ud800"], ids=ascii)
+def test_only_a_saved_invoice_can_be_left_out(imports: Imports, ref: str) -> None:
     imports.load(write(invoice("T-1")))
     before = imports.saved()
-    unknown = imports.leave_out("T-9")
+    # The standard library writes half a character as a browser would.
+    unknown = imports.client.put(
+        PATH,
+        content=json.dumps({"ref": ref, "off": True}),
+        headers={"Content-Type": "application/json"},
+    )
     assert unknown.status_code == 404
     assert "invoice" in unknown.json()["detail"].lower(), "and not that the address is unknown"
     assert imports.saved() == before

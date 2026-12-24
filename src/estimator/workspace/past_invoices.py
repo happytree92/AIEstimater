@@ -3,12 +3,15 @@
 `quickbooks` reads the file. Answers name an invoice only by its number, and never a cell.
 """
 
+import re
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from hashlib import sha256
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import HTTPException
+from pydantic import BeforeValidator
 from sqlalchemy import ARRAY, BigInteger, any_, func, insert, literal, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
@@ -34,8 +37,13 @@ class Upload(Record):
     checked: str = ""  # from the answer to a check of this file. With it, the file is saved
 
 
+def _storable(ref: object) -> object:
+    """Without what the database can't hold, so that such a number is only an unknown one."""
+    return re.sub("[\x00\ud800-\udfff]", "\ufffd", ref) if isinstance(ref, str) else ref
+
+
 class Choice(Record):
-    ref: Short
+    ref: Annotated[Short, BeforeValidator(_storable)]
     off: bool
 
 
@@ -63,9 +71,12 @@ async def load(db: AsyncSession, body: Upload) -> dict[str, Any]:
     without = defer(ImportedInvoice.lines), defer(ImportedInvoice.notes)
     rows = await db.scalars(select(ImportedInvoice).options(*without))
     known = {row.ref.casefold(): row for row in rows}
-    paired = usable.keys() & {
-        ref.casefold() for ref in await db.scalars(select(Reconciliation.invoice_ref))
+    total = Reconciliation.review["invoice"]["total"].astext
+    pairs = {
+        ref.casefold(): Decimal(paid)
+        for ref, paid in await db.execute(select(Reconciliation.invoice_ref, total))
     }
+    paired = usable.keys() & pairs.keys()
     old = usable.keys() & known.keys() - paired
     changed = {key for key in old if _changed(known[key], usable[key])}
     added = usable.keys() - old - paired
@@ -76,7 +87,7 @@ async def load(db: AsyncSession, body: Upload) -> dict[str, Any]:
         "changed": [found.ref for key, found in usable.items() if key in changed],
         "paired": [found.ref for key, found in usable.items() if key in paired],
         "refused": refused,
-        "duplicates": await _duplicates(db, usable, known),
+        "duplicates": await _duplicates(db, usable, known, pairs),
     }
     if body.checked:
         shared = _shared(reading, known)
@@ -98,25 +109,42 @@ def _changed(old: ImportedInvoice, found: PastInvoice) -> bool:
 
 
 async def _duplicates(
-    db: AsyncSession, usable: dict[str, PastInvoice], known: Known
+    db: AsyncSession, usable: dict[str, PastInvoice], known: Known, pairs: dict[str, Decimal]
 ) -> list[list[str]]:
-    """Numbers with the same content, in the file or saved, and at least one of them in the file."""
-    groups: dict[Any, dict[str, str]] = {}
+    """Numbers that may be the same invoice, in the file or saved. One of them is in the file."""
     paid: defaultdict[Any, set[str]] = defaultdict(set)
     for key, found in usable.items():
-        groups.setdefault(content(found.day, found.total, found.rows), {})[key] = found.ref
         paid[found.day, found.total].add(key)
     # The lines are most of the table. They matter only where another number has the same total.
     ids = [row.id for key, row in known.items() if paid.get((row.day, row.total), {key}) != {key}]
     rows = select(ImportedInvoice.ref, ImportedInvoice.lines).where(
         ImportedInvoice.id == any_(literal(ids, ARRAY(BigInteger)))
     )
-    for ref, lines in await db.execute(rows):
-        row = known[ref.casefold()]
-        same = content(row.day, row.total, [saved(InvoiceRow, line) for line in lines])
-        if same in groups:
-            groups[same].setdefault(ref.casefold(), ref)
-    return [list(refs.values()) for refs in groups.values() if len(refs) > 1]
+    alike = (await db.execute(rows)).all()
+
+    def compare() -> list[list[str]]:
+        groups: dict[Any, dict[str, str]] = {}
+        # A pair has no day. INV 8100 may be the pair 8100 if the total is the same too.
+        same_digits: defaultdict[Any, list[str]] = defaultdict(list)
+        for ref, total in pairs.items():
+            same_digits[_digits(ref), total].append(ref)
+        for key, found in usable.items():
+            group = groups.setdefault(content(found.day, found.total, found.rows), {})
+            group[key] = found.ref
+            for ref in same_digits.get((_digits(key), found.total), ()):
+                group.setdefault(ref, ref)
+        for ref, lines in alike:
+            row = known[ref.casefold()]
+            same = content(row.day, row.total, [saved(InvoiceRow, line) for line in lines])
+            if same in groups:
+                groups[same].setdefault(ref.casefold(), ref)
+        return [list(refs.values()) for refs in groups.values() if len(refs) > 1]
+
+    return await run_in_threadpool(compare)
+
+
+def _digits(ref: str) -> str:
+    return re.sub("[^0-9]", "", ref)
 
 
 def _shared(reading: Reading, known: Known) -> set[str]:
