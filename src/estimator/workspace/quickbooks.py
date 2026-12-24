@@ -176,7 +176,7 @@ def _by_invoice(content: str) -> dict[str, list[Cells]]:
     for count, (place, row) in enumerate(table, 1):
         if count > MAX_ROWS:
             raise ValueError("This file has more than 100,000 rows. Split it into smaller ones.")
-        if _is_headings(row):
+        if _is_headings(row, columns["invoice_number"]):
             raise ValueError(f"Row {place} has the headings again. Load two files one by one.")
         if len(row) != len(headings):
             raise ValueError(f"Row {place} has more or fewer cells than the row with the headings.")
@@ -217,11 +217,16 @@ def _heading(cell: str) -> str:
     return cell.strip().strip('\ufeff"').strip().casefold()
 
 
-def _is_headings(row: list[str]) -> bool:
-    """Whether they are there again, in any order. One of them alone may be in a description."""
-    if "invoice_number" not in "\n".join(row).casefold():  # saves time, as in most rows
+def _is_headings(row: list[str], at: int) -> bool:
+    """Whether they are there again, or most of them, in any order. `at` is the invoice_number.
+
+    One or two alone may be in a description. Below another file's headings, though, its customers
+    would be read as something else.
+    """
+    if "_" not in "".join(row):  # saves time: only four of the needed headings have none
         return False
-    return set(NEEDED).issubset(map(_heading, row))
+    found = [_heading(cell) for cell in row]
+    return found[at : at + 1] == ["invoice_number"] or 2 * len({*NEEDED} & {*found}) >= len(NEEDED)
 
 
 def _is_invoice(row: Cells) -> bool:
