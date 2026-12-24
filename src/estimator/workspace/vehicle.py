@@ -169,6 +169,13 @@ def compare(quote: Car, job: Car) -> Match:
     return "same" if same and _same_engine(ours, theirs) else "other_engine"
 
 
+def same_fields(one: Car | None, other: Car | None) -> bool:
+    """Whether two ways to write a vehicle are the same one: "5.0" and "5.0L"."""
+    if one is None or other is None:
+        return one is other
+    return one.year == other.year and _read(one) == _read(other)
+
+
 def differs(quote: Car, job: Car) -> str:
     """What to know about the past job's vehicle, such as "2014, not 2016". Empty if nothing."""
     ours, theirs = _read(quote), _read(job)

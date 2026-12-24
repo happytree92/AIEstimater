@@ -80,7 +80,7 @@ def _unsaid(car: Car | None, stated: Set[Decimal]) -> list[str]:
     return found + [f"the engine ({size})" for size in sizes]
 
 
-def _from_a_job(line: Entry) -> bool:
+def from_a_job(line: Entry) -> bool:
     """Whether the hours or the price on this line are suggested by a past job."""
     likely = line.suggested
     return likely is not None and (likely.unit_price is not None or line.kind == "labour")
@@ -95,7 +95,7 @@ def _other_vehicles(doc: Document) -> Iterator[str]:
     found: dict[str, list[str]] = {}  # the lines, by what differs on them
     for position, line in enumerate(doc.lines, 1):
         notes: list[str] = []
-        for car in line.suggested.cars if line.suggested and _from_a_job(line) else ():
+        for car in line.suggested.cars if line.suggested and from_a_job(line) else ():
             said = [differs(ours, car)] if compare(ours, car) != "same" else []
             if compare(ours, car) == "other_year":
                 # The engine may differ as well, and the year is said first.
@@ -115,7 +115,7 @@ def _source(line: Entry, *, rate: str) -> str:
     picked = likely is not None and likely.quantity is not None and line.kind != "labour"
     if line.kind == "customer_supplied":
         source = "Customer supplies it"
-    elif likely and _from_a_job(line):
+    elif likely and from_a_job(line):
         source = f"Suggested from {likely.source}" if likely.source else "Suggested"
         agree = f"{likely.jobs} jobs agree" if likely.jobs > 1 else ""
         if notes := "; ".join(filter(None, [likely.differs, agree])):

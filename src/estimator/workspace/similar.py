@@ -12,6 +12,7 @@ from typing import Any, NamedTuple
 
 from estimator.engine.comparison import historical_hours
 from estimator.engine.preview import CENT
+from estimator.workspace.row_kinds import RATE
 from estimator.workspace.terms import vocabulary
 from estimator.workspace.vehicle import Car, compare, without
 
@@ -30,7 +31,6 @@ class Likely(NamedTuple):
     hours: Decimal
     source: list[PastJob]  # one job that took exactly this long, or the two on either side
     agree: int  # how many similar jobs took exactly this long
-    rows: list[str]  # for each source, its labor row if that says more than the work, or ""
 
 
 class Charge(NamedTuple):
@@ -38,7 +38,7 @@ class Charge(NamedTuple):
     job: PastJob
     line: dict[str, Any]  # the row that names the part
     car: Car | None  # that row's vehicle, if only the name says that it is the same part
-    one_set: bool = False  # "Spark plugs", billed as one
+    one_set: bool = False  # "Spark plugs" or "Engine oil", billed as one
 
 
 class Work(NamedTuple):
@@ -48,11 +48,7 @@ class Work(NamedTuple):
     ends: frozenset[str]  # front, rear, or both
     sides: frozenset[str]  # left, right, or both
     several: bool  # "bearings", or left and right
-    said: frozenset[str]  # the words as they were written, with "pad" where `words` has "brake"
-
-    @property
-    def one_side(self) -> bool:
-        return len(self.sides) == 1
+    pads: frozenset[str]  # "pad", "rotor" or both, where `words` has "brake"
 
 
 # --- Reading what a text names ------------------------------------------------------------
@@ -63,24 +59,21 @@ _USUAL = {
     *("a", "an", "the", "of", "for", "to", "in", "on", "my", "his", "her", "their", "this"),
     *("need", "needs", "want", "wants", "please", "do", "new", "side", "hour", "hours", "hr"),
     *("replace", "replaced", "replacing", "replacement", "install", "installed", "installing"),
-    *("installation", "change", "swap", "job", "work", "labor", "labour", "shop", "time", "hrs"),
+    *("installation", "change", "job", "labor", "labour", "shop", "time", "hrs"),
     *("invoice", "estimate", "quote"),
 }
-# What shops call their labor on an invoice.
-_JUST_LABOR = re.compile(
-    r"\b(?:mechanic|technician|tech|shop|labou?r|hourly)(?:'?s)? (?:labou?r |hourly )?rates?\b"
-)
+_JUST_LABOR = re.compile(rf"\b(?:{RATE})")  # "Mechanic rate"
 _REMOVE_AND_REPLACE = re.compile(
     r"\br ?(?:&|/|\+|and) ?r\b"
     r"|\bremoved? ?(?:&|/|\+|and) ?(?:replaced?|(?:re)?install(?:ed)?)\b"
 )
 _NUMBER_OF_JOB = re.compile(
     r"\b(?:job|invoice|estimate|quote|no\.?|#)[ #-]*\d+\b|#\d+\b|^\W*\d+(?!\w|\.\d)"
+    r"|(?<=[^\W\d]) \d+\s*$"
 )
 _TIED = re.compile(r"\b(?:a/(?=c\b)|[a-z]-(?=[a-z]))")  # A/C and U-joint are one word
 _GEARBOX = re.compile(r"[,(] *(?:manual|automatic) gearbox\b")  # after the work: about the car
-# What stands behind the first kind of sign tells about the first work. The others start a new one.
-_NEXT = re.compile(r"(\s-+\s|[:(\u2013\u2014])|\bw/|[,;)\n&+]|[/.](?!\d)|\b(?:and|with|plus)\b")
+_NEXT = re.compile(r"\s-+\s|\bw/|[,;:()\n&+\u2013\u2014]|[/.](?!\d)|\b(?:and|with|plus)\b")
 _WORD = re.compile(r"(?<!\S)[+-]\d+(?:\.\d+)?|\d+(?:[./]\d+)+|[^\W_]+")
 _SPOTS = {
     **{"front": {"front"}, "frt": {"front"}, "rear": {"rear"}},
@@ -110,49 +103,70 @@ def _work(text: str, usual: set[str]) -> Work:
     words = frozenset(map(_singular, named))
     if words & {*_BRAKES, "caliper"}:
         words -= {"brake"}  # they are always for the brakes
-    return Work(words, frozenset(spots & {"front", "rear"}), sides, several, words)
+    return Work(words, frozenset(spots & {"front", "rear"}), sides, several, words & _BRAKES)
 
 
 def _together(works: Sequence[Work]) -> Work:
     """The first work, with what the others add: "front pads and rear rotors" are brakes."""
-    ends, sides, said = (
+    ends, sides, pads = (
         frozenset[str]().union(*(getattr(work, field) for work in works))
-        for field in ("ends", "sides", "said")
+        for field in ("ends", "sides", "pads")
     )
     several = len(sides) > 1 or any(work.several for work in works)
-    return works[0]._replace(ends=ends, sides=sides, several=several, said=said)
+    return works[0]._replace(ends=ends, sides=sides, several=several, pads=pads)
 
 
 def _works(text: str, car: Car) -> list[Work]:
     """Each work that the text names, in order. Empty if it says no more than "Labor"."""
     text = _REMOVE_AND_REPLACE.sub(" replace ", vocabulary(without(text, car)))
     text = _TIED.sub(lambda tied: tied[0][0], _JUST_LABOR.sub(" ", _GEARBOX.sub(",", text)))
-    about = frozenset[str]()  # what "Clutch - adjust" says about the first work
     found: dict[frozenset[str], Work] = {}
     loose: list[Work] = []  # "front" in "front and rear brakes"
-    parts = _NEXT.split(text)
-    for sign, part in zip([None, *parts[1::2]], parts[::2], strict=True):
+    for part in _NEXT.split(text):
         work = _work(part, _USUAL)
-        key = frozenset("brake" if word in _BRAKES else word for word in work.words)
-        # A brake job is for both wheels, however it is written.
-        work = work._replace(words=key, several=work.several or key == {"brake"})
-        if not any(word.isalpha() for word in key):
-            loose.append(work)
-        else:
-            if found and sign:
-                key, about = next(iter(found)), about | key
-            known = [found[key]] if key in found else []
-            found[key] = _together([*known, work, *loose])
+        words = frozenset("brake" if word in _BRAKES else word for word in work.words)
+        # A brake job is for both wheels, however it is written. "Coil (8)" is several too.
+        count = re.fullmatch(r"\s*(?:[2-9]|[1-9]\d)\s*", part)
+        several = work.several or words == {"brake"} or bool(count)
+        work = work._replace(words=words, several=several)
+        if any(word.isalpha() for word in words):
+            same = [found[words]] if words in found else []
+            found[words] = _together([work, *same, *loose])
             loose = []
-    if not (works := list(found.values())):
-        return []
-    works[-1] = _together([works[-1], *loose])
-    return [works[0]._replace(words=works[0].words | about), *works[1:]]
+        else:
+            loose.append(work)
+    works = list(found.values())
+    return [*works[:-1], _together([works[-1], *loose])] if works else []
 
 
 def same_request(one: str, other: str, car: Car) -> bool:
     """Whether two ways to write the work of a quote name the same: "Clutch", "Replace clutch"."""
     return _works(one, car) == _works(other, car)
+
+
+def _joined(one: list[Work], other: list[Work], car: Car) -> list[Work]:
+    """Everything that two texts name together.
+
+    A shorter name for the same thing is no extra work: "Replace axle" beside "CV axle, LF".
+    """
+    works, named = [*one], {work.words for work in other}
+    # The number or letter in "Clutch B" and the engine in "EcoBoost clutch" say nothing.
+    noise = {*_WORD.findall(car.text().casefold())}
+    for work in other:
+        same = [old for old in works if old.words == work.words] or [
+            old for old in works if old.words not in named and _nested(old, work)
+        ]
+        if len(same) == 1:
+            more = {w for w in same[0].words - work.words if w.isalpha() and len(w) > 1} - noise
+            words = same[0].words if more else work.words
+            works[works.index(same[0])] = _together([*same, work])._replace(words=words)
+        elif not same or any(old.words < work.words for old in same):
+            works.append(work)
+    return works
+
+
+def _nested(one: Work, other: Work) -> bool:
+    return one.words <= other.words or one.words >= other.words
 
 
 def _placed(work: Work, *hints: Sequence[Work]) -> Work:
@@ -172,33 +186,20 @@ def _placed(work: Work, *hints: Sequence[Work]) -> Work:
 # --- Comparing two of them ----------------------------------------------------------------
 
 
-def _fits(ours: Work, theirs: Work) -> bool:
-    """The same words, and not the other end of the car."""
-    if ours.words != theirs.words:
-        return False
-    # "Front" may be a job that says no end. "Front and rear" is more than such a job.
-    return ours.ends == theirs.ends or not ours.ends or not (theirs.ends or len(ours.ends) > 1)
+def _same_work(ours: Sequence[Work], theirs: Sequence[Work]) -> bool:
+    """Both name the same works, in any order, at the same end of the car, and as much of them."""
+    return 0 < len(ours) == len(theirs) and all(
+        any(_as_much(work, other) for other in theirs) for work in ours
+    )
 
 
 def _as_much(ours: Work, theirs: Work) -> bool:
     """Not one for several, one side for both, or only the pads for pads and rotors."""
-    done = theirs.said & _BRAKES
-    if ours.several != theirs.several or (done and not ours.said & _BRAKES <= done):
+    if (ours.words, ours.ends, ours.several) != (theirs.words, theirs.ends, theirs.several):
         return False
-    return ours.one_side == theirs.one_side or not ours.several
-
-
-def _same_work(ours: Sequence[Work], theirs: Sequence[Work]) -> bool:
-    """Both name the same works, in any order. The hours of a job that did more are for more."""
-    return 0 < len(ours) == len(theirs) and all(
-        any(_fits(work, other) and _as_much(work, other) for other in theirs) for work in ours
-    )
-
-
-def _unclear(ours: Work, theirs: Sequence[Work]) -> bool:
-    """Nobody said front or rear, and the records have more than one answer."""
-    ends = {work.ends for work in theirs if work.ends and work.words == ours.words}
-    return not ours.ends and len(ends) > 1
+    if ours.pads and theirs.pads and ours.pads != theirs.pads:
+        return False
+    return not ours.several or (len(ours.sides) == 1) == (len(theirs.sides) == 1)
 
 
 def _counts(line: dict[str, Any]) -> bool:
@@ -219,69 +220,68 @@ def _same_engine(vehicle: Car, job: Car) -> bool:
     return compare(vehicle.model_copy(update={"year": None}), job) == "same"
 
 
+def _torn(vehicle: Car, jobs: Sequence[PastJob]) -> bool:
+    """Whether the engine of the quote is not known, and these jobs were on different ones."""
+    known = vehicle.engine or vehicle.sizes()
+    return not known and any(not _same_engine(a.car, b.car) for a in jobs for b in jobs)
+
+
 # --- Hours --------------------------------------------------------------------------------
 
 
-class Labor(NamedTuple):
-    works: list[Work]  # what the row was for
-    hours: Decimal
-    text: str  # what it says itself, or "" for no more than "Labor"
+type Labor = tuple[list[Work], Decimal]  # what a labor row was for, and its hours
 
 
 def _labor(job: PastJob) -> list[Labor]:
-    """What each labor row was for, and its hours.
+    """The labor rows of a job. Empty if nobody can know what they were for.
 
-    A row that only says "Labor" was for the one work in the title. If the title names none, as
-    "Invoice 1042", nobody knows. The hours of a cam swap are not for its dearest part.
+    The title and the labor rows together say what a job was. One row was for all of it. Several
+    rows are each for what they name, and only if they leave nothing of the title over.
     """
     rows = list(zip(job.lines, job.kinds, strict=True))
     title = _works(_NUMBER_OF_JOB.sub(" ", job.label.casefold().replace("_", " ")), job.car)
-    fitted = [
+    parts = [
         work._replace(several=work.several or Decimal(line["quantity"]) > 1)
         for line, kind in rows
         if kind == "part"
         for work in _works(line["description"], job.car)
     ]
-    found = []
-    for line in (line for line, kind in rows if kind == "hours" and _counts(line)):
-        # Its description, or else an item name like "Labor:Brakes".
-        item = "" if part_number(line) else str(line.get("item", ""))
-        text = next((text for text in (line["description"], item) if _works(text, job.car)), "")
-        own = _works(text, job.car)
-        works = [
-            _placed(work, title, [part for part in fitted if part.words == work.words])
-            for work in _in_title(own, title, job.car)
-        ]
-        found.append(Labor(works, Decimal(line["quantity"]), text))
-    return found
-
-
-def _in_title(own: list[Work], title: list[Work], car: Car) -> list[Work]:
-    """What a labor row was for, if the title says more: "Replace axle" under "CV axle, LF"."""
-    words = frozenset[str]().union(*(work.words for work in own))
-    known = {*words, *_WORD.findall(car.text().casefold())}
-    more = [
-        work
-        for work in title
-        # The letter in "Clutch B" says nothing.
-        if words < work.words and any(w.isalpha() and len(w) > 1 for w in work.words - known)
+    billed = [line for line, kind in rows if kind == "hours"]
+    # An item such as "Diagnostic labor" says as much as the description beside it.
+    items = ["" if part_number(line) else str(line.get("item", "")) for line in billed]
+    named = [
+        _joined(_works(item, job.car), _works(line["description"], job.car), job.car)
+        for item, line in zip(items, billed, strict=True)
     ]
-    if own and not more:
-        return own
-    # Only a title for one work, with the same place on the car, says it for sure.
-    row = _together([*own, *title]) if len(title) == 1 else None
-    return title if row and (row.ends, row.sides) == (title[0].ends, title[0].sides) else []
+    if len(named) == 1:
+        named = [_joined(title, named[0], job.car)]
+    else:
+        every = [work for own in named for work in own]
+        if not all(named) or not all(any(_nested(it, own) for own in every) for it in title):
+            return []
+        longer = [it for it in title if it.words not in {work.words for work in every}]
+        named = [
+            _joined([it for it in longer if any(it.words > w.words for w in own)], own, job.car)
+            for own in named
+        ]
+    placed = [
+        [_placed(w, title, [part for part in parts if part.words == w.words]) for w in own]
+        for own in named
+    ]
+    return [
+        (own, Decimal(line["quantity"]))
+        for own, line in zip(placed, billed, strict=True)
+        if _counts(line)
+    ]
 
 
-def _one_side(ours: Sequence[Work], rows: Sequence[Labor]) -> list[Labor]:
+def _one_side(sides: frozenset[str], rows: Sequence[Labor]) -> tuple[bool, list[Labor]]:
     """The rows for our side, or else for either one. Left and right are never added up."""
-    sides: dict[frozenset[str], list[Labor]] = {}
+    found: dict[frozenset[str], list[Labor]] = {}
     for row in rows:
-        sides.setdefault(_together(row.works).sides, []).append(row)
-    if (our := _together(ours).sides) in sides:
-        return sides[our]
-    alike = len({sum(row.hours for row in found) for found in sides.values()}) == 1
-    return next(iter(sides.values())) if alike else []
+        found.setdefault(_together(row[0]).sides, []).append(row)
+    alike = len({sum(hours for _, hours in one) for one in found.values()}) == 1
+    return sides in found, found.get(sides) or (next(iter(found.values())) if alike else [])
 
 
 def likely_hours(
@@ -297,44 +297,33 @@ def likely_hours(
     found: list[Likely | None] = []
     for line in lines:
         ours = [_placed(own, whole) for own in _works(line, vehicle)] or whole
-        taken: list[tuple[PastJob, Decimal, str]] = []
-        matched: list[Work] = []
+        side = _together(ours).sides if ours else frozenset()
+        taken: list[tuple[PastJob, Decimal, bool]] = []
         for place, (job, rows) in enumerate(billed):
-            alike = [row for row in rows if _same_work(ours, row.works)]
-            matched += [work for row in alike for work in row.works]
-            fit = _one_side(ours, alike) if alike else []
+            own, fit = _one_side(side, [row for row in rows if _same_work(ours, row[0])])
             billed[place] = job, [row for row in rows if row not in fit]
             if fit:
-                # "Pads and rotors" take longer than pads. The owner has to see that.
-                asked = _together(ours).said
-                more = [row.text for row in fit if (_together(row.works).said - asked) & _BRAKES]
-                total = sum((row.hours for row in fit), Decimal(0))
-                taken.append((job, total, "; ".join(filter(None, more))))
-        # Jobs on another engine count only if there is no other.
+                taken.append((job, sum((hours for _, hours in fit), Decimal(0)), own))
+        # Another engine counts only if there is no other job, and so does the other side.
         taken = [row for row in taken if _same_engine(vehicle, row[0].car)] or taken
-        unclear = not taken or any(_unclear(work, matched) for work in ours)
-        found.append(None if unclear else _middle(taken))
+        taken = [row for row in taken if row[2]] or taken
+        unclear = not taken or _torn(vehicle, [job for job, _, _ in taken])
+        found.append(None if unclear else _middle([(job, hours) for job, hours, _ in taken]))
     return found
 
 
-def _middle(taken: Sequence[tuple[PastJob, Decimal, str]]) -> Likely | None:
+def _middle(taken: Sequence[tuple[PastJob, Decimal]]) -> Likely | None:
     """The middle of what the jobs took, so one odd job changes little."""
-    every = [hours for _, hours, _ in taken]
+    every = [hours for _, hours in taken]
     middle = every[0]
     if len(every) > 1:
         stats = historical_hours([[hours] for hours in every])
         if stats is None:
             return None  # with more decimals than a quote can hold
         middle = stats.hours
-    beside = {middle}
-    if middle not in every:
-        beside = {
-            max(hours for hours in every if hours < middle),
-            min(hours for hours in every if hours > middle),
-        }
-    named = [taken[every.index(one)] for one in sorted(beside)]
-    source, rows = [job for job, _, _ in named], [more for _, _, more in named]
-    return Likely(middle, source, every.count(middle), rows)
+    beside = {max(h for h in every if h <= middle), min(h for h in every if h >= middle)}
+    source = [taken[every.index(one)][0] for one in sorted(beside)]
+    return Likely(middle, source, every.count(middle))
 
 
 # --- Prices -------------------------------------------------------------------------------
@@ -375,10 +364,6 @@ def same_part(item: str, code: str, name: str) -> bool:
     return not ours or not theirs or bool(ours & theirs)
 
 
-def _before_kinds(job: PastJob) -> bool:
-    return job.before_kinds or set(job.kinds) == {"unknown"}
-
-
 def _with_number(item: str, jobs: Sequence[PastJob]) -> list[Row]:
     if not (known := part_numbers(item)):
         return []
@@ -387,7 +372,7 @@ def _with_number(item: str, jobs: Sequence[PastJob]) -> list[Row]:
         for job in jobs
         for line, kind in zip(job.lines, job.kinds, strict=True)
         # Jobs approved before rows had kinds have only "unknown". The number is enough.
-        if (kind in ("part", "material") or (kind == "unknown" and _before_kinds(job)))
+        if (kind in ("part", "material") or (kind == "unknown" and job.before_kinds))
         and (code := part_number(line)) in known
         and same_part(item, code, line["description"])
     ]
@@ -395,11 +380,10 @@ def _with_number(item: str, jobs: Sequence[PastJob]) -> list[Row]:
 
 def _with_name(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> list[Row]:
     """The rows for this part by name, on the same model and engine, the closest year first."""
-    ours = _placed(_part(item, vehicle), _works(work, vehicle))
+    ours = _part(item, vehicle)
     if not any(word.isalpha() for word in ours.words):
         return []
     found: list[Row] = []
-    matched: list[Work] = []
     for job in _same_model(vehicle, jobs):
         if not _same_engine(vehicle, job.car):
             continue
@@ -407,22 +391,19 @@ def _with_name(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> l
             if kind not in ("part", "material"):
                 continue
             theirs = _part(line["description"], job.car)
-            if ours.words != theirs.words:
-                continue
-            if kind == "part":
+            mine = ours
+            if kind == "part":  # a fluid is the same at both ends
+                mine = _placed(ours, _works(work, vehicle))
                 theirs = _placed(theirs, _works(job.label, job.car))
-            if _fits(ours, theirs):
+            if (mine.words, mine.ends) == (theirs.words, theirs.ends):
                 found.append((job, line))
-                matched.append(theirs)
-    cars = [job.car for job, _ in found]
-    # Without the engine of the quote, parts for two engines are two parts.
-    torn = not vehicle.engine and any(not _same_engine(a, b) for a in cars for b in cars)
-    return [] if torn or _unclear(ours, matched) else found
+    return [] if _torn(vehicle, [job for job, _ in found]) else found
 
 
 def _was_charged(line: dict[str, Any]) -> bool:
     """A free part, or one that the customer brought, says nothing about its price."""
-    return _counts(line) and not _BROUGHT.search(line["description"].casefold())
+    said = f"{line.get('item', '')} {line['description']}".casefold()
+    return _counts(line) and not _BROUGHT.search(said)
 
 
 def last_charge(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> Charge | None:
@@ -448,11 +429,12 @@ def last_charge(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> 
         return Charge(None, *named, car)
     job = charged[0][0]
     sold = [row for one, row in charged if one is job]
-    one_set = any(
-        Decimal(row["quantity"]) == 1 and _part(row["description"], job.car).several for row in sold
-    )
-    if one_set and car and not _part(item, vehicle).several:
+    ones = [row for row in sold if Decimal(row["quantity"]) == 1]
+    plural = any(_part(row["description"], job.car).several for row in ones)
+    if plural and car and not _part(item, vehicle).several:
         return None  # "Spark plug" is one of them
+    # "Engine oil" billed as one is all of the oil, not a quart.
+    one_set = plural or any(job.kinds[job.lines.index(row)] == "material" for row in ones)
     each = {Decimal(row["amount"]) / Decimal(row["quantity"]) for row in sold}
     price = each.pop()
     # An older price would look right and be out of date.

@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { stage } from "../../src/estimator/workspace/static/revisions.js";
 import {
+  dropSetPrice,
   dropSuggested,
   quantityOf,
-  splitsSet,
   suggestedNote,
   waits,
 } from "../../src/estimator/workspace/static/suggested.js";
@@ -73,11 +73,23 @@ test("the page asks for a yes while anything waits for one", () => {
   assert.equal(waits({ lines: [part()] }), true);
 });
 
-test("the price of a whole set is not the price of each", () => {
-  const line = { ...part(), quantity: "1", suggested: { unit_price: "96.00", one_set: true } };
-  assert.equal(splitsSet(line), false);
-  assert.equal(splitsSet({ ...line, quantity: "1.0" }), false);
-  assert.equal(splitsSet({ ...line, quantity: null }), false, "nobody said how many");
-  assert.equal(splitsSet({ ...line, quantity: "8" }), true);
-  assert.equal(splitsSet({ ...line, quantity: "8", suggested: { unit_price: "6.40" } }), false);
+test("the price of a whole set goes away when the line is for more than one", () => {
+  const line = (values) => ({ ...part(), one_set: true, ...values });
+  for (const quantity of ["1", "1.0", null])
+    assert.equal(dropSetPrice(line({ quantity, suggested: undefined })), false);
+  assert.equal(dropSetPrice({ ...part(), quantity: "8" }), false, "the price of each");
+
+  const open = line({ quantity: "8", suggested: { quantity: null, unit_price: "96.00" } });
+  assert.equal(dropSetPrice(open), true);
+  assert.ok(!("suggested" in open));
+
+  const accepted = { quantity: "8", unit_price: "96.00", suggested: undefined };
+  const said = line({ ...accepted, source: "Last charged on Example job" });
+  assert.equal(dropSetPrice(said), true, "a yes doesn't make it the price of each");
+  assert.equal(said.unit_price, null);
+  assert.equal(dropSetPrice(said), false);
+
+  const typed = line(accepted);
+  dropSetPrice(typed);
+  assert.equal(typed.unit_price, "96.00", "the owner's own price stays");
 });

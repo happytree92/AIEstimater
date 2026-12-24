@@ -20,7 +20,15 @@ from estimator.engine.preview import CENT, Kind, Record
 from estimator.observability.logging import get_logger
 from estimator.tools.agreed import doubt
 from estimator.tools.meant import names, same_item, says_selling, wrong_line, wrong_meaning
-from estimator.tools.render import WAITING, WAITING_FOR_COST, block, missing, price, shows
+from estimator.tools.render import (
+    WAITING,
+    WAITING_FOR_COST,
+    block,
+    from_a_job,
+    missing,
+    price,
+    shows,
+)
 from estimator.tools.stated import About, numbers, stated_hours, stated_price, times_said
 from estimator.workspace import approvals, build, history
 from estimator.workspace.assistant import preferences
@@ -37,7 +45,7 @@ from estimator.workspace.similar import (
     same_request,
 )
 from estimator.workspace.suggest import IDENTIFIER
-from estimator.workspace.vehicle import Car, compare, differs, short_years
+from estimator.workspace.vehicle import Car, compare, differs, same_fields, short_years
 
 log = get_logger(__name__)
 
@@ -280,22 +288,17 @@ def tidy(car: Car) -> Car:
 def from_jobs(
     jobs: Sequence[PastJob],
     agree: int,
-    rows: Sequence[str] = ("", ""),
     *,
     quantity: Decimal | None = None,
     unit_price: Decimal | None = None,
 ) -> Suggested | None:
-    """A likely value, with the one or two past jobs that it comes from, and their labor rows.
+    """A likely value, with the one or two past jobs that it comes from.
 
     None if no quote can hold the value, as after a typing mistake on an invoice.
     """
     cars = tuple(tidy(job.car) for job in jobs)
-    room = 160 // len(jobs) - (5 if len(jobs) > 1 else 0)  # for the " and " between two names
-    labels = []
-    for job, row in zip(jobs, rows, strict=False):
-        # The row says that the hours are for more work, so a long title makes room for it.
-        said = f", “{clean(row)[: room // 2]}”" if row else ""
-        labels.append(job.label[: room - len(said)] + said)
+    room = 160 // len(jobs) - 5  # for the " and " between two names
+    labels = [job.label[:room] if len(jobs) > 1 else job.label[:160] for job in jobs]
     try:
         return Suggested(
             source=" and ".join(labels),
@@ -307,6 +310,19 @@ def from_jobs(
         )
     except ValidationError:
         return None
+
+
+def readable(line: Entry, doc: Document) -> Entry:
+    """The line without a past price or hours that are too large to count, as after a typing
+    mistake on an invoice. That is no reason to refuse what the user asks for."""
+    if line.suggested is None or not from_a_job(line):
+        return line
+    try:
+        price(doc.model_copy(update={"lines": (line,)}))
+    except ValueError:
+        count = None if line.kind == "labour" else line.suggested.quantity
+        return line.model_copy(update={"suggested": Suggested(quantity=count)}).tidied()
+    return line
 
 
 class Toolbox:
@@ -451,26 +467,16 @@ class Toolbox:
     def _save(self, record: Estimate, doc: Document, *, agreed: bool = False) -> dict[str, Any]:
         """What the chat changes needs the owner's yes, unless only the customer's name did."""
         doc = doc.tidied()
+        doc = doc.model_copy(update={"lines": tuple(readable(ln, doc) for ln in doc.lines)})
         same = agreed or doc.same_offer(saved(Document, record.document))
         if not same:
             doc = doc.model_copy(update={"needs_acceptance": True})
         elif record.shown_generation == record.generation:
             record.shown_generation = record.generation + 1  # still what the owner saw
-        # A typing mistake in a past job is no reason to refuse what the user asks for.
-        kept = tuple(
-            line.model_copy(update={"suggested": None})
-            if line.suggested and line.suggested.source
-            else line
-            for line in doc.lines
-        )
-        for tried in (doc, doc.model_copy(update={"lines": kept})):
-            try:
-                state, doc = self._state(record.id, tried), tried
-                break
-            except ValueError:
-                continue
-        else:
-            raise ToolError("An amount is too large. Check the quantity or price.")
+        try:
+            state = self._state(record.id, doc)
+        except ValueError:
+            raise ToolError("An amount is too large. Check the quantity or price.") from None
         record.document = doc.model_dump(mode="json")
         record.generation += 1
         self._show = True
@@ -632,7 +638,7 @@ class Toolbox:
                 }
             )
             await build.identities(db, record, doc)
-            if car != old.car or not same_request(old.brief, doc.brief, car):
+            if not same_fields(car, old.car) or not same_request(old.brief, doc.brief, car):
                 # Otherwise a value that the owner cleared would come back with a customer's name.
                 doc = await self._picked_again(db, old, doc)
         return self._save(record, doc)
@@ -701,7 +707,7 @@ class Toolbox:
         changed = {
             line.line_id: line.model_copy(
                 update={
-                    "suggested": from_jobs(own.source, own.agree, own.rows, quantity=own.hours)
+                    "suggested": from_jobs(own.source, own.agree, quantity=own.hours)
                     if (own := found[line.line_id])
                     else None
                 }
@@ -771,8 +777,8 @@ class Toolbox:
             return {}
         # A part number is the same part on any vehicle. A name has to be checked.
         cars = tuple(map(tidy, [charge.car])) if charge.car else ()
-        shown = {"differs": cars[0].text() if cars else "", "cars": cars, "one_set": charge.one_set}
-        return {"suggested": likely.model_copy(update=shown)}
+        shown = {"differs": cars[0].text() if cars else "", "cars": cars}
+        return {"suggested": likely.model_copy(update=shown), "one_set": charge.one_set}
 
     async def _listed(
         self, db: AsyncSession, details: dict[str, Any], doc: Document, jobs: Sequence[PastJob]
@@ -819,11 +825,11 @@ class Toolbox:
         waits = line.source in (WAITING, WAITING_FOR_COST)
         if line.kind not in ("part", "material") or priced or waits:
             return line
-        values: dict[str, Any] = {"suggested": None}
+        values: dict[str, Any] = {"suggested": None, "one_set": False}
         if line.catalogue_id:
             if part := await db.get(Part, line.catalogue_id):
                 values |= await self._listed(db, part.details, doc, jobs)
-                values = {"suggested": values["suggested"]}
+                values = {key: values[key] for key in ("suggested", "one_set")}
         else:
             # A number that only the name gave, on the vehicle before, says nothing any more.
             before = last_charge(line.description, old.brief, old.car or Car(), jobs)

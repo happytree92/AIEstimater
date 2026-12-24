@@ -72,14 +72,12 @@ GETS = [
     ("Need a clutch in a 2015 Mustang GT", MUSTANG, "clutch", "11"),
     ("Head gaskets", MUSTANG, "head gaskets", "22"),
     ("Remove and replace oil pan gasket", MUSTANG, "oil pan", "6"),
-    ("Front pads", F150, "front brakes", "2.5"),
+    ("Front pads and rotors", F150, "front brakes", "2.5"),
     ("Front brakes", F150, "front brakes", "2.5"),
     ("Replace front brake pads and rotors", F150, "front brakes", "2.5"),
     ("Rear pads & rotors", F150, "rear brakes", "2.2"),
     ("Front brakes", F250, "F-250 brakes", "3.4"),
     ("Water pump replacement", CAMRY, "water pump", "4"),
-    ("Replace alternator and drive belt", CAMRY, "alternator", "1.8"),
-    ("Replace transmission", SILVERADO, "transmission", "8.5"),
     ("Front wheel bearing", OUTBACK, "wheel bearing", "2.1"),
 ]
 NOTHING = [
@@ -87,6 +85,11 @@ NOTHING = [
     ("Replace drive belt", MUSTANG),
     ("Replace drive belt", CAMRY),  # one labor row names it, behind the alternator
     ("Replace alternator", CAMRY),  # and that row was for the belt as well
+    # The title says "alt" and "trans", and code can't know that those are the same.
+    ("Replace alternator and drive belt", CAMRY),
+    ("Replace transmission", SILVERADO),
+    ("Front pads", F150),  # those 2.5 hours were for the rotors too
+    ("Brakes", F150),
     ("Replace radiator", WRANGLER),  # only a part has this name, and no labor row or title
     ("Replace spark plugs", MUSTANG),
     ("Replace pilot bearing", MUSTANG),
@@ -146,7 +149,7 @@ def test_the_riskiest_point_of_the_design() -> None:
         for work in ("Drive belt", "Oil change", "Spark plugs", "4 spark plugs"):
             assert hours(work, vehicle, FEW) is None, work
     for work, vehicle, expected in (
-        ("front pads", F150, "2.5"),
+        ("front pads and rotors", F150, "2.5"),
         ("front brakes", F150, "2.5"),
         ("clutch, manual transmission", MUSTANG, "11"),
     ):
@@ -176,13 +179,7 @@ def test_zero_hours_are_no_hours() -> None:
 def test_brakes_without_an_end_are_not_guessed() -> None:
     """The front took 2.5 hours and the rear 2.2. Nobody said which end this is."""
     assert hours("Brakes", F150, JOBS) is None
-    for name in ("front brakes", "rear brakes"):
-        only = hours("Brakes", F150, [RECORDS[name]])
-        assert only is not None
-        assert names(only.source) == [name]
-    likely = hours("Brakes", F150, FEW)
-    assert likely is not None, "with only one of them on record, that one is named"
-    assert likely.hours == Decimal("2.5")
+    assert hours("Brakes", F150, FEW) is None, "also with only one of them on record"
 
 
 def test_the_work_says_which_end_when_the_line_does_not() -> None:
@@ -445,7 +442,9 @@ def test_only_parts_and_materials_lend_a_price_by_name() -> None:
     for kind in ("service", "fee", "hours", "unknown"):
         row = one_part("Flywheel", "Flywheel", "1", "65.00", kind)
         assert charge("Flywheel", "Clutch", MUSTANG, [row]) is None, kind
-    old = one_part("FLW-9", "Flywheel", "1", "240.00", "unknown")  # approved before rows had kinds
+    old = one_part("FLW-9", "Flywheel", "1", "240.00", "unknown")
+    assert charge("FLW-9 flywheel", "Clutch", MUSTANG, [old]) is None
+    old = old._replace(before_kinds=True)  # nobody was asked what the row is
     assert charge("FLW-9 flywheel", "Clutch", MUSTANG, [old]) == ("240.00", old.label)
 
 

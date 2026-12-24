@@ -57,7 +57,7 @@ def hours(work: str, *jobs: PastJob, car: Car = SEDAN) -> str | None:
         # More or less of the brakes. "Brakes" doesn't say.
         ("Front pads and rotors", "Replace front pads", False),
         ("Front rotors", "Replace front pads", False),
-        ("Front pads", "Replace front pads and rotors", True),
+        ("Front pads", "Replace front pads and rotors", False),
         ("Front pads and rotors", "Front brake job", True),
     ],
 )
@@ -140,9 +140,7 @@ def test_the_order_of_the_works_does_not_matter() -> None:
         ("Front brakes", "Front brakes: R&R pads, rotors"),
         ("Replace clutch", "Clutch - R&R"),
         ("Replace clutch", "Labor - replace clutch"),
-        ("Clutch slave cylinder", "Clutch - slave cylinder"),
         ("Clutch - slave cylinder", "Clutch - slave cylinder"),
-        ("Adjust clutch", "Clutch - adjust"),
     ],
 )
 def test_the_same_work_written_another_way_still_counts(work: str, row: str) -> None:
@@ -180,6 +178,21 @@ def test_left_and_right_are_never_added_up() -> None:
         ("Front wheel bearings", "Left and right front wheel bearing", True),
         ("Front brake job", "Replace front brakes", True),
         ("Front brake job", "Replace LF pads", False),
+        # A count that stands alone.
+        ("Ignition coil", "Replace ignition coil (8)", False),
+        ("Ignition coil", "Replace ignition coil, 2", False),
+        ("Ignition coil", "Replace ignition coil - 2", False),
+        ("Ignition coils", "Replace ignition coil (8)", True),
+        ("Ignition coil", "Replace ignition coil (1)", True),
+        # The end has to be the same, or named by neither.
+        ("Front brakes", "Replace brakes", False),
+        ("Brakes", "Replace front brakes", False),
+        ("Calipers", "Front calipers", False),
+        ("Brakes", "Replace brakes", True),
+        # "Swap" and "work" say which work it is.
+        ("Replace engine", "Engine swap", False),
+        ("Replace engine", "Engine work", False),
+        ("Replace engine", "Install engine", True),
     ],
 )
 def test_one_is_not_several(work: str, row: str, same: bool) -> None:
@@ -229,7 +242,12 @@ def test_another_engine_counts_only_if_there_is_no_other_job() -> None:
         ("Rear brakes", "Brake adjustment", "Rear brakes", False),
         # Two works in the title, and one of them says more than the row.
         ("Replace transmission", "Transmission service and tires", "Transmission", False),
-        ("Replace clutch", "Clutch and front brakes", "Replace clutch", True),
+        ("Replace clutch", "Clutch and front brakes", "Replace clutch", False),
+        ("Clutch and front brakes", "Clutch and front brakes", "Replace clutch", True),
+        ("Cam swap", "Cam swap, headers and clutch", "Cam swap labor", False),
+        ("Cam swap, headers and clutch", "Cam swap, headers and clutch", "Mechanic rate", True),
+        ("Clutch", "Clutch - adjust", "Clutch", False),
+        ("Clutch fork", "Clutch fork", "Clutch and clutch fork", False),
         ("Replace clutch", "Clutch B", "Replace clutch", True),
     ],
 )
@@ -252,21 +270,41 @@ def test_a_number_in_front_of_a_title_is_no_word(title: str) -> None:
     assert hours("Front brakes", billed(title, ("Labor", "2"))) == "2"
 
 
-def test_a_row_that_says_more_than_the_work_is_named() -> None:
-    """Pads and rotors take longer than pads. The owner can only see that if the quote says it."""
+def test_several_labor_rows_are_each_for_what_they_name() -> None:
+    """And only if they name everything in the title. Otherwise nobody knows which has the rest."""
+    title = "Cam swap, headers and clutch"
+    rows = [("Cam swap", "20"), ("Install headers", "6"), ("Replace clutch", "8")]
+    whole = billed(title, *rows)
+    for work, taken in (("Cam swap", "20"), ("Headers", "6"), ("Clutch", "8")):
+        assert hours(work, whole) == taken
+        assert hours(work, billed(title, *rows[:2])) is None, "the clutch is in one of them"
+        assert hours(work, billed(title, *rows, ("Mechanic rate", "3"))) is None, "for which?"
+    assert hours(title, whole) is None, "no single row was for all of it"
+    more = billed("Clutch", ("Replace clutch", "8"), ("Bleed brakes", "1"))
+    assert hours("Clutch", more) == "8"
 
-    def named(work: str, *jobs: PastJob) -> list[str]:
-        likely = ask(work, *jobs)
-        assert likely is not None, work
-        return likely.rows
 
-    both = billed("Front brakes", ("Replace front pads and rotors", "2"))
-    assert named("Front pads", both) == ["Replace front pads and rotors"]
-    assert named("Front rotors and pads", both) == [""]
-    assert named("Front pads", billed("Front brakes", ("Labor", "3")), both) == [
-        "Replace front pads and rotors",
-        "",
-    ]
+def test_a_shorter_name_is_the_same_thing_also_in_several_rows() -> None:
+    job = billed("Left front CV axle and brakes", ("Replace axle", "2"), ("Brakes", "3"))
+    assert hours("Left front CV axle", job) == "2"
+    assert hours("Replace axle", job) is None
+
+
+@pytest.mark.parametrize(
+    ("item", "row", "expected"),
+    [
+        ("Diagnostic labor", "Transmission", None),
+        ("Labor:Engine", "Transmission", None),
+        ("Labor:Transmission", "Replace transmission", "2"),
+        ("Transmission labor", "Labor", "2"),
+        ("Mechanic rate", "Transmission", "2"),
+    ],
+)
+def test_the_item_name_says_as_much_as_the_description(
+    item: str, row: str, expected: str | None
+) -> None:
+    for label in ("Invoice 12", "Transmission"):
+        assert hours("Transmission", billed(label, (row, "2"), item=item)) == expected
 
 
 # --- A labor row that says nothing --------------------------------------------------------
@@ -310,7 +348,7 @@ def test_a_row_that_nobody_could_place_lends_nothing() -> None:
     mixed = PastJob("Water pump", SEDAN, [pump, labor], ["unknown", "hours"])
     assert price("P-10", mixed) is None
     assert price("P-10", mixed._replace(before_kinds=True)) == "142.00"
-    assert price("P-10", mixed._replace(kinds=["unknown", "unknown"])) == "142.00"
+    assert price("P-10", mixed._replace(kinds=["unknown", "unknown"])) is None
     assert price("Water pump", mixed._replace(before_kinds=True)) is None, "only by its number"
 
 
@@ -325,6 +363,22 @@ def sold(name: str, count: str, amount: str, car: Car = SEDAN, item: str = "Part
 def price(item: str, *jobs: PastJob, car: Car = SEDAN) -> str | None:
     found = last_charge(item, "Repair", car, jobs)
     return str(found.price) if found and found.price is not None else None
+
+
+def test_hours_for_two_engines_are_not_mixed_either() -> None:
+    four = billed("Pump", ("Replace water pump", "4"))
+    six = billed("Pump", ("Replace water pump", "9"), car=V6)
+    assert hours("Water pump", four, six, car=ANY) is None
+    assert hours("Water pump", four, four, car=ANY) == "4"
+    assert hours("Water pump", four, six) == "4"
+
+
+def test_our_own_side_comes_first_across_all_jobs() -> None:
+    left = billed("LF bearing", ("Replace LF wheel bearing", "1.3"))
+    right = billed("RF bearing", ("Replace RF wheel bearing", "2.5"))
+    assert hours("Left front wheel bearing", right, left) == "1.3"
+    assert hours("Right front wheel bearing", right, left) == "2.5"
+    assert hours("Left front wheel bearing", right) == "2.5", "if there is no other"
 
 
 def test_a_name_that_fits_parts_for_two_engines_has_no_price() -> None:
@@ -351,3 +405,20 @@ def test_the_price_of_a_set_says_so() -> None:
     assert (found.price, found.one_set) == (Decimal("12.00"), False)
     # The number finds a newer charge, and that one was for a set.
     assert price("Spark plug", whole, each) is None
+
+
+def test_a_material_billed_as_one_is_all_of_it() -> None:
+    for item in ("Oil", "OIL-9"):
+        job = sold("Engine oil", "1", "76.80", item=item)._replace(kinds=["material"])
+        found = last_charge("Engine oil", "Oil change", SEDAN, [job])
+        assert found is not None
+        assert (found.price, found.one_set) == (Decimal("76.80"), True)
+    quarts = sold("Engine oil", "8", "76.80")._replace(kinds=["material"])
+    found = last_charge("Engine oil", "Oil change", SEDAN, [quarts])
+    assert found is not None
+    assert (found.price, found.one_set) == (Decimal("9.60"), False)
+
+
+def test_an_item_can_say_that_the_customer_brought_the_part() -> None:
+    assert price("Clutch kit", sold("Clutch kit", "1", "40.00", item="Customer supplied")) is None
+    assert price("Clutch kit", sold("Clutch kit", "1", "640.00", item="Clutch kit")) == "640.00"
