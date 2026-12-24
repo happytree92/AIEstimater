@@ -385,7 +385,7 @@ class Answers:
                 return one.value is not None
             if one.changes and " too " not in one:  # "is 450 too much?" names the price itself
                 return False
-            if one.is_time is None and one.value in known:
+            if one.is_time is None and one.value in known and not one.no_count:
                 return True
             if not one.named and one.value in {ln.effective_quantity for ln in doc.lines}:
                 return True
@@ -397,6 +397,8 @@ class Answers:
                 or (not one.named and values(line) != values(before.get(line.line_id, line)))
             ]
             old = (before[line.line_id] for line in lines if line.line_id in before)
+            if one.no_count:  # the AI may have taken the price of one item for how many of another
+                return any(one.value in (ln.unit_price, ln.unit_cost) for ln in (*lines, *old))
             return any(one.value in values(line) for line in (*lines, *old))
 
         return [one for one in self._left(self.latest, doc.lines) if not is_known(one)]

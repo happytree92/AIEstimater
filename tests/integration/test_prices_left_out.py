@@ -111,6 +111,75 @@ def test_the_note_doesnt_repeat_what_the_quote_already_has(shop: Shop) -> None:
     assert "Check the engine" not in reply, "5.0L is the 5.0"
 
 
+# --- How many, or a price ------------------------------------------------------------------------
+
+EACH = sell("12 each", "L2")
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [[EACH], [quantity("20", "L2"), EACH], [sell("kit"), EACH], [sell("20"), EACH]],
+    ids=["left out", "as how many", "no number", "as the price"],
+)
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Kit is 20 plugs are 12 each",
+        "kit 20 plugs 12 each",
+        "sell the kit to him for 20 plugs are 12 each",
+        "kit goes for twenty plugs 12 each",
+    ],
+)
+def test_how_many_never_swallows_the_price_before_it(
+    shop: Shop, message: str, calls: list[Call]
+) -> None:
+    """The 20 can be the price of the kit. So the kit waits, and doesn't keep the list price."""
+    start(shop, LISTED_KIT, PLUGS)
+    _, reply = told(shop, message, *calls)
+    assert waits(shop)
+    assert "$12.00" in row(shop, 2)
+    assert "**Total" not in reply
+    refused, reply = told(shop, "the kit is 20", sell("kit is 20"))
+    assert refused == [False]
+    assert "| 1 | $20.00 | $20.00 |" in reply
+
+
+def test_how_many_never_swallows_the_hours_before_it(shop: Shop) -> None:
+    start(shop, CLUTCH, PLUGS)
+    told(shop, "figure 8 hours", hours("figure 8 hours"))
+    told(shop, "clutch is 9 plugs are 12 each", EACH)
+    assert "**needs the hours**" in row(shop)
+
+
+@pytest.mark.parametrize(
+    ("message", "calls", "kit", "plugs"),
+    [
+        ("Kit 20, 4 plugs 12 each", [sell("Kit 20"), EACH], "$20.00", "$12.00"),
+        ("kit 20 4 plugs, 12 each", [EACH], "**needs your price**", "$12.00"),
+        ("swap the kit, 4 plugs 12 each", [EACH], "$680.00", "$12.00"),
+        ("4 plugs 12 each and the kit", [EACH], "$680.00", "$12.00"),
+        ("kit and 4 plugs", [("show_quote", {})], "$680.00", "needs your price"),
+        ("swap the kit 4 plugs and the coil", [("show_quote", {})], "$680.00", "needs your price"),
+        ("the clutch job needs 4 plugs", [("show_quote", {})], "$680.00", "needs your price"),
+    ],
+)
+def test_how_many_still_is(
+    shop: Shop, message: str, calls: list[Call], kit: str, plugs: str
+) -> None:
+    """In the first message and in a later one."""
+    lines = [LISTED_KIT, PLUGS, new("part", "Ignition coil")]
+    start(shop, *lines)
+    told(shop, message, *calls)
+    assert kit in row(shop, 1)
+    assert plugs in row(shop, 2)
+    shop.history.clear()
+    shop.say(f"2015 Mustang GT, {message}", [job(), add(*lines)], calls, "Ok.", chat="new")
+    reply = shop.say("Show me", [("show_quote", {})], "Here.", chat="new")
+    first, second = (ln for ln in reply.splitlines() if ln.startswith(("| 1 |", "| 2 |")))
+    assert kit in first
+    assert plugs in second
+
+
 # --- What the quote shows ---------------------------------------------------------------------
 
 

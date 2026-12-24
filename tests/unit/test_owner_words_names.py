@@ -7,7 +7,7 @@ number, and where they say cost or sell, the other kind may not.
 import pytest
 
 from estimator.tools.items import names, same_item
-from estimator.tools.owner_words import RefusedError, clash, read
+from estimator.tools.owner_words import RefusedError, clash, read, unused
 from estimator.workspace.documents import Entry
 from tests.unit.test_owner_words_shop import What, line
 
@@ -102,6 +102,50 @@ def test_a_message_without_commas_gives_every_fact(said: str, facts: dict[str, s
     assert {number: takers(number, said, CAM_JOB) for number in facts} == {
         number: {name} for number, name in facts.items()
     }
+
+
+PLUGS_JOB = quote("Spark plugs", "Serpentine belt", "Ignition coil", labor=("Replace belt",))
+
+
+@pytest.mark.parametrize(
+    ("said", "words"),
+    [
+        ("Belt is 20 plugs are 12 each", "20"),
+        ("belt 20 plugs 12 each", "belt 20"),
+        ("belt goes for 20 plugs 12 each", "20 plugs"),
+        ("coil 85 belt 20 plugs 12 each", "20"),
+        ("do the belt 4 plugs 12 each", "4 plugs"),
+    ],
+)
+def test_a_price_or_how_many_is_asked_about(said: str, words: str) -> None:
+    """No line takes it, and the one that has no price yet waits."""
+    for target in PLUGS_JOB:
+        for kind in KINDS:
+            others = [other for other in PLUGS_JOB if other is not target]
+            refusal = clash(read(words, [said]), kind, target, others)
+            assert refusal is not None
+            assert refusal.holds
+    left = {one.value: one for one in unused(said, set(), PLUGS_JOB)}
+    one = left[read(words, [said]).value]
+    assert "Serpentine belt" in one.lines
+    assert one.no_count
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Belt 20, 4 plugs 12 each",
+        "belt and 4 plugs",
+        "swap the belt, 4 plugs 12 each",
+        "4 plugs 12 each for the belt job",
+        "for that belt job, 4 plugs at 12",
+    ],
+)
+def test_how_many_after_a_price_or_a_comma(said: str) -> None:
+    refusal = clash(read("4 plugs", [said]), "selling_price", PLUGS_JOB[0], PLUGS_JOB[1:])
+    assert refusal is not None
+    assert not refusal.holds
+    assert all(one.value != 4 for one in unused(said, set(), PLUGS_JOB))
 
 
 def test_a_number_for_a_part_is_no_time_for_other_work() -> None:

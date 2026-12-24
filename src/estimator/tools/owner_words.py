@@ -202,6 +202,7 @@ class Unused(str):
     is_price: bool  # the owner's own words call it what the customer pays
     changes: bool  # "$20 off"
     is_rate: bool  # what the shop charges for an hour
+    no_count: bool  # not surely how many, beside another price: "belt is 20 plugs are 12 each"
     is_markup: bool  # "the usual 25% markup"
     corrects: bool  # "no, make it 8"
     named: frozenset[str]  # the lines that the words name
@@ -620,27 +621,40 @@ def _mentions(text: str, lines: _Known) -> Sequence[_Mention]:
     return found
 
 
+class _Sorted(NamedTuple):
+    prices: Sequence[_Amount]  # and times
+    counts: Set[_Amount]
+    either: Set[_Amount]  # those prices that may also say how many
+
+
 @lru_cache(maxsize=64)
-def _sorted(message: _Message, lines: _Known) -> tuple[Sequence[_Amount], Set[_Amount]]:
+def _sorted(message: _Message, lines: _Known) -> _Sorted:
     """The prices and times in a message, and the numbers that say how many.
 
     "4 plugs" says how many, but not the 45 in "bearing 45 plugs 60 each". "Four fifty" and "$88 a
-    side" are prices too, only unclear. "2015" and "5.0L" are neither.
+    side" are prices too, only unclear. "2015" and "5.0L" are neither. In "belt is 20 plugs are 12
+    each" the 20 may be the price of the belt, which has none yet, so it is not only a count.
     """
     text, amounts = message.text, message.amounts
-    starts = {mention.start: mention.end for mention in _mentions(text, lines)}
+    mentions = _mentions(text, lines)
+    starts = {mention.start: mention.end for mention in mentions}
     ends = {*starts.values()}
-    prices, counts = list[_Amount](), set[_Amount]()
+    prices, counts, either = list[_Amount](), set[_Amount](), set[_Amount]()
     for at, amount in enumerate(amounts):
         end = starts.get(amount.end + 1)
         few = amount.kind == "bare" and not amount.each and 0 < (amount.value or 0) <= _MANY
         several = end is not None and (amount.value == 1 or text[end - 1] == "s")
         after = any(following.each for following in amounts[at + 1 : at + 2])
         if few and several and (amount.start - 1 not in ends or after):
-            counts.add(amount)
-        elif not amount.other:
+            before = bisect_left(mentions, amount.start, key=attrgetter("start"))
+            since = max(message.clause(amount).start, prices[-1].end if prices else 0)
+            if not before or mentions[before - 1].start < since:
+                counts.add(amount)
+                continue
+            either.add(amount)
+        if not amount.other:
             prices.append(amount)
-    return prices, counts
+    return _Sorted(prices, counts, either)
 
 
 def _ranges(message: _Message, prices: Sequence[_Amount]) -> list[list[_Amount]]:
@@ -670,7 +684,7 @@ def unused(
     message = _message(said)
     about_car = is_about_the_car(question)
     found = list[Unused]()
-    for group in _ranges(message, _sorted(message, _known(lines))[0]):
+    for group in _ranges(message, _sorted(message, _known(lines)).prices):
         amount, places = group[0], frozenset(message.place[one.start] for one in group)
         inside = within is None or (amount.start < within[1] and group[-1].end > within[0])
         if places <= used or not inside or len(found) == _MOST:
@@ -694,6 +708,7 @@ def unused(
             amount.each and _HOUR_AFTER.match(message.text, amount.end)
         )
         one.is_rate = bool(rate) and not one.is_time
+        one.no_count = about.is_either and about.has_other_price
         one.is_markup = MARKUP_SIZE.match(message.text, amount.end) is not None
         one.corrects = _CORRECTED.match(one) is not None
         one.named, one.lines = _lines_named(about, one, lines)
@@ -733,7 +748,10 @@ def _lines_named(
         words = names(text[mention.start : mention.end])
         best = _best(words, mention.lines, *kinds)
         named |= best
-        after: object = _ITS_PRICE.fullmatch(text[mention.end : amount.start][:_NEAR])
+        # "The belt goes for 20 plugs are 12 each": any words may stand between.
+        after: object = about.is_either or _ITS_PRICE.fullmatch(
+            text[mention.end : amount.start][:_NEAR]
+        )
         before: object = _FOR_ITEM.fullmatch(text[amount.end : mention.start][:_NEAR])
         surely = price.is_time is not None or amount.each or price.kinds or price.value is None
         surely = bool(surely or price.changes)
@@ -757,10 +775,14 @@ class _About:
         # Hours are only for work. A price can be mixed up with any other line.
         usable = [line for line in lines if kind != "hours" or line.kind == "labour"]
         self.mentions = _mentions(message.text, _known(usable))
-        self.numbers, counts = _sorted(message, _known(lines))
+        self.numbers, counts, either = _sorted(message, _known(lines))
         clause = message.clause(self.amount)
-        self.is_count = self.amount in counts
-        self.several = any(clause.start <= a.start < clause.end and a.value != 1 for a in counts)
+        self.is_count, self.is_either = self.amount in counts, self.amount in either
+        self.several = any(
+            clause.start <= a.start < clause.end and a.value != 1 for a in counts | either
+        )
+        near_it = _between(self.numbers, *message.sentence(clause.sentence))
+        self.has_other_price = any(a.kind != "hours" and a is not self.amount for a in near_it)
         start, end = self._zone(clause.sentence)
         near = max(start, self.amount.start - _NEAR), min(end, self.amount.end + _NEAR)
         self.zone = message.text[near[0] : near[1]]
@@ -861,6 +883,8 @@ def clash(
     work = {other.line_id for other in others if other.kind == "labour"}
     if about.is_count:
         return _Elsewhere("That says how many, and is no price and no time.")
+    if about.is_either:
+        return Refusal("That may be a price, or how many. Ask for the price or time of this line.")
     if _RATE.search(own) and amount.kind != "hours":
         return Refusal("That is the shop's rate. Only an administrator can change it.")
     if bare and not (each or said or named or _LABOR.search(own)) and is_about_the_car(question):
