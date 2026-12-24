@@ -326,8 +326,8 @@ class _Message:
         if other or unread or (said["sign"] and said["hours"]):
             value = None
         count = None if piece or year else counted
-        # " -50" is a change, and no piece of a name.
-        other = other and bare and not re.search(r"(?:^|\s)-$", before)
+        # " -50" is a change, "4,50" is unclear, and neither is a piece of a name.
+        other = other and bare and not (re.search(r"(?:^|\s)-$|\d,$", before) or after[:1] == ",")
         return _Amount(start, end, value, kind, bool(said["each"]), count, other)
 
     def _split(self) -> list[_Clause]:
@@ -624,7 +624,7 @@ def _sorted(message: _Message, lines: _Known) -> tuple[Sequence[_Amount], Set[_A
         after = any(following.each for following in amounts[at + 1 : at + 2])
         if few and several and (amount.start - 1 not in ends or after):
             counts.add(amount)
-        elif not amount.other and amount.value != 0:
+        elif not amount.other:
             prices.append(amount)
     return prices, counts
 

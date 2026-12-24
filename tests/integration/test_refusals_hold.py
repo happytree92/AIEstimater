@@ -171,6 +171,9 @@ def test_a_clumsy_first_try_is_forgotten(shop: Shop) -> None:
         ("take 10% off the kit", [True, False]),
         ("bump the kit 5 percent", [True, False]),
         ("kit is half off", [True, False]),
+        ("kit goes up by 20", [True, False]),
+        ("kit 4,50", [True, False]),
+        ("knock an hour off", [False, True]),
         ("kit is 1.200", [True, False]),
         ("sell the kit for 709 with labor", [True, False]),
         ("sell the kit for 709, labor included", [True, False]),
@@ -187,6 +190,17 @@ def test_nothing_is_passed_over_in_silence(shop: Shop, message: str, held: list[
         assert "you wrote “" in reply, "the quote is drawn"
         assert note(reply)
     assert [waits(shop), NEEDS_HOURS in row(shop, 2)] == held
+
+
+def test_a_change_that_the_ai_puts_on_the_wrong_line_is_still_said(shop: Shop) -> None:
+    start(shop, KIT, WHEEL)
+    told(shop, "go 450 on the kit", sell("go 450 on the kit"))
+    _, reply = told(shop, "knock 40 off the kit", sell("knock 40 off", "L2"))
+    assert note(reply) == "knock 40 off the kit."
+    assert waits(shop, 1)
+    assert waits(shop, 2)
+    reply = shop.say("another 20 off then", "Off what?")
+    assert note(reply) == "another 20 off."
 
 
 # --- Labor -------------------------------------------------------------------------------------

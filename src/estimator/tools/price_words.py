@@ -23,13 +23,14 @@ _CHANGED_BEFORE = re.compile(
 )
 # "Drop the price $20" changes it. "Drop links $20" and "drop the pan, 2 hours" don't.
 _CHANGED_MONEY = re.compile(
-    rf"\b(?:up|down|under|below|over|above) $"
+    rf"\b(?:up|down|under|below|over|above)(?: by)? $|\bgive(?: (?:him|her|them))?(?: back)? $"
     rf"|(?:(?!\badd){_CHANGE} (?:the|it|that|this)|\b(?:bump(?! ?(?:stop|steer))|raise|reduce))\b"
     r"(?!.*(?: to| at| is|:|=) $)"
 )
 _CHANGED_PERCENT = re.compile(rf"{_CHANGE}\b|\b(?:give|gets?|went|goes|mark)\b")
 _CHANGED_AFTER = re.compile(
-    r" (?:more(?! or less)|less|extra|additional|minus|(?:(?:knocked|taken|shaved|cut) )?off|ago)\b"
+    r" (?:too (?:high|low|much)|down(?! from)|back(?= (?:on|to|for|off)\b| ?$)"
+    r"|more(?! or less)|less|extra|additional|minus|(?:(?:knocked|taken|shaved|cut) )?off|ago)\b"
     # A "break" is often a brake.
     r"| (?:price )?break\b(?! (?:pads?|rotors?|jobs?|lines?|fluid|shoes?|clean|cal|kit))"
     r"|(?: \w+){0,3} (?:discount|rebate|credit|deposit)\b"

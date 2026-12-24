@@ -20,6 +20,8 @@ CHANGES = [
     *("$50 knocked off the pump", "give him a $50 break on the pump", "a break of 50 on the pump"),
     *("come off 50 on the pump", "we can come off another 50", "50 taken off the pump"),
     *("pump at 50 percent off", "bump the pump 50", "pump goes up 50", "pump -50"),
+    *("pump is 50 bucks too high", "pump goes up by 50", "pump 50 down, rest later"),
+    *("give 50 back on the pump", "give him 50 on the pump", "pump 50 back"),
     *("pump's 50 over what I said", "50 on top of that for the pump"),
 ]
 HOURS = [
@@ -46,6 +48,8 @@ def test_a_change_is_never_a_time(said: str) -> None:
         ("lower the pump to 199", "199"),
         ("the lower hose is 199", "199"),
         ("with the discount the pump is 199", "199"),
+        ("front pads 199 back pads 48", "199"),
+        ("pump is 199 down from 210", "199"),
         ("front break pads 199", "199"),  # a "break" is often a brake
         ("199 for the break job", "199"),
         ("9 hours of labor", "9 hours"),

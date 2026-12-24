@@ -798,7 +798,11 @@ class Toolbox:
             async with self._sessions.begin() as db:
                 if await self._current(db):
                     record, doc = await self._open(db)
-                    self._save_holds(record, self._answers.settled(record.id, doc))
+                    doc = self._answers.settled(record.id, doc)
+                    self._save_holds(record, doc)
+                    # A price or change that was passed over is said below the quote.
+                    left = self._answers.not_used(doc)
+                    self._show = self._show or any(one.changes or one.named for one in left)
         except (SQLAlchemyError, ToolError, ValueError) as exc:
             log.error("settle_failed", error=type(exc).__name__)
 

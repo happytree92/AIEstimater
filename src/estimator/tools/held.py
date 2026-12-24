@@ -13,10 +13,11 @@ from estimator.workspace.documents import YOU_WROTE, Entry, Held, Kept, Suggeste
 _ENDS = r"(?= *(?:$|[.,;!]|(?:then|please|thanks)\b))"
 _KEEP = re.compile(
     r"(?<!n't )(?<!dont )(?<!not )(?<!not the )(?:"
-    r"\bnever ?mind\b(?: (?:that|it|about (?:it|that)|the (?:discount|change|break|new price)))?"
+    r"\bnever ?mind\b(?: (?:that|it|about (?:it|that)"
+    r"|the (?:discount|change|break|rebate|credit|new price)))?"
     rf"{_ENDS}|\b(?:leave|keep) (?:it|that|them){_ENDS}"
     r"|\b(?:leave|keep)(?: \w+){1,4} (?:as (?:it|is|they|was)|the same|alone)\b"
-    r"|\b(?:leave|keep|use|stick with|go with|go back to)(?: \w+){0,4}"
+    r"|\b(?:leave|keep|use|stick with|go with|go back to)(?: \w+){0,6}"
     r" (?:old|previous|original|earlier) (?:price|hours|time|number)\b"
     r"|\b(?:just )?as (?:it|they) (?:was|were)\b|\bsame as (?:before|it was)\b"
     r"|\bold (?:price|hours) (?:stays?|stands?|(?:is|are) (?:fine|good|ok|okay|right))\b)"
