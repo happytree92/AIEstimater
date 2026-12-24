@@ -1148,3 +1148,8 @@ See ADR-0037 and D-078. No server deployment.
 - **A mistake by the lead.** #61, #62 and #64 changed sentences in ADR-0042, ADR-0043 and
   ADR-0044. Existing ADRs wait for the Owner, also in an unattended run. The Owner was told on
   2026-12-24, and said on the same day to merge the further wording (#72).
+- **2.7, never lose an answer, first half.** The chat asks for a missing tax rate, labor rate or
+  markup, and takes the answer for this quote only. Code reads the number from the owner's words.
+  Below the quote it names the parts that the similar past job had and this quote lacks, such as the
+  drive belt that the AI left out in the live test. ADR-0046. The change passed 600 lines without
+  tests, so the fit of parts, long part numbers and the tax on labor are a pull request of their own.

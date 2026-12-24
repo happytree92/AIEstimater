@@ -48,3 +48,4 @@ Every significant decision is recorded here as an ADR (ADR-0001). To add one, co
 | [0043](0043-vehicle-fields.md) | Keep the vehicle as four fields, entered by the owner | Accepted |
 | [0044](0044-accepting-a-quote.md) | What counts as the owner's yes to a quote | Accepted |
 | [0045](0045-past-invoices-from-quickbooks.md) | Load past invoices from one file into a table of their own | Proposed |
+| [0046](0046-rates-and-fit-in-the-chat.md) | A rate for one quote, what the past job had, and a fit that waits | Proposed |
