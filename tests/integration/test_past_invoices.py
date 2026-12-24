@@ -726,6 +726,18 @@ def test_what_is_left_out_is_no_possible_duplicate_in_the_next_file(imports: Imp
     assert imports.check(write(*twins))["duplicates"] == [["T-1", "T-2"]]
 
 
+def test_new_invoices_with_nothing_to_pay_are_no_possible_duplicates(imports: Imports) -> None:
+    """They are saved as left out, so there is nothing to decide."""
+    free: list[Line] = [LINES[0], ("Discount", "", "1", "-680.00", "-680.00")]
+    content = write(invoice("T-1", free), invoice("T-2", free))
+    assert imports.load(content) == NOTHING | {"new": 2}
+    # If one of them counts after all, so does a doubt about it. The other one stays out.
+    imports.leave_out("T-1", off=False)
+    assert imports.check(content)["duplicates"] == []
+    imports.leave_out("T-2", off=False)
+    assert imports.check(content)["duplicates"] == [["T-1", "T-2"]]
+
+
 def test_an_invoice_with_nothing_to_pay_starts_out_left_out(imports: Imports) -> None:
     free: list[Line] = [LINES[0], ("Discount", "", "1", "-680.00", "-680.00")]
     content = write(invoice("T-1", free), invoice("T-2", LINES[:1]))
