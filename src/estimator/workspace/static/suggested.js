@@ -12,6 +12,20 @@ export function dropSuggested(line, key) {
   if (line.suggested.quantity == null && line.suggested.unit_price == null) delete line.suggested;
 }
 
+// The price of a whole set is not the price of each, also after a yes. The server does the same.
+export function dropSetPrice(line) {
+  const count = quantityOf(line);
+  if (!line.one_set || count == null || Number(count) === 1) return false;
+  dropSuggested(line, "unit_price");
+  // A price that the owner typed has no such source, and stays.
+  if (line.source?.startsWith("Last charged on")) {
+    line.unit_price = null;
+    delete line.source;
+  }
+  delete line.one_set;
+  return true;
+}
+
 export function suggestedNote({ kind, suggested }) {
   if (!suggested) return "";
   const { quantity, unit_price, source, jobs, differs } = suggested;

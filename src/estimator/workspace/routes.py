@@ -608,6 +608,11 @@ async def approval_queue(db: DB, before: int | None = None) -> list[dict[str, An
     return [approvals.summary(row) for row in rows]
 
 
+@private.get("/without-vehicle")
+async def without_vehicle(db: DB) -> list[int]:
+    return await approvals.without_vehicle(db)
+
+
 @private.get("/approvals/{key}")
 async def approval_review(key: int, db: DB) -> dict[str, Any]:
     row = await db.get(Reconciliation, key)

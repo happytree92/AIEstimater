@@ -247,10 +247,13 @@ characters each). Four empty fields are the same as `null`.
 - A document may carry `car`. It is kept only while `vehicle` is the same text: the four
   fields with a space between them. It is left out when there is none.
 - `POST /pairs` accepts `car` with the confirmation. For an exported revision without one,
-  the quote's own `car` is used. `PUT /pairs/{key}` keeps the saved one unless `car` is sent.
+  the quote's own `car` is used, and the preview returns it. `PUT /pairs/{key}` keeps the saved
+  one unless `car` is sent.
 - `PUT /pairs/{key}/car` (admin) takes the four fields as its body, for a pair in any status.
   It changes neither the approval nor the version.
 - `GET /approvals` and `GET /approvals/{key}` return `car`, or `null` if it was not entered.
+- `GET /without-vehicle` returns the ids of all approved pairs without a make or a model, newest
+  first.
 
 ## Workspace history checks
 
@@ -270,8 +273,8 @@ own `card_fee`. Totals then include `card_fee`. The model never sets either.
 
 ## Suggested values and accepting a quote
 
-A line of a document may carry `suggested`, with `quantity`, `unit_price`, `source`, `jobs` and
-`differs`. A document may carry `needs_acceptance`. Both are left out when unused
+A line of a document may carry `suggested`, with `quantity`, `unit_price`, `source`, `jobs`,
+`differs` and `cars`, the vehicles of those past jobs, and `one_set`, if a past price is for a whole set. A document may carry `needs_acceptance`. All are left out when unused
 ([data model](data-model.md#suggested-values-and-accepting-migration-0012)).
 
 - `POST /estimates/{number}/accept` takes the `generation` and returns the accepted estimate.
