@@ -87,11 +87,16 @@ class Imports:
     def check(self, content: str) -> dict[str, Any]:
         return told(self.post(content))
 
+    def mark(self, content: str) -> str:
+        """Check the file, for what a confirmation needs."""
+        response = self.post(content)
+        told(response)
+        return str(response.json()["checked"])
+
     def load(self, content: str) -> dict[str, Any]:
         """Check the file, then confirm it. Both have to say the same."""
-        checked = self.post(content)
-        answer = told(checked)
-        assert told(self.post(content, checked=checked.json()["checked"])) == answer
+        answer = self.check(content)
+        assert told(self.post(content, checked=self.mark(content))) == answer
         return answer
 
     def leave_out(self, ref: str, off: bool = True) -> Response:
@@ -285,9 +290,9 @@ def test_what_is_saved_equals_the_file(imports: Imports) -> None:
 
 
 def test_only_the_file_that_was_checked_can_be_confirmed(imports: Imports) -> None:
-    checked = imports.post(write(invoice("T-1"))).json()["checked"]
+    checked = imports.mark(write(invoice("T-1")))
     other = write(invoice("T-1", LINES[:1]))
-    for mark in (checked, "yes", "\u00e9", imports.post(write(invoice("T-2"))).json()["checked"]):
+    for mark in (checked, "yes", "\u00e9", imports.mark(write(invoice("T-2")))):
         refused = imports.post(other, checked=mark)
         assert refused.status_code == 409
         assert "check" in refused.json()["detail"].lower()
@@ -453,7 +458,7 @@ def test_two_confirmations_at_the_same_time_save_each_invoice_once(
     count = 400
     content, other = both_ways(count)
     files = [content, content if order == "the same file" else other]
-    marks = [imports.post(file).json()["checked"] for file in files]
+    marks = [imports.mark(file) for file in files]
     engine = create_engine(imports.database)
     waiting = text(
         "SELECT count(*) FROM pg_locks JOIN pg_database d ON d.oid = database"
@@ -484,7 +489,7 @@ def test_two_confirmations_at_the_same_time_save_each_invoice_once(
 
 def test_only_an_administrator_can_load_or_leave_out(imports: Imports) -> None:
     content = write(invoice("T-1"))
-    checked = imports.post(content).json()["checked"]
+    checked = imports.mark(content)
     imports.load(write(invoice("T-2", LINES[:1])))
     before = imports.saved()
 
@@ -555,7 +560,7 @@ def test_a_crash_while_saving_shows_nothing_and_saves_nothing(
         login(client, ADMIN)
         imports = Imports(client, fresh_db)
         content = write(FULL, invoice("T-2", LINES[:1]))
-        checked = imports.post(content).json()["checked"]
+        checked = imports.mark(content)
         only_one = "ALTER TABLE past_invoices ADD CHECK (upper(ref) <> 'T-2')"
         rows(fresh_db, only_one)
         crashed = imports.post(content, checked=checked)
