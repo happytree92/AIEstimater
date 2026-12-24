@@ -65,8 +65,16 @@ _PHONE = re.compile(
 
 # One prefix, such as "INV 1001". More words may be a name.
 _NUMBER = re.compile(r"(?=.{1,21}$)(?:[A-Za-z]{2,4} )?(?=.*[0-9])[A-Za-z0-9/.#-]+")
+# A plain number with at most so many decimals.
+_PLAIN = {most: re.compile(rf"-?[0-9]{{1,12}}(?:\.[0-9]{{1,{most}}})?") for most in (2, 4, 10)}
 # What `guess_kind` splits on. Each begins another name to guess a kind from, and that takes time.
-_SEPARATOR = re.compile(r":|(?<=\s)[\u2013\u2014-]++(?=\s)")
+# It starts with the characters themselves, because looking for one of a few is fast.
+_SEPARATOR = re.compile(r"[:\u2013\u2014-](?:(?<=:)|(?<=\s.)[\u2013\u2014-]*+(?=\s))")
+_DASHES = re.compile(
+    r"(?:\s[\u2013\u2014-]++)+(?=\s)"
+)  # several in a row are one match, to save time
+# Every phone number and VIN has them. Most texts don't, and are spared the slow patterns.
+_FOUR_DIGITS = re.compile(r"\d{4}")
 
 type Cells = dict[str, str]  # what one row says under the headings in READ, and its place
 
@@ -168,7 +176,7 @@ def _by_invoice(content: str) -> dict[str, list[Cells]]:
     for count, (place, row) in enumerate(table, 1):
         if count > MAX_ROWS:
             raise ValueError("This file has more than 100,000 rows. Split it into smaller ones.")
-        if "invoice_number" in map(_heading, row):
+        if _is_headings(row, columns["invoice_number"]):
             raise ValueError(f"Row {place} has the headings again. Load two files one by one.")
         if len(row) != len(headings):
             raise ValueError(f"Row {place} has more or fewer cells than the row with the headings.")
@@ -207,6 +215,18 @@ def _columns(headings: list[str]) -> dict[str, int]:
 def _heading(cell: str) -> str:
     # A file that was put behind another one keeps its mark, and the quotes behind that.
     return cell.strip().strip('\ufeff"').strip().casefold()
+
+
+def _is_headings(row: list[str], at: int) -> bool:
+    """Whether they are there again, or most of them, in any order. `at` is the invoice_number.
+
+    One or two alone may be in a description. Below another file's headings, though, its customers
+    would be read as something else.
+    """
+    if "_" not in "".join(row):  # saves time: only four of the needed headings have none
+        return False
+    found = [_heading(cell) for cell in row]
+    return found[at : at + 1] == ["invoice_number"] or 2 * len({*NEEDED} & {*found}) >= len(NEEDED)
 
 
 def _is_invoice(row: Cells) -> bool:
@@ -307,7 +327,7 @@ def _few_names(text: str) -> str:
     """After the first twelve separators the others count as spaces."""
     if last := next(islice(_SEPARATOR.finditer(text), 11, None), None):
         rest = text[last.end() :].replace(":", " ")  # first, or a dash between two colons stays
-        return text[: last.end()] + _SEPARATOR.sub(" ", rest)
+        return text[: last.end()] + _DASHES.sub(" ", rest)
     return text
 
 
@@ -349,10 +369,13 @@ def _text(row: Cells, heading: str) -> str:
     text, free = row[heading], heading in FREE_TEXT
     if len(text) > (longest := LONG if free else SHORT):
         raise _unusable(row, f"{heading} is longer than {longest} characters.")
-    if free:
+    if digits := free and _FOUR_DIGITS.search(text):
         text = _PHONE.sub(REMOVED, text)
-    text = _ADDRESS.sub(REMOVED, text)
-    return IDENTIFIER.sub(lambda found: "@" if found[0] == "@" else REMOVED, text) if free else text
+    if "@" in text:
+        text = _ADDRESS.sub(REMOVED, text)
+    if digits:
+        text = IDENTIFIER.sub(lambda found: "@" if found[0] == "@" else REMOVED, text)
+    return text
 
 
 def _day(row: Cells, heading: str) -> date:
@@ -366,8 +389,7 @@ def _day(row: Cells, heading: str) -> date:
 
 def _number(row: Cells, heading: str, decimals: int = 2, digits: int = 12) -> Decimal:
     text = row[heading]
-    plain = re.fullmatch(rf"-?[0-9]{{1,12}}(?:\.[0-9]{{1,{decimals}}})?", text)
-    if not plain or len(re.sub("[.-]", "", text)) > digits:
+    if not _PLAIN[decimals].fullmatch(text) or len(text.replace(".", "").replace("-", "")) > digits:
         rule = f"with at most {decimals} decimals and {digits} digits in all"
         raise _unusable(row, f"{heading} must be a plain number without $ or commas, {rule}.")
     return Decimal(text) + 0  # -0 is 0

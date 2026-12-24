@@ -1130,6 +1130,12 @@ See ADR-0037 and D-078. No server deployment.
     has to have every other word of the line, and otherwise the app asks. That costs a question
     for "OEM water pump WP-21". A part that the AI picks in doubt is added without a price.
   - Oils of another grade, such as 0W-20 and 5W-30, no longer lend each other a price.
+- **QuickBooks import, small faults.** A description that reads like a heading refused the whole
+  file. Now only a row that looks like the headings does, and a second file behind the first is
+  still refused as a whole, so that no customer column can end up in a description. The page says
+  to take customer details out before an export is given to anyone. It names no AI, because what
+  may go to one isn't decided yet. A quick second click after "Leave out" could take the invoice
+  back if the list wasn't read again.
 - **QuickBooks import, part 3: imported invoices in quotes.** They lend prices and hours like pairs of
   PDFs, by the same rules, and the newest day counts. One job counts once, also if a pair holds it.
   A flagged row or an unclear kind lends nothing. Hours and prices by name need the make and model,

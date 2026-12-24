@@ -315,7 +315,8 @@ never stored.
 An invoice can also be in `reconciliations`, if its pair came later. `history.past_jobs` is the one
 place that reads both for a quote, and counts it once. For each message it reads the small columns of
 all invoices, the lines of those on the same model, and of the others only rows with a part number that
-the quote needs. `notes` and `vehicle_text` are never read for a quote. 0.11.0 runs on this schema and ignores the table. A downgrade below 0013 deletes the
+the quote needs. `notes` are read only
+to see whether the labor row says all of the work, and `vehicle_text` never. 0.11.0 runs on this schema and ignores the table. A downgrade below 0013 deletes the
 imported invoices and nothing else.
 
 ## Revision branches (migration 0008)

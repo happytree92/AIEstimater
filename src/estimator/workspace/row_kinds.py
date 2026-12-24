@@ -8,7 +8,7 @@ import re
 
 # The last word says what a thing is: an oil filter is a filter, waste oil disposal is a fee.
 LAST_WORD = {
-    kind: re.compile(rf"(?:^| )(?:{words})s?$")
+    kind: re.compile(rf"(?:.* )?(?:{words})s?$")
     for kind, words in {
         "fee": (
             "fee|surcharge|freight|shipping|postage|delivery|disposal|recycling|handling"
@@ -82,15 +82,19 @@ NOT_HOURS = re.compile(
     r"|\b(?:labou?r|lbr|rate|parts?|materials?) incl\b|\bincludes (?:parts|materials?)\b"
     r"|\b(?:special|discount(?:ed)?|payment|refund|credit|sub-?let|subcontract\w*|outsourc\w*)\b"
 )
+BETWEEN_NAMES = re.compile(r":|\s[-\u2013\u2014]+\s")
+# What follows only describes it: "Clutch kit with release bearing".
+AFTER_NAME = re.compile(r"[,;(]|\.(?:\s|$)|\b(?:with|for|to|of|on|by|from|in|as|at)\b")
+LETTER = re.compile("[a-z]")
 
 
 def named(text: str) -> list[str]:
     """What the wording names, in order. "Labor:Brakes" and "Brakes - labor" hold two names."""
     kinds = []
-    for part in re.split(r":|\s[-\u2013\u2014]+\s", text):
-        # What follows only describes it: "Clutch kit with release bearing".
-        name = re.split(r"[,;(]|\.(?:\s|$)|\b(?:with|for|to|of|on|by|from|in|as|at)\b", part)[0]
-        name = name.strip()
+    for part in BETWEEN_NAMES.split(text):
+        if not LETTER.search(part):  # it names nothing, and trying takes time
+            continue
+        name = AFTER_NAME.split(part, maxsplit=1)[0].strip()
         if LABOR.match(name):
             kinds.append("hours")
         elif WORK.match(name):
@@ -103,8 +107,8 @@ def named(text: str) -> list[str]:
             words = name.split()
             while words and DESCRIBES.fullmatch(words[-1]):
                 words.pop()
-            name = " ".join(words)
-            kinds += [kind for kind, last in LAST_WORD.items() if last.search(name)][:1]
+            name = " ".join(words[-3:])  # as many as "3 % charge", the longest one, has
+            kinds += [kind for kind, last in LAST_WORD.items() if last.match(name)][:1]
     return kinds
 
 
@@ -115,13 +119,14 @@ def guess_kind(item: str, description: str) -> str:
     code = re.fullmatch(r"(?=.*\d)\S+", item)
     if (not item or code) and (rate := re.match(RATE, description)):
         item, description = rate[0], description[rate.end() :].lstrip(" -.,:")  # in one column
+        wording += f"\n{item}\n{description}"
     if "credits" in (item or description):  # bought for a tune, or money given back
         bought = re.search(r"\btun(?:e|ing)\b", wording) and "refund" not in wording
         return "service" if bought else "unknown"
     heading = named(item)
     kinds = [*heading, *named(description)]
     if "hours" in kinds:
-        flat = NOT_HOURS.search(f"{wording}\n{item}\n{description}")
+        flat = NOT_HOURS.search(wording)
         # "Labor:Spark plugs" may count the plugs. "Labor" for a water pump is ordinary, and
         # "Labor" for towing or supplies is one price, unless a rate is for work named first.
         work = re.search(RATE, item) and re.match(rf"{WORK.pattern}|wire\b", description)
