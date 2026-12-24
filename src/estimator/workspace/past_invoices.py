@@ -359,10 +359,9 @@ def _known_kind(item: str, description: str) -> str:
 def _by_the_hour(row: dict[str, Any], rate: Decimal) -> bool:
     """Whether a labor row bills hours, or "1 x 1100.00", a price for the job.
 
-    `rate` is what the shop charges for an hour today. Before, it may have been less.
+    `rate` is what the shop charges for an hour today. Before, it may have been less. If it is 0,
+    because it isn't in the settings, nobody knows.
     """
-    if not rate:
-        return Decimal(row["quantity"]) != 1
     return rate / 2 <= Decimal(row["rate"]) <= rate * 3 / 2
 
 

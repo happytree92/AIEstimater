@@ -64,12 +64,12 @@ def test_hours_near_the_rate_of_the_shop_count(shop: Shop, line: Line, hours: st
     assert f"| {hours} hr | $100.00/hr |" in row(ask(shop, CLUTCH), 1)
 
 
-def test_without_a_rate_a_quantity_of_one_lends_nothing(shop: Shop) -> None:
+@pytest.mark.parametrize("line", [at("1", "100", "100"), at("2", "600", "1200"), labor("11")])
+def test_without_a_rate_in_the_settings_no_row_lends_hours(shop: Shop, line: Line) -> None:
+    """Nothing says then whether a rate is for an hour or for the job."""
     no_rate(shop)
-    load(shop, billed("T-1", at("1", "100", "100"), **MUSTANG))
+    load(shop, billed("T-1", line, **MUSTANG))
     assert NO_HOURS in row(ask(shop, CLUTCH), 1)
-    load(shop, billed("T-2", at("11", "90", "990"), day="2026-03-05", **MUSTANG))
-    assert "| 11 hr |" in row(ask(shop, CLUTCH), 1)
 
 
 def test_a_price_for_the_job_does_not_change_the_middle(shop: Shop) -> None:

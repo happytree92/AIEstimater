@@ -123,7 +123,7 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   (QuickBooks)”. A price by part number doesn't need the vehicle. A price by name and hours need the make
   and model in the file. Hours need one labor row that names the work, because the invoice has no title.
   Its rate has to be from half to one and a half times your labor rate, so “Labor, 1 x 1,100.00” is a price
-  and not one hour. Without a labor rate in the settings, a quantity of one gives no hours.
+  and not one hour. Without a labor rate in the settings, none of these invoices gives hours.
   An invoice that shares its estimate with another gives no hours, and neither does one with a note that
   says more than the labor row. A row that only has a part number may be a set. An invoice that you left
   out gives nothing.
