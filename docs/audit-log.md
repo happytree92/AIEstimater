@@ -1104,3 +1104,7 @@ See ADR-0037 and D-078. No server deployment.
 - **2.3b, a past job without a vehicle.** Saving or approving one without make and model asks once
   and never blocks. The lists count and mark such jobs, also those approved before 0.11.0. "Ford
   F-150" typed in the model box alone is marked too, though the app can match it.
+- **After 2.5: only a part's own number finds its price.** "Pilot bearing, replaces PB-76" got the
+  price of PB-76, from past jobs and from the parts list. A set that was billed with only a part
+  number was multiplied. Found while the import of past invoices was built, before any release had
+  it. If the newest row for a number has another name, the app asks.
