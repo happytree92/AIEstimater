@@ -499,7 +499,8 @@ parts and of PDF pairs is **Past invoices from QuickBooks**.
 
 1. Choose **Load past invoices** and your CSV file. It needs its own
    [layout](#layout-of-the-past-invoices-file), which an ordinary QuickBooks export doesn't have.
-   Ask someone, or an AI assistant, to turn the export into it. The page has an empty example file.
+   Ask someone, or an AI assistant, to turn the export into it. First take out names, addresses,
+   phone numbers and e-mail addresses. The page has an empty example file.
 2. Choose **Check file**. The answer says what is new, already saved, different from what is saved,
    imported as PDFs, refused and why, or possibly there twice. Nothing is saved yet. Lists show the
    first 25, the counts are complete.
