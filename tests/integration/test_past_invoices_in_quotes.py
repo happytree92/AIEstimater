@@ -346,8 +346,8 @@ OTHER: Line = ("Belt", "", "1", "100.00", "100.00")
         pytest.param(
             ("PB-77", "Pilot bearing, customer supplied", "1", "23.00", "23.00"), id="own"
         ),
-        pytest.param(("PB-77", "Core deposit", "1", "23.00", "23.00"), id="unknown"),
-        pytest.param(("PB-77", "Freight", "1", "23.00", "23.00"), id="fee"),
+        pytest.param(("PB-77", "Pilot bearing deposit", "1", "23.00", "23.00"), id="unknown"),
+        pytest.param(("PB-77", "Pilot bearing freight", "1", "23.00", "23.00"), id="fee"),
     ],
 )
 def test_a_row_that_says_nothing_leaves_the_price_before(shop: Shop, line: Line) -> None:
@@ -407,7 +407,9 @@ KINDS = """UPDATE past_invoices SET lines = (SELECT jsonb_agg(line || jsonb_buil
 @pytest.mark.parametrize("kind", ["unknown", "part"])
 def test_the_kinds_are_guessed_now_and_not_read_from_the_table(shop: Shop, kind: str) -> None:
     """An older version may have known less, or guessed wrong."""
-    deposit = billed("T-2", ("PB-77", "Core deposit", "1", "40.00", "40.00"), day="2026-03-05")
+    deposit = billed(
+        "T-2", ("PB-77", "Pilot bearing deposit", "1", "40.00", "40.00"), day="2026-03-05"
+    )
     load(shop, billed("T-1", bearing("23.00"), labor("11"), **MUSTANG), deposit)
     rows(shop.database, KINDS, kind=kind)
     reply = ask(shop, BEARING, CLUTCH)
