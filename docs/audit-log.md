@@ -1133,5 +1133,6 @@ See ADR-0037 and D-078. No server deployment.
 - **QuickBooks import, small faults.** A description that reads like a heading refused the whole
   file. Now only a row that looks like the headings does, and a second file behind the first is
   still refused as a whole, so that no customer column can end up in a description. The page says
-  to take customer details out before an export is given to anyone, also to an AI assistant. A
-  quick second click after "Leave out" could take the invoice back if the list wasn't read again.
+  to take customer details out before an export is given to anyone. It names no AI, because what
+  may go to one isn't decided yet. A quick second click after "Leave out" could take the invoice
+  back if the list wasn't read again.

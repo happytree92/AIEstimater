@@ -533,8 +533,9 @@ parts and of PDF pairs is **Past invoices from QuickBooks**.
 
 1. Choose **Load past invoices** and your CSV file. It needs its own
    [layout](#layout-of-the-past-invoices-file), which an ordinary QuickBooks export doesn't have.
-   Ask someone, or an AI assistant, to turn the export into it. First take out names, addresses,
-   phone numbers and e-mail addresses. The page has an empty example file.
+   Before you give the export to anyone who changes it, delete the customer columns, and take names,
+   addresses, phone numbers, e-mail addresses, VINs and license plates out of the descriptions. The
+   page has an empty example file.
 2. Choose **Check file**. The answer says what is new, already saved, different from what is saved,
    imported as PDFs, refused and why, or possibly there twice. Nothing is saved yet. Lists show the
    first 25, the counts are complete.
@@ -578,7 +579,7 @@ invoice_number,invoice_date,transaction_type,line_number,product_service,descrip
 - **A discount or shipping** has to be a row of its own, or the rows don't add up to the subtotal.
 - **A row with a description** and no quantity, rate and amount is a note. It is kept with the
   invoice.
-- **Don't open and save the file in Excel.** It changes dates and long numbers.
+- **Don't open the finished file in Excel and save it.** That changes dates and long numbers.
 - **Not read:** every other column, such as those about the customer. Leave them out if you can.
 - **Descriptions are kept,** so check them for names. In a description or about the vehicle, an
   e-mail address, a VIN or a phone number with its area code is replaced by `[removed]`. So is
