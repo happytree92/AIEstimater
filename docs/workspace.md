@@ -106,12 +106,22 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   - “Bearing PB-77” finds “Pilot bearing”. The number alone is enough, and so is a number in the column
     for it, unless the names share no word at all.
   - A count before the name and the words of the quote's own vehicle don't matter: “8 spark plugs SPK-7”,
-    “F-150 water pump WP-21”.
+    also “8x”, “(8)” or “qty 8”, and “F-150 water pump WP-21”. Neither do “part no.”, “part number”, “P/N”,
+    “PN” or “#” right before the number.
+  - “For” counts like every other word, so “Gasket for WP-21” doesn't find “Water pump with gasket”. Only
+    “for” with the quote's own vehicle at the end doesn't matter: “Spark plugs for my F-150 SPK-7”.
   - The app asks when the line says more than the record: “Pilot bearing, replaces PB-76”, “Pad clips, fits
-    BP-501”, but also “OEM water pump WP-21”, or “Front brake pads BP-501” for “Brake pads”. It asks for two
-    part numbers in one name. A size such as 5W-30 looks like one.
+    BP-501”, but also “OEM water pump WP-21”, or “Front brake pads BP-501” for “Brake pads”.
+  - It asks for two part numbers in one name, unless the record has the second one too, after the same word:
+    “PB-90 Pilot bearing, replaces PB-76”, typed as it is listed. An oil grade (5W-30) or an engine size
+    (5.0L) is no part number.
   - It also asks when the list or the invoice has only the number and no name, and the line says more
     than the number.
+  - A line may say less than the record: “Intake manifold INT-4” finds “Intake manifold gasket set”. The
+    number is that part's, and the quote shows the record's own name.
+- **A part that the AI picks from the parts list** follows the same rule if the line has a part number.
+  If the line says more than the list, the part is refused, and the AI asks you which one it is. A name
+  copied from the list is fine, and so is a line without a part number.
 - **An older price is never used** when the newest invoice for that number has another name.
 - **The price of a set**, such as “Spark plugs” or “Engine oil” billed as one, is only for a quantity
   of one, also after you accepted it. With another quantity the app asks. The same goes for a row
@@ -125,6 +135,9 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   drive belt, or “trans” and transmission. Another word in the title, such as a customer's name, counts
   as more work. Put only the vehicle and the work there. A shorter title is taken as the same thing,
   so with the title “Clutch” and the row “Clutch slave cylinder” the hours count for the cylinder.
+  A model name that is also a part, such as Element, counts as the vehicle, so “Filter element” is only
+  “Filter” there. “Spark plug, replaces SP-8” gets the price of SP-8 if that is listed as “Spark plug
+  (replaces SP-6)”, because every word is there.
 
 To accept:
 
