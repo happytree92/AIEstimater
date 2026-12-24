@@ -45,6 +45,7 @@ from estimator.workspace.similar import (
     row_name,
     same_name,
     same_part,
+    same_pick,
     same_request,
     same_size,
 )
@@ -352,6 +353,7 @@ class Toolbox:
         self.names: list[str] = []  # names it may repeat, with the numbers in them
         self.counts: set[tuple[str, str]] = set()  # such as ("4", "plug")
         self.has_quote = False
+        self._doubts: list[str] = []  # what to ask about the parts that the AI just picked
         # Lines, by quote and line ID, whose selling price this reply refused or took. For the
         # refused ones, the costs that their words named, and None if there was another reason.
         self._unread: dict[tuple[int, str], set[Decimal | None]] = {}
@@ -655,6 +657,7 @@ class Toolbox:
         taken = [int(m[1]) for line in doc.lines if (m := re.fullmatch(r"L(\d+)", line.line_id))]
         first = max(taken, default=0) + 1
         jobs = await history.past_jobs(db, exclude_chain=await self._own(db))
+        self._doubts = []
         added = [
             await self._line(db, f"L{first + offset}", new, doc, jobs)
             for offset, new in enumerate(body.lines)
@@ -666,7 +669,8 @@ class Toolbox:
                 others = [other for other in (*doc.lines, *added) if other is not line]
                 self._belongs(wrong_line(about, line, others, doc.vehicle))
         doc = doc.model_copy(update={"lines": (*doc.lines, *added)})
-        return self._save(record, self._with_hours(doc, jobs, added))
+        state = self._save(record, self._with_hours(doc, jobs, added))
+        return state | ({"ask": self._doubts} if self._doubts else {})
 
     async def _line(
         self, db: AsyncSession, line_id: str, new: NewLine, doc: Document, jobs: Sequence[PastJob]
@@ -732,24 +736,20 @@ class Toolbox:
         if part is None:
             raise ToolError("That part_id is not in the parts list. Search again.")
         item = [part.details[key] for key in ("description", "name", "sku")]
-        if not (same_item(new.description, *item) and same_size(new.description, " ".join(item))):
+        if not same_item(new.description, *item):
             raise ToolError(
                 f"That part_id is “{clean(item[0] or item[1])}”, not “{new.description}”. "
                 "Search for the right part, or add the line without a part_id."
             )
-        car, own = doc.car or Car(), set().union(*map(part_numbers, item[1:]))
-        if (
-            part_numbers(new.description, car)
-            # The list's own name can mention another part. Then the AI copied it.
-            and new.description.casefold().split() != item[0].casefold().split()
-            and not any(
-                same_part(new.description, one, " ".join(item), *own, car=car) for one in own
+        own = set().union(*map(part_numbers, item[1:]))
+        # The AI often copies the list's own name, whatever that says.
+        copied = new.description.casefold().split() == item[0].casefold().split()
+        if not copied and not same_pick(new.description, " ".join(item), own, doc.car or Car()):
+            self._doubts.append(
+                f"“{clean(new.description)}” has no price yet. The part_id you gave is "
+                f"“{clean(item[0] or item[1])}”. Ask the user whether it is that part."
             )
-        ):
-            raise ToolError(
-                f"“{new.description}” has a part number, and the parts list doesn't have all of "
-                f"that for “{clean(item[0] or item[1])}”. Ask the user which part it is."
-            )
+            return {}
         return await self._listed(db, part.details, doc, jobs)
 
     async def _by_name(

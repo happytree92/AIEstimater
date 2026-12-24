@@ -299,13 +299,14 @@ _BROUGHT = re.compile(
     r"\b(?:customer|client|owner)\b.*\b(?:suppl\w+|provided|brought|own)\b"
     r"|\b(?:supplied|provided|brought) by\b"
 )
-_YEAR = re.compile(r"\d{1,4}")
+_YEAR = re.compile(r"\d{1,4}|(?:19|20)\d\d-(?:19|20)\d\d")  # also 2011-2017
 _AROUND = "()[],.;:#"  # what can stand next to a part number
 _SIZE = re.compile(r"\d{1,2}w-?\d{2,3}|\d\.\dl")  # 5W-30 oil, a 5.0L engine
 _COUNT = re.compile(r"^\s*(?:\d{1,2}(?: ?x)?|\(\d{1,2}\)|qty \d{1,2})\s+")  # "8 spark plugs"
 _LABEL = re.compile(r"\b(?:part (?:no|number|(?=#))|p/n|pn)[\s:.#]+(?=\S*\d)")  # "P/N BP-501"
 # "For my F-150", with the vehicle as \0. "Gasket for F-150 water pump" is for the pump.
 _FOR_CAR = re.compile(r"\bfor\s+(?:(?:a|an|the|my)\s+)?\0\W*$")
+_FOR_IT = re.compile(r"\bfor\s+(?:(?:a|an|the|my)\s+)?#")  # "clips for BP-501", with that as "#"
 _SMALL = {"a", "an", "the", "of", "and"}
 type Row = tuple[PastJob, dict[str, Any]]
 
@@ -350,9 +351,9 @@ def _beside(text: str, numbers: Collection[str]) -> str:
 
 
 def _pairs(text: str) -> set[tuple[str, str]]:
-    """Each word of the text with the one before it."""
+    """Each word of the text with the one before it. Plural or not is the same there."""
     words = [word.strip(_AROUND) for word in text.split()]
-    return set(zip(["", *words], words, strict=False))
+    return set(zip(["", *map(_singular, words)], words, strict=False))
 
 
 def same_size(one: str, other: str) -> bool:
@@ -379,11 +380,35 @@ def same_part(item: str, code: str, name: str, *also: str, car: Car | None = Non
         code.strip().casefold() not in part_numbers(item)
         or part_numbers(item, car) - own - mentioned
         or not same_size(item, name)
+        or _FOR_IT.search(said)
     ):
         return False
+    return _has_all(known, said, car)
+
+
+def _has_all(name: str, said: str, car: Car) -> bool:
+    """Whether the name on record has every word that was said, except those of the vehicle."""
     said = _FOR_CAR.sub(" ", without(said, car, "\0"))
-    ours, theirs = _work(said, _SMALL), _work(known, _SMALL)
+    ours, theirs = _work(said, _SMALL), _work(name, _SMALL)
     return ours.words | ours.ends | ours.sides <= theirs.words | theirs.ends | theirs.sides
+
+
+def same_pick(item: str, name: str, own: Collection[str], car: Car) -> bool:
+    """Whether a line can be the part that the AI picked for it. `own` are that part's numbers.
+
+    Without a number in the line, the pick stands. "H11 headlight bulb" for "Headlight bulb H11" has
+    one that is not a part number. The word before it on record tells: "Pilot bearing PB-76" doesn't
+    say "replaces", as the part does that replaces PB-76.
+    """
+    numbers = part_numbers(item, car)
+    if not same_size(item, name):
+        return False
+    if not numbers.isdisjoint(own):
+        return any(same_part(item, number, name, *own, car=car) for number in own)
+    said, known = _beside(_COUNT.sub("", item.casefold()), ()), _beside(name, own)
+    before = {"", *(_singular(word) for _, word in _pairs(said))}
+    mentioned = {number for word, number in _pairs(known) if word in before}
+    return not numbers or (numbers <= mentioned and _has_all(known, said, car))
 
 
 def same_name(one: str, other: str, own: Collection[str]) -> bool:

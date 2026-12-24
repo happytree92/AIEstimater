@@ -78,9 +78,8 @@ def test_a_listed_part_without_a_number_only_mentions_one(shop: Garage) -> None:
 def test_the_ai_cannot_pick_the_part_that_ours_replaces(shop: Garage) -> None:
     list_parts(shop, ("TEST-076", "PB-76", "Pilot bearing 40 mm", "19.00"))
     wrong = add(new("part", "Pilot bearing PB-78, replaces PB-76", part_id="TEST-076"))
-    start(shop, ASK, [job(F150, "Clutch"), wrong])
-    assert "part number" in str(shop.script.last()["error"])
-    assert newest(shop).saved()["document"]["lines"] == []
+    assert ASKS in row(start(shop, ASK, [job(F150, "Clutch"), wrong]), 1)
+    assert "Pilot bearing 40 mm" in shop.script.last()["ask"][0]
     for name in ("Pilot bearing", "Bearing PB-76"):
         assert "| $19.00 | $19.00 | Parts list |" in quoted(shop, name, part_id="TEST-076")
 
@@ -95,16 +94,26 @@ def test_the_ai_cannot_pick_the_part_that_ours_replaces(shop: Garage) -> None:
         ("Gasket for WP-21", ("TEST-1", "WP-21", "Water pump with gasket")),
         # The list only mentions this number.
         ("Pilot bearing PB-76", ("TEST-1", "PB-78", "Pilot bearing, replaces PB-76")),
+        ("PB-76 Pilot bearing", ("TEST-1", "PB-78", "Pilot bearing, replaces PB-76")),
         ("Water pump F-250", ("TEST-1", "WP-21", "Water pump")),
+        ("H11 headlight bulb", ("TEST-1", "BLB-4", "Headlight bulb H7")),
+        ("H11 bulb socket", ("TEST-1", "BLB-4", "Headlight bulb H11")),
+        ("Clips BP2011", ("TEST-1", "BP2011", "Brake pads")),
     ],
 )
 def test_a_picked_part_needs_every_word_beside_a_number(
     shop: Garage, name: str, part: tuple[str, str, str]
 ) -> None:
-    list_parts(shop, (*part, "19.00"))
-    start(shop, ASK, [job(F150, "Repair"), add(new("part", name, part_id="TEST-1"))])
-    assert "Ask the user which part" in str(shop.script.last()["error"])
-    assert newest(shop).saved()["document"]["lines"] == []
+    """The line stays open, the AI is told what to ask, and the other lines are kept."""
+    list_parts(shop, (*part, "19.00"), ("TEST-2", "DB-5", "Drive belt", "52.00"))
+    lines = add(new("part", name, part_id="TEST-1"), new("part", "Drive belt", part_id="TEST-2"))
+    reply = start(shop, ASK, [job(F150, "Repair"), lines])
+    assert ASKS in row(reply, 1)
+    assert name in row(reply, 1), "the line keeps the name that it was given"
+    assert "| $52.00 | $52.00 | Parts list |" in row(reply, 2)
+    (ask,) = shop.script.last()["ask"]
+    assert name in ask
+    assert part[2] in ask
 
 
 @pytest.mark.parametrize(
@@ -119,6 +128,15 @@ def test_a_picked_part_needs_every_word_beside_a_number(
         ("PB-90 Pilot bearing, replaces PB-76", ("TEST-1", "PB-90", NAME)),
         # The AI copies the name from the list. The number is in its own column there.
         (NAME, ("TEST-1", "PB-90", NAME)),
+        ("Clips for BP-501", ("TEST-1", "BP-501", "Clips for BP-501")),
+        # A size or a type with a digit in it, or a range of years. The list has them too.
+        ("Clutch kit 2011-2017 F-150", ("TEST-1", "CK-9", "Clutch kit, 2011-2017 F-150 5.0L")),
+        ("Clutch kit 2011-2017", ("TEST-1", "CK-9", "Clutch kit")),
+        ("H11 headlight bulb", ("TEST-1", "BLB-4", "Headlight bulb H11")),
+        ("2 H11 headlight bulbs", ("TEST-1", "BLB-4", "Headlight bulb H11")),
+        ("Brake fluid DOT4", ("TEST-1", "BF-1", "Brake fluid DOT4, 1 qt")),
+        ("R134a refrigerant", ("TEST-1", "RF-1", "Refrigerant R134a")),
+        ("Bolt 10mm", ("TEST-1", "BT-1", "Bolt 10mm")),
     ],
 )
 def test_a_picked_part_with_its_own_name_or_number_stays(
@@ -128,13 +146,12 @@ def test_a_picked_part_with_its_own_name_or_number_stays(
     assert "| $19.00 | $19.00 | Parts list |" in quoted(shop, name, part_id="TEST-1")
 
 
-def test_a_picked_oil_of_another_grade_is_refused(shop: Garage) -> None:
+def test_a_picked_oil_of_another_grade_is_asked_about(shop: Garage) -> None:
     list_parts(shop, ("TEST-1", "OIL-9", "Engine oil 5W-30", "9.00"))
     for grade in ("0W-20", "0w20"):
         wrong = add(new("part", f"Engine oil {grade}", part_id="TEST-1"))
-        start(shop, ASK, [job(F150, "Oil change"), wrong])
-        assert "That part_id is" in str(shop.script.last()["error"]), grade
-        assert newest(shop).saved()["document"]["lines"] == []
+        assert ASKS in row(start(shop, ASK, [job(F150, "Oil change"), wrong]), 1), grade
+        assert "Engine oil 5W-30" in shop.script.last()["ask"][0], grade
     for right in ("Engine oil 5W-30", "Engine oil 5W30", "Engine oil"):
         assert "| $9.00 | $9.00 | Parts list |" in quoted(shop, right, part_id="TEST-1"), right
 

@@ -62,6 +62,9 @@ def price(text: str, *jobs: PastJob, own: set[str] | None = None) -> str | None:
         ("Gasket for WP-21", "WP-21", "Water pump with gasket"),
         ("Clips for BP-501", "BP-501", "Brake pads with clips"),
         ("Clips for part no. BP-501", "BP-501", "Brake pads with clips"),
+        ("Clips for BP-501", "BP-501", "Brake pads with clips for F-150"),
+        ("Clips for the BP-501", "BP-501", "Brake pads with clips for F-150"),
+        ("Clips for my part no. BP-501", "BP-501", "Brake pads with clips for F-150"),
         # The same two numbers, the other way round.
         ("PB-76 Pilot bearing, replaces PB-90", "PB-90", "Pilot bearing, replaces PB-76"),
         ("Pilot bearing, replaces PB-90, PB-76", "PB-90", "Pilot bearing, replaces PB-76"),
@@ -69,6 +72,7 @@ def price(text: str, *jobs: PastJob, own: set[str] | None = None) -> str | None:
         # Another grade or size is another part.
         ("Engine oil 0W-20 OIL-9", "OIL-9", "Engine oil 5W-30"),
         ("Water pump 3.5L WP-21", "WP-21", "Water pump 5.0L"),
+        ("Water pump 2008-2010 WP-21", "WP-21", "Water pump, 2011-2017"),
         # A label or a count in any other place is a word like every other.
         ("Part number plate BP-501", "BP-501", "Plate"),
         ("Spark plugs x 8 SPK-7", "SPK-7", "Spark plugs"),
@@ -108,6 +112,8 @@ def test_a_number_beside_other_words_finds_nothing(text: str, item: str, name: s
         ("Brake pads # BP-501", "BP-501", "Brake pads"),
         ("Brake pads, part #BP-501", "BP-501", "Brake pads"),
         ("Gasket for water pump WG-21", "WG-21", "Gasket for water pump"),
+        ("Clips for brake pads BC-5", "BC-5", "Clips for brake pads"),
+        ("Water pump 2011-2017 WP-21", "WP-21", "Water pump, 2011-2017"),
         # As it is listed. The record has the other number too, after the same word.
         ("PB-90 Pilot bearing, replaces PB-76", "PB-90", "Pilot bearing, replaces PB-76"),
         ("Pilot bearing (PB-90), replaces PB-76", "PB-90", "Pilot bearing, replaces PB-76"),

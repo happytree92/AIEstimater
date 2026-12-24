@@ -109,12 +109,13 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
     also “8x”, “(8)” or “qty 8”, and “F-150 water pump WP-21”. Neither do “part no.”, “part number”, “P/N”,
     “PN” or “#” right before the number.
   - “For” counts like every other word, so “Gasket for WP-21” doesn't find “Water pump with gasket”. Only
-    “for” with the quote's own vehicle at the end doesn't matter: “Spark plugs for my F-150 SPK-7”.
+    “for” with the quote's own vehicle at the end doesn't matter: “Spark plugs for my F-150 SPK-7”. With
+    “for” right before the number the app always asks.
   - The app asks when the line says more than the record: “Pilot bearing, replaces PB-76”, “Pad clips, fits
     BP-501”, but also “OEM water pump WP-21”, or “Front brake pads BP-501” for “Brake pads”.
   - It asks for two part numbers in one name, unless the record has the second one too, after the same word:
-    “PB-90 Pilot bearing, replaces PB-76”, typed as it is listed. An oil grade (5W-30) or an engine size
-    (5.0L) is no part number.
+    “PB-90 Pilot bearing, replaces PB-76”, typed as it is listed. An oil grade (5W-30), an engine
+    size (5.0L) or a range of years (2011-2017) is no part number.
   - If the line and the record both name an oil grade, it has to be the same one, also for a part that the AI
     picks. “5W30” is the same as “5W-30”. Engine sizes in liters work the same way.
   - It also asks when the list or the invoice has only the number and no name, and the line says more
@@ -122,8 +123,11 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   - A line may say less than the record: “Intake manifold INT-4” finds “Intake manifold gasket set”. The
     number is that part's, and the quote shows the record's own name.
 - **A part that the AI picks from the parts list** follows the same rule if the line has a part number.
-  If the line says more than the list, the part is refused, and the AI asks you which one it is. A name
-  copied from the list is fine, and so is a line without a part number.
+  If the line says more than the list, it stays open, and the AI asks you which part it is. A name copied
+  from the list is fine, and so is a line without a part number.
+  - A size or type with a digit in it is fine if the list has it too: “H11 headlight bulb” for “Headlight
+    bulb H11”. “Pilot bearing PB-76” is not the part listed as “Pilot bearing, replaces PB-76”: the line
+    has to say the word before the number, here “replaces”.
 - **An older price is never used** when the newest invoice for that number has another name.
 - **The price of a set**, such as “Spark plugs” or “Engine oil” billed as one, is only for a quantity
   of one, also after you accepted it. With another quantity the app asks. The same goes for a row
