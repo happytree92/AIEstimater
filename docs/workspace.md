@@ -107,6 +107,14 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
 - **Rows that give nothing:** a free part or one that the customer brought, a row with a quantity
   or amount of zero, and a row that is still marked as unknown. A job without its vehicle gives
   neither hours nor a price by name. Enter both in **Review invoice pairs**.
+- **Invoices from a QuickBooks file** count as past jobs too, and the quote names them as “Invoice 1042
+  (QuickBooks)”. The part number is enough for a price. A price by name and hours also need the make
+  and model in the file. Hours need one labor row that names the work, because the invoice has no title.
+  An invoice that shares its estimate with another gives no hours. A row that only has a part number may
+  be a set. An invoice that you left out gives nothing.
+- **The newest day comes first.** A pair with an estimate PDF from this app has the day of that PDF. A pair
+  of two uploaded PDFs has none and comes last. An invoice in both places counts once, as the pair,
+  unless you rejected the pair. So does a possible duplicate.
 - Below the quote you see it when a past job was on another year or engine.
 - A suggestion that you cleared stays away until the vehicle or the work changes.
 - **Known limits.** Different names for the same work get nothing, such as serpentine belt and
@@ -492,7 +500,8 @@ and that reopening shows the sent question.
 ## Layout of the past invoices file
 
 For whoever prepares the file with past invoices from QuickBooks. For now it can be loaded only
-[by API](api.md#past-invoices), and no quote uses it yet. The page follows. It is a CSV file in
+[by API](api.md#past-invoices). The page follows. Saved invoices suggest prices and hours in quotes
+right away. It is a CSV file in
 UTF-8 with commas, one row per invoice line, and these headings in the first row, in any order.
 An empty file to start from has only this row:
 
