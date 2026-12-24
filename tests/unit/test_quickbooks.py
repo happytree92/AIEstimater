@@ -553,12 +553,45 @@ def test_a_file_with_other_separators_says_what_to_do(mark: str, quote: str) -> 
 
 @pytest.mark.parametrize(
     "second",
-    [write(invoice("T-2")), "\ufeff" + write(invoice("T-2"), headings=NEEDED).upper()],
-    ids=["same columns", "other columns"],
+    [
+        write(invoice("T-2")),
+        "\ufeff" + write(invoice("T-2"), headings=NEEDED).upper(),
+        write(invoice("T-2"), headings=HEADINGS[::-1]),
+        "," + write(invoice("T-2")),
+    ],
+    ids=["same columns", "other columns", "other order", "a cell further"],
 )
 def test_two_files_in_one_are_refused(second: str) -> None:
     with pytest.raises(ValueError, match=r"Row 5 .*headings again"):
         read_invoices(write(invoice()) + second)
+
+
+@pytest.mark.parametrize("heading", NEEDED)
+def test_a_text_that_reads_like_a_heading_is_only_a_text(heading: str) -> None:
+    lines: list[Line] = [(heading, heading.upper(), "1", "5.00", "5.00")]
+    found = only(read_invoices(write(invoice(lines=lines, vehicle_text=heading))))
+    (row,) = found.rows
+    assert (row.item, row.description) == (heading, heading.upper())
+    assert found.vehicle_text == heading
+
+
+@pytest.mark.parametrize("missing", NEEDED)
+def test_a_part_of_the_headings_is_never_an_invoice(missing: str) -> None:
+    """Below the headings, with one of them gone, and in the right columns or in others."""
+    cells = ["" if name == missing else name for name in NEEDED]
+    for shift in range(len(NEEDED)):
+        row = dict(zip(NEEDED, cells[shift:] + cells[:shift], strict=True))
+        reading = read_invoices(write(invoice(), [row], invoice("T-2"), headings=NEEDED))
+        assert [found.ref for found in reading.invoices] == ["T-1", "T-2"]
+        assert all((len(found.rows), found.notes) == (3, ()) for found in reading.invoices)
+        (refused,) = reading.refused
+        assert refused.ref == ""
+        assert "invoice_number" in refused.reason
+
+
+def test_headings_that_are_cut_off_are_no_invoice_either() -> None:
+    with pytest.raises(ValueError, match=r"Row 5 has more or fewer cells"):
+        read_invoices(write(invoice()) + ",".join(HEADINGS[:9]) + "\r\n")
 
 
 # 4. Refused as one invoice
