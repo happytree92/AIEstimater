@@ -12,12 +12,14 @@
 //   [{ text, items }]: a sentence and the list below it, already cut.
 // cut(items) keeps 25 and says how many more there are.
 // savedRow(row, money) is the text of one row: { title, about, notes, button, label }.
-// savedList({ api, draw, now }) keeps the list: open(), filter(show), older(), newer() and
+// savedList({ api, draw, wait, now }) keeps the list: open(), filter(show), older(), newer() and
 //   leaveOut(ref, off). Its view: invoices, older, newer (can the buttons be used), place, problem,
 //   busy (a change is on its way) and said: what became of the last change, { ref, at, text, failed },
 //   where `at` is the place its row had. Before a new list has stood for half a second, leaveOut,
 //   older and newer do nothing: a double click must not hit what has moved under the pointer.
+//   wait(on) says when they start to do nothing, and when that is over.
 //   older and newer resolve to true once there is something new at the top of the list.
+// showWaiting(buttons, on) makes buttons look inactive, or active again.
 // showParts(box, parts) and showSaved(box, invoices, { money, leaveOut, said }) draw them with
 //   createElement and textContent, and never as HTML. Each button has its own click handler. It
 //   calls leaveOut(ref, off) with what it changes the invoice to.
@@ -514,7 +516,9 @@ test("a row says in words why it may need a look", () => {
 function shelf(now = ((time) => () => (time += 1000))(0)) {
   const { api, calls } = later();
   const views = [];
-  const list = page.savedList({ api, draw: (view) => views.push({ ...view }), now });
+  let waiting = false;
+  const wait = (on) => (waiting = on);
+  const list = page.savedList({ api, draw: (view) => views.push({ ...view }), wait, now });
   const asked = (call = calls.at(-1)) => {
     const [path, query] = call.path.split("?");
     assert.equal(path, "past-invoices");
@@ -531,7 +535,7 @@ function shelf(now = ((time) => () => (time += 1000))(0)) {
     return { shown: invoices.map(({ ref }) => ref), older, newer, place, problem };
   };
   const said = () => views.at(-1).said;
-  return { list, calls, asked, answer, now: current, said, view: () => views.at(-1) };
+  return { list, calls, asked, answer, now: current, said, view: () => views.at(-1), waiting: () => waiting };
 }
 
 test("the list turns its pages from newer to older and back", async () => {
@@ -687,6 +691,64 @@ test("a second click does nothing until the new list has stood for half a second
   await settled();
   at.list.leaveOut("T-1", false); // nothing has moved, so it can be tried again at once
   assert.equal(at.calls.at(-1).method, "PUT");
+  at.calls.at(-1).answer({ ref: "T-1", off: false });
+  await settled();
+  at.calls.at(-1).fail(lost());
+  await settled();
+  // It worked, so its button now does the opposite, although the list couldn't be read again.
+  await nothingHappens();
+  time += 499;
+  await nothingHappens();
+  time += 1;
+  at.list.leaveOut("T-1", true);
+  assert.deepEqual(at.calls.at(-1).body, { ref: "T-1", off: true });
+});
+
+test("the buttons look inactive for exactly as long as they are", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let time = 0.4; // the clock and the timers of a browser don't agree on fractions
+  const pass = (ms) => {
+    time += ms;
+    t.mock.timers.tick(ms);
+  };
+  const at = shelf(() => time);
+  const waits = async (expected) => {
+    assert.equal(at.waiting(), expected);
+    const before = at.calls.length;
+    at.list.leaveOut("T-2", true);
+    assert.equal(at.calls.length, before + !expected);
+  };
+  at.list.open();
+  await waits(true);
+  await at.answer(3, 1);
+  pass(499);
+  await waits(true);
+  pass(1);
+  await waits(false); // and T-2 is changed
+  pass(60_000);
+  await waits(true);
+  at.calls.at(-1).answer({ ref: "T-2", off: true });
+  await settled();
+  pass(60_000);
+  await waits(true);
+  at.calls.at(-1).fail(lost());
+  await settled();
+  await waits(true);
+  pass(500);
+  assert.equal(at.waiting(), false, "a button must not stay dead");
+  at.list.filter("off");
+  await waits(true);
+  await at.answer(3, 1);
+  pass(300);
+  at.list.open(); // the time starts anew
+  await at.answer(3, 1);
+  pass(300);
+  await waits(true);
+  pass(200);
+  await waits(false);
+  at.calls.at(-1).fail(lost());
+  await settled();
+  assert.equal(at.waiting(), false, "nothing has moved");
 });
 
 test("the row that was changed says what became of it", async () => {
@@ -797,6 +859,17 @@ test("the saved list is drawn as text, with a button on each row", (t) => {
   }
   buttons.forEach((button) => button.click());
   assert.deepEqual(asked, [[HOSTILE, true], ["T-1", false]]);
+});
+
+test("buttons that wait say so and keep the focus", (t) => {
+  const at = box(t);
+  page.showSaved(at, [row(), row({ ref: "T-2" })], { money, leaveOut() {} });
+  const buttons = at.all().filter((el) => el.tagName === "BUTTON");
+  for (const on of [true, false]) {
+    page.showWaiting(buttons, on);
+    assert.deepEqual(buttons.map((el) => el.attributes["aria-disabled"]), [String(on), String(on)]);
+    assert.ok(!buttons.some((el) => el.disabled), "the browser takes the focus from a disabled one");
+  }
 });
 
 test("the message stands in the row that was changed, or where it was", (t) => {

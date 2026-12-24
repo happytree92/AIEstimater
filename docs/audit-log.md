@@ -1130,6 +1130,12 @@ See ADR-0037 and D-078. No server deployment.
     has to have every other word of the line, and otherwise the app asks. That costs a question
     for "OEM water pump WP-21". A part that the AI picks in doubt is added without a price.
   - Oils of another grade, such as 0W-20 and 5W-30, no longer lend each other a price.
+- **QuickBooks import, small faults.** A description that reads like a heading refused the whole
+  file. Now only a row that looks like the headings does, and a second file behind the first is
+  still refused as a whole, so that no customer column can end up in a description. The page says
+  to take customer details out before an export is given to anyone. It names no AI, because what
+  may go to one isn't decided yet. A quick second click after "Leave out" could take the invoice
+  back if the list wasn't read again.
 - **2.6, ordinary answers.** The AI says which line and which kind of number a reply is for, and
   quotes the owner's words. Code reads the number from exactly those words, and refuses only a
   clear contradiction. `stated.py` and `meant.py` are gone. The score went from 38 to 120 of 120,
@@ -1148,3 +1154,8 @@ See ADR-0037 and D-078. No server deployment.
 - **A mistake by the lead.** #61, #62 and #64 changed sentences in ADR-0042, ADR-0043 and
   ADR-0044. Existing ADRs wait for the Owner, also in an unattended run. The Owner was told on
   2026-12-24, and said on the same day to merge the further wording (#72).
+- **Known limits of 2.6, and the release (Owner, 2026-12-24).** The last test found that a corrected
+  discount becomes the price: "knock 40 off the kit", then "make it 30", gives a $30 kit, with the
+  words beside it. The lead asked whether to fix that first. The Owner answered: "push .12.0 and give a
+  testing kit". The lead took that as: release 2.6 as it is, with these cases named in the upgrade
+  notes and in the testing kit. The fix and change 2.7 follow in the next release.
