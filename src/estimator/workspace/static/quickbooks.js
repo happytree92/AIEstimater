@@ -166,23 +166,37 @@ function placeOf(page, shown, count) {
   return number(first) + (last > first ? " to " + number(last) : "") + " of " + number(count);
 }
 
-export function savedList({ api, draw, now = () => performance.now() }) {
+export function savedList({ api, draw, wait, now = () => performance.now() }) {
   let shown = { show: "all", page: 1 },
     asked = shown,
     latest = 0,
     reading = false, // the list that was asked for last
     busy = false, // with a change
     since = -Infinity, // when the list was drawn
+    timer,
     view = { invoices: [], older: false, newer: false, place: "", problem: "", said: null };
-  const show = (more) => draw((view = { ...view, show: asked.show, busy, ...more }));
+  const show = (more) => {
+    draw((view = { ...view, show: asked.show, busy, ...more }));
+    tellWaiting();
+  };
   // The second click of a double click must not hit what has moved under the pointer meanwhile.
   const tooEarly = () => reading || busy || now() - since < SETTLED;
+
+  // The buttons look inactive for exactly as long as they are.
+  function tellWaiting() {
+    clearTimeout(timer);
+    const early = tooEarly();
+    wait(early);
+    // Asked again then, because a timer may be a little early too.
+    if (early && !reading && !busy) timer = setTimeout(tellWaiting, Math.ceil(since + SETTLED - now()));
+  }
 
   // Whether there is something new to look at.
   async function read(next, said = null) {
     const mine = ++latest;
     asked = next;
     reading = true;
+    tellWaiting();
     try {
       const { count, invoices } = await api(PATH + "?" + new URLSearchParams(next));
       if (mine !== latest) return false;
@@ -202,6 +216,7 @@ export function savedList({ api, draw, now = () => performance.now() }) {
       if (mine !== latest) return false;
       asked = shown;
       reading = false;
+      since = now(); // the button of a change that worked does the opposite now
       show({ problem: sentence(error, "Try again."), said });
     }
     return true;
@@ -289,11 +304,21 @@ export function showSaved(box, invoices, { money, leaveOut, said }) {
   box.replaceChildren(...rows);
 }
 
-// Made once. A save goes on when its window is closed, and the next window shows how it ended.
+// A disabled button would lose the focus, and with it the place of whoever uses the keyboard.
+export function showWaiting(buttons, on) {
+  buttons.forEach((button) => button.setAttribute("aria-disabled", on));
+}
+
+// Made once. A save goes on when its window is closed. A window that is opened before it ends shows
+// how it ended, a later one only the list.
 export function pastInvoices({ api, show, money }) {
   const $ = (id) => document.getElementById(id);
   let page; // the elements of the last window
-  const list = savedList({ api, draw: (view) => drawList(page, view, { money, list }) });
+  const list = savedList({
+    api,
+    draw: (view) => drawList(page, view, { money, list }),
+    wait: (on) => showWaiting([...buttonsIn(page.savedInvoices), page.savedNewer, page.savedOlder], on),
+  });
   const steps = importSteps({ api, saved: list.open, draw: (view) => page && drawSteps(page, view) });
 
   return function open() {
@@ -332,16 +357,17 @@ function drawSteps(page, view) {
   showParts(page.pastAnswer, view.parts);
 }
 
+const buttonsIn = (box) => [...box.querySelectorAll("button")];
+
 function drawList(page, view, { money, list }) {
   const saved = page.savedInvoices,
-    buttons = () => [...saved.querySelectorAll("button")];
-  const at = buttons().indexOf(document.activeElement),
+    at = buttonsIn(saved).indexOf(document.activeElement),
     { said } = view;
   showSaved(saved, view.invoices, { money, leaveOut: list.leaveOut, said });
   saved.setAttribute("aria-busy", view.busy);
   // Every button is a new one now. After a change its row may be gone, so the message gets the
   // focus: pressing Enter again must not leave out the next invoice.
-  buttons()[at]?.focus();
+  buttonsIn(saved)[at]?.focus();
   if (said && !said.failed && said !== page.said) saved.querySelector(".said").focus();
   page.said = said;
   page.savedShow.value = view.show;
