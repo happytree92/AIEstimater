@@ -1091,3 +1091,7 @@ See ADR-0037 and D-078. No server deployment.
   one price, such as "Custom tune" or "Prepaid", stays open. Known limit: a price without cents or
   a dollar sign, such as "Exhaust 450", still counts as hours. The owner sees each guess before
   approving.
+- **QuickBooks import, part 1: the reader.** It turns one CSV file into past invoices, or says why
+  not. Columns about the customer are never picked up. Nothing uses it yet: saving, the upload page
+  and quotes follow. Tried in private on the scrubbed export: every invoice was read, and every
+  total matched.
