@@ -202,6 +202,7 @@ class Unused(str):
     places: frozenset[int]  # which numbers in the message: two for "8 to 10"
     value: Decimal | None  # None if it is unclear, as in "four fifty"
     amount: Decimal | str  # the value, or else the unclear words themselves
+    sizes: frozenset[Decimal]  # what the digits say, also the 10 in "10% off"
     is_time: bool | None  # None if the words don't say
     kinds: frozenset[What]  # what the words call it
     is_price: bool  # the owner's own words call it what the customer pays
@@ -489,8 +490,8 @@ def without_sizes(said: str, sizes: Set[Decimal]) -> str:
     message = _message(said)
     text = message.text
     for amount in reversed(message.amounts):
-        if amount.value in sizes:
-            rest = re.sub(r"^ off\b", "", text[amount.end :])
+        if amount.written in sizes:
+            rest = re.sub(rf"^(?:{PERCENT.pattern})?(?: off\b)?", "", text[amount.end :])
             named = re.match(rf" {CHANGE}\b", rest)
             text = text[: amount.start] + (rest[1:] if named else f"change{rest}")
     return text
@@ -727,6 +728,7 @@ def unused(
         one.places, one.value = places, amount.value if len(group) == 1 else None
         written = message.text[amount.start : group[-1].end]
         one.amount = written if one.value is None else one.value
+        one.sizes = frozenset(part.written for part in group if part.written is not None)
         one.is_time = kind == "hours" or (None if kind == "bare" else False)
         one.kinds = called_by(about.own, about.zone)
         one.is_price = calls_it_price(about.own, one.kinds)

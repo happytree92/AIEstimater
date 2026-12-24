@@ -175,11 +175,8 @@ class Answers:
 
     def _changes(self, line: Entry, others: Sequence[Entry], end: int) -> set[Decimal]:
         """What the owner wanted on or off this line since its price or hours, before `end`."""
-        return {
-            one.value
-            for one in self._since_given(line, others, end)
-            if one.changes and one.value is not None
-        }
+        changes = [one for one in self._since_given(line, others, end) if one.changes]
+        return {size for one in changes for size in one.sizes}
 
     def _beside_changes(self, line: Entry, others: Sequence[Entry], end: int) -> list[Unused]:
         """The other numbers since then. One that only repeats a change is none."""
@@ -287,12 +284,17 @@ class Answers:
         now = held is not None and held.message == self.latest
         old: set[Decimal | str] = {*sizes} if drops or held else set()
         if held and not now:
-            old |= {one.amount for one in unused(self.said[held.message], set(), ())}
+            # "450, no discount" says which number counts. "Never mind the 450" takes it back.
+            before = unused(self.said[held.message], set(), ())
+            old |= {one.amount for one in before if keeps or one.changes}
         more = self._more(line, others, old)
-        if more and not theirs.prices:
+        # "Leave it. Call me at 5" is no price, also if the AI quotes all of it.
+        both = stays(without_sizes(words, sizes), "", line, others)
+        if more and (both or not theirs.prices):
             raise RefusedNumberError(
                 "The user wants something kept, but the same message has a number that may be for "
-                "this line. Quote that number, or set the line that it is for. In doubt, ask.",
+                "this line. If it is the new one, quote only the words with that number. If not, "
+                "set the line that it is for. In doubt, ask.",
                 line,
                 kind,
                 words,

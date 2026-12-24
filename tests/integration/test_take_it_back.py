@@ -130,11 +130,9 @@ def priced(shop: Shop) -> None:
     ("message", "call", "position", "charged"),
     [
         (f"8 hours, {KEEP}", hours("8 hours", "L3"), 3, "| 8 hr |"),
-        (f"8 hours, {KEEP}", hours(f"8 hours, {KEEP}", "L3"), 3, "| 8 hr |"),
         ("same price, 9 hours", hours("9 hours", "L3"), 3, "| 9 hr |"),
         ("8 hours and never mind the belt", hours("8 hours", "L3"), 3, "| 8 hr |"),
         ("never mind, make it 450", sell("make it 450"), 1, "| $450.00 |"),
-        ("never mind, make it 450", sell("never mind, make it 450"), 1, "| $450.00 |"),
         ("go 8 on the kit, leave the flywheel as it is", sell("go 8"), 1, "| $8.00 |"),
     ],
 )
@@ -144,6 +142,21 @@ def test_a_new_number_beside_keep_it_is_read(
     priced(shop)
     assert told(shop, message, call)[0] == [False]
     assert charged in row(shop, position)
+
+
+@pytest.mark.parametrize("held", [False, True])
+@pytest.mark.parametrize("message", ["leave it. call me at 5", "leave it, he paid 200 already"])
+def test_a_number_quoted_with_keep_it_is_not_the_price(
+    shop: Shop, message: str, held: bool
+) -> None:
+    """The AI quotes the whole message, so the number may be about anything."""
+    priced(shop)
+    if held:
+        told(shop, "knock 40 off the kit", sell("40 off"))
+    refused, reply = told(shop, message, sell(message))
+    assert refused == [True]
+    assert "**Total" not in reply
+    assert waits(shop)
 
 
 def test_a_new_cost_beside_keep_it_is_read(shop: Shop) -> None:
@@ -159,6 +172,8 @@ def test_a_new_cost_beside_keep_it_is_read(shop: Shop) -> None:
     [
         (f"8 hours, {KEEP}", KEEP, hours("8 hours", "L3"), 3, "| 8 hr |"),
         ("never mind, make it 450", "never mind", sell("450"), 1, "| $450.00 |"),
+        ("never mind, make it 450", "never mind, make it 450", sell("450"), 1, "| $450.00 |"),
+        (f"8 hours, {KEEP}", f"8 hours, {KEEP}", hours("8 hours", "L3"), 3, "| 8 hr |"),
         ("kit runs me 510 now, leave it", "leave it", cost("510"), 1, None),
         ("leave it, but take 20 off", "leave it", sell("take 20 off"), 1, None),
         ("leave it, but take 20 off", "take 20 off", sell("take 20 off"), 1, None),
@@ -423,6 +438,15 @@ def test_a_real_price_after_the_change_counts(shop: Shop, message: str, charged:
     assert f"| {charged} | {charged} |" in reply
 
 
+@pytest.mark.parametrize("message", ["never mind the 10%", "forget the 10", "the 10 I said"])
+def test_a_percentage_is_no_price_either(shop: Shop, message: str) -> None:
+    changed(shop, "give him 10% off the kit", "10% off")
+    refused, _ = told(shop, message, sell(message))
+    assert refused == ["said" in message]
+    assert ("| $508.00 |" in row(shop)) is not refused[0]
+    assert waits(shop) is refused[0]
+
+
 def test_the_change_to_a_list_price_is_no_price(shop: Shop) -> None:
     start(shop, LISTED_KIT)
     told(shop, "knock 40 off the kit", sell("40 off"))
@@ -436,6 +460,16 @@ def test_a_first_price_that_sounds_like_a_change_can_be_said_again(shop: Shop) -
     start(shop, KIT)
     assert told(shop, "add 450 for the kit", sell("add 450"))[0] == [True]
     assert told(shop, "450", sell("450"))[0] == [False]
+    assert "| $450.00 |" in row(shop)
+
+
+@pytest.mark.parametrize("words", ["450", "450, no discount"])
+@pytest.mark.parametrize("first", ["450", "$50 discount"])
+def test_the_price_said_again_with_no_discount_counts(shop: Shop, first: str, words: str) -> None:
+    start(shop, KIT)
+    told(shop, "kit is 508", sell("kit is 508"))
+    told(shop, LOWER, sell(first))
+    assert told(shop, "450, no discount", sell(words))[0] == [False]
     assert "| $450.00 |" in row(shop)
 
 
