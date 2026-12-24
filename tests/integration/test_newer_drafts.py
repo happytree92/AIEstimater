@@ -24,6 +24,8 @@ from tests.integration import test_quote_chat as chat
 from tests.integration.test_quote_chat import CAR, FIELDS, Call, Shop, add, job, new, noting
 from tests.integration.test_retrieval_boundary import decide
 from tests.integration.test_workspace import API, checked, sample_pdf, without_kinds
+from tests.unit.test_quickbooks import invoice as past_invoice
+from tests.unit.test_quickbooks import write
 from tests.unit.test_shop_documents import parts_csv
 
 shop = chat.shop
@@ -280,6 +282,22 @@ def test_settings_from_a_newer_version_can_be_saved(quote: Quote) -> None:
     opened = quote.send("GET", "/start")["settings"]
     assert quote.send("PUT", "/settings", opened) == before
     assert quote.send("GET", "/start")["settings"] == before
+
+
+def load_invoices(quote: Quote, content: str) -> dict[str, Any]:
+    """Check a file with past invoices, then confirm it."""
+    checked = quote.send("POST", "/past-invoices", {"content": content})["checked"]
+    confirmation = {"content": content, "checked": checked}
+    return dict(quote.send("POST", "/past-invoices", confirmation))
+
+
+def test_past_invoices_from_a_newer_version_are_still_compared(quote: Quote) -> None:
+    first = past_invoice("T-1", vehicle_make="Orion", estimate_number="E-7")
+    load_invoices(quote, write(first))
+    quote.use_a_newer_version()
+    answer = load_invoices(quote, write(first, past_invoice("T-2", estimate_number="E-7")))
+    assert (answer["new"], answer["unchanged"], answer["changed"]) == (1, 1, [])
+    assert [sorted(group) for group in answer["duplicates"]] == [["T-1", "T-2"]]
 
 
 # --- The chat --------------------------------------------------------------------------
@@ -546,6 +564,8 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
     correction = quote.correction(version=2)
     settings = quote.send("GET", "/start")["settings"]
     invoice = sample_pdf("Invoice", "I-NEXT", "45.00")
+    past = write(past_invoice("T-1"))
+    load_invoices(quote, past)
     # In the order they are called. The later ones change the quote or the pair.
     routes: dict[str, Any] = {
         "GET /start": None,
@@ -576,6 +596,8 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
         "POST /remember": {"scope": "preference", "note": "Ask about the flywheel"},
         "PUT /settings": settings,
         "POST /inventory": {"content": parts_csv(), "confirm": True},
+        "POST /past-invoices": {"content": past},
+        "PUT /past-invoices": {"ref": "T-1", "off": True},
         "POST /estimates/{number}/conversation": {"generation": now, "message": "Clutch"},
         "POST /estimates/{number}/revisions/{revision}/branch": {"generation": now},
         "PUT /estimates/{number}": {"generation": now, "document": WORK, "decisions": DECISIONS},
