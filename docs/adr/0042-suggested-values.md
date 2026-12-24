@@ -49,7 +49,7 @@ Option 2.
 
 - The model says which line and which kind of number a reply is for, and quotes the owner's words. Code reads the number from those words. The model still never passes a number.
 - The quoted words must be in the owner's messages exactly, and hold one number. Code refuses only a clear contradiction: words that name another line and not this one, the other kind of price, money for hours, a change such as "$20 off", one number for several items, or an answer about the vehicle (`estimator.tools.owner_words`).
-- Every selling price that code refuses holds its line until the owner gives one that it can use, or says to charge their cost plus markup. A later cost, another quantity, or removing and adding the line again don't end that. Only an earlier clear price of the owner's own stands meanwhile.
+- Every price or time that code refuses for a line holds that line, whether or not it can read a number. The line waits until the owner gives one that code can use, or says to keep the old one ("never mind"). A number that was only a change ("$20 off") never becomes the price. Another quantity, or removing and adding the line again, doesn't end the wait. The AI can't end it with words from the message that caused it.
 - A price or time in the latest message that no line took is said below the quote. If it is a price and names a line, that line waits too.
 - Only words since the current quote began count. Beside each number the quote shows the owner's whole sentence, so that an "if" or a "no, wait" can be seen.
 - Four protections stay from 0.9.1: a number is matched whole ("$45" is not in "$450"), one price is never charged on two lines, a total for several items is never multiplied, and a listed or past price never lands on a different part.
