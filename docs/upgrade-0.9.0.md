@@ -60,9 +60,18 @@ one new table and one empty column. Going back to 0.11.0 needs no restore.
 - **The app may still leave out a part that the past job had,** such as a belt. Compare the quote
   with the job it names.
 - **A quote from before the update** can be made into a PDF as before, until the chat changes it.
-- **After going back to 0.11.0,** a suggested value and a line that waits for your answer show as
-  missing, and a PDF needs no yes. If 0.11.0 saves such a quote, what was suggested or
-  waiting is gone. Loaded past invoices stay in the database and show again when you return.
+- **A quantity that the AI picked isn't always marked.** If the same number stands anywhere in your
+  messages, such as the 5 in “5.0”, the app takes it for yours. Check the quantities.
+
+**Going back to 0.11.0**
+
+- **With your own profile files,** first take `accept` out of the list again and name your old
+  prompt. 0.11.0 doesn't know that tool and doesn't start with it.
+- A suggested value and a line that waits for your answer show as missing there, and a PDF
+  needs no yes.
+- If 0.11.0 saves such a quote, what was suggested or waiting is gone. After you return, that
+  quote can become a PDF without your yes, until the chat changes it.
+- Loaded past invoices stay in the database and show again when you return.
 
 ## From 0.10.1 to 0.11.0
 
