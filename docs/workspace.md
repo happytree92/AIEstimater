@@ -136,6 +136,17 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
 - **Rows that give nothing:** a free part or one that the customer brought, a row with a quantity
   or amount of zero, and a row that is still marked as unknown. A job without its vehicle gives
   neither hours nor a price by name. Enter both in **Review invoice pairs**.
+- **Invoices from a QuickBooks file** count as past jobs too, and the quote names them as “Invoice 1042
+  (QuickBooks)”. A price by part number doesn't need the vehicle. A price by name and hours need the make
+  and model in the file. Hours need one labor row that names the work, because the invoice has no title.
+  Its rate has to be from half to one and a half times your labor rate, so “Labor, 1 x 1,100.00” is a price
+  and not one hour. Without a labor rate in the settings, none of these invoices gives hours.
+  An invoice that shares its estimate with another gives no hours, and neither does one with a note that
+  says more than the labor row. A row that only has a part number may be a set. An invoice that you left
+  out gives nothing.
+- **The newest day comes first.** A pair with an estimate PDF from this app has the day of that PDF. A pair
+  of two uploaded PDFs has the day of the same invoice in the QuickBooks file, or none and comes last. An
+  invoice in both places counts once, as the pair, unless you rejected the pair. So does a possible duplicate.
 - Below the quote you see it when a past job was on another year or engine.
 - A suggestion that you cleared stays away until the vehicle or the work changes.
 - **Known limits.** Different names for the same work get nothing, such as serpentine belt and
@@ -528,8 +539,9 @@ and that reopening shows the sent question.
 
 ## Load past invoices from QuickBooks
 
-No quote uses these invoices yet. Sign in as admin and open **Administration**. Below the imports of
-parts and of PDF pairs is **Past invoices from QuickBooks**.
+Quotes suggest prices and hours from the saved invoices that you haven't left out. Sign in as admin and
+open **Administration**. Below the imports of parts and of PDF pairs is **Past invoices from
+QuickBooks**.
 
 1. Choose **Load past invoices** and your CSV file. It needs its own
    [layout](#layout-of-the-past-invoices-file), which an ordinary QuickBooks export doesn't have.
@@ -581,7 +593,9 @@ invoice_number,invoice_date,transaction_type,line_number,product_service,descrip
   invoice.
 - **Don't open the finished file in Excel and save it.** That changes dates and long numbers.
 - **Not read:** every other column, such as those about the customer. Leave them out if you can.
-- **Descriptions are kept,** so check them for names. In a description or about the vehicle, an
+- **Descriptions are kept,** so check them for names. The description and part number of a row that gives a
+  price become the name of a line. The AI sees them, and they can be printed on another customer's quote.
+  Customer columns, notes, prices and invoice numbers don't go to the AI. In a description or about the vehicle, an
   e-mail address, a VIN or a phone number with its area code is replaced by `[removed]`. So is
   a part number of ten digits, which looks the same. Ten digits with a letter right before or
   behind them stay, unless separators stand between all three of their groups. So a phone number

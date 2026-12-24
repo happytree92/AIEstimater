@@ -5,10 +5,12 @@
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from functools import lru_cache
 from hashlib import sha256
+from json import loads
 from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
@@ -17,7 +19,11 @@ from sqlalchemy import (
     ARRAY,
     BigInteger,
     ColumnElement,
+    Row,
+    Text,
     any_,
+    cast,
+    column,
     func,
     insert,
     literal,
@@ -27,11 +33,12 @@ from sqlalchemy import (
     true,
     update,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 from starlette.concurrency import run_in_threadpool
 
-from estimator.db.models import ImportedInvoice, Reconciliation
+from estimator.db.models import ImportedInvoice, Part, Reconciliation, Shop
 from estimator.engine.preview import Record
 from estimator.workspace.documents import Short, saved
 from estimator.workspace.quickbooks import (
@@ -42,7 +49,10 @@ from estimator.workspace.quickbooks import (
     Reading,
     content,
     read_invoices,
+    row_kind,
 )
+from estimator.workspace.similar import PastJob, part_number, part_numbers, says_more
+from estimator.workspace.vehicle import Car, compare
 
 type Known = dict[str, ImportedInvoice]  # by the number in small letters, without the lines
 type Show = Literal["all", "off", "flagged", "duplicates"]
@@ -185,6 +195,11 @@ def _digits(ref: str) -> str:
     return re.sub("[^0-9]", "", ref)
 
 
+def _keys(ref: str, total: Decimal) -> tuple[Any, Any]:
+    """By its number, or as a possible copy: INV 8100 may be 8100 if the total is the same."""
+    return ref.casefold(), (_digits(ref), total)
+
+
 def _shared(reading: Reading, known: Known) -> set[str]:
     """The estimates that belong to more than one invoice. Each may hold only some of the hours."""
     refs: defaultdict[str, set[str]] = defaultdict(set)
@@ -292,3 +307,178 @@ def _brief(row: ImportedInvoice, group: dict[str, str]) -> dict[str, Any]:
         "flags": [*dict.fromkeys([*row.flags, *marked])],
         "duplicates": [ref for ref in group.values() if ref != row.ref],
     }
+
+
+# --- What they lend to a quote --------------------------------------------------------------
+
+_DOUBTFUL = {"amount", "negative", "zero"}  # flags of a row that says nothing about its price
+
+
+def _any(codes: Collection[str]) -> ColumnElement[Any]:
+    # As one value, because thousands of them are too many for a list. No part number has a space.
+    return any_(func.string_to_array(literal(" ".join(codes)), " "))
+
+
+async def _lines(db: AsyncSession, ids: Collection[int]) -> dict[int, list[dict[str, Any]]]:
+    rows = select(ImportedInvoice.id, ImportedInvoice.lines).where(_one_of(ids))
+    return {row.id: row.lines for row in await db.execute(rows)} if ids else {}
+
+
+async def jobs(
+    db: AsyncSession, cars: Sequence[Car], texts: Sequence[str]
+) -> list[tuple[date, PastJob]]:
+    """The invoices that can lend prices or hours, with their day. The last one loaded is first.
+
+    Those for one of these vehicles come whole. Of the others only the rows with a part number that
+    may be asked for, because reading every row for each message takes too long. The texts are the
+    names, part numbers and parts list IDs on the lines of the quote.
+    """
+    counted = await _counted(db)
+    # One object for each vehicle, which is faster to compare.
+    known = {str(row.car): saved(Car, row.car or {}) for row in counted.values()}
+    on = {key: known[str(row.car)] for key, row in counted.items()}
+    close = {car for car in known.values() if any(compare(one, car) != "other" for one in cars)}
+    near = [key for key, row in counted.items() if row.car and on[key] in close]
+    said = await db.scalar(select(Shop.preferences["hourly_rate"].astext).where(Shop.id == 1))
+    rate = Decimal(said or 0)
+    # As text, because reading the JSON of thousands of invoices takes long too.
+    whole = select(ImportedInvoice.id, cast(ImportedInvoice.lines, Text), ImportedInvoice.notes)
+    read = (await db.execute(whole.where(_one_of(near)))).all()
+
+    def build() -> tuple[dict[int, PastJob], set[str]]:
+        made = {
+            key: _job(counted[key], on[key], loads(rows), notes, rate) for key, rows, notes in read
+        }
+        return made, {
+            code for job in made.values() for row in job.lines if (code := part_number(row))
+        }
+
+    found, codes = await run_in_threadpool(build)
+    # A name finds a row on the same model, and the number on it the newest price anywhere.
+    codes |= {code for text in texts for code in part_numbers(text)}
+    if codes := await _also_listed(db, codes, texts):
+        each = func.jsonb_array_elements(ImportedInvoice.lines).table_valued(
+            column("line", JSONB), with_ordinality="place"
+        )
+        each = each.render_derived()
+        item = func.lower(each.c.line["item"].astext)
+        sold = (
+            select(ImportedInvoice.id, each.c.line)
+            .join(each, true())
+            .where(item == _any(codes), ~_one_of(near))
+            .order_by(ImportedInvoice.id, each.c.place)
+        )
+        lines: defaultdict[int, list[dict[str, Any]]] = defaultdict(list)
+        for key, line in await db.execute(sold):
+            if key in counted:
+                lines[key].append(line)
+        found |= await run_in_threadpool(
+            lambda: {
+                key: _job(counted[key], on[key], rows, (), rate) for key, rows in lines.items()
+            }
+        )
+    return [(counted[key].day, found[key]) for key in sorted(found, reverse=True)]
+
+
+async def _also_listed(db: AsyncSession, codes: set[str], texts: Sequence[str]) -> set[str]:
+    """These part numbers, and the others of the same parts in the parts list."""
+    names = [func.lower(Part.details[key].astext) == _any(codes) for key in ("name", "sku")]
+    listed = await db.scalars(select(Part.details).where(or_(Part.external_id.in_(texts), *names)))
+    fields = ("name", "sku", "description")
+    return codes.union(*(part_numbers(" ".join(part[key] for key in fields)) for part in listed))
+
+
+async def days(db: AsyncSession, refs: Sequence[tuple[str, Decimal]]) -> list[date | None]:
+    """The day of the saved invoice for each of these numbers and totals. A pair may have none."""
+    table = ImportedInvoice
+    saved_ones = await db.execute(select(table.ref, table.total, table.day).order_by(table.day))
+    known = {key: day for ref, total, day in saved_ones for key in _keys(ref, total)}
+    return [next((known[key] for key in _keys(*one) if key in known), None) for one in refs]
+
+
+async def _counted(db: AsyncSession) -> dict[int, Row[Any]]:
+    """The invoices that count, without their lines. One job counts once.
+
+    A pair that is approved or waits wins over the same invoice, and over a possible copy of it.
+    Of copies among the invoices the first counts that the owner didn't leave out.
+    """
+    review = Reconciliation.review
+    # A pair that isn't approved and has a decision since its last correction was rejected.
+    waits = Reconciliation.decision == func.coalesce(review["edition"].as_integer(), 0)
+    pairs = await db.execute(
+        select(Reconciliation.invoice_ref, review["invoice"]["total"].astext).where(
+            or_(Reconciliation.approved_chain.is_not(None), waits)
+        )
+    )
+    held: set[Any] = set()
+    for ref, total in pairs:
+        held |= {*_keys(ref, Decimal(total))}
+    table = ImportedInvoice
+    small = select(table.id, table.ref, table.day, table.total, table.car, table.flags, table.off)
+    rows = (await db.execute(small.order_by(table.id))).all()
+    paid: defaultdict[Any, list[Row[Any]]] = defaultdict(list)
+    for row in rows:
+        paid[row.day, row.total].append(row)
+    # The lines matter only where another invoice has the same day and total.
+    lines = await _lines(db, [row.id for same in paid.values() if len(same) > 1 for row in same])
+    copies: defaultdict[Any, list[Row[Any]]] = defaultdict(list)
+    for row in rows:
+        said = [saved(InvoiceRow, line) for line in lines.get(row.id, ())]
+        copies[content(row.day, row.total, said)].append(row)
+    counted: dict[int, Row[Any]] = {}
+    for group in copies.values():
+        if held.isdisjoint(key for row in group for key in _keys(row.ref, row.total)):
+            counted |= {row.id: row for row in [row for row in group if not row.off][:1]}
+    return counted
+
+
+# Which digit it is doesn't matter for the kind, except for the ".00" of a price.
+_ANY_DIGIT = str.maketrans("23456789", "11111111")
+
+
+def _kind(item: str, description: str) -> str:
+    if len(item) + len(description) > 200:
+        return row_kind(item, description)
+    return _known_kind(item.translate(_ANY_DIGIT), description.translate(_ANY_DIGIT))
+
+
+@lru_cache(maxsize=4096)  # each message in a chat guesses again for thousands of rows
+def _known_kind(item: str, description: str) -> str:
+    return row_kind(item, description)
+
+
+def _by_the_hour(row: dict[str, Any], rate: Decimal) -> bool:
+    """Whether a labor row bills hours, or "1 x 1100.00", a price for the job.
+
+    `rate` is what the shop charges for an hour today. Before, it may have been less. If it is 0,
+    because it isn't in the settings, nobody knows.
+    """
+    return rate / 2 <= Decimal(row["rate"]) <= rate * 3 / 2
+
+
+def _job(
+    invoice: Row[Any], car: Car, rows: list[dict[str, Any]], notes: Sequence[str], rate: Decimal
+) -> PastJob:
+    """As a past job. What says nothing about a price or the hours counts as free.
+
+    It changes the rows, which come fresh from the database, because copies take long.
+    """
+    kinds = []
+    for row in rows:
+        # Guessed again, because the version that loaded it may have known less.
+        kind = _kind(row["item"], row["description"])
+        free = not _DOUBTFUL.isdisjoint(row.pop("flags"))
+        if kind == "hours":
+            said = f"{row['item']} {row['description']}"
+            free |= (
+                "estimate" in invoice.flags  # another invoice may have the rest of the hours
+                or not _by_the_hour(row, rate)
+                or any(says_more(note, said, car) for note in notes)  # they were for more work
+            )
+        # A part number twice is no name.
+        name = row["description"] if row["description"].casefold() != row["item"].casefold() else ""
+        row["description"] = name or ("" if part_number(row) else row["item"])
+        if free:
+            row["amount"] = "0"
+        kinds.append(kind)
+    return PastJob(f"Invoice {invoice.ref} (QuickBooks)", car, rows, kinds, title="")

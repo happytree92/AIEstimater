@@ -313,9 +313,14 @@ def _row(row: Cells) -> InvoiceRow:
         quantity=quantity,
         rate=rate,
         amount=amount,
-        kind=guess_kind(item, _few_names(description)),
+        kind=row_kind(item, description),
         flags=_flags(checks),
     )
+
+
+def row_kind(item: str, description: str) -> str:
+    """What the row is, also for a description that is too long to guess from as it stands."""
+    return guess_kind(item, _few_names(description))
 
 
 def _few_names(text: str) -> str:

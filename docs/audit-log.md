@@ -1136,3 +1136,7 @@ See ADR-0037 and D-078. No server deployment.
   to take customer details out before an export is given to anyone. It names no AI, because what
   may go to one isn't decided yet. A quick second click after "Leave out" could take the invoice
   back if the list wasn't read again.
+- **QuickBooks import, part 3: imported invoices in quotes.** They lend prices and hours like pairs of
+  PDFs, by the same rules, and the newest day counts. One job counts once, also if a pair holds it.
+  A flagged row or an unclear kind lends nothing. Hours and prices by name need the make and model,
+  which most exports don't have, so for now it is mostly prices by part number.

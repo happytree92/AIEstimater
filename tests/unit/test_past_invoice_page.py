@@ -27,7 +27,7 @@ def test_the_page_says_what_is_read_before_a_file_is_chosen() -> None:
         " addresses, phone numbers, e-mail addresses, VINs and license plates out of the"
         " descriptions.",
         "Don't open the finished file in Excel and save it, because that changes the dates.",
-        "Quotes don't use these invoices yet.",
+        "Quotes suggest prices and hours from the saved invoices that you haven't left out.",
     ],
 )
 def test_the_page_says_what_the_file_needs(sentence: str) -> None:

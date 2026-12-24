@@ -14,6 +14,7 @@ from pydantic import Field, ValidationError
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.concurrency import run_in_threadpool
 
 from estimator.db.models import Estimate, Part
 from estimator.engine.preview import CENT, Kind, Record
@@ -656,7 +657,9 @@ class Toolbox:
             raise ToolError("A quote holds up to 200 lines.")
         taken = [int(m[1]) for line in doc.lines if (m := re.fullmatch(r"L(\d+)", line.line_id))]
         first = max(taken, default=0) + 1
-        jobs = await history.past_jobs(db, exclude_chain=await self._own(db))
+        texts = [text for line in body.lines for text in (line.part_id, line.description)]
+        own = await self._own(db)
+        jobs = await history.past_jobs(db, [doc.car or Car()], texts, exclude_chain=own)
         self._doubts = []
         added = [
             await self._line(db, f"L{first + offset}", new, doc, jobs)
@@ -669,7 +672,7 @@ class Toolbox:
                 others = [other for other in (*doc.lines, *added) if other is not line]
                 self._belongs(wrong_line(about, line, others, doc.vehicle))
         doc = doc.model_copy(update={"lines": (*doc.lines, *added)})
-        state = self._save(record, self._with_hours(doc, jobs, added))
+        state = self._save(record, await self._with_hours(doc, jobs, added))
         return state | ({"ask": self._doubts} if self._doubts else {})
 
     async def _line(
@@ -706,11 +709,16 @@ class Toolbox:
         return line.model_copy(update={"quantity": None, "suggested": likely})
 
     @staticmethod
-    def _with_hours(doc: Document, jobs: Sequence[PastJob], lines: Sequence[Entry]) -> Document:
+    async def _with_hours(
+        doc: Document, jobs: Sequence[PastJob], lines: Sequence[Entry]
+    ) -> Document:
         """The quote with likely hours on those of these labor lines that have none."""
         labor = [line for line in doc.lines if line.kind == "labour"]
         # The other lines count too: the hours of one past job go on one line.
-        likely = likely_hours([ln.description for ln in labor], doc.brief, doc.car or Car(), jobs)
+        # In a thread, because thousands of past jobs would hold up everyone else.
+        likely = await run_in_threadpool(
+            likely_hours, [line.description for line in labor], doc.brief, doc.car or Car(), jobs
+        )
         found = {line.line_id: hours for line, hours in zip(labor, likely, strict=True)}
         changed = {
             line.line_id: line.model_copy(
@@ -761,12 +769,12 @@ class Toolbox:
         own, vehicle = own_numbers(code), doc.car or Car()
         if details := await self._with_number(db, item, own, vehicle):
             return await self._listed(db, details, doc, jobs)
-        charge = last_charge(item, doc.brief, vehicle, jobs, own)
+        charge = await run_in_threadpool(last_charge, item, doc.brief, vehicle, jobs, own)
         if charge is None:
             return {}
         # The invoice's own name for what was charged, not the model's.
         code = part_number(charge.line) and charge.line["item"].strip()
-        name = clean(row_name(charge.line))
+        name = clean(row_name(charge.line))[:500]
         details = await self._with_number(db, name, own_numbers(code), vehicle) if code else None
         if details and same_size(item, f"{details['name']} {details['description']}"):
             return await self._listed(db, details, doc, jobs)
@@ -834,17 +842,20 @@ class Toolbox:
                     item = details["description"] or details["name"]
                 car = doc.car or Car()
                 own = own_numbers(details["name"], details["sku"])
-                values |= self._charged(last_charge(item, doc.brief, car, jobs, own))
+                charge = await run_in_threadpool(last_charge, item, doc.brief, car, jobs, own)
+                values |= self._charged(charge)
         return values
 
     async def _picked_again(self, db: AsyncSession, old: Document, doc: Document) -> Document:
         """The suggestions for another vehicle or work. The owner's own values stay."""
         if not doc.lines:
             return doc
-        jobs = await history.past_jobs(db, exclude_chain=await self._own(db))
+        cars = [old.car or Car(), doc.car or Car()]
+        texts = [t for line in doc.lines for t in (line.catalogue_id, line.code, line.description)]
+        jobs = await history.past_jobs(db, cars, texts, exclude_chain=await self._own(db))
         lines = [await self._priced_again(db, line, old, doc, jobs) for line in doc.lines]
         doc = doc.model_copy(update={"lines": tuple(lines)})
-        return self._with_hours(doc, jobs, doc.lines)
+        return await self._with_hours(doc, jobs, doc.lines)
 
     async def _priced_again(
         self, db: AsyncSession, line: Entry, old: Document, doc: Document, jobs: Sequence[PastJob]
@@ -860,7 +871,9 @@ class Toolbox:
                 values = {key: values[key] for key in ("suggested", "one_set")}
         else:
             # A number that only the name gave, on the vehicle before, says nothing any more.
-            before = last_charge(line.description, old.brief, old.car or Car(), jobs)
+            before = await run_in_threadpool(
+                last_charge, line.description, old.brief, old.car or Car(), jobs
+            )
             named = before is not None and part_number(before.line) == line.code.casefold()
             code = "" if named else line.code
             values |= {"code": code} | await self._by_name(db, line.description, doc, jobs, code)

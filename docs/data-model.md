@@ -293,15 +293,16 @@ drafts.
 ## Past invoices (migration 0013)
 
 `past_invoices` holds one row per invoice from a QuickBooks file
-([ADR-0045](adr/0045-past-invoices-from-quickbooks.md)). Nothing reads it for a quote yet. The
-file itself and its customer columns are never stored.
+([ADR-0045](adr/0045-past-invoices-from-quickbooks.md)). They lend prices and hours to quotes. The
+search, Job history and templates don't use them yet. The file itself and its customer columns are
+never stored.
 
 - `ref` is the number as the file writes it. It is unique without regard to capitals.
 - `day`, `subtotal`, `tax` and `total` are a date and `NUMERIC(14,2)`. A total of zero or less is
   possible.
 - `lines` is a list of `line`, `item`, `description`, `quantity`, `rate`, `amount`, `kind` and
   `flags` (`amount`, `negative`, `zero`, `removed`). The numbers are decimal strings, exactly as in
-  the file. `kind` is a guess, as for a pair.
+  the file. `kind` is what the version that loaded it guessed. A quote guesses again.
 - `notes` are rows without numbers. `estimates` are the estimate numbers. `vehicle_text` is the
   text in the file, and `car` holds its four vehicle fields, or null.
 - `flags` are `removed`, `vehicle` and `estimate`: something was replaced, the vehicle isn't clear,
@@ -311,8 +312,11 @@ file itself and its customer columns are never stored.
 - `digest` tells whether a later file says something else. It can be compared only between rows with
   the same `reader_version`. Otherwise the day and the sums are compared.
 
-An invoice can also be in `reconciliations`, if its pair came later. Whoever reads both must count it
-once. 0.11.0 runs on this schema and ignores the table. A downgrade below 0013 deletes the
+An invoice can also be in `reconciliations`, if its pair came later. `history.past_jobs` is the one
+place that reads both for a quote, and counts it once. For each message it reads the small columns of
+all invoices, the lines of those on the same model, and of the others only rows with a part number that
+the quote needs. `notes` are read only
+to see whether the labor row says all of the work, and `vehicle_text` never. 0.11.0 runs on this schema and ignores the table. A downgrade below 0013 deletes the
 imported invoices and nothing else.
 
 ## Revision branches (migration 0008)
