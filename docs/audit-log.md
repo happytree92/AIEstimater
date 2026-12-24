@@ -1087,5 +1087,7 @@ See ADR-0037 and D-078. No server deployment.
 - **2.4b, more ordinary names for invoice rows.** "Mechanic rate" and other names for an hourly
   price are labor. Card charges are fees, and tuning, detailing and outsourced work are services.
   Tried in private on the scrubbed exports: every labor row is known, none is wrong, and most
-  invoices need no correction. Known limit: "Mechanic rate" with a text such as "Prepaid" or
-  "Balance due" still counts as hours. The owner sees each guess before approving.
+  invoices need no correction. A text that names only a service, a fee or
+  one price, such as "Custom tune" or "Prepaid", stays open. Known limit: a price without cents or
+  a dollar sign, such as "Exhaust 450", still counts as hours. The owner sees each guess before
+  approving.

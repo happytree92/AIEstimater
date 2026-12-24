@@ -16,9 +16,9 @@ LAST_WORD = {
         ),
         "service": (
             "alignment|calibration|tun(?:e|ing)(?: credits)?|unlock|resurfac(?:e|ing)"
-            "|machin(?:ing|e work|e shop)|boring|honing|balancing|inspection|flush"
-            "|(?:re)?programming|reflash|coating|powder ?coat"
-            "|detail(?:ing|(?!s))|tow(?:ing)?(?: service)?"
+            "|machin(?:ing|e work|e shop)|boring|honing|balancing|inspection|flush|reflash"
+            "|(?:re)?programming|coating|powder ?coat|tow(?:ing)?(?: service)?"
+            "|detail(?:ing|(?!s))"  # a full detail is cleaning, "Job details" is a heading
         ),
         "material": (
             "oil|fluid|coolant|antifreeze|atf|grease|lubricant|lube|sealant|sealer|silicone"
@@ -61,8 +61,7 @@ OUTSIDE_WORK = re.compile(
     r"(?:resurface|bore|hone|align|calibrate|flush|(?:re)?program|outsource"
     r"|(?:(?:tire|wheel)s? )?mount (?:and|&) balance)" + DONE
 )
-# The shop's price for an hour. Under this item name the quantity is hours, whatever the work.
-RATE = (
+RATE = (  # the shop's price for an hour, as an item name
     r"(?:(?:mechanic|technician|tech)(?:['\u2019]?s)?[ -]+(?:(?:hourly[ -]+)?rate|labou?r)"
     r"|(?:shop|labou?r|hourly)[ -]+(?:hourly[ -]+)?rate)\b|hourly\W*$"
 )
@@ -71,18 +70,17 @@ LABOR = re.compile(
 )
 # Labor in the wording, and yet the quantity is not hours that the shop worked.
 NOT_HOURS = re.compile(
-    r"(?:labou?r|lbr)[ -](?:day|saver|saving)\b"
-    r"|\b(?:charge|fee)s?\s*$|\b(?:price|deposit)\b|\n\s*parts?\s*$"
+    r"(?:labou?r|lbr|rate)[ -](?:day|saver|saving|fee|charge|warranty|guarantee|total|cost)s?\b"
+    r"|\b(?:charge|fee)s?$|\b(?:price|deposit|prepaid|balance due|included|minimum)\b|\nparts?$"
+    r"|\$|\d\d\.00\b|\d{3}\.\d\d\b|\d total\b|\boutside shop\b"  # money, but not 3.73 gears
     r"|\bx ?\d+\b|\bqty\b|\bper (?:tire|wheel|axle|job)\b|\b(?:storage|rental)\b"
-    r"|\b(?:tire rotation|rotate tires|mount\w* (?:and|&) balanc\w*)\b"
+    r"|\b(?:tire rotation|rotate tires|mount\w* (?:and|&) balanc\w*)\b|\bflat *(?:[,.;)\n]|$)"
     r"|\b(?:flat|fixed|set|menu)(?: \w+)?[ -]?(?:rate|price|fee|charge|cost)|lump sum"
-    r"|\bflat *(?:[,.;)\n]|$)"
     r"|(?:[&+/]|\b(?:and|with|plus|no|free|incl\w*\.?)) *(?:shop )?(?:labou?r|lbr)"
-    r"|(?:labou?r|lbr) *(?:[&+/,]|and) *(?:parts?|materials?|supplies)\b"
-    r"|(?:labou?r|lbr) (?:included|incl\b|fee|charge|warranty|guarantee|total|cost|price|deposit)"
+    r"|(?:labou?r|lbr|rate) *(?:[&+/,]|w/|and|with|plus) *(?:parts?|materials?|supplies)\b"
     r"|\b(?:tires?|balanc(?:e|ing)|mount(?:ing)?|machine shop|outside|total) (?:labou?r|lbr)"
-    r"|\b(?:parts?|materials?) incl(?:uded|\b)|\bincludes (?:parts|materials?)\b|\$|\bspecial\b"
-    r"|\b(?:discount(?:ed)?|payment|refund|credit|sub-?let|subcontract\w*|outsourc\w*)\b"
+    r"|\b(?:labou?r|lbr|rate|parts?|materials?) incl\b|\bincludes (?:parts|materials?)\b"
+    r"|\b(?:special|discount(?:ed)?|payment|refund|credit|sub-?let|subcontract\w*|outsourc\w*)\b"
 )
 
 
@@ -92,8 +90,7 @@ def named(text: str) -> list[str]:
     for part in re.split(r":|\s[-\u2013\u2014]+\s", text):
         # What follows only describes it: "Clutch kit with release bearing".
         name = re.split(r"[,;(]|\.(?:\s|$)|\b(?:with|for|to|of|on|by|from|in|as|at)\b", part)[0]
-        words = name.split()
-        name = " ".join(words)
+        name = name.strip()
         if LABOR.match(name):
             kinds.append("hours")
         elif WORK.match(name):
@@ -103,6 +100,7 @@ def named(text: str) -> list[str]:
         elif "fuel wheel" in name:  # a make of wheel
             kinds.append("part")
         elif name not in ("part", "parts"):  # a heading for any part, oil included
+            words = name.split()
             while words and DESCRIBES.fullmatch(words[-1]):
                 words.pop()
             name = " ".join(words)
@@ -112,20 +110,22 @@ def named(text: str) -> list[str]:
 
 def guess_kind(item: str, description: str) -> str:
     """One of the kinds in `history.Categories`. The item name counts before the description."""
-    item, description = " ".join(item.casefold().split()), description.casefold().strip()
+    item, description = (" ".join(text.casefold().split()) for text in (item, description))
+    wording = f"{item}\n{description}"
     code = re.fullmatch(r"(?=.*\d)\S+", item)
     if (not item or code) and (rate := re.match(RATE, description)):
-        # The two columns ran together, or the item is only a number.
-        item, description = rate[0], description[rate.end() :]
-    if item == "credits" and re.search(r"\btun(?:e|ing)\b", description):
-        item = "tuning credits"  # bought for a tune. Any other credit may be money given back.
+        item, description = rate[0], description[rate.end() :].lstrip(" -.,:")  # in one column
+    if "credits" in (item or description):  # bought for a tune, or money given back
+        bought = re.search(r"\btun(?:e|ing)\b", wording) and "refund" not in wording
+        return "service" if bought else "unknown"
     heading = named(item)
     kinds = [*heading, *named(description)]
     if "hours" in kinds:
-        flat = NOT_HOURS.search(f"{item}\n{description}")
+        flat = NOT_HOURS.search(f"{wording}\n{item}\n{description}")
         # "Labor:Spark plugs" may count the plugs. "Labor" for a water pump is ordinary, and
-        # "Labor" for towing or supplies is one price.
-        one_price = {"fee"} if re.search(RATE, item) else {"fee", "service", "material"}
+        # "Labor" for towing or supplies is one price, unless a rate is for work named first.
+        work = re.search(RATE, item) and re.match(rf"{WORK.pattern}|wire\b", description)
+        one_price = {"fee"} if work else {"fee", "service", "material"}
         mixed = not {"hours", "unknown"}.issuperset(heading) or one_price.intersection(kinds)
         return "unknown" if flat or mixed or kinds[0] != "hours" else "hours"
     if kinds:

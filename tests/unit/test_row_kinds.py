@@ -5,6 +5,8 @@ turns a price into hours for the next quote. A row nobody could tell stays "unkn
 costs the owner one click. Invented rows only.
 """
 
+import time
+
 import pytest
 
 from estimator.workspace.history import guess_kind
@@ -143,8 +145,8 @@ NOT_HOURS: list[Row] = [
 ]
 
 
-# The shop's own words (change 2.4b). Under these item names the quantity is hours, whatever
-# the description says, unless it says that the amount was one price.
+# The shop's own words (change 2.4b). Under these item names the quantity is hours, unless the
+# description names one price or only a service, a material or a fee.
 SHOP_ROWS: dict[str, list[Row]] = {
     "hours": [
         ("Mechanic rate", ""),
@@ -153,32 +155,33 @@ SHOP_ROWS: dict[str, list[Row]] = {
         ("Mechanic rate", "Fabricate a new downpipe"),
         ("Mechanic rate", "Take out the old radiator and fit the new one."),
         ("Mechanic rate", "Fit supercharger kit"),
-        ("Mechanic rate", "Custom tune"),
         ("Mechanic rate", "Dyno tuning after the cam swap"),
-        ("Mechanic rate", "Coolant flush"),
         ("Mechanic rate", "Wiring for the fuel pump"),
         ("Mechanic  rate", "Clutch and flywheel"),  # typed with two spaces
         ("Mechanic-rate", ""),
         ("Mechanic rate.", ""),
         ("Mechanics rate", ""),
         ("Mechanic's rate", "Lower the suspension"),
-        ("Labor:Mechanic rate", "Alignment"),  # the item under its heading
+        ("Labor:Mechanic rate", ""),  # the item under its heading
         ("", "Mechanic rate Install long tube headers"),  # a layout with no column headings
-        ("Mechanic labor", "Custom tune"),
-        ("Mechanic labour", "Dyno tune"),
         ("Technician rate", ""),
         ("Technician rate", "Install gauges and senders"),
         ("Technician's rate", "Trace a wiring fault"),
         ("Tech rate", ""),
-        ("Tech rate", "ECU tune"),
         ("Shop rate", ""),
         ("Shop rate", "Weld in new exhaust hangers"),
-        ("Labor rate", "Coolant flush"),
-        ("Labour rate", "Alignment"),
-        ("Hourly", "Custom tune"),
-        ("Hourly rate", "Custom tune"),
-        ("Shop hourly rate", "Custom tune"),
-        ("Services:Mechanic rate", "Dyno tune"),
+        ("Mechanic labour", "Remove the subframe"),
+        ("Labor rate", "Rear brakes"),
+        ("Hourly", ""),
+        ("Shop hourly rate", "Fit a boost gauge"),
+        ("Services:Mechanic rate", "Rear brakes"),
+        # The text begins with work, so what follows doesn't make it one price.
+        ("Mechanic rate", "Install headers - custom tune"),
+        ("Mechanic rate", "Wire gauges and tune"),
+        ("Mechanic rate", "Custom exhaust and make two hangers"),
+        ("Mechanic rate", "Additional time for alignment"),
+        ("Mechanic rate", "24 hrs for custom tune"),
+        ("Mechanic rate", "Install 3.73 gears and 2.25 exhaust"),  # sizes, not money
         ("MR-1", "Mechanic rate"),  # a number where the name should be
     ],
     "fee": [
@@ -232,6 +235,8 @@ KEPT: list[tuple[str, str, str]] = [
     ("Credit", "", "unknown"),  # money given back, not tuning credits
     ("Store credit", "Returned core", "unknown"),
     ("Credits", "Returned core", "unknown"),
+    ("Credits", "Tune refund", "unknown"),
+    ("Tuning credits", "Refund", "unknown"),
     ("Job details", "", "unknown"),
 ]
 
@@ -281,6 +286,33 @@ NOT_THE_SHOPS_LABOR: list[Row] = [
     ("Mechanic rate", "Flat labor rate"),
     ("Mechanic rate", "Down payment"),
     ("Mechanic rate", "Discounted"),
+    # The text names only a service, a material or another shop's work.
+    ("Mechanic rate", "Custom tune"),
+    ("Mechanic rate", "Coolant flush"),
+    ("Mechanic labor", "Custom tune"),
+    ("Mechanic labour", "Dyno tune"),
+    ("Tech rate", "ECU tune"),
+    ("Labor rate", "Coolant flush"),
+    ("Labour rate", "Alignment"),
+    ("Hourly", "Custom tune"),
+    ("Hourly rate", "Custom tune"),
+    ("Labor:Mechanic rate", "Alignment"),
+    ("Services:Mechanic rate", "Dyno tune"),
+    ("Mechanic rate", "Towing"),
+    ("Mechanic rate", "Tuning credits"),
+    ("Shop rate", "Machine shop"),
+    ("Mechanic rate", "Job supplies"),
+    ("Mechanic rate", "Shop supplies"),
+    ("Mechanic labor", "Outside shop bill"),
+    ("", "Mechanic rate Custom tune"),
+    # Paid already, or an amount of money.
+    ("Mechanic rate", "Prepaid"),
+    ("Mechanic rate", "Balance due"),
+    ("Mechanic rate", "Included"),
+    ("Tech labor", "Minimum"),
+    ("Mechanic rate", "Exhaust 450.00 total"),
+    ("Labor", "Exhaust 1,450.00"),
+    ("Labor", "Exhaust 450 total"),
     # A share of another amount.
     ("3% charge", "Mechanic rate and parts"),
     ("4% Card fee", "On the mechanic rate"),
@@ -369,6 +401,30 @@ def test_the_shops_other_words_stay_as_they_were(item: str, description: str, ki
 def test_words_like_the_shops_labor_are_not_hours(item: str, description: str) -> None:
     assert guess(item, description) != "hours"
     assert guess(item.upper(), description.upper()) != "hours"
+
+
+@pytest.mark.parametrize("item", ["", "QVX-1"])
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Mechanic labor and parts",
+        "Mechanic labor total",
+        "Technician labor included",
+        "Mechanic labor warranty",
+        "Mechanic rate and parts",
+        "Mechanic rate total",
+        "Mechanic labor w/ parts",
+    ],
+)
+def test_one_price_in_a_single_column_is_not_hours(item: str, description: str) -> None:
+    assert guess_kind(item, description) == "unknown"
+
+
+@pytest.mark.parametrize("blank", ["\n", " ", "\t \n"])
+def test_a_long_blank_text_is_read_at_once(blank: str) -> None:
+    start = time.perf_counter()
+    assert guess_kind("Labor", "Rear" + blank * 100_000 + "brakes") == "hours"
+    assert time.perf_counter() - start < 1
 
 
 @pytest.mark.parametrize(("name", "document"), DOCUMENTS)

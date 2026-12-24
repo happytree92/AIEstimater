@@ -188,7 +188,7 @@ def test_wrong_categories_are_refused(shop: Shop, wrong: dict[str, Any]) -> None
     assert send(shop, "GET", "/approvals") == []
 
 
-# An invoice as this shop writes it (change 2.4b): item, description, quantity, rate, amount
+# An invented invoice in this style (change 2.4b): item, description, quantity, rate, amount
 # and the kind the owner would choose. Labor is "Mechanic rate", often with no description.
 HEADER_JOB = [
     ("QVX-71120", "Long tube header set", "1", "$910.00", "$910.00", "part"),
