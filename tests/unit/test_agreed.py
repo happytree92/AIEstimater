@@ -194,7 +194,7 @@ def test_a_plain_yes_can_be_for_the_lines_that_were_asked_about(message: str, qu
     assert doubt(quoted, message, **given, whole=False) is None  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("customer", ["OK Tire", "Great Lakes Towing", "Good"])
+@pytest.mark.parametrize("customer", ["OK Example", "Great Example Towing", "Good"])
 def test_the_customers_name_is_never_the_yes(customer: str) -> None:
     message = f"It's for {customer}"
     assert doubt(message, message, customer=customer, numbers=TOTAL)

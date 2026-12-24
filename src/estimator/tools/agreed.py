@@ -83,7 +83,7 @@ def _is_yes(text: str, *, beside: str, more: str, numbers: Set[Decimal]) -> bool
     row = re.compile(rf"{_SIGNS}*{phrase}(?:{_BETWEEN}{phrase})*{_SIGNS}*")
     if not row.fullmatch(text):
         return False
-    spoken = re.sub(beside, " ", text) if beside else text  # "OK Tire" is a name, not an ok
+    spoken = re.sub(beside, " ", text) if beside else text  # "OK Example" is a name, not an ok
     return re.search(rf"(?<!\w)(?:{yes})(?!\w)", spoken) is not None
 
 

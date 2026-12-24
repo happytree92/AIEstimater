@@ -1067,9 +1067,28 @@ See ADR-0037 and D-078. No server deployment.
   three small gaps were closed in the reviewer's own words, and checked again.
 - **Recorded for later (S4):** the chat's table doesn't show the customer's name. On a phone the
   accept button is far down the page.
-- **2.5, second part:** code picks the past job, never the AI. The first work named must be the
-  same, word for word, on the same make and model. Otherwise the app asks. The first design was
-  looser and would have given an oil change the 6 hours of an oil pan gasket. The five small
+- **Two made-up customer names looked like real companies.** They came in with #62, in a test, a
+  comment and the text of the pull request. The reviewer of the next change noticed. Pushing and
+  merging stopped until the Owner agreed to new names in a new commit (D-101). The privacy check
+  can't know company names, so invented ones must hold the word "Example".
+- **The Owner's test of 0.11.0 with a real AI and invented records.** Exact totals for the clutch,
+  the brakes, the plugs and the alternator. The pump came to $699.60 instead of $748.36, because
+  the AI saw the belt on the past job and left it out. It took 2 to 4 messages each. The PDF, the
+  suggested replies and the big jobs were not tested.
+  - The three past jobs had been approved with empty vehicle boxes, and the app had said nothing.
+    So their hours and prices were not used. The small change 2.3b makes
+    the app ask before it saves such a job.
+  - "Yeah use that" and "same price as last time" were refused, a finished-looking total showed
+    while a price was still open, and "2.5" in "Outback 2.5" was replaced. All go to 2.6.
+- **Scrubbed QuickBooks exports, seen in private.** No customer, price, part or number from
+  them is in the repository, only general wording such as "mechanic rate". They showed that the
+  app knew none of the shop's labor rows, which the small change 2.4b fixes, and that labor is
+  taxed (D-103). The Owner then moved the import of such files ahead of milestone 3 (D-102).
+- **2.5, second part:** code picks the past job, never the AI. Both must name the same works, word
+  for word, on the same make and model. Otherwise the app asks. The first design was looser and
+  would have given an oil change the 6 hours of an oil pan gasket. The first check then found
+  that calipers got the hours of a pads job, and that one labor row for a whole big job lent all
+  its hours to a small quote. So extra work on the past job is no longer ignored. The five small
   live conversations now run on every pull request, with their exact totals.
-- **Known limits of 2.5:** "Replace clutch" also gets the hours of "Replace clutch and flywheel".
-  "Clutch" and "clutch kit" don't match, and neither do "serpentine belt" and "drive belt".
+- **Known limits of 2.5:** it asks more often than an owner may expect. "Clutch" and "clutch and
+  flywheel", "clutch" and "clutch kit", or "serpentine belt" and "drive belt" don't match.
