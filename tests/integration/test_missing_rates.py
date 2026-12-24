@@ -159,6 +159,8 @@ def test_the_ai_is_told_what_to_ask_for(shop: Garage) -> None:
     assert "tax rate" in json.dumps(seen[0])
     assert seen[0]["finished"] is False
     assert "What sales tax rate should I use?" in reply
+    offered = [tool["name"] for tool in shop.script.requests[-1].tools]
+    assert "set_rate" in offered, "the profile lists it"
 
 
 # --- Nothing goes out while one is missing ---------------------------------------------

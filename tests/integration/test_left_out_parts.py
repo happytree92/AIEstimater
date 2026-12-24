@@ -136,6 +136,8 @@ def test_the_ai_is_told_too(shop: Garage) -> None:
     result = json.dumps(seen[0])
     assert "Drive belt" in result
     assert "46" not in result
+    offered = [tool["name"] for tool in shop.script.requests[-1].tools]
+    assert "leave_out" in offered, "the profile lists it"
 
 
 # --- Only from a similar job ------------------------------------------------------------
