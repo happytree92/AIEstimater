@@ -48,8 +48,10 @@ _PARTS |= {"1/4": Decimal("0.25"), "": Decimal(0)}
 _PARTS |= dict.fromkeys(("3/4", "three quarter", "three quarters"), Decimal("0.75"))
 _HALF = r"(?:half|quarter|three\ quarters?)\b"
 # "And half the bolts", "and a half shaft 180" and "and half an hour" say nothing about the number.
-_NO_PART = r"(?!\ (?:the|of|my|off|an\ h(?:ou)?r|shafts?|moons?|panels?)\b)"
-_NO_TIME = r"(?!\ (?:inch|dozen|turns?|ton|gallons?|quarts?|case|set|box)\b)"
+_THING = r"an\ h(?:ou)?r|shafts?|moons?|panels?"
+_PIECE = r"inch|dozen|turns?|ton|gallons?|quarts?|case|set|box"
+_NO_PART = rf"(?!\ (?:of|off|the|my|{_THING})\b)"
+_NO_TIME = rf"(?!\ (?:{_PIECE})\b)"
 _WORD = rf"(?:{'|'.join([*_WORTH, 'hundred', 'thousand', 'grand'])})\b"
 _HOUR = r"(?:hours?|hrs?|h)\b"
 # "9 a quart" is for each. "48 a while back" isn't.
@@ -89,7 +91,8 @@ _AND_A_HALF = re.compile(
 # However it is spelled, a half behind a number is not left out: "7 ana half", "450 half off".
 _LOOSE_HALF = re.compile(
     r"(?:,(?= (?:and|n|&)\b))?(?:[ &+'-]+[a-z']+){0,3}?[ &+'-]+"
-    rf"(?P<half>half|quarters?|1/2|1/4|3/4)\b{_NO_PART.replace('off|', '')}{_NO_TIME}"
+    r"(?P<half>half|quarters?|1/2|1/4|3/4)\b"
+    rf"(?! (?:(?:of )?(?:the|my)|of them|{_THING}|{_PIECE})\b)"
 )
 _REST_AFTER = re.compile(
     r" ?(?:&|\b(?:an|n|and)\b)'? ?(?:an? )?(?:third\b|\d+/\d|\d+ ?cents?\b)"
@@ -199,7 +202,7 @@ _ABOUT_QUOTE = re.compile(r"\b(?:hours?|labou?r|costs?|charge|prices?|pay|sell|q
 # The owner takes a new price back: "never mind", "leave it", "keep the old price".
 _ENDS = r"(?= *(?:$|[.,;!]|(?:then|please|thanks)\b))"
 _KEEP = re.compile(
-    r"(?<!n't )(?<!dont )(?<!not )(?:"
+    r"(?<!n't )(?<!dont )(?<!not )(?<!not the )(?:"
     r"\bnever ?mind\b(?: (?:that|it|about (?:it|that)|the (?:discount|change|break|new price)))?"
     rf"{_ENDS}|\b(?:leave|keep) (?:it|that|them){_ENDS}"
     r"|\b(?:leave|keep)(?: \w+){1,4} (?:as (?:it|is|they|was)|the same|alone)\b"
@@ -572,7 +575,7 @@ def stays(words: str, said: str, question: str, line: Entry, others: Sequence[En
         found = [asked] if _OLD.search(asked) and not _OR_NEW.search(asked) else []
     else:
         message = _message(said)
-        spoken = [message.text[start:end] for start, end in message.sentences.values()]
+        spoken = [message.text[start : end + 1] for start, end in message.sentences.values()]
         found = [text for text in spoken if _KEEP.search(text) and _spots(words, message.text)]
     named = [{*mention.lines} for text in found for mention in _mentions(text, known)]
     return bool(found) and (not named or any(line.line_id in lines for lines in named))

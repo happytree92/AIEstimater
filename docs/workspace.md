@@ -86,17 +86,21 @@ Say prices and hours as you would to a coworker: “kit runs me 285, flywheel's 
 figure 9 hours”. The AI says which line each number is for, and the app takes the number from your words.
 
 - **Price from** shows your whole sentence beside each number. Check it before you say yes.
-- **A price or time that isn't clear leaves its line open,** such as “four fifty”, “440 to 460”, “$50
-  off”, “10 to 12 hours”, or one price for two parts. The line shows what it said before, such as “Was
-  $450.00, until you wrote …”, and the quote isn't finished until you give a clear one or say “cost plus
-  markup”. If you called it a price, your cost alone doesn't finish it.
+- **A price or time that the app can't use leaves its line open,** such as “four fifty”, “440 to 460”, “$50
+  off”, “10 to 12 hours”, or one price for two parts. The line shows your words, such as “Was
+  $450.00, until you wrote …” or “Because you wrote …”, and the quote isn't finished until you settle it.
+  Give a clear price, say “cost plus markup”, or say “never mind” or “keep the old price” to go back.
+  If you called it a price, your cost alone doesn't finish it.
+- **A cost shows as “your cost $285.00, plus 25 % markup”,** so you can see at once if it is on the wrong line.
 - **You can give both your cost and your price.** The customer pays your price.
 - **“Not used from your message”** below the quote lists a price or time that is on no line. If it names a
-  line, that line waits too.
+  line, that line waits too, also if the AI didn't react to it.
 - A name that fits two lines, such as “pads” with front and rear pads, is asked about. Short names such
   as cam, alt, rad and trans are known.
 - A price that you typed here is yours. A cost in the chat only goes beside it.
-- One price goes on one line, unless you say “each”. For several of a part, say what one costs.
+- One price goes on one line, unless you say “each”. For several of a part, say what one costs: “4 plugs at
+  12 each”. The app asks about “4 plugs at 12”.
+- The labor rate, tax and markup are set in Administration. “Labor rate should be 130” changes nothing here.
 - What you said for another car earlier in the chat doesn't count for the current quote.
 - **Known limits.** Labor can't have a fixed price. It is hours times the shop rate, and with a price
   for it the line asks for the hours. If you mention a price in passing, such as last year's, the part may wait

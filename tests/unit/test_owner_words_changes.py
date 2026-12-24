@@ -1,5 +1,7 @@
 """Numbers that are no price and no time of their own, or only a part of one. Invented messages."""
 
+from decimal import Decimal
+
 import pytest
 
 from estimator.tools.owner_words import RefusedError, clash, read
@@ -15,6 +17,9 @@ CHANGES = [
     *("pump is 50 less than last time", "lower the pump by 50", "take 50 off the pump"),
     *("save him 50 on the pump", "credit him 50 on the pump", "the pump with a 50 deposit"),
     *("a $50 mail in rebate on the pump", "50 below what I paid for the pump"),
+    *("$50 knocked off the pump", "give him a $50 break on the pump", "a break of 50 on the pump"),
+    *("come off 50 on the pump", "we can come off another 50", "50 taken off the pump"),
+    *("pump at 50 percent off", "bump the pump 50", "pump goes up 50", "pump -50"),
 ]
 HOURS = [
     *("2 hours less on the brakes", "brakes 2 hours lower", "2 hours under book on the brakes"),
@@ -40,6 +45,9 @@ def test_a_change_is_never_a_time(said: str) -> None:
         ("lower the pump to 199", "199"),
         ("the lower hose is 199", "199"),
         ("with the discount the pump is 199", "199"),
+        ("front break pads 199", "199"),  # a "break" is often a brake
+        ("199 for the break job", "199"),
+        ("9 hours of labor", "9 hours"),
         ("9 hours per book", "9 hours"),
         ("9 hours by the book for the pump", "9 hours"),
         ("9 hours and 48 for the pump", "9 hours"),
@@ -76,6 +84,13 @@ def test_a_price_for_all_of_them_is_never_for_each(said: str) -> None:
     [
         *(("7 n a half", "7.5"), ("7 & a half", "7.5"), ("7 an a half", "7.5")),
         *(("7 hrs n a half", "7.5"), ("7 and half hours", "7.5"), ("7 n' a quarter", "7.25")),
+        *(("7 nd a half", "7.5"), ("7 anda half", "7.5"), ("7 + half", "7.5"), ("7+a half", "7.5")),
+        *(("7 n three quarters", "7.75"), ("7 and three quarters hours", "7.75")),
+        *(("7 hours nd a quarter", "7.25"), ("7 hrs + half", "7.5")),
+        # However it is spelled, the half is never dropped.
+        *(("7 ana half", None), ("7 an then a half", None), ("7 hours, and like a half", None)),
+        *(("7 plus a half", None), ("7 with a quarter", None), ("450 half off", None)),
+        *(("7 and three quarters of an hour", None), ("7 ish and a half hours", None)),
         *(("a grand n a half", None), ("45 n 50 cents", None), ("45 and 50 cents", None)),
         *(("45 bucks & 50 cents", None), ("7 n a third", None), ("7 & 3/4", None)),
         *(("1 hour and 20", None), ("1.200", None)),
@@ -90,6 +105,45 @@ def test_the_rest_of_a_number_is_never_dropped(said: str, value: str | None) -> 
             assert value is None or words != said
         else:
             assert f"{number.value.normalize():f}" == value
+
+
+@pytest.mark.parametrize(
+    ("said", "words", "value"),
+    [
+        *(("3 hours and a half shaft 180", "3 hours", 3), ("450, half shaft 180", "450", 450)),
+        *(("3 hours and a quarter panel 180", "3", 3), ("3 hours and a half inch bolt 9", "3", 3)),
+        *(("3 hours and half the bolts", "3", 3), ("3 hours and a half quart 18", "3", 3)),
+        *(("450 and half an hour", "450", 450), ("450 two and a half hours", "450", 450)),
+        *(("450 half an hour", "450", 450), ("hour and a half brakes 65 pads", "65", 65)),
+    ],
+)
+def test_half_of_something_else_is_not_in_the_number(said: str, words: str, value: int) -> None:
+    assert read(words, [said]).value == value
+
+
+@pytest.mark.parametrize(
+    ("said", "price", "time"),
+    [
+        ("pump 189 hour and a half", "189", "1.5"),
+        ("pump 189 hr and a half", "189", "1.5"),
+        ("pump 189 an hour and a half", "189", "1.5"),
+        ("pump $189 hour and a quarter labor", "189", "1.25"),
+        ("pump 189 1 hour and a half", "189", "1.5"),
+        ("pump 189 and hour and a half", "189", "1.5"),
+    ],
+)
+def test_an_hour_and_a_half_is_a_number_of_its_own(said: str, price: str, time: str) -> None:
+    assert str(read(price, [said]).value) == price
+    words = said[said.index("189") + 4 :].removeprefix("and ")
+    assert f"{read(words, [said]).value}" == time
+
+
+def test_a_number_that_begins_before_the_words_is_not_in_them() -> None:
+    for words in ("hour and a half", "and a half", "hours and a half"):
+        with pytest.raises(RefusedError):
+            read(words, ["about 8 hours and a half" if "hours" in words else "2 hour and a half"])
+    assert read("450", ["it is $450"]).value == 450
+    assert read("8", ["it is .8"]).value == Decimal("0.8")
 
 
 def test_a_large_number_is_hours_only_if_the_owner_says_so() -> None:

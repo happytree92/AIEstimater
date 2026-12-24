@@ -159,7 +159,8 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             "set_price",
             "Use a price the user gave. You never pass the number: quote the user's exact words "
             "and the app reads it. Pass on every price, also a total for several, a discount or a "
-            "change. If the app can't use one, it says what to ask and keeps the line open.",
+            "change. If the app can't use one, it says what to ask and keeps the line open. If the "
+            "user then keeps the old price, quote that, such as never mind or leave it.",
             line=_LINE,
             words=_text("The few exact words the user wrote around the one number."),
             meaning=_text(
@@ -173,7 +174,8 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         _tool(
             "set_hours",
             "Set the total labor hours the user gave for this line. Quote the user's exact words "
-            "and the app reads the number. If it can't use them, it says what to ask.",
+            "and the app reads the number. If it can't use them, it says what to ask. If the user "
+            "then keeps the old hours, quote that.",
             line=_LINE,
             words=_text("The few exact words the user wrote around the one number."),
         ),

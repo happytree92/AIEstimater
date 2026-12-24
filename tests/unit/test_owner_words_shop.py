@@ -246,6 +246,13 @@ def test_a_very_long_message_is_read_quickly(repeated: str) -> None:
         ("pump for a 350 small block", set()),
         ("$300 for the pump labor", {PUMP_WORK}),
         ("the pump is in. it was 87", set()),
+        # Only a name in the number's own clause counts.
+        ("pump and gasket are here, stat 22", set()),
+        ("the rate for the pump job is 130", set()),
+        ("pump is at 10 percent", set()),
+        ("pump 10 percent less", {PUMP}),
+        ("knock 40 off the pump", {PUMP}),
+        ("sell the pump for 87 with labor", {PUMP}),
     ],
 )
 def test_the_lines_that_an_unused_price_names(said: str, lines: set[str]) -> None:
@@ -287,4 +294,5 @@ def test_what_is_left_of_a_very_long_message_is_found_quickly(repeated: str) -> 
     text = (repeated * 60_000)[:60_000]
     started = perf_counter()
     unused(f"{text} pump 40", set(), QUOTE, text)
-    assert perf_counter() - started < 10
+    # A quarter of a second on an idle machine. It once was four seconds and more.
+    assert perf_counter() - started < 3
