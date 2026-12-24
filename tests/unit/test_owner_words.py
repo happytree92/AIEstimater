@@ -88,6 +88,8 @@ def value(quoted: str, *said: str) -> str | None:
         ("1 3/4 hrs", "1.75"),
         ("8\u00bd hours", "8.5"),
         ("an hour", "1"),
+        ("30 minutes", "0.5"),
+        ("45 min on the belt", "0.75"),
         # For each one.
         ("450ea", "450 each"),
         ("$450ea", "450 each"),
@@ -219,8 +221,6 @@ def test_the_words_must_be_the_owners_and_hold_one_number(quoted: str, said: str
         # A part of a longer time, or a unit that is not hours.
         ("10 hours", "10 hours 30 minutes"),
         ("1 hour", "1 hour and 30 minutes"),
-        ("30 minutes", "30 minutes"),
-        ("45 min", "45 min on the belt"),
         ("2 days", "2 days"),
         ("1:30", "1:30 for the brakes"),
         # Fractions that are not halves or quarters of one number.

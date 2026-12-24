@@ -102,6 +102,49 @@ def test_only_these_lines_take_the_number(
 
 
 @pytest.mark.parametrize(
+    ("quoted", "said", "value"),
+    [
+        # An amount on top of the cost is no price.
+        ("50", "sell the kit at cost plus 50", None),
+        ("50", "charge him cost + 50", None),
+        ("50", "50 over my cost", None),
+        ("$50", "$50 on top of cost", None),
+        # Half of what? 1,500 and 1,000.50 are both possible.
+        ("a grand and a half", "a grand and a half", None),
+        ("2k and a half", "2k and a half", None),
+        ("two hundred and a quarter", "two hundred and a quarter", None),
+        ("9" * 40, "9" * 40 + " 1/2 hours", None),
+        # "A while back" is no unit.
+        ("48", "paid 48 a while back for the plugs", "48"),
+        ("48", "48 a good deal", "48"),
+        ("12", "12 a pop", "12 each"),
+        ("12", "4 plugs at 12", "12 each"),
+        ("12", "4 plugs @ $12", "12 each"),
+        ("450", "kit at 450", "450"),
+        ("450", "bolts 10, kit at 450", "450"),
+        # Time that the work takes.
+        ("9 hours", "it'll take 9 hours", "9"),
+        ("about 8 hours", "should take about 8 hours", "8"),
+        ("45 min", "45 min on the belt", "0.75"),
+        ("20 min", "20 min", None),  # a third of an hour has no two decimals
+        ("2 hours", "2 hours and 15 min", None),
+    ],
+)
+def test_the_number_is_read_right_or_not_at_all(quoted: str, said: str, value: str | None) -> None:
+    try:
+        number = read(quoted, [said])
+    except ValueError:
+        assert value is None
+    else:
+        assert f"{number.value.normalize():f}" + " each" * number.each == value
+
+
+def test_a_price_for_the_item_by_name_is_for_each() -> None:
+    assert read("74", ["74 a rotor"], "Front rotors").each
+    assert not read("74", ["74 a rotor"], "Water pump").each
+
+
+@pytest.mark.parametrize(
     "repeated",
     [
         *("40 ", "$40 and ", "pump and ", "pump, 40, ", "4 pumps ", "1,234,", "two hundred and "),

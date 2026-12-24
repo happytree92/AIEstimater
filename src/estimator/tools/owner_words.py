@@ -37,6 +37,10 @@ _PARTS = {"half": Decimal("0.5"), "1/2": Decimal("0.5"), "quarter": Decimal("0.2
 _PARTS |= {"1/4": Decimal("0.25"), "3/4": Decimal("0.75"), "": Decimal(0)}
 _WORD = rf"(?:{'|'.join([*_WORTH, 'hundred', 'thousand', 'grand'])})\b"
 _HOUR = r"(?:hours?|hrs?|h)\b"
+# "9 a quart" is for each. "48 a while back" isn't.
+_UNIT = r"(?:qt|quart|gal|gallon|pc|piece|pop|unit|plug|wheel|tire|blade|can|bottle|jug|ft|foot)\b"
+# "$40 a pair" is no price for one, and "2 hours a side" is no time for the job.
+_SHARED = r"(?:hours?|hr|h|pair|set|side|day|week|month|axle|dozen|case|box|corner|bank)\b"
 _NUMBER = re.compile(
     rf"""(?P<sign>[$€£]\ ?)?
     (?:(?P<over>\d+/\d+)
@@ -46,19 +50,14 @@ _NUMBER = re.compile(
       |\b(?P<single>(?<!of\ )an?(?=\ (?:hour|hr)\b)|hour(?=\ and\ a\ half))
       |\b(?P<half>half(?:\ an?)?\b)|\b(?P<vague>couple|dozen|few|several)\b)
     (?:\ and\ (?:a\ )?(?P<and>half|quarter)\b)?
-    (?:(?P<money>\ ?\$(?!\d)|[ -]?(?:dollars?|bucks?|usd|cad)\b)|(?P<hours>[ -]?{_HOUR}))?
+    (?:(?P<money>\ ?\$(?!\d)|[ -]?(?:dollars?|bucks?|usd|cad)\b)|(?P<hours>[ -]?{_HOUR})
+      |(?P<minutes>[ -]?min(?:ute)?s?\b))?
     (?:\ and\ (?:a\ )?(?P<later>half|quarter)\b)?
-    (?P<each>\ ?(?:each|ea|apiece)\b|\ (?:for\ )?(?:per|each|every|an?)\b
-      |\ ?/(?=\ ?(?:ea|each|qt|quart|gal|gallon|pc|piece|plug|can|bottle|jug|ft|foot|hr|hour|h
-        |pair|set|side|axle|wheel|corner)\b))?""",
+    (?P<each>\ ?(?:each|ea|apiece)\b|\ (?:for\ )?(?:per|each|every)\b
+      |\ an?(?=\ (?:{_UNIT}|{_SHARED}))|\ ?/(?=\ ?(?:ea\b|each\b|{_UNIT}|{_SHARED})))?""",
     re.X,
 )
-# "$40 a pair" is no price for one, and "2 hours a side" is no time for the job.
-_SHARED = re.compile(
-    r" ?(?:hours?|hr|h|pair|set|side|day|week|month|axle|dozen|case|box|corner|bank)\b"
-)
-_EACH_SHARED = re.compile(rf"\b(?:each|every|per){_SHARED.pattern}")
-_MINUTES = re.compile(r"[ -]?min(?:ute)?s?\b")
+_EACH_SHARED = re.compile(rf"\b(?:each|every|per) ?{_SHARED}")
 # Pieces of a name, a date, a clock time or a number below zero: F-150, 5W-30, 1:30, -5.
 _PIECE_BEFORE = re.compile(
     r"[a-z#/]$|(?:(?<![a-z])[a-z]{1,3}|^|\s)-$|\d[:,.]$"
@@ -67,7 +66,7 @@ _PIECE_BEFORE = re.compile(
 _PIECE_AFTER = re.compile(r"[a-z]|[/:,]\d")
 # These say that the number measures or counts something else.
 _MEASURE = re.compile(
-    r" ?%|[ -]?(?:min(?:ute)?s?|percent|pct|cents?|seconds?|days?|weeks?|months?|years?|miles?|mi"
+    r" ?%|[ -]?(?:percent|pct|cents?|seconds?|days?|weeks?|months?|years?|miles?|mi"
     r"|km|mpg|psi|hp|horse(?:power)?|rpm|lbs?|ft|cc|ci|l|lit(?:er|re)s?|volts?|v|cyl(?:inders?)?"
     r"|speed|mm|cm|inch(?:es)?|tenths?|quarters?|thirds?|point|of|[ap]m|engine|motor|amps?"
     r"|something)\b"
@@ -83,7 +82,7 @@ _NO = (
 )
 _CHANGE = (
     r"\b(?:lower|raise|bump|drop|knock|cut|reduce|increase|decrease|trim|shave|deduct|subtract"
-    r"|remove|add|take)"
+    r"|remove|add)"
 )
 _BARE = r"(?: (?:the|it|that|this|price|cost|labou?r|time|hours|by|about|up|down))*"
 _CHANGED = "That is a change to a number, and not the new one."
@@ -93,7 +92,10 @@ _OFFER = "The customer would like that price. The owner didn't agree to it."
 _CLOCK = "That is a time of day."
 # What the words before a number, with their last space, say against it.
 _BEFORE = (
-    (rf"\b(?:another|extra|additional|minus|less|more|from) $|{_CHANGE}{_BARE} $", _CHANGED),
+    (
+        rf"\b(?:another|extra|additional|minus|less|more|from|plus) $|\+ $|{_CHANGE}{_BARE} $",
+        _CHANGED,
+    ),
     (rf"{_CHANGE}(?: \S+){{1,5}} (?:price|cost|by) $", _CHANGED),
     (rf"{_NO}|\bno $|\bused to\b|\b(?:previous|previously|originally)\b", _DENIED),
     (r"\bold (?:price|cost|one|quote|number|rate|hours)\b", _DENIED),
@@ -109,11 +111,12 @@ _BEFORE_MONEY = (
 )
 _AFTER = (
     (r" (?:more(?! or less)|less|extra|additional|minus|off|ago)\b", _CHANGED),
+    (r" (?:over|above|on top of)\b(?: \w+)? cost\b", _CHANGED),
     (r" (?:is|was|does|wo|would|did)n'?t\b", _DENIED),
     (r" (?:is |was |'s |seems )?(?:way |just )*(?:not (?:right|enough|it)|wrong)\b", _DENIED),
     (r" (?:\w+ )?(?:way )?too (?:much|high|low|many|long|little|steep)\b", _DENIED),
     (r" (?:tops|max|maximum|minimum|or (?:less|more)|at (?:most|least))\b", _LIMIT),
-    (rf".*\b(?:each|every|per){_SHARED.pattern}", "That is not for one item or one job."),
+    (rf".*\b(?:each|every|per) ?{_SHARED}", "That is not for one item or one job."),
 )
 _OFF = re.compile(r" ?(?:%|percent)? ?off\b")
 _IF = (
@@ -256,7 +259,9 @@ class _Message:
         if said["words"] == "one" and not said["money"] + said["hours"] + said["and"]:
             return None  # "each one is 12"
         value: Decimal | None = None
-        if said["digits"]:
+        if len(said["digits"]) > 12:
+            value = None
+        elif said["digits"]:
             value = Decimal(said["digits"].replace(",", "")) * _TIMES[said["times"]]
         elif said["words"]:
             value = _spelled(said["words"])
@@ -265,15 +270,19 @@ class _Message:
         elif said["hours"] and (said["half"] or said["over"]):  # not the 1/2 bolt
             value = _PARTS.get("half" if said["half"] else said["over"])
         if value is not None and (part := said["part"] or said["and"] or said["later"]):
-            value = value + _PARTS[part] if value % 1 == 0 else None
+            round_one = said["times"] or re.search(r"(?:hundred|thousand|grand)$", said["words"])
+            # "A grand and a half" is 1,500 or 1,000.50.
+            value = None if round_one or value % 1 else value + _PARTS[part]
+        if value is not None and said["minutes"]:
+            value /= 60
         kind: Literal["money", "hours", "bare"] = "bare"
         if said["sign"] or said["money"]:
             kind = "money"
-        elif said["hours"] or said["single"]:
+        elif said["hours"] or said["single"] or said["minutes"]:
             kind = "hours"
         start, end = match.span()
         before, after = self.text[max(0, start - 60) : start], self.text[end : end + 20]
-        shared = said["each"] and _SHARED.match(after)
+        shared = said["each"] and re.match(rf" ?{_SHARED}", after)
         piece = said["digits"] and (
             _PIECE_BEFORE.search(before) or (said["each"] != "/" and _PIECE_AFTER.match(after))
         )
@@ -328,8 +337,11 @@ class _Message:
 # --- Reading the number ----------------------------------------------------------------------
 
 
-def read(quoted: str, messages: Sequence[str]) -> Number:
-    """The one number in these words of the owner. Raises ValueError, which says what to ask."""
+def read(quoted: str, messages: Sequence[str], item: str = "") -> Number:
+    """The one number in these words of the owner. Raises ValueError, which says what to ask.
+
+    `item` is the line's name: "9 a plug" is for each plug.
+    """
     words = _plain(quoted).strip(" .,;:!?\"'\u201c\u201d")
     if not words:
         raise ValueError("Quote the owner's exact words.")
@@ -343,11 +355,11 @@ def read(quoted: str, messages: Sequence[str]) -> Number:
                 spots.append((spot, spot + len(words)))
             spot = text.find(words, spot + 1)
         if spots:
-            return _number(_Message(messages[at]), at, spots)
+            return _number(_Message(messages[at]), at, spots, item)
     raise ValueError("The owner did not write those words. Quote them exactly, or ask.")
 
 
-def _number(message: _Message, at: int, spots: Sequence[tuple[int, int]]) -> Number:
+def _number(message: _Message, at: int, spots: Sequence[tuple[int, int]], item: str) -> Number:
     found: dict[int, tuple[Decimal, bool]] = {}
     problem = ""
     for start, end in spots:
@@ -363,7 +375,7 @@ def _number(message: _Message, at: int, spots: Sequence[tuple[int, int]]) -> Num
         if doubt := _doubt(message, place, value):
             problem = f"{doubt} {_ASK}"
         else:
-            found[place] = value, _is_each(message, place)
+            found[place] = value, _is_each(message, place, item)
     if not found:
         raise ValueError(problem)
     if len({*found.values()}) > 1:
@@ -372,18 +384,25 @@ def _number(message: _Message, at: int, spots: Sequence[tuple[int, int]]) -> Num
     return Number(value, each, at, tuple(found), message)
 
 
-def _is_each(message: _Message, place: int) -> bool:
-    """Whether the price is for each one, said right behind it or elsewhere in its clause."""
+def _is_each(message: _Message, place: int, item: str) -> bool:
+    """Whether the price is for each one: "12 each", "4 plugs at 12", or "9 a plug" for a plug."""
     head, tail = message.around(place)
     count = message.amounts[place - 1].value if place else None
-    each = r"\b(?:each|ea|apiece)\b"
-    counted = head.endswith("@ ") and count is not None and count <= _MANY  # "4 plugs @ 12"
-    return message.amounts[place].each or bool(re.search(each, f"{head} {tail}")) or counted
+    between = message.text[message.amounts[place - 1].end :] if place else ""
+    counted = between.startswith(head) and re.fullmatch(r"(?: \w+){0,3} ?(?:@|at) ", head)
+    named = re.match(r" an? ([a-z]+)", tail)
+    return (
+        message.amounts[place].each
+        or re.search(r"\b(?:each|ea|apiece)\b", f"{head} {tail}") is not None
+        or bool(counted and count is not None and 1 < count <= _MANY)
+        or (named is not None and stem(named[1]) in names(item))
+    )
 
 
 def _doubt(message: _Message, place: int, value: Decimal) -> str:
     """Why this is no plain number: a range, a change, a limit, a question, or out of date."""
     amount, (head, tail) = message.amounts[place], message.around(place)
+    head = head if head.strip() else message.text[: amount.start][-6:]  # "cost plus 50"
     clause = message.clauses[message.clause_at(amount.start)]
     sentence = [other for other in message.clauses if other.sentence == clause.sentence]
     start, end = sentence[0].start, sentence[-1].end
@@ -417,12 +436,14 @@ def _run_together(text: str, first: _Amount, second: _Amount) -> bool:
     gap = " ".join(re.sub(vague, " ", text[first.end : second.start][:_NEAR]).split())
     if gap.endswith(("minus", "less")) or gap in ("to", "or", "-", "/", "plus", "+", "x"):
         return {first.kind, second.kind} != {"money", "hours"}
-    if second.value is None:  # "10 hours 30 minutes"
-        return gap in ("", "and") and _MINUTES.match(text, second.end) is not None
+    if second.value is None:
+        return False
     if gap in ("for", "at", "@"):  # "2 for $80" and "10 hours at $120", but not "12 each for 4"
         return not (first.each or second.each) and (gap == "for" or first.kind == "hours")
     if {first.kind, second.kind} == {"money", "hours"}:
         return False
+    if first.kind == second.kind == "hours" and gap == "and":  # "2 hours and 15 min"
+        return True
     unit = first.kind == "bare" != second.kind  # "8 and 10 hours"
     between_two = unit or text[: first.start].endswith("between ")
     return (gap == "and" and between_two) or (not gap and text[second.start] not in "$€£")
