@@ -623,6 +623,16 @@ def test_2000_invoices_with_40000_rows_load_while_a_browser_waits(imports: Impor
     assert saved == {"jobs": 2000, "rows": 40_000}
 
 
+def test_20000_saved_invoices_that_all_look_alike_do_not_hang(imports: Imports) -> None:
+    line = write(invoice("T-0", LINES[:1], estimate_number="E-7")).split("\r\n")
+    content = "\r\n".join([line[0], *(line[1].replace("T-0", f"T-{n}") for n in range(20_000))])
+    assert imports.post(content, checked=imports.mark(content)).json()["new"] == 20_000
+    started = time.perf_counter()
+    answer = imports.check(content)
+    assert time.perf_counter() - started < 8
+    assert (answer["unchanged"], len(answer["duplicates"][0])) == (20_000, 20_000)
+
+
 @pytest.mark.parametrize(
     ("content", "says"),
     [

@@ -68,10 +68,10 @@ async def load(db: AsyncSession, body: Upload) -> dict[str, Any]:
     }
     old = usable.keys() & known.keys() - paired
     changed = {key for key in old if _changed(known[key], usable[key])}
-    new = [found for key, found in usable.items() if key not in old | paired]
+    added = usable.keys() - old - paired
     answer = {
         "checked": checked,
-        "new": len(new),
+        "new": len(added),
         "unchanged": len(old - changed),
         "changed": [found.ref for key, found in usable.items() if key in changed],
         "paired": [found.ref for key, found in usable.items() if key in paired],
@@ -82,6 +82,7 @@ async def load(db: AsyncSession, body: Upload) -> dict[str, Any]:
         shared = _shared(reading, known)
         for row in known.values():
             row.flags = _flags(row, shared)
+        new = [found for key, found in usable.items() if key in added]
         if new:
             values = await run_in_threadpool(lambda: [_columns(found, shared) for found in new])
             await db.execute(insert(ImportedInvoice), values)
