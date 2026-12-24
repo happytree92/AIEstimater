@@ -273,6 +273,9 @@ Keep them and all backups outside Git. Customer share links are unavailable.
 
 ## Compare a quote with an invoice
 
+This is about one job at a time, for **Job history**. Hundreds of past invoices without their quotes
+[load from one file](#load-past-invoices-from-quickbooks). Job history doesn't show those.
+
 1. Sign in as admin. In **Job history**, choose **Import a QuickBooks pair**.
    To record actuals for a workspace estimate, open its **Revisions** and
    select the exact sent revision. Supply only the final invoice in this case.
@@ -521,12 +524,39 @@ quote must stay unchanged. With a simulated provider, repeat with a failed
 response followed by a success. Check that retry sends the edited fields
 and that reopening shows the sent question.
 
+## Load past invoices from QuickBooks
+
+No quote uses these invoices yet. Sign in as admin and open **Administration**. Below the imports of
+parts and of PDF pairs is **Past invoices from QuickBooks**.
+
+1. Choose **Load past invoices** and your CSV file. It needs its own
+   [layout](#layout-of-the-past-invoices-file), which an ordinary QuickBooks export doesn't have.
+   The page has an empty example file.
+2. Choose **Check file**. The answer says what is new, already saved, different from what is saved,
+   imported as PDFs, refused and why, or possibly there twice. Nothing is saved yet. Lists show the
+   first 25, the counts are complete.
+3. Choose **Save … invoices**. If the connection fails meanwhile, check the file again. It shows
+   what was saved.
+
+The page sends a file of any size, and the server refuses one with more than 20 MB.
+
+**Saved invoices** shows them below, the newest day first and 25 at a time, with up to three of the
+items with the highest amounts. On the same day numbers are sorted as text, so 1000 comes before 999.
+
+- **Need a look:** an amount isn't quantity times rate, something was removed, the vehicle isn't
+  clear, or the estimate number is not of this invoice alone. What is left out isn't listed here.
+- **May be there twice:** another invoice, or a pair of PDFs, may be the same one. Leave out the
+  extra one. Then the others no longer name it, and the next check of a file doesn't either.
+- **Leave out** keeps an invoice but it no longer counts. **Use again** takes it back. An invoice
+  with a total of zero or less starts as left out. Loading a file never changes your choice.
+  The buttons wait half a second after the list has changed, so a double click changes only one.
+
 ## Layout of the past invoices file
 
-For whoever prepares the file with past invoices from QuickBooks. For now it can be loaded only
-[by API](api.md#past-invoices), and no quote uses it yet. The page follows. It is a CSV file in
-UTF-8 with commas, one row per invoice line, and these headings in the first row, in any order.
-An empty file to start from has only this row:
+For whoever prepares the file with past invoices from QuickBooks. It is loaded
+[on the page](#load-past-invoices-from-quickbooks) or [by API](api.md#past-invoices). It is a CSV
+file in UTF-8 with commas, one row per invoice line, and these headings in the first row, in any
+order. An empty file to start from has only this row:
 
 ```text
 invoice_number,invoice_date,transaction_type,line_number,product_service,description,quantity,rate,amount,invoice_subtotal,invoice_tax,invoice_total,vehicle_year,vehicle_make,vehicle_model,vehicle_engine,vehicle_text,estimate_number
@@ -548,8 +578,9 @@ invoice_number,invoice_date,transaction_type,line_number,product_service,descrip
 - **Not read:** every other column, such as those about the customer. Leave them out if you can.
 - **Descriptions are kept,** so check them for names. In a description or about the vehicle, an
   e-mail address, a VIN or a phone number with its area code is replaced by `[removed]`. So is
-  a part number of ten digits, which looks the same. In `product_service` and `estimate_number`
-  only an e-mail address is replaced.
+  a part number of ten digits, which looks the same. Ten digits with a letter right before or
+  behind them stay, unless separators stand between their groups. In `product_service` and
+  `estimate_number` only an e-mail address is replaced.
 
 **The whole file is refused** if a needed heading is missing, a heading that is read is there
 twice, the columns aren't separated by commas, two files are pasted together, a row has more or

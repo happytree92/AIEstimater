@@ -565,7 +565,7 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
     settings = quote.send("GET", "/start")["settings"]
     invoice = sample_pdf("Invoice", "I-NEXT", "45.00")
     past = write(past_invoice("T-1"))
-    load_invoices(quote, past)
+    load_invoices(quote, write(past_invoice("T-1"), past_invoice("T-2")))  # two that look alike
     # In the order they are called. The later ones change the quote or the pair.
     routes: dict[str, Any] = {
         "GET /start": None,
@@ -597,6 +597,7 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
         "POST /remember": {"scope": "preference", "note": "Ask about the flywheel"},
         "PUT /settings": settings,
         "POST /inventory": {"content": parts_csv(), "confirm": True},
+        "GET /past-invoices": {"show": "duplicates"},
         "POST /past-invoices": {"content": past},
         "PUT /past-invoices": {"ref": "T-1", "off": True},
         "POST /estimates/{number}/conversation": {"generation": now, "message": "Clutch"},
