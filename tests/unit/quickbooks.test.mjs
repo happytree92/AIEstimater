@@ -2,7 +2,9 @@
 // invented. For the builder, `static/quickbooks.js`:
 //
 // importSteps({ api, draw, saved }) keeps the steps: choose(file), check(), save(). It calls
-//   draw(view) at the start and after every change, and saved() after invoices were saved. The view:
+//   draw(view) at the start and after every change, and saved() after invoices were saved or may
+//   have been. open() is for a new window: no file is chosen, and a save that is on its way goes on.
+//   The view:
 //   file, check, save: whether the file box and the two buttons can be used.
 //   button: the text of the second button, such as "Save 3 invoices", while it can be used.
 //   working: what is going on, or "". parts: see answerParts. problem: a sentence, or "".
@@ -374,13 +376,44 @@ test("without a clear answer nobody claims that nothing was saved", async () => 
     assert.deepEqual(at.now().parts, [], "the first answer is out of date");
     assert.deepEqual(at.can(), CAN_CHECK);
     assert.equal(at.now().working, "");
+    assert.equal(at.saved, 1, "the list may have changed");
     at.steps.save();
     await settled();
     assert.equal(at.calls.length, 2, "only after another check");
     at.steps.check();
     await settled();
+    await at.answer(error);
+    assert.equal(at.saved, 1, "still nobody knows");
+    at.steps.check();
+    await settled();
     await at.answer({ ...nothing, unchanged: 3 });
     assert.equal(at.now().problem, "");
+    assert.equal(at.saved, 2, "the server may have saved them only now");
+    at.steps.check();
+    await settled();
+    await at.answer({ ...nothing, unchanged: 3 });
+    assert.equal(at.saved, 2, "once is enough");
+  }
+});
+
+test("a save goes on when its window is closed, and a new window shows it", async () => {
+  for (const answer of [{ ...nothing, new: 3 }, lost()]) {
+    const at = desk();
+    await at.checked("a file", { ...one, new: 3 });
+    at.steps.save();
+    at.steps.open();
+    assert.deepEqual(at.can(), LOCKED);
+    assert.ok(at.now().working);
+    await at.answer(answer);
+    assert.deepEqual(at.can(), ONLY_FILE, "the new window has no file yet");
+    assert.ok(at.now().problem || at.now().parts.length);
+    assert.equal(at.saved, 1);
+    // Also when nobody saw how it ended.
+    at.steps.open();
+    assert.deepEqual(at.can(), ONLY_FILE);
+    quiet(at.now());
+    await at.checked("a file", { ...nothing, unchanged: 3 });
+    assert.equal(at.saved, answer instanceof Error ? 2 : 1);
   }
 });
 

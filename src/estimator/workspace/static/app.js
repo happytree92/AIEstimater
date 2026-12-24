@@ -672,6 +672,7 @@ const assemble = assemblyTools({
     changed();
   },
 });
+const openPastInvoices = pastInvoices({ api, show, money });
 const jobs = jobHistory({ api, show, field, esc, money, message });
 const manuals = library({ api, show, esc, field, message, read: jobs.read });
 async function settings() {
@@ -1146,7 +1147,7 @@ async function perform(action, b) {
       jobs.start();
       return;
     case "pastInvoices":
-      await pastInvoices({ api, show, money });
+      await openPastInvoices();
       return;
     case "linkInvoice":
       jobs.start({ estimate_id: Number(b.dataset.id), revision: Number(b.dataset.revision) });

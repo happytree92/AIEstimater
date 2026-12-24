@@ -68,13 +68,15 @@ export function answerParts(answer, saved = false) {
 }
 
 // What the server refused, in its own words. Without a clear answer nobody knows what happened.
-const sentence = ({ status, message }, next) => (status < 500 ? message : FAILED + next);
+const refused = ({ status }) => status < 500;
+const sentence = (error, next) => (refused(error) ? error.message : FAILED + next);
 
 // 2. Choose, check, save
 
 export function importSteps({ api, draw, saved }) {
   let chosen, checked, view;
   let latest = 0; // the answer to an earlier file must not count for the next one
+  let unclear = false; // whether the last save may have worked
   const show = (more) => {
     const usable = { file: true, check: !!chosen, save: false, button: "" };
     draw((view = { ...usable, working: "", parts: [], problem: "", ...more }));
@@ -84,6 +86,13 @@ export function importSteps({ api, draw, saved }) {
     chosen = file;
     latest++;
     show();
+  }
+
+  function open() {
+    chosen = undefined;
+    // While it saves, the box is locked and the new window waits for the answer too.
+    if (view.file) choose();
+    else draw(view);
   }
 
   async function check() {
@@ -105,6 +114,8 @@ export function importSteps({ api, draw, saved }) {
       checked = { content, checked: answer.checked };
       const button = answer.new ? "Save " + named(answer.new) : "";
       show({ save: !!button, button, parts: answerParts(answer) });
+      if (unclear) saved();
+      unclear = false;
     } catch (error) {
       if (mine === latest) show({ problem: sentence(error, "Check the file again.") });
     }
@@ -120,13 +131,15 @@ export function importSteps({ api, draw, saved }) {
         error.status === 409
           ? "This is not the file you checked. Check it again."
           : sentence(error, "Check the file again to see what was saved.");
-      return show({ problem });
+      show({ problem });
+      if (refused(error)) return;
+      unclear = true;
     }
     saved();
   }
 
   show();
-  return { choose, check, save };
+  return { open, choose, check, save };
 }
 
 // 3. The saved list
@@ -236,57 +249,58 @@ export function showSaved(box, invoices, { money, leaveOut }) {
   );
 }
 
+// Made once. A save goes on when its window is closed, and the next window shows how it ended.
 export function pastInvoices({ api, show, money }) {
   const $ = (id) => document.getElementById(id);
-  show("Past invoices from QuickBooks", "");
-  $("status").before($("pastInvoices").content.cloneNode(true));
-  // Kept, because another window may take the place of this one while an answer is on its way.
-  const [file, check, save, working, answer, problem] = [
-    "pastFile", "pastCheck", "pastSave", "pastWorking", "pastAnswer", "pastProblem",
-  ].map($);
-  const [filter, saved, place, older, newer, savedProblem] = [
-    "savedShow", "savedInvoices", "savedPlace", "savedOlder", "savedNewer", "savedProblem",
-  ].map($);
+  let page; // the elements of the last window
+  const list = savedList({ api, draw: (view) => drawList(page, view, { money, list }) });
+  const steps = importSteps({ api, saved: list.open, draw: (view) => page && drawSteps(page, view) });
 
-  const list = savedList({
-    api,
-    draw(view) {
-      const buttons = () => [...saved.querySelectorAll("button")];
-      const at = buttons().indexOf(document.activeElement);
-      showSaved(saved, view.invoices, { money, leaveOut: list.leaveOut });
-      // The button that was pressed is a new one now, or its row is gone.
-      if (at >= 0) (buttons()[at] ?? buttons().at(-1) ?? filter).focus();
-      filter.value = view.show;
-      place.textContent = view.place;
-      older.disabled = !view.older;
-      newer.disabled = !view.newer;
-      savedProblem.textContent = view.problem;
-    },
-  });
-  const steps = importSteps({
-    api,
-    saved: list.open,
-    draw(view) {
-      file.disabled = !view.file;
-      check.disabled = !view.check;
-      save.disabled = !view.save;
-      save.textContent = view.button || "Save invoices";
-      working.textContent = view.working;
-      problem.textContent = view.problem;
-      showParts(answer, view.parts);
-    },
-  });
-
-  file.onclick = () => {
-    // Otherwise the browser says nothing when a corrected file with the same name is chosen.
-    file.value = "";
-    steps.choose();
+  return function open() {
+    show("Past invoices from QuickBooks", "");
+    $("status").before($("pastInvoices").content.cloneNode(true));
+    page = Object.fromEntries(IDS.map((id) => [id, $(id)]));
+    page.pastFile.onclick = () => {
+      // Otherwise the browser says nothing when a corrected file with the same name is chosen.
+      page.pastFile.value = "";
+      steps.choose();
+    };
+    page.pastFile.onchange = () => steps.choose(page.pastFile.files[0]);
+    page.pastCheck.onclick = steps.check;
+    page.pastSave.onclick = steps.save;
+    page.savedShow.onchange = () => list.filter(page.savedShow.value);
+    page.savedOlder.onclick = list.older;
+    page.savedNewer.onclick = list.newer;
+    steps.open();
+    return list.filter("all");
   };
-  file.onchange = () => steps.choose(file.files[0]);
-  check.onclick = steps.check;
-  save.onclick = steps.save;
-  filter.onchange = () => list.filter(filter.value);
-  older.onclick = list.older;
-  newer.onclick = list.newer;
-  return list.open();
+}
+
+const IDS = [
+  "pastFile", "pastCheck", "pastSave", "pastWorking", "pastProblem", "pastAnswer",
+  "savedShow", "savedProblem", "savedInvoices", "savedPlace", "savedNewer", "savedOlder",
+];
+
+function drawSteps(page, view) {
+  page.pastFile.disabled = !view.file;
+  page.pastCheck.disabled = !view.check;
+  page.pastSave.disabled = !view.save;
+  page.pastSave.textContent = view.button || "Save invoices";
+  page.pastWorking.textContent = view.working;
+  page.pastProblem.textContent = view.problem;
+  showParts(page.pastAnswer, view.parts);
+}
+
+function drawList(page, view, { money, list }) {
+  const saved = page.savedInvoices,
+    buttons = () => [...saved.querySelectorAll("button")];
+  const at = buttons().indexOf(document.activeElement);
+  showSaved(saved, view.invoices, { money, leaveOut: list.leaveOut });
+  // The button that was pressed is a new one now, or its row is gone.
+  if (at >= 0) (buttons()[at] ?? buttons().at(-1) ?? page.savedShow).focus();
+  page.savedShow.value = view.show;
+  page.savedPlace.textContent = view.place;
+  page.savedOlder.disabled = !view.older;
+  page.savedNewer.disabled = !view.newer;
+  page.savedProblem.textContent = view.problem;
 }
