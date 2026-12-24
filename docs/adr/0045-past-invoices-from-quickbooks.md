@@ -34,7 +34,7 @@ Option 2: the table `past_invoices` (migration 0013).
   shares its estimate. The kinds are guessed again for each quote. An invoice number names no work.
 - **No cache of the invoices.** Each message asks the database only for the rows that it may need. A cache would
   have to know about every change, and the first message after a start would still read everything. Only what a
-  short text names is kept in memory (`similar.py`, `row_kinds.py`), for 4,096 texts each, because that never changes.
+  short text names is kept in memory (`similar.py`, `quickbooks.py`), for 4,096 texts each, because that never changes.
 - **One confirmation at a time.** It locks the table against other changes while it compares and saves. Reading goes on.
 
 ## Consequences

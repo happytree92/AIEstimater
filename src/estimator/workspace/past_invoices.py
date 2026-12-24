@@ -9,6 +9,7 @@ from collections.abc import Collection, Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
+from json import loads
 from typing import Annotated, Any
 
 from fastapi import HTTPException
@@ -20,6 +21,7 @@ from sqlalchemy import (
     Row,
     Text,
     any_,
+    cast,
     column,
     func,
     insert,
@@ -221,8 +223,8 @@ def _one_of(ids: Collection[int]) -> ColumnElement[bool]:
 
 
 def _any(codes: Collection[str]) -> ColumnElement[Any]:
-    # As one value, because thousands of them are too many for a list.
-    return any_(literal([*codes], ARRAY(Text)))
+    # As one value, because thousands of them are too many for a list. No part number has a space.
+    return any_(func.string_to_array(literal(" ".join(codes)), " "))
 
 
 async def _lines(db: AsyncSession, ids: Collection[int]) -> dict[int, list[dict[str, Any]]]:
@@ -240,15 +242,28 @@ async def jobs(
     names, part numbers and parts list IDs on the lines of the quote.
     """
     counted = await _counted(db)
-    near = {
-        key
-        for key, row in counted.items()
-        if row.car and any(compare(car, saved(Car, row.car)) != "other" for car in cars)
-    }
-    lines = await _lines(db, near)
+    # One object for each vehicle, which is faster to compare.
+    known = {str(row.car): saved(Car, row.car or {}) for row in counted.values()}
+    on = {key: known[str(row.car)] for key, row in counted.items()}
+    close = {car for car in known.values() if any(compare(one, car) != "other" for one in cars)}
+    near = [key for key, row in counted.items() if row.car and on[key] in close]
+    said = await db.scalar(select(Shop.preferences["hourly_rate"].astext).where(Shop.id == 1))
+    rate = Decimal(said or 0)
+    # As text, because reading the JSON of thousands of invoices takes long too.
+    whole = select(ImportedInvoice.id, cast(ImportedInvoice.lines, Text), ImportedInvoice.notes)
+    read = (await db.execute(whole.where(_one_of(near)))).all()
+
+    def build() -> tuple[dict[int, PastJob], set[str]]:
+        made = {
+            key: _job(counted[key], on[key], loads(rows), notes, rate) for key, rows, notes in read
+        }
+        return made, {
+            code for job in made.values() for row in job.lines if (code := part_number(row))
+        }
+
+    found, codes = await run_in_threadpool(build)
     # A name finds a row on the same model, and the number on it the newest price anywhere.
-    codes = {code for said in texts for code in part_numbers(said)}
-    codes |= {code for rows in lines.values() for row in rows if (code := part_number(row))}
+    codes |= {code for text in texts for code in part_numbers(text)}
     if codes := await _also_listed(db, codes, texts):
         each = func.jsonb_array_elements(ImportedInvoice.lines).table_valued(
             column("line", JSONB), with_ordinality="place"
@@ -261,24 +276,16 @@ async def jobs(
             .where(item == _any(codes), ~_one_of(near))
             .order_by(ImportedInvoice.id, each.c.place)
         )
-        for key, found in await db.execute(sold):
+        lines: defaultdict[int, list[dict[str, Any]]] = defaultdict(list)
+        for key, line in await db.execute(sold):
             if key in counted:
-                lines.setdefault(key, []).append(found)
-    said = await db.scalar(select(Shop.preferences["hourly_rate"].astext).where(Shop.id == 1))
-    rate = Decimal(said or 0)
-    noted = select(ImportedInvoice.id, ImportedInvoice.notes).where(_one_of(near))
-    notes = {row.id: row.notes for row in await db.execute(noted)}
-    cars_of: dict[str, Car] = {}  # the same object is faster to compare
-
-    def build() -> list[tuple[date, PastJob]]:
-        found = []
-        for key in sorted(lines)[::-1]:
-            invoice = counted[key]
-            car = cars_of.setdefault(str(invoice.car), saved(Car, invoice.car or {}))
-            found.append((invoice.day, _job(invoice, car, lines[key], notes.get(key, ()), rate)))
-        return found
-
-    return await run_in_threadpool(build)
+                lines[key].append(line)
+        found |= await run_in_threadpool(
+            lambda: {
+                key: _job(counted[key], on[key], rows, (), rate) for key, rows in lines.items()
+            }
+        )
+    return [(counted[key].day, found[key]) for key in sorted(found, reverse=True)]
 
 
 async def _also_listed(db: AsyncSession, codes: set[str], texts: Sequence[str]) -> set[str]:
@@ -354,7 +361,7 @@ def _job(
     for row in rows:
         # Guessed again, because the version that loaded it may have known less.
         kind = row_kind(row["item"], row["description"])
-        free = not _DOUBTFUL.isdisjoint(row["flags"])
+        free = not _DOUBTFUL.isdisjoint(row.pop("flags"))
         if kind == "hours":
             said = f"{row['item']} {row['description']}"
             free |= (

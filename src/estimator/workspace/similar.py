@@ -391,20 +391,18 @@ class PastJobs(tuple[PastJob, ...]):
     """Past jobs whose rows are read once, for all lines of a quote. There can be thousands."""
 
     @cached_property
-    def numbered(self) -> dict[str, list[tuple[int, Row]]]:
-        """The rows of each part number, with their place among all of them."""
-        found: dict[str, list[tuple[int, Row]]] = {}
-        rows = (
-            (job, line)
+    def numbered(self) -> list[list[str]]:
+        """The part number of each row of each job. Empty if it has none, or is no part."""
+        return [
+            [
+                # Jobs approved before rows had kinds have only "unknown". The number is enough.
+                part_number(line)
+                if kind in ("part", "material") or (kind == "unknown" and job.before_kinds)
+                else ""
+                for line, kind in zip(job.lines, job.kinds, strict=True)
+            ]
             for job in self
-            for line, kind in zip(job.lines, job.kinds, strict=True)
-            # Jobs approved before rows had kinds have only "unknown". The number is enough.
-            if kind in ("part", "material") or (kind == "unknown" and job.before_kinds)
-        )
-        for place, row in enumerate(rows):
-            if code := part_number(row[1]):
-                found.setdefault(code, []).append((place, row))
-        return found
+        ]
 
     @cached_property
     def named(self) -> dict[int, list[Work]]:
@@ -415,8 +413,14 @@ class PastJobs(tuple[PastJob, ...]):
 
 
 def _with_number(numbers: Collection[str], jobs: PastJobs) -> list[Row]:
-    found = [placed for number in set(numbers) for placed in jobs.numbered.get(number, ())]
-    return [row for _, row in sorted(found, key=lambda placed: placed[0])]
+    wanted = set(numbers) - {""}
+    return [
+        (job, line)
+        for job, codes in zip(jobs, jobs.numbered, strict=True)
+        if not wanted.isdisjoint(codes)
+        for line, code in zip(job.lines, codes, strict=True)
+        if code in wanted
+    ]
 
 
 def _with_name(item: str, work: str, vehicle: Car, jobs: PastJobs) -> list[Row]:

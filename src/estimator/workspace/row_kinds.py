@@ -5,7 +5,6 @@ So a row is labor only when its wording clearly says so, and an unclear row stay
 """
 
 import re
-from functools import lru_cache
 
 # The last word says what a thing is: an oil filter is a filter, waste oil disposal is a fee.
 LAST_WORD = {
@@ -85,30 +84,13 @@ NOT_HOURS = re.compile(
 )
 
 
-_NAMES = re.compile(r":|\s[-\u2013\u2014]+\s")
-# What follows only describes it: "Clutch kit with release bearing".
-_DETAILS = re.compile(r"[,;(]|\.(?:\s|$)|\b(?:with|for|to|of|on|by|from|in|as|at)\b")
-_CODE = re.compile(r"(?=.*\d)\S+")
-_DIGITS = re.compile(r"\d+")
-_A_RATE = re.compile(RATE)
-
-
-def named(text: str) -> tuple[str, ...]:
+def named(text: str) -> list[str]:
     """What the wording names, in order. "Labor:Brakes" and "Brakes - labor" hold two names."""
-    # Only that there is a number matters, not which one. Thousands of part numbers look alike then.
-    text = _DIGITS.sub("0", text)
-    return _known_names(text) if len(text) <= 200 else tuple(_names(text))
-
-
-@lru_cache(maxsize=4096)  # thousands of past rows have the same few names
-def _known_names(text: str) -> tuple[str, ...]:
-    return tuple(_names(text))
-
-
-def _names(text: str) -> list[str]:
     kinds = []
-    for part in _NAMES.split(text):
-        name = _DETAILS.split(part, maxsplit=1)[0].strip()
+    for part in re.split(r":|\s[-\u2013\u2014]+\s", text):
+        # What follows only describes it: "Clutch kit with release bearing".
+        name = re.split(r"[,;(]|\.(?:\s|$)|\b(?:with|for|to|of|on|by|from|in|as|at)\b", part)[0]
+        name = name.strip()
         if LABOR.match(name):
             kinds.append("hours")
         elif WORK.match(name):
@@ -130,8 +112,8 @@ def guess_kind(item: str, description: str) -> str:
     """One of the kinds in `history.Categories`. The item name counts before the description."""
     item, description = (" ".join(text.casefold().split()) for text in (item, description))
     wording = f"{item}\n{description}"
-    code = _CODE.fullmatch(item)
-    if (not item or code) and (rate := _A_RATE.match(description)):
+    code = re.fullmatch(r"(?=.*\d)\S+", item)
+    if (not item or code) and (rate := re.match(RATE, description)):
         item, description = rate[0], description[rate.end() :].lstrip(" -.,:")  # in one column
     if "credits" in (item or description):  # bought for a tune, or money given back
         bought = re.search(r"\btun(?:e|ing)\b", wording) and "refund" not in wording
