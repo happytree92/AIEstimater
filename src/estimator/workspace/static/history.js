@@ -1,9 +1,13 @@
 import { quantityOf } from "./suggested.js";
 import {
+  askInstead,
+  askOnce,
   carBoxes,
   carText,
   missingVehicle,
   NO_VEHICLE_WARNING,
+  savedCar,
+  toVehicle,
   typedCar,
   vehicleGapText,
   yearProblem,
@@ -44,7 +48,8 @@ export function jobHistory({ api, show, field, esc, money, message }) {
     $("vehicleGaps").textContent = vehicleGapText(gaps.length);
     $("vehicleGaps").hidden = !gaps.length;
   }
-  const toVehicle = () => $("modal").querySelector('[data-car="make"]')?.focus();
+  // The marks are a help. Without them the page still works, and asks again next time.
+  const withoutVehicle = () => api("without-vehicle").catch(() => null);
   function readCar(id) {
     const car = typedCar($(id));
     if (yearProblem(car)) throw Error(yearProblem(car) + ".");
@@ -103,40 +108,16 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       }
     };
   }
-  // The form is hidden, not replaced, so everything typed is still there afterwards.
   function askWithoutVehicle(anyway) {
-    const modal = $("modal"),
-      scroll = modal.scrollTop,
-      form = [...$("status").parentElement.children].filter((el) => !el.hidden);
+    const form = [...$("status").parentElement.children].filter((el) => !el.hidden);
     message("");
     form[0].insertAdjacentHTML(
       "beforebegin",
-      `<div id="noVehicle" class="panel accept"><p role="alert">${NO_VEHICLE_WARNING}</p><div class="modal-actions"><button class="plain" disabled>${anyway}</button><button class="primary" disabled>Go back</button></div></div>`,
+      `<div id="noVehicle" class="panel accept"><p role="alert">${NO_VEHICLE_WARNING}</p><div class="modal-actions"><button class="plain">${anyway}</button><button class="primary">Go back</button></div></div>`,
     );
-    for (const el of form) el.hidden = true;
     const box = $("noVehicle"),
       [go, back] = box.querySelectorAll("button");
-    // The second click of a double click must not answer the question.
-    setTimeout(() => {
-      go.disabled = back.disabled = false;
-      back.focus();
-    }, 600);
-    return new Promise((resolve) => {
-      function answer(yes) {
-        box.remove();
-        for (const el of form) el.hidden = false;
-        modal.scrollTop = scroll;
-        if (!yes) toVehicle();
-        resolve(yes);
-      }
-      go.onclick = () => answer(true);
-      back.onclick = () => answer(false);
-      box.onkeydown = (e) => {
-        if (e.key !== "Escape") return;
-        e.preventDefault(); // or the whole review closes
-        answer(false);
-      };
-    });
+    return askInstead($("modal"), form, { box, go, back });
   }
   async function approvals(admin, before = "") {
     show(
@@ -147,10 +128,10 @@ export function jobHistory({ api, show, field, esc, money, message }) {
     const box = $("queuePairs");
     const [rows, gaps] = await Promise.all([
       api("approvals" + (before ? "?before=" + before : "")),
-      api("without-vehicle"),
+      withoutVehicle(),
     ]);
     if (!box.isConnected) return;
-    showGaps(gaps);
+    showGaps(gaps || []);
     box.innerHTML =
       rows
         .map(
@@ -226,13 +207,13 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       await saveCar();
       if (back.isConnected && $("modal").open) await approvals(admin, before);
     });
-    let anyway = false;
+    const sure = askOnce(() => askWithoutVehicle("Approve anyway"));
     async function decide(action) {
       if (action === "approve_pair" && !$("acceptedPair").checked)
         throw Error("Confirm both documents first.");
       const back = $("backQueue");
       if (action === "approve_pair" && missingVehicle(admin ? readCar("pairCar") : pair.car))
-        if (!(anyway ||= await askWithoutVehicle("Approve anyway"))) return;
+        if (!(await sure())) return;
       // Typed but not saved yet. Approving leaves this page.
       if (admin && action === "approve_pair" && carText(readCar("pairCar")) !== shownCar) await saveCar();
       await api(path, { action, version: pair.version }, "PUT");
@@ -256,11 +237,16 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       box = $("pairs");
     let seq = 0,
       delay;
-    const listed = api("without-vehicle");
+    let known;
     async function search() {
       const request = ++seq;
-      const [rows, gaps] = await Promise.all([api("comparisons", { query: input.value }), listed]);
+      const [rows, found] = await Promise.all([
+        api("comparisons", { query: input.value }),
+        known || withoutVehicle(),
+      ]);
+      known ||= found;
       if (request !== seq || !box.isConnected) return;
+      const gaps = known || [];
       showGaps(gaps);
       box.innerHTML =
         rows
@@ -307,7 +293,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
                 : ""),
           );
           const add = $("addVehicle");
-          if (add) withErrors(add, () => openPair(admin, rows[i].id, add).then(toVehicle));
+          if (add) withErrors(add, () => openPair(admin, rows[i].id, add).then(() => toVehicle($("modal"))));
           if (units)
             withErrors($("saveHours"), async () => {
               const marked = Array.from(document.querySelectorAll("[data-hour]:checked"), (el) =>
@@ -583,7 +569,7 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       };
     }
     const save = $("commitPair");
-    let anyway = false;
+    const sure = askOnce(() => askWithoutVehicle("Save anyway"));
     for (const el of $("modal").querySelectorAll("input:not(#verified), select, textarea"))
       el.addEventListener("input", () => { if (save.isConnected) $("verified").checked = false; });
     $("invoiceRows").oninput = (e) => {
@@ -616,9 +602,8 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       const car = readCar("jobCar");
       const types = Array.from($("invoiceRows").querySelectorAll("select"), (el) => el.value);
       if (prior && !confirmation.note) throw Error("Enter a review note explaining the change.");
-      // Empty boxes take the vehicle of our own quote.
-      if (missingVehicle(!prior && !carText(car) ? parsed.car : car))
-        if (!(anyway ||= await askWithoutVehicle("Save anyway"))) return;
+      // A correction keeps the boxes as they are, also empty ones.
+      if (missingVehicle(prior ? car : savedCar(car, parsed.car)) && !(await sure())) return;
       const saved = prior
         ? await api("pairs/" + prior.pair.id, {version: prior.pair.version, confirmation, categories: types, car}, "PUT")
         : await api("pairs", { ...pair, confirmation, categories: types, car });

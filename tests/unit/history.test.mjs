@@ -1,7 +1,7 @@
 import "./suggested.test.mjs"; // CI runs only this file
 import { loadTemplate } from "../../src/estimator/workspace/static/assembly.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { draftKeys, draftNames, hoursText, lineKey } from "../../src/estimator/workspace/static/history.js";
 
 test("compact minus signs survive draft checklist comparisons", () => {
@@ -190,4 +190,91 @@ test("the page says in plain words what a job without a vehicle can't do", () =>
   assert.equal(vehicle.vehicleGapText(0), "");
   assert.equal(vehicle.vehicleGapText(1), "1 approved job has no make and model.");
   assert.equal(vehicle.vehicleGapText(3), "3 approved jobs have no make and model.");
+});
+
+test("empty boxes take the vehicle of our own quote, so nothing is asked", () => {
+  const empty = { year: "", make: "", model: "", engine: "" };
+  const quoted = { year: 2016, make: "Ford", model: "F-150", engine: "5.0L" };
+  assert.equal(vehicle.missingVehicle(vehicle.savedCar(empty, quoted)), false);
+  assert.equal(vehicle.missingVehicle(vehicle.savedCar(empty, null)), true, "two files");
+  const typed = { ...empty, year: "2016" };
+  assert.equal(vehicle.savedCar(typed, quoted), typed, "the server keeps what was typed");
+  assert.equal(vehicle.missingVehicle(vehicle.savedCar(typed, quoted)), true);
+});
+
+test("only a yes is remembered, so a refused save doesn't ask twice", async () => {
+  const answers = [false, true];
+  const sure = vehicle.askOnce(async () => answers.shift());
+  assert.deepEqual([await sure(), await sure(), await sure()], [false, true, true]);
+  assert.equal(answers.length, 0);
+});
+
+// Stand-ins for the elements. That pointerEvents stops a click is up to the browser.
+function question(t) {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => mock.timers.reset());
+  const element = (more) =>
+    Object.assign(new EventTarget(), { hidden: false, focused: 0, focus() { this.focused++; } }, more);
+  const make = element();
+  const window = { style: { pointerEvents: "" }, scrollTop: 80, querySelector: () => make };
+  const page = { make, modal: element({ ...window, ownerDocument: new EventTarget() }) };
+  page.form = [element({ value: "Job A" }), element({ value: "F-150" })];
+  page.box = element({ gone: false, remove() { this.gone = true; } });
+  page.go = element();
+  page.back = element();
+  page.answers = [];
+  const { modal, form, box, go, back } = page;
+  vehicle.askInstead(modal, form, { box, go, back }).then((yes) => page.answers.push(yes));
+  const stopped = (target, event) => !target.dispatchEvent(event);
+  page.cancel = () => stopped(modal, new Event("cancel", { cancelable: true }));
+  page.press = (key) =>
+    stopped(modal.ownerDocument, Object.assign(new Event("keydown", { cancelable: true }), { key }));
+  return page;
+}
+const click = (button) => button.dispatchEvent(new Event("click"));
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test("the question can't be answered by the second click of a double click", (t) => {
+  const page = question(t);
+  assert.ok(page.form.every((el) => el.hidden));
+  mock.timers.tick(599);
+  assert.equal(page.modal.style.pointerEvents, "none");
+  mock.timers.tick(1);
+  assert.equal(page.modal.style.pointerEvents, "");
+  assert.equal(page.back.focused, 1);
+});
+
+for (const [name, yes, choose] of [
+  ["Go back", false, (page) => click(page.back)],
+  ["Escape", false, (page) => assert.equal(page.press("Escape"), true, "the window stays open")],
+  ["The back gesture", false, (page) => assert.equal(page.cancel(), true)],
+  ["Save anyway", true, (page) => click(page.go)],
+])
+  test(name + " shows the form as it was, out of reach for a moment", async (t) => {
+    const page = question(t);
+    mock.timers.tick(600);
+    page.modal.scrollTop = 0;
+    choose(page);
+    await settled();
+    assert.deepEqual(page.answers, [yes]);
+    assert.ok(page.box.gone);
+    assert.deepEqual(page.form.map((el) => [el.value, el.hidden]), [["Job A", false], ["F-150", false]]);
+    assert.equal(page.modal.scrollTop, 80);
+    assert.equal(page.make.focused, yes ? 0 : 1);
+    assert.equal(page.press("F"), false, "typing works at once");
+    assert.equal(page.modal.style.pointerEvents, "none", "a second click reaches nothing");
+    assert.equal(page.press("Escape"), true, "nor does a second Escape");
+    mock.timers.tick(600);
+    assert.equal(page.modal.style.pointerEvents, "");
+    assert.deepEqual([page.press("Escape"), page.cancel()], [false, false], "closes again");
+    assert.deepEqual(page.answers, [yes]);
+  });
+
+test("closing the window ends the question without saving", async (t) => {
+  const page = question(t);
+  mock.timers.tick(600);
+  page.modal.dispatchEvent(new Event("close"));
+  await settled();
+  assert.deepEqual(page.answers, [false]);
+  assert.deepEqual([page.press("Escape"), page.cancel()], [false, false]);
 });
