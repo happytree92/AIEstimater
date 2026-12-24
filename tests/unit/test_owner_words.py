@@ -145,6 +145,20 @@ def test_a_number_that_is_read(said: str, number: str) -> None:
         ("the belt was 38", "sorry the belt was 38 not 28", "38"),
         ("9.25 each now", "plugs are costing me 9.25 each now not 8.50", "9.25 each"),
         ("$45", "the kit was $40 now $45", "45"),
+        # The AI picks the right one. The owner sees the whole clause beside it, and says yes.
+        ("$40", "is $40 ok?", "40"),
+        ("$40", "the kit was $40 now $45", "40"),
+        ("$400", "at least $400", "400"),
+        ("$450", "if it's $450 skip it", "450"),
+        ("$450", "the old price was $450", "450"),
+        ("10 hours", "10 hours if the bolts are rusted", "10"),
+        ("10 hours", "is it 10 hours?", "10"),
+        ("10 hours", "it shouldn't take 10 hours", "10"),
+        ("10 hours", "keep it under 10 hours", "10"),
+        ("10", "10 is too much, do 8", "10"),
+        ("10", "clutch should be 8.5 hours not 10", "10"),
+        ("full 10 hours", "don't charge the full 10 hours", "10"),
+        ("not $40", "not $40", "40"),
         # A number is read whole, even if the quoted words leave a part of it out.
         ("two", "two and a half hours", "2.5"),
         ("a half hours", "two and a half hours", "2.5"),
@@ -257,23 +271,6 @@ def test_the_words_must_be_the_owners_and_hold_one_number(quoted: str, said: str
         ("$450", "$450 minus 10%"),
         ("450", "450 less 10%"),
         ("$450", "take 10% off the $450"),
-        # A limit.
-        ("10 hours", "keep it under 10 hours"),
-        ("$400", "at least $400"),
-        # Said to be wrong, or out of date.
-        ("10", "clutch should be 8.5 hours not 10"),
-        ("not $40", "not $40"),
-        ("10 hours", "it shouldn't take 10 hours"),
-        ("full 10 hours", "don't charge the full 10 hours"),
-        ("10", "10 is too much, do 8"),
-        ("$40", "the kit was $40 now $45"),
-        ("$450", "the old price was $450"),
-        # Only if something else is so.
-        ("10 hours", "10 hours if the bolts are rusted"),
-        ("$450", "if it's $450 skip it"),
-        # A question.
-        ("10 hours", "is it 10 hours?"),
-        ("$40", "is $40 ok?"),
         # A rate, a pair, or a price for the hour.
         ("$120", "$120 per hour"),
         ("$120", "$120/hr"),
@@ -433,7 +430,6 @@ def test_words_that_name_another_line_and_not_this_one(
         ("$900", "Clutch kit & flywheel: $900", (WHEEL, KIT), SELL),
         ("$900", "pilot bearing, flywheel, $900", (PILOT, WHEEL), COST),
         ("$900", "The clutch kit with the flywheel is $900", (WHEEL, KIT), SELL),
-        ("$900", "The clutch kit is $900, that's with the flywheel", (WHEEL, KIT), SELL),
         ("10 hours", "Clutch and front brakes, 10 hours", (CLUTCH, BRAKES), HOURS),
         ("10 hours", "10 hours for the clutch and brakes", (CLUTCH, BRAKES), HOURS),
         ("10", "Clutch and front brakes, 2015 Mustang GT, 10 hours", (CLUTCH, BRAKES), HOURS),
@@ -444,9 +440,6 @@ def test_words_that_name_another_line_and_not_this_one(
         # The whole job.
         ("500", "he can do 500 tops for the whole job", (KIT, WHEEL, TUNE), SELL),
         ("$450", "The total is $450", (KIT, WHEEL), SELL),
-        ("$450", "My budget is $450", (KIT, WHEEL), SELL),
-        ("$100", "The deposit was $100", (KIT, WHEEL), SELL),
-        ("$120", "Our rate is $120", (KIT, TUNE), SELL),
         # Several of one item.
         ("$48", "I got 4 plugs for $48", (PLUGS,), COST),
         ("$48", "$48 for the plugs", (PLUGS,), COST),

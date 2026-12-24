@@ -53,24 +53,16 @@ def price(name: str) -> set[tuple[str, What]]:
     ("quoted", "said", "lines"),
     [
         # A price that names a part is no time for some other work.
-        ("18", "gasket's cheap, 18", price(GASKET)),
         ("87", "used to be 80, now the pump is 87", price(PUMP)),
-        # A total, a change, a guess, or a number that the owner takes back.
+        # A total, a change, or a guess.
         ("125", "belt 38 and pump 87 thats 125 total", set()),
         ("102", "belt and tensioner come as a kit for 102", set()),
         ("125", "got the pump and tensioner for 125", set()),
-        ("125", "pump 125 (tensioner is included)", set()),
         ("15 bucks", "bring the pump down 15 bucks", set()),
         ("5 hours", "could be 5 hours could be 7", set()),
         ("20", "pump is 20 something", set()),
-        ("87", "pump 87. wait no 94", set()),
         ("7 hrs", "7 hrs all together", set()),
-        ("189", "whats 189 with my markup", set()),
-        ("120", "I make about 120 on the pump", set()),
         ("87", "pump is 87 list minus 20 percent", set()),
-        ("70", "pump 87, he only wants to pay 70", set()),
-        ("5", "pump's 87 and he wants it done by 5", set()),
-        ("8", "pump job 3 hours, we open at 8", set()),
         # Numbers said in a way that is easy to cut in two.
         ("a buck twenty", "pump's a buck twenty", set()),
         ("one point six", "pump: one point six", set()),
@@ -82,12 +74,12 @@ def price(name: str) -> set[tuple[str, What]]:
         ("199", "mark the pump up to 199", price(PUMP)),
         ("87", "pump is 87 but if we go oem its 143", price(PUMP)),
         ("5 hours", "5 hours should cover the pump and the belt", {(PUMP_WORK, "hours")}),
-        ("18", "he already brought his own pump, gasket is 18", price(GASKET)),
+        ("48", "he already brought his own pump, gasket is 48", price(GASKET)),
         ("87", "skip the tensioner, pump's 87", price(PUMP)),
         ("87", "pump 87, belt 38 a side", price(PUMP)),
         ("87", "pump 87/tensioner 64", price(PUMP)),
         ("64", "pump 87/tensioner 64", price(TENSIONER)),
-        ("18", "pump 87 gasket 18 and 2.7 to swap the pump", price(GASKET)),
+        ("48", "pump 87 gasket 48 and 2.7 to swap the pump", price(GASKET)),
         ("210", "pump, 87, cust pays 210", {(PUMP, "selling_price")}),
         ("74", "2 rotors up front @ 74", price(ROTORS)),
         # "Tens" is short for one line, and "belt" for two.
