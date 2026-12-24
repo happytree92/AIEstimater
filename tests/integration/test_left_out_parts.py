@@ -291,7 +291,11 @@ def test_a_yes_to_the_quote_ends_it_and_the_customer_never_sees_it(shop: Garage)
 
 @pytest.mark.parametrize("lines_first", [True, False])
 def test_nothing_similar_is_said_once(shop: Garage, lines_first: bool) -> None:
-    """By code, so that the owner knows why everything is asked. Not on every reply."""
+    """By code, so that the owner knows why everything is asked. Not on every reply.
+
+    The model never says it here, so where it stands in the reply is open. No later reply that
+    only shows the quote may store that it was said: showing a quote changes nothing.
+    """
     work = "Replace alternator"
     known, lines = job(OUTBACK, work), add(new("part", "Alternator"), labor(work))
     replies = [start(shop, "Alternator on a 2010 Outback", [known, *([lines] * lines_first)])]
@@ -302,7 +306,7 @@ def test_nothing_similar_is_said_once(shop: Garage, lines_first: bool) -> None:
     set_hours: Call = ("set_hours", {"line": "L2", "words": "1.5 hours"})
     replies.append(tell(shop, "1.5 hours", [set_hours]))
     replies.append(tell(shop, "Show it", [SHOW]))
-    said = ["nothing similar" in below(reply).casefold() for reply in replies]
+    said = ["nothing similar" in reply.casefold() for reply in replies]
     assert sum(said) == 1, said
     assert any(said[: 1 if lines_first else 2]), "right away"
     assert "**Total $429.30**" in replies[-1]
