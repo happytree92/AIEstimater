@@ -39,9 +39,11 @@ from estimator.workspace.similar import (
     PastJob,
     last_charge,
     likely_hours,
-    own_name,
+    own_numbers,
     part_number,
     part_numbers,
+    row_name,
+    same_name,
     same_part,
     same_request,
 )
@@ -734,37 +736,49 @@ class Toolbox:
                 f"That part_id is “{clean(item[0] or item[1])}”, not “{new.description}”. "
                 "Search for the right part, or add the line without a part_id."
             )
+        if part_numbers(new.description) - part_numbers(" ".join(item)):
+            raise ToolError(
+                f"“{new.description}” has a part number that isn't in the parts list for this "
+                "part_id. Search for the right part, or add the line without a part_id."
+            )
         return await self._listed(db, part.details, doc, jobs)
 
     async def _by_name(
-        self, db: AsyncSession, item: str, doc: Document, jobs: Sequence[PastJob]
+        self, db: AsyncSession, item: str, doc: Document, jobs: Sequence[PastJob], code: str = ""
     ) -> dict[str, Any]:
-        """For a part that the model didn't pick from the parts list."""
-        if details := await self._with_number(db, item):
+        """For a part that the model didn't pick from the parts list. `code` is surely its own."""
+        own, vehicle = own_numbers(code), doc.car or Car()
+        if details := await self._with_number(db, item, own, vehicle):
             return await self._listed(db, details, doc, jobs)
-        charge = last_charge(item, doc.brief, doc.car or Car(), jobs)
+        charge = last_charge(item, doc.brief, vehicle, jobs, own)
         if charge is None:
             return {}
         # The invoice's own name for what was charged, not the model's.
         code = part_number(charge.line) and charge.line["item"].strip()
-        known: dict[str, Any] = {"code": code, "description": clean(charge.line["description"])}
-        if code and (details := await self._with_number(db, own_name(code, known["description"]))):
+        name = clean(row_name(charge.line))
+        if code and (details := await self._with_number(db, name, own_numbers(code), vehicle)):
             return await self._listed(db, details, doc, jobs)
+        known = {"code": code} | ({"description": name} if name else {})
         return known | self._charged(charge)
 
     @staticmethod
-    async def _with_number(db: AsyncSession, item: str) -> dict[str, Any] | None:
-        """The one part in the parts list whose number is in this text."""
-        if not (known := part_numbers(item)):
+    async def _with_number(
+        db: AsyncSession, item: str, own: set[str], car: Car
+    ) -> dict[str, Any] | None:
+        """The one part in the parts list with its own number, or else with the one in this text."""
+        if not (known := own or part_numbers(item)):
             return None
         fields = [Part.details[key].astext for key in ("name", "sku")]
         named = or_(*(func.lower(field).in_(known) for field in fields))
         listed = [
             details
             for details in await db.scalars(select(Part.details).where(named))
-            if any(
-                same_part(item, details[key], f"{details['name']} {details['description']}")
-                for key in ("name", "sku")
+            for name in [f"{details['name']} {details['description']}"]
+            for codes in [(details["name"], details["sku"])]
+            if (
+                same_name(item, name, own)
+                if own
+                else any(same_part(item, code, name, *codes, car=car) for code in codes)
             )
         ]
         return listed[0] if len(listed) == 1 else None
@@ -803,11 +817,12 @@ class Toolbox:
             values["markup_percent"] = prefs.markup_percent if cost else None
             values["source"] = "Parts list cost plus markup" if cost else ""
             if not cost:
-                item = own_name(f"{details['name']} {details['sku']}", details["description"])
+                item = " ".join(details[key] for key in ("name", "sku", "description"))
                 if not part_numbers(item):
                     item = details["description"] or details["name"]
                 car = doc.car or Car()
-                values |= self._charged(last_charge(item, doc.brief, car, jobs))
+                own = own_numbers(details["name"], details["sku"])
+                values |= self._charged(last_charge(item, doc.brief, car, jobs, own))
         return values
 
     async def _picked_again(self, db: AsyncSession, old: Document, doc: Document) -> Document:
@@ -836,8 +851,7 @@ class Toolbox:
             before = last_charge(line.description, old.brief, old.car or Car(), jobs)
             named = before is not None and part_number(before.line) == line.code.casefold()
             code = "" if named else line.code
-            item = own_name(code, line.description) if part_numbers(code) else line.description
-            values |= {"code": code} | await self._by_name(db, item, doc, jobs)
+            values |= {"code": code} | await self._by_name(db, line.description, doc, jobs, code)
         likely = values["suggested"] or Suggested()
         quantity = line.suggested.quantity if line.suggested else None
         values["suggested"] = likely.model_copy(update={"quantity": quantity})

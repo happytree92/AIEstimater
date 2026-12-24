@@ -6,7 +6,7 @@ anything unclear gets nothing.
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from decimal import Decimal
 from typing import Any, NamedTuple
 
@@ -298,7 +298,8 @@ _BROUGHT = re.compile(
     r"|\b(?:supplied|provided|brought) by\b"
 )
 _YEAR = re.compile(r"\d{1,4}")
-_REPLACED = re.compile(r"\b(?:replaces|replacing|supersedes|instead of)\b.*", re.S)
+_AROUND = "()[],.;:#"  # what can stand next to a part number
+_COUNT = re.compile(r"^\s*\d{1,2}\s+")  # "8 spark plugs"
 type Row = tuple[PastJob, dict[str, Any]]
 
 
@@ -316,26 +317,50 @@ def _part(text: str, car: Car) -> Work:
 
 def part_numbers(item: str) -> set[str]:
     """What can be a part number in this text. A short number without a letter can be a year."""
-    words = {word.strip("()[],.;:#") for word in _REPLACED.sub("", item.casefold()).split()}
+    words = {word.strip(_AROUND) for word in item.casefold().split()}
     return {word for word in words if part_number({"item": word}) and not _YEAR.fullmatch(word)}
 
 
-def own_name(number: str, name: str) -> str:
-    """Both, without other numbers in the name. They can be of the part that this one replaces."""
-    return " ".join([number, *(word for word in name.split() if not part_numbers(word))])
+def own_numbers(*cells: str) -> set[str]:
+    """The part numbers in columns that are for one. There a number is surely the part's own."""
+    return {number for cell in cells if len(cell.split()) == 1 for number in part_numbers(cell)}
 
 
-def same_part(item: str, code: str, name: str) -> bool:
-    """Whether the item holds this part number, and doesn't call it something else than `name`."""
-    code = code.strip().casefold()
-    if code not in part_numbers(item):
+def _beside(text: str, numbers: Collection[str], car: Car | None = None) -> Work:
+    """What the text says besides these part numbers and this vehicle."""
+    words = [word for word in text.casefold().split() if word.strip(_AROUND) not in numbers]
+    return _part(" ".join(words), car or Car())
+
+
+def same_part(item: str, code: str, name: str, *also: str, car: Car | None = None) -> bool:
+    """Whether this number in a text is the part's own. `also` can hold others of the same part.
+
+    "Pad clips, fits BP-501" has it too, and no list holds every way to say that. So it counts only
+    if the name on record has every other word of the text, and there is no number of another part.
+    A count before the text and the words of the quote's own vehicle say nothing about the part.
+    """
+    numbers, own = part_numbers(item), own_numbers(code, *also)
+    others = [number for number in numbers - own if without(number, car or Car()).strip()]
+    if code.strip().casefold() not in numbers or others:
         return False
-    others = [word for word in item.casefold().split() if code not in word]
-    ours, theirs = (_part(text, Car()).words for text in (" ".join(others), name))
+    ours, theirs = _beside(_COUNT.sub("", item), own, car), _beside(name, own)
+    return ours.words | ours.ends <= theirs.words | theirs.ends
+
+
+def same_name(one: str, other: str, own: Collection[str]) -> bool:
+    """Whether two names for a part that surely has these numbers don't disagree entirely."""
+    ours, theirs = _beside(one, own).words, _beside(other, own).words
     return not ours or not theirs or bool(ours & theirs)
 
 
-def _with_number(numbers: set[str], jobs: Sequence[PastJob]) -> list[Row]:
+def row_name(line: dict[str, Any]) -> str:
+    """What the row calls the part. Empty if it only repeats the part number."""
+    name = str(line["description"])
+    own = own_numbers(str(line.get("item", "")))
+    return "" if {word.strip(_AROUND) for word in name.casefold().split()} <= own else name
+
+
+def _with_number(numbers: Collection[str], jobs: Sequence[PastJob]) -> list[Row]:
     return [
         (job, line)
         for job in jobs
@@ -374,23 +399,35 @@ def _was_charged(line: dict[str, Any]) -> bool:
     return _counts(line) and not _BROUGHT.search(said)
 
 
-def last_charge(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> Charge | None:
+def last_charge(
+    item: str, work: str, vehicle: Car, jobs: Sequence[PastJob], own: Collection[str] = ()
+) -> Charge | None:
     """What the shop last charged for one of this part. `jobs` come with the newest first.
 
-    The part number in the item decides, whatever the vehicle. Without one, the name has to be
-    the same on the same model and engine, and the closest year counts. Then the number on that
-    row finds the newest charge. If that has another name, nobody knows which part it was, and an
-    older price would look right and be out of date.
+    The part number decides, whatever the vehicle: one of `own`, which are surely the part's, or one
+    in the item that `same_part` takes for its own. Without one, the name has to be the same on the
+    same model and engine, and the closest year counts. Then the number on that row finds the
+    newest charge. If that has another name, nobody knows which part it was, and an older price
+    would look right and be out of date.
     """
-    rows, car = _with_number(part_numbers(item), jobs), None
-    if rows and not same_part(item, part_number(rows[0][1]), rows[0][1]["description"]):
-        return None
-    if not rows:
+    known, car = own or part_numbers(item), None
+
+    def fits(line: dict[str, Any], sure: Collection[str]) -> bool:
+        name = row_name(line)
+        if sure:
+            return same_name(item, name, sure)
+        return same_part(item, part_number(line), name, car=vehicle)
+
+    rows = _with_number(known, jobs)
+    doubt = bool(rows) and not fits(rows[0][1], own)
+    if doubt or not rows:
+        if own:
+            return None
         rows = _with_name(item, work, vehicle, jobs)
         rows = [row for row in rows if _was_charged(row[1])] or rows
         numbers = {part_number(line) for job, line in rows if job is rows[0][0]}
-        if len(numbers) != 1:
-            return None  # none, or two parts of one job
+        if len(numbers) != 1 or (doubt and not numbers.isdisjoint({"", *known})):
+            return None  # none, two parts of one job, or the one that is in doubt
         car = rows[0][0].car
     named = rows[0]
     if code := part_number(named[1]):
@@ -400,10 +437,9 @@ def last_charge(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> 
         return Charge(None, *named, car)
     job = charged[0][0]
     sold = [row for one, row in charged if one is job]
-    names = (item, named[1]["description"])
+    sure = own or ({code} if car else ())
     if code and not all(
-        same_part(own_name(code, name), code, row["description"])
-        for name in names
+        fits(row, sure) and same_name(row_name(named[1]), row_name(row), {code})
         for row in (rows[0][1], *sold)
     ):
         return Charge(None, *named, car)
@@ -414,7 +450,7 @@ def last_charge(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> 
     # "Engine oil" billed as one is all of the oil, not a quart. Unsorted rows could be oil.
     kinds = {job.kinds[job.lines.index(row)] for row in ones}
     # So may be a row with only a part number.
-    unnamed = any(row["description"].casefold() in ("", part_number(row)) for row in ones)
+    unnamed = not all(map(row_name, ones))
     one_set = plural or unnamed or bool(kinds & {"material", "unknown"})
     each = {Decimal(row["amount"]) / Decimal(row["quantity"]) for row in sold}
     price = each.pop()
