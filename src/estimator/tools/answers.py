@@ -302,7 +302,7 @@ class Answers:
         def is_known(one: Unused) -> bool:
             if one.value is None or one.value in self.accepted:
                 return one.value is not None
-            if one.changes:
+            if one.changes and " too " not in one:  # "is 450 too much?" names the price itself
                 return False
             if one.is_time is None and one.value in known:
                 return True

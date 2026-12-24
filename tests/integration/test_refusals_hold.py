@@ -200,6 +200,15 @@ def test_nothing_is_passed_over_in_silence(shop: Shop, message: str, held: list[
     assert [waits(shop), NEEDS_HOURS in row(shop, 2)] == held
 
 
+def test_a_question_about_the_price_itself_holds_nothing(shop: Shop) -> None:
+    start(shop, KIT)
+    told(shop, "go 450 on the kit", sell("go 450 on the kit"))
+    shop.say("is 450 too much for the kit?", "No.")
+    assert "| $450.00 | $450.00 |" in row(shop)
+    shop.say("the kit is 50 too much", "Lower it?")
+    assert waits(shop)
+
+
 def test_a_change_that_the_ai_puts_on_the_wrong_line_is_still_said(shop: Shop) -> None:
     start(shop, KIT, WHEEL)
     told(shop, "go 450 on the kit", sell("go 450 on the kit"))
