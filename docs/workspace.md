@@ -80,6 +80,24 @@ one to make detailed edits, check fitment and export the PDF. The chat uses the
 inventory, approved jobs, labor rate, tax, markup and card fee set here. The
 chat always shows the latest saved version, including changes made here.
 
+### Answer in your own words
+
+Say prices and hours as you would to a coworker: “kit runs me 285, flywheel's 320 to the customer,
+figure 9 hours”. The AI says which line each number is for, and the app takes the number from your words.
+
+- **Price from** shows your whole sentence beside each number. Check it before you say yes.
+- **A price that isn't clear leaves its line open,** such as “four fifty”, “440 to 460”, “$50 off”, or
+  one price for two parts. The line then waits for your price, or for “cost plus markup”. Your cost
+  alone doesn't finish it, and no list price takes its place.
+- **You can give both your cost and your price.** The customer pays your price.
+- **“Not used from your message”** below the quote lists a price or time that is on no line. If it names a
+  part, that part waits too.
+- One price goes on one line, unless you say “each”. For several of a part, say what one costs.
+- What you said for another car earlier in the chat doesn't count for the current quote.
+- **Known limits.** Labor can't have a fixed price. It is hours times the shop rate, and a price
+  for it is listed as not used. If you mention a price in passing, such as last year's, the part may wait
+  for your answer.
+
 ### Accept a quote
 
 A quote from the chat can hold values that nobody typed: hours and prices from past

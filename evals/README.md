@@ -28,7 +28,9 @@ The tests cover it in CI.
 
 `ordinary_messages.json` holds 120 invented messages and the facts in each.
 `uv run pytest --no-cov tests/integration/test_reply_score.py` plays them
-without an AI and prints how many the app understands and misreads. It needs the
+without an AI and prints how many the app understands and misreads. It fails under
+108, and with any misread. An answer such as "yep" accepts hours that the quote
+suggests from a past job. It needs the
 [test database](../tests/integration/README.md). The assistant in it never picks a
 wrong line or quotes the wrong words, so the score says nothing about the
 protections against that. They have tests of their own.
@@ -36,7 +38,8 @@ protections against that. They have tests of their own.
 `more_messages.json` holds 60 more, about another car, so that the reader isn't
 built for the first 120 only. `never` lists mistakes that a careless AI might
 make and that the app must refuse. `tests/integration/test_more_messages.py`
-plays both.
+plays both, and allows one of those mistakes: "he's coming at 5" taken as hours. The
+quote shows the sentence beside the number.
 
 ## Optional paid run
 

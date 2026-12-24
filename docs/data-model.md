@@ -281,6 +281,15 @@ after the owner's yes, and a save clears that price if the quantity is not one.
   they came from. `Document.for_customer` is the gate before a PDF, so an export never holds a
   suggested value or a mark.
 
+A line may also have `said` and `cost_said`: which number in the chat its price or hours, and its
+cost, were read from. Each holds the place of the message among the user's messages, the place of the
+number in it, and whether the price is for each one. So one written price goes on one line, and
+another quantity keeps only a price for each. If the value or the message is another one by now, the app
+ignores them. `said` without a number marks when a line began to wait for the owner's price. `unpriced` on the
+draft names items that were taken off while they waited, so that they wait again if they come back. All
+three are left out when empty, and 0.10.1 and 0.11.0 ignore them. A line that waits has no price
+in any field, so those versions show it as missing.
+
 `estimates.shown_generation` is the version of the quote that the chat drew last, written in the
 same transaction. It is null for a quote that the chat hasn't shown since the upgrade.
 

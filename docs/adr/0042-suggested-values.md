@@ -10,7 +10,7 @@
 
 In 0.10.0 a past job's hours are shown but don't count until the user types the number. A price needs an exact part number. So a first quote is mostly blanks and questions.
 
-The owner's answers are then checked against word lists in `stated.py` and `meant.py` (775 lines). They were made strict so that a number could never land on the wrong line. They now refuse most ordinary answers.
+The owner's answers were then checked against word lists in `stated.py` and `meant.py` (775 lines). They were made strict so that a number could never land on the wrong line. They refused most ordinary answers.
 
 **Measured on 0.10.0.** An independent AI, which saw no code, wrote 120 messages the way a shop owner would type them, with 140 prices and hours. Each went through the real tools with a perfect assistant that always picked the right line, meaning and words.
 
@@ -48,9 +48,12 @@ Option 2.
 **Reading the owner's words**
 
 - The model says which line and which kind of number a reply is for, and quotes the owner's words. Code reads the number from those words. The model still never passes a number.
-- The quoted words must be in the owner's messages exactly, and hold one number. Code refuses only a clear contradiction: words that name another line and not this one, the other kind of price, or money for hours.
+- The quoted words must be in the owner's messages exactly, and hold one number. Code refuses only a clear contradiction: words that name another line and not this one, the other kind of price, money for hours, a change such as "$20 off", one number for several items, or an answer about the vehicle (`estimator.tools.owner_words`).
+- Every selling price that code refuses holds its line until the owner gives one that it can use, or says to charge their cost plus markup. A later cost, another quantity, or removing and adding the line again don't end that. Only an earlier clear price of the owner's own stands meanwhile.
+- A price or time in the latest message that no line took is said below the quote. If it is a price and names a line, that line waits too.
+- Only words since the current quote began count. Beside each number the quote shows the owner's whole sentence, so that an "if" or a "no, wait" can be seen.
 - Four protections stay from 0.9.1: a number is matched whole ("$45" is not in "$450"), one price is never charged on two lines, a total for several items is never multiplied, and a listed or past price never lands on a different part.
-- `stated.py` and `meant.py` go.
+- `stated.py` and `meant.py` are gone (change 2.6).
 - **The filter on the AI's own sentences narrows to money.** The AI still never states a dollar amount. Hours show when they come from a record or the owner. Years, sizes, quantities, part numbers and specs show. A spec without a source is marked "not checked" from the same change on. Milestone 8 adds the links.
 
 **Accepting**
@@ -74,3 +77,5 @@ Option 2.
 ## Evidence
 
 The messages are in [`evals/ordinary_messages.json`](../../evals/ordinary_messages.json). Milestone 1 adds the scoring, so that anyone can repeat this. The throwaway copy was not kept. The 120 messages were written and read by AI models, not by the Owner, and neither reader was OpenAI's. The live run replaces them as evidence.
+
+Since change 2.6 the app understands 120 of the 120 messages, with no wrong value, and 56 of 60 others that were written before the reader (`evals/more_messages.json`).
