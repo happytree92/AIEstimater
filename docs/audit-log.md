@@ -1104,3 +1104,15 @@ See ADR-0037 and D-078. No server deployment.
 - **2.3b, a past job without a vehicle.** Saving or approving one without make and model asks once
   and never blocks. The lists count and mark such jobs, also those approved before 0.11.0. "Ford
   F-150" typed in the model box alone is marked too, though the app can match it.
+- **2.6, ordinary answers.** The AI says which line and which kind of number a reply is for, and
+  quotes the owner's words. Code reads the number from exactly those words, and refuses only a
+  clear contradiction. `stated.py` and `meant.py` are gone. The score went from 38 to 120 of 120,
+  with none misread, and to 56 of 60 on a second set. The people who wrote the reader had seen
+  some of the 120, so the independent test uses new messages.
+  - Every refused selling price holds its line until the owner settles it. A price in the message
+    that no line took is said below the quote.
+  - The first version of the reader had 746 lines and refused "it'll take 9 hours". A reviewer
+    then sorted the refusals into those that protect a price and those that only annoy.
+- **A mistake by the lead.** #61, #62 and #64 changed sentences in ADR-0042, ADR-0043 and
+  ADR-0044. Existing ADRs wait for the Owner, also in an unattended run. The Owner was told on
+  2026-12-24. Further wording is in a draft of its own.
