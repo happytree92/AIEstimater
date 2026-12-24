@@ -17,6 +17,7 @@ from typing import Literal, NamedTuple
 
 from estimator.tools.items import WORD, called, known_as, names, opposite, stem
 from estimator.tools.price_words import (
+    CHANGE,
     HALF_PRICE,
     MARKUP_SIZE,
     OFF,
@@ -115,6 +116,9 @@ _UNREAD_UNIT = re.compile(
     rf"{PERCENT.pattern}|[ -]?(?:cents?|tenths?|quarters?|thirds?|point|something"
     r"|hun(?!dred)\w*|thou|bills?|g|fi[dt]+[iy])\b"  # "five hunnert"
 )
+
+_LOOSE_A = re.compile(r"(?<= )a $")
+_LOOSE_END = re.compile(r" *(?:$|off\b|[.,;!])")
 
 # --- Words around a number --------------------------------------------------------------------
 
@@ -297,10 +301,12 @@ class _Message:
 
     def _amount(self, match: re.Match[str]) -> _Amount | None:
         said = {name: (text or "").strip(" -") for name, text in match.groupdict().items()}
-        if said["words"] == "one" and not said["money"] + said["hours"] + said["and"]:
-            return None  # "each one is 12"
-        if said["half"] and not said["hours"] and not HALF_PRICE.match(self.text, match.end()):
-            return None  # "half the bolts"
+        bare_one = said["words"] == "one" and not said["money"] + said["hours"] + said["and"]
+        bare_half = said["half"] and not said["hours"]
+        if bare_half and HALF_PRICE.match(self.text, match.end()):
+            bare_half = ""
+        if (bare_one or bare_half) and not self._is_loose_change(*match.span()):
+            return None  # "each one is 12", "half the bolts"
         value: Decimal | None = None
         if said["digits"]:
             value = Decimal(said["digits"].replace(",", "")) * _TIMES[said["times"]]
@@ -345,6 +351,11 @@ class _Message:
         # " -50" is a change, "4,50" is unclear, and neither is a piece of a name.
         other = other and bare and not (re.search(r"(?:^|\s)-$|\d,$", before) or after[:1] == ",")
         return _Amount(start, end, value, kind, bool(said["each"]), count, other)
+
+    def _is_loose_change(self, start: int, end: int) -> bool:
+        """ "Knock one off" and "less a half", with nothing behind it that says what of."""
+        head, tail = _LOOSE_A.sub("", self.text[max(0, start - 60) : start]), self.text[end:]
+        return bool(_LOOSE_END.match(tail)) and changes(head, tail[:_NEAR], hours=True)
 
     def _split(self) -> list[_Clause]:
         """Cut the text at commas, "and" and the like, but not inside a number."""
@@ -473,6 +484,18 @@ def quoted(
     return Quoted(at, clause, found, is_price)
 
 
+def without_sizes(said: str, sizes: Set[Decimal]) -> str:
+    """The message with "the change" for "the 40", "the $40 off" and "the 40 bucks discount"."""
+    message = _message(said)
+    text = message.text
+    for amount in reversed(message.amounts):
+        if amount.value in sizes:
+            rest = re.sub(r"^ off\b", "", text[amount.end :])
+            named = re.match(rf" {CHANGE}\b", rest)
+            text = text[: amount.start] + (rest[1:] if named else f"change{rest}")
+    return text
+
+
 def names_another(words: str, line: Entry, others: Sequence[Entry]) -> bool:
     """Whether these words name other lines, and not this one."""
     named = _mentions(plain(words), _known([line, *others]))
@@ -517,7 +540,8 @@ def is_change(message: _Message, place: int) -> bool:
     amount, (head, tail) = message.amounts[place], message.around(place)
     head = head if head.strip() else message.text[: amount.start][-6:]  # "cost plus 50"
     if message.text.startswith("half", amount.start):
-        return HALF_PRICE.match(tail) is not None or changes(head, tail, hours=True)
+        less = changes(_LOOSE_A.sub("", head), tail, hours=True)
+        return HALF_PRICE.match(tail) is not None or less
     return changes(head, tail, hours=amount.kind == "hours")
 
 

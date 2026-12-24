@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Any
 
 from estimator.tools.owner_words import names_another, plain
+from estimator.tools.price_words import CHANGE
 from estimator.tools.render import WAITING, WAITING_FOR_COST
 from estimator.workspace.documents import YOU_WROTE, Entry, Held, Kept, Suggested
 
@@ -14,7 +15,7 @@ _ENDS = r"(?= *(?:$|[.,;!]|(?:then|please|thanks)\b))"
 _KEEP = re.compile(
     r"(?<!n't )(?<!dont )(?<!not )(?<!not the )(?:"
     r"\bnever ?mind\b(?: (?:that|it|about (?:it|that)"
-    r"|the (?:discount|change|break|rebate|credit|new price)))?"
+    r"|the new price))?"
     rf"{_ENDS}|\b(?:leave|keep) (?:it|that|them){_ENDS}"
     r"|\b(?:leave|keep)(?: \w+){1,4} (?:as (?:it|is|they|was)|the same|alone)\b"
     r"|\b(?:leave|keep|use|stick with|go with|go back to)(?: \w+){0,6}"
@@ -22,6 +23,13 @@ _KEEP = re.compile(
     r"|\b(?:just )?as (?:it|they) (?:was|were)\b|\bsame as (?:before|it was)\b"
     r"|\bold (?:price|hours) (?:stays?|stands?|(?:is|are) (?:fine|good|ok|okay|right))\b)"
     r"(?![^.,;!]*\?)"
+)
+# They take only the change back: "never mind the discount", "keep it without the discount".
+_NO_CHANGE = re.compile(
+    r"(?:(?<!n't )(?<!dont )(?<!not )\bnever ?mind"
+    r"|(?:^|[.,;!]) *(?:(?:ok|okay|yes|yeah|no|nah|just|so|and|then|actually|(?:keep|leave) it)"
+    r"[ ,]+)*"
+    rf"(?:forget|leave out|skip|without|no)) (?:(?:the|that|any) )?{CHANGE}{_ENDS}(?![^.,;!]*\?)"
 )
 _STAY = re.compile(r"\b(?:keep|leave|stays?|stick|back|use)\b")
 _OLD = re.compile(r"\b(?:old|previous|original|earlier|before|as (?:it|they) (?:was|were))\b")
@@ -93,6 +101,12 @@ def has_value(line: Entry) -> bool:
     return any(value is not None for value in (line.unit_price, line.unit_cost, likely))
 
 
+def had_value(kept: Kept) -> bool:
+    """Whether the line had a price, cost or hours before it had to wait, also a suggested one."""
+    known = (kept.unit_price, kept.unit_cost, kept.quantity, kept.suggested)
+    return any(value is not None for value in known)
+
+
 def values(line: Entry) -> set[Decimal]:
     """Every amount and quantity on the line, also what it kept aside."""
     found = {line.effective_quantity, line.unit_price, line.unit_cost}
@@ -114,3 +128,11 @@ def stays(said: str, question: str, line: Entry, others: Sequence[Entry]) -> boo
     else:
         found = [text for text in spoken if _KEEP.search(text)]
     return any(not names_another(text, line, others) for text in found)
+
+
+def drops_change(said: str, line: Entry, others: Sequence[Entry]) -> bool:
+    """Whether the owner takes a change back, as in "never mind the discount"."""
+    spoken = re.split(r"(?<=[.!?;])", plain(said))
+    return any(
+        _NO_CHANGE.search(text.strip()) and not names_another(text, line, others) for text in spoken
+    )

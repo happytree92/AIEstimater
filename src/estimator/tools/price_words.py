@@ -8,6 +8,7 @@ type What = Literal["hours", "supplier_cost", "selling_price"]
 
 # --- Changes --------------------------------------------------------------------------------
 
+CHANGE = r"(?:discount|change|break|rebate|credit)"
 PERCENT = re.compile(r" ?(?:%|(?:percent|pct)\b)")
 _CHANGE = (
     r"\b(?:lower|raise|bump|drop|knock|cut|reduce|increase|decrease|trim|shave|deduct|subtract"
@@ -33,7 +34,7 @@ _CHANGED_AFTER = re.compile(
     r"|more(?! or less)|less|extra|additional|minus|(?:(?:knocked|taken|shaved|cut) )?off|ago)\b"
     # A "break" is often a brake.
     r"| (?:price )?break\b(?! (?:pads?|rotors?|jobs?|lines?|fluid|shoes?|clean|cal|kit))"
-    r"|(?: \w+){0,3} (?:discount|rebate|credit|deposit)\b"
+    r"|(?!(?: with)? no\b| without\b)(?: \w+){0,3} (?:discount|rebate|credit|deposit)\b"
     r"|(?: \w+)? (?:cheaper\b|(?:lower|higher)\b(?! \w+ ?\w*$))"
     r"| (?:over|under|above|below|on top of)\b(?: \w+){0,4}"
     r" (?:costs?|pay|paid|invoice|wholesale|list|retail|book|quote|usual|said|that)\b"
