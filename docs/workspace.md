@@ -537,7 +537,9 @@ invoice_number,invoice_date,transaction_type,line_number,product_service,descrip
   invoice.
 - **Don't open and save the file in Excel.** It changes dates and long numbers.
 - **Not read:** every other column, such as those about the customer. Leave them out if you can.
-- **Descriptions are kept,** so check them for names. In a description or about the vehicle, an
+- **Descriptions are kept,** so check them for names. The description and part number of a row that gives a
+  price become the name of a line. The AI sees them, and they can be printed on another customer's quote.
+  Customer columns, notes, prices and invoice numbers don't go to the AI. In a description or about the vehicle, an
   e-mail address, a VIN or a phone number with its area code is replaced by `[removed]`. So is
   a part number of ten digits, which looks the same. In `product_service` and `estimate_number`
   only an e-mail address is replaced.

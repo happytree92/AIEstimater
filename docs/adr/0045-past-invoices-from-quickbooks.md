@@ -32,8 +32,9 @@ Option 2: the table `past_invoices` (migration 0013).
   copy of it. A rejected pair doesn't. Of possible copies among the invoices only the first counts.
 - **What is doubtful lends nothing:** a flagged row, a kind that isn't clear, and the hours of an invoice that
   shares its estimate. The kinds are guessed again for each quote. An invoice number names no work.
-- **No cache.** Each message asks the database only for the rows that it may need. A cache would have to know
-  about every change, and the first message after a start would still read everything.
+- **No cache of the invoices.** Each message asks the database only for the rows that it may need. A cache would
+  have to know about every change, and the first message after a start would still read everything. Only what a
+  short text names is kept in memory (`similar.py`), for 4,096 texts, because that never changes.
 - **One confirmation at a time.** It locks the table against other changes while it compares and saves. Reading goes on.
 
 ## Consequences
@@ -42,6 +43,9 @@ Option 2: the table `past_invoices` (migration 0013).
 - Harder: whatever learns from past jobs reads two sources and must count an invoice once if both hold it.
   The search, Job history and templates still read only pairs.
 - A name in a description is kept, because nothing recognizes it. The instructions ask to check for names.
+- **Text from the file can reach the AI and another customer's quote.** The description and the part number of a
+  row that gives a price become the name of a line. The AI in the chat sees them, and hours that are suggested, and
+  the PDF can show them. Customer columns, notes, prices and invoice numbers don't go to the AI.
 - An invoice that was corrected in QuickBooks can't be replaced yet, only left out.
 - **A downgrade below 0013 deletes the imported invoices,** and what the owner left out. Loading the file again brings back only the invoices. Going back to the version before needs no downgrade.
 - How we would know this was wrong: the owner has to load the same invoices as PDFs too, or many invoices are listed as changed that nobody corrected.
