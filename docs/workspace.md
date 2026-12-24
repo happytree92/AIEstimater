@@ -101,9 +101,11 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   the app asks.
 - **A price** comes from the parts list, then from the last invoice with the same part number, then
   from a part with the same name on the same model and engine. The quote names that vehicle.
+  Only the part's own number counts, not one that its name mentions, as in “replaces PB-76”. If the
+  newest invoice calls that number something else entirely, the app asks and doesn't use an older price.
 - **The price of a set**, such as “Spark plugs” or “Engine oil” billed as one, is only for a quantity
   of one, also after you accepted it. With another quantity the app asks. The same goes for a row
-  billed as one on a job from before the app asked what each row is.
+  billed as one that only has a part number, or on a job from before the app asked what each row is.
 - **Rows that give nothing:** a free part or one that the customer brought, a row with a quantity
   or amount of zero, and a row that is still marked as unknown. A job without its vehicle gives
   neither hours nor a price by name. Enter both in **Review invoice pairs**.
