@@ -464,12 +464,16 @@ invoice_number,invoice_date,transaction_type,line_number,product_service,descrip
 
 - **Needed:** all except `transaction_type`, `estimate_number` and the five about the vehicle.
 - **The same on every row of an invoice:** its date, subtotal, tax and total.
-- **Dates** are YYYY-MM-DD. **Numbers** are plain, such as 1250.00 or -5: no currency sign, no
-  comma, at most 12 digits, 4 decimals in a quantity or rate and 2 in money.
+- **An invoice number** in capitals or not is the same invoice: T-1 is t-1.
+- **Empty** in the columns about the vehicle and the estimate is also N/A, none, unknown or -.
+- **Dates** are YYYY-MM-DD, from 1950 to 2099.
+- **Numbers** are plain, such as 1250.00 or -5: no currency sign, no comma, at most 12 digits,
+  4 decimals in a quantity or rate and 2 in money.
 - **Not read:** every other column, such as those about the customer. Leave them out if you can.
 - **Descriptions are kept,** so check them for names. In a description or `vehicle_text`, an
   e-mail address, a VIN or a phone number with its area code is replaced by `[removed]`. So is
-  a part number of ten digits, which looks the same. `product_service` is kept as it is.
+  a part number of ten digits, which looks the same. In `product_service` only an
+  e-mail address is replaced.
 
 **The whole file is refused** if a needed heading is missing, a heading that is read is there
 twice, a row has more or fewer cells than the headings, a quotation mark is out of place, the text

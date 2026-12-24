@@ -20,7 +20,8 @@ of a row, and never repeat another cell or an unknown heading. All results are f
   another invoice in the file has too).
 - `InvoiceRow`: `line`, `item` (product_service), `description`, `quantity`, `rate`, `amount`,
   `kind` (from `guess_kind`, imported by name) and `flags`: "amount" (quantity times rate, rounded
-  to a cent either way, is something else), "negative", "zero" and "removed" (from the description).
+  to a cent either way, is something else), "negative", "zero" and "removed" (from the item
+  or description).
 
 The number, date, line, product, description, quantity, rate, amount, subtotal, tax and total are
 needed. The vehicle columns, estimate_number and transaction_type may be missing. Nothing else is
@@ -367,6 +368,22 @@ def test_a_number_of_seven_digits_is_kept() -> None:
     assert (row.description, row.flags) == ("ARP 555-0100", ())
 
 
+@pytest.mark.parametrize(
+    ("item", "kept", "flags"),
+    [
+        ("Belt for quillax@example.com", "Belt for [removed]", ("removed",)),
+        (PHONE, PHONE, ()),
+        (VIN, VIN, ()),
+        ("2 @ 5", "2 @ 5", ()),
+    ],
+)
+def test_only_an_address_is_replaced_in_a_product(
+    item: str, kept: str, flags: tuple[str, ...]
+) -> None:
+    (row,) = only(read_invoices(write(invoice(lines=[(item, "", "1", "5.00", "5.00")])))).rows
+    assert (row.item, row.flags) == (kept, flags)
+
+
 def test_numbers_of_ten_digits_that_are_no_phone_are_kept() -> None:
     """Part, invoice and estimate numbers connect records. They are never cleaned."""
     lines: list[Line] = [("5550001234", "Belt", "1", "5.00", "5.00")]
@@ -511,6 +528,18 @@ def test_a_date_is_year_month_and_day(text: str) -> None:
     assert "invoice_date" in reason
     assert "YYYY-MM-DD" in reason
     assert not text or text not in reason
+
+
+@pytest.mark.parametrize(
+    ("day", "good"),
+    [("1949-12-31", False), ("1950-01-01", True), ("2099-12-31", True), ("2100-01-01", False)],
+)
+def test_a_date_is_between_1950_and_2099(day: str, good: bool) -> None:
+    rows = invoice(invoice_date=day)
+    if good:
+        assert only(read_invoices(write(rows))).day == date.fromisoformat(day)
+    else:
+        assert re.search(r"invoice_date.*1950.*2099", refusal(rows))
 
 
 def single(heading: str, value: str) -> list[Cells]:
@@ -677,6 +706,24 @@ def test_a_vehicle_or_estimate_number_on_some_of_the_rows_counts_for_the_invoice
     assert (found.vehicle_text, found.estimate, found.flags) == ("Orion coupe", "E-7", ())
 
 
+@pytest.mark.parametrize("nothing", ["N/A", "n/a", "none", "None", "-", " UNKNOWN "])
+def test_a_cell_that_says_there_is_nothing_is_empty(nothing: str) -> None:
+    columns = [*HEADINGS[11:16], "estimate_number"]
+    filled = dict.fromkeys(columns, nothing)
+    lines: list[Line] = [(nothing, nothing, "1", "5.00", "5.00")]
+    rows = [[row | filled for row in made] for made in (invoice(lines=lines), invoice("T-2"))]
+    reading = read_invoices(write(*rows))
+    found = reading.invoices[0]
+    assert (found.car, found.vehicle_text, found.estimate, found.flags) == (None, "", "", ())
+    assert (found.rows[0].item, found.rows[0].description) == (nothing.strip(),) * 2
+    assert found.digest == only(read_invoices(write(invoice(lines=lines)))).digest
+    # Next to a row that says something, it doesn't contradict.
+    some = changed(1, vehicle_make="Orion", estimate_number="E-7")
+    some[0] |= filled
+    found = only(read_invoices(write(some)))
+    assert (found.car, found.estimate, found.flags) == (Car(make="Orion"), "E-7", ())
+
+
 def test_two_vehicle_texts_or_estimate_numbers_on_one_invoice() -> None:
     rows = invoice(vehicle_text="Orion coupe", estimate_number="E-7")
     rows[1] |= {"vehicle_text": "Vela wagon", "estimate_number": "E-8"}
@@ -798,6 +845,18 @@ def test_rows_of_one_invoice_need_not_be_next_to_each_other() -> None:
     reading = read_invoices(write(mixed))
     assert reading == read_invoices(write(first, second))
     assert [len(found.rows) for found in reading.invoices] == [3, 2]
+
+
+def test_an_invoice_number_in_capitals_or_not_is_the_same_invoice() -> None:
+    rows = invoice("t-1")
+    rows[1]["invoice_number"] = "T-1"
+    found = only(read_invoices(write(rows)))
+    assert (found.ref, len(found.rows)) == ("t-1", 3)
+    assert found.digest == only(read_invoices(write(invoice("T-1")))).digest
+    (refused,) = read_invoices(write(invoice("T-1"), invoice("t-1"))).refused
+    assert (refused.ref, "line_number" in refused.reason) == ("T-1", True)
+    reading = read_invoices(write(invoice("1001"), invoice("1001.0")))
+    assert [found.ref for found in reading.invoices] == ["1001", "1001.0"]
 
 
 # 8. Invoices that belong together
@@ -933,6 +992,10 @@ WORDS = (
 NUMBER = st.text("ABCabc0123456789-/", min_size=1, max_size=12)
 
 
+def says_something(text: str) -> bool:
+    return text.casefold() not in quickbooks.NOTHING
+
+
 def decimals(places: int) -> st.SearchStrategy[Decimal]:
     return st.integers(-(10**8), 10**8).map(lambda value: Decimal(value).scaleb(-places))
 
@@ -940,9 +1003,9 @@ def decimals(places: int) -> st.SearchStrategy[Decimal]:
 ROW = st.tuples(WORDS, WORDS, decimals(4), decimals(4), decimals(2))
 INVOICE = st.tuples(
     NUMBER,
-    st.dates(),
-    NUMBER | st.just(""),
-    WORDS,
+    st.dates(date(1950, 1, 1), date(2099, 12, 31)),
+    NUMBER.filter(says_something) | st.just(""),
+    WORDS.filter(says_something),
     decimals(2),
     st.dictionaries(st.integers(1, 10**6), ROW, min_size=1, max_size=5),
 )
@@ -950,7 +1013,7 @@ INVOICE = st.tuples(
 
 @settings(deadline=None)
 @given(
-    st.lists(INVOICE, min_size=1, max_size=5, unique_by=lambda made: made[0]),
+    st.lists(INVOICE, min_size=1, max_size=5, unique_by=lambda made: made[0].casefold()),
     st.permutations(HEADINGS),
     st.randoms(use_true_random=False),
     st.sampled_from([csv.QUOTE_ALL, csv.QUOTE_MINIMAL]),

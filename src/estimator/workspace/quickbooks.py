@@ -28,7 +28,9 @@ SUMS = ("invoice_subtotal", "invoice_tax", "invoice_total")
 ROW = ("line_number", "product_service", "description", "quantity", "rate", "amount")
 NEEDED = ("invoice_number", "invoice_date", *ROW, *SUMS)
 CAR = ("vehicle_year", "vehicle_make", "vehicle_model", "vehicle_engine")
-READ = (*NEEDED, *CAR, "vehicle_text", "estimate_number", "transaction_type")
+OPTIONAL = (*CAR, "vehicle_text", "estimate_number")
+READ = (*NEEDED, *OPTIONAL, "transaction_type")
+NOTHING = ("n/a", "none", "-", "unknown")  # an optional cell that says it is empty
 MAX_CHARACTERS = 20_000_000
 MAX_ROWS = 100_000
 MAX_INVOICE_ROWS = 500
@@ -38,6 +40,8 @@ LONG = 4000
 # IDENTIFIER finds only the @ of an address. A word is tried from its beginning alone, because
 # trying every letter of a long one takes minutes in a large file.
 _ADDRESS = re.compile(r"(?<!\S)[^\s@]*+@\S*+")
+# In a product only a whole address counts, because "@" and long numbers are part of some names.
+_PRODUCT_ADDRESS = re.compile(r"(?<!\S)[^\s@]++@[^\s@.]++\.[^\W\d]\S*+")
 # IDENTIFIER knows neither the area code in brackets nor the dashes and spaces of a word processor.
 _GAP = r"[ .\u00a0\u2010-\u2015-]{0,3}"
 _PHONE = re.compile(rf"(?:\(\d{{3}}\)|\b\d{{3}}){_GAP}\d{{3}}{_GAP}\d{{4}}\b")
@@ -104,10 +108,11 @@ def read_invoices(content: str) -> Reading:
     )
     shared = {number for number, count in estimates.items() if number and count > 1}
     invoices, refused = [], []
-    for ref in list(groups):
+    for key in list(groups):
+        rows = groups.pop(key)  # taken out, because a large file doesn't fit in memory twice
+        ref = rows[0]["invoice_number"]
         try:
-            # Taken out, because a large file doesn't fit in memory twice.
-            invoices.append(_invoice(ref, groups.pop(ref), shared))
+            invoices.append(_invoice(ref, rows, shared))
         except _RefusedError as error:
             refused.append(Refused(ref=ref[:SHORT], reason=str(error)))
     return Reading(
@@ -116,6 +121,7 @@ def read_invoices(content: str) -> Reading:
 
 
 def _by_invoice(content: str) -> dict[str, list[Cells]]:
+    """The rows of each invoice. T-1 and t-1 are the same one."""
     if len(content) > MAX_CHARACTERS:
         raise ValueError("This file is larger than 20 MB. Split it into smaller ones.")
     # What a wrong encoding leaves behind. The database can't store most of it either.
@@ -131,7 +137,9 @@ def _by_invoice(content: str) -> dict[str, list[Cells]]:
         if len(row) != len(headings):
             raise ValueError(f"Row {place} has more or fewer cells than the row with the headings.")
         cells = {name: row[columns[name]].strip() if name in columns else "" for name in READ}
-        groups.setdefault(cells["invoice_number"], []).append(cells | {"place": str(place)})
+        cells |= {name: "" for name in OPTIONAL if cells[name].casefold() in NOTHING}
+        cells["place"] = str(place)
+        groups.setdefault(cells["invoice_number"].casefold(), []).append(cells)
     if not groups:
         raise ValueError("There are no invoices in this file.")
     return groups
@@ -189,7 +197,16 @@ def _invoice(ref: str, rows: list[Cells], shared: set[str]) -> PastInvoice:
         flags.append("estimate")
     # Spelled out, so that a new field in a later version doesn't change old invoices.
     vehicle = [car.year, car.make, car.model, car.engine] if car else []
-    values = [ref, day.isoformat(), estimate, vehicle, vehicle_text, subtotal, tax, total]
+    values = [
+        ref.casefold(),
+        day.isoformat(),
+        estimate,
+        vehicle,
+        vehicle_text,
+        subtotal,
+        tax,
+        total,
+    ]
     return PastInvoice(
         ref=ref,
         day=day,
@@ -208,16 +225,16 @@ def _invoice(ref: str, rows: list[Cells], shared: set[str]) -> PastInvoice:
 
 def _row(row: Cells) -> InvoiceRow:
     if not re.fullmatch("[0-9]{1,9}", row["line_number"]):
-        raise _RefusedError(f"Row {row['place']}: line_number must be a whole number.")
-    item, written = _text(row, "product_service"), _text(row, "description", LONG)
-    description = _clean(written)
+        raise _unusable(row, "line_number must be a whole number.")
+    product, written = _text(row, "product_service"), _text(row, "description", LONG)
+    item, description = _PRODUCT_ADDRESS.sub("[removed]", product), _clean(written)
     quantity, rate = _number(row, "quantity", 4), _number(row, "rate", 4)
     amount = _number(row, "amount")
     checks = {
         "amount": abs(quantity * rate - amount) > Decimal("0.005"),  # half a cent rounds both ways
         "negative": min(quantity, rate, amount) < 0,
         "zero": 0 in (quantity, rate, amount),
-        "removed": description != written,
+        "removed": (item, description) != (product, written),
     }
     return InvoiceRow(
         line=int(row["line_number"]),
@@ -226,8 +243,7 @@ def _row(row: Cells) -> InvoiceRow:
         quantity=quantity,
         rate=rate,
         amount=amount,
-        # Without empty lines: the guess looks ahead from each, so a cell full of them takes long.
-        kind=guess_kind(item, re.sub(r"\n\s+", "\n", description)),
+        kind=guess_kind(item, description),
         flags=tuple(flag for flag, found in checks.items() if found),
     )
 
@@ -261,27 +277,31 @@ def _agreed[T](rows: list[Cells], heading: str, read: Callable[[Cells, str], T])
     return values.pop()
 
 
+def _unusable(row: Cells, why: str) -> _RefusedError:
+    return _RefusedError(f"Row {row['place']}: {why}")
+
+
 def _text(row: Cells, heading: str, longest: int = SHORT) -> str:
     if len(row[heading]) > longest:
-        raise _RefusedError(f"Row {row['place']}: {heading} is longer than {longest} characters.")
+        raise _unusable(row, f"{heading} is longer than {longest} characters.")
     return row[heading]
 
 
 def _day(row: Cells, heading: str) -> date:
     if re.fullmatch("[0-9]{4}-[0-9]{2}-[0-9]{2}", row[heading]):
         with suppress(ValueError):  # it can repeat the cell, so nothing is raised from it
-            return date.fromisoformat(row[heading])
-    raise _RefusedError(f"Row {row['place']}: {heading} must be a date written YYYY-MM-DD.")
+            day = date.fromisoformat(row[heading])
+            if 1950 <= day.year <= 2099:
+                return day
+    raise _unusable(row, f"{heading} must be a date from 1950 to 2099, written YYYY-MM-DD.")
 
 
 def _number(row: Cells, heading: str, decimals: int = 2) -> Decimal:
     text = row[heading]
     plain = re.fullmatch(rf"-?[0-9]{{1,12}}(?:\.[0-9]{{1,{decimals}}})?", text)
     if not plain or len(re.sub("[.-]", "", text)) > 12:
-        raise _RefusedError(
-            f"Row {row['place']}: {heading} must be a plain number without signs for money or"
-            f" thousands, with at most {decimals} decimals and 12 digits in all."
-        )
+        rule = f"with at most {decimals} decimals and 12 digits in all"
+        raise _unusable(row, f"{heading} must be a plain number without $ or commas, {rule}.")
     return Decimal(text) + 0  # -0 is 0
 
 
