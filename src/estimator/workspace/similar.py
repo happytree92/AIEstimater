@@ -6,7 +6,7 @@ anything unclear gets nothing.
 """
 
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from decimal import Decimal
 from functools import lru_cache
 from typing import Any, NamedTuple
@@ -118,7 +118,13 @@ def _together(works: Sequence[Work]) -> Work:
     return works[0]._replace(ends=ends, sides=sides, several=several, pads=pads)
 
 
-@lru_cache(maxsize=2**16)  # each message reads the same rows again. Nobody changes the list
+def _kept[T](read: Callable[[str, Car], T]) -> Callable[[str, Car], T]:
+    """Each message reads the same rows again. Nobody may change the result. Long texts are rare."""
+    known = lru_cache(maxsize=4096)(read)
+    return lambda text, car: known(text, car) if len(text) <= 200 else read(text, car)
+
+
+@_kept
 def _works(text: str, car: Car) -> list[Work]:
     """Each work that the text names, in order. Empty if it says no more than "Labor"."""
     text = _REMOVE_AND_REPLACE.sub(" replace ", vocabulary(without(text, car)))
@@ -317,7 +323,7 @@ def part_number(line: dict[str, Any]) -> str:
     return item.casefold() if re.fullmatch(r"(?=.*\d)\S+", item) else ""
 
 
-@lru_cache(maxsize=2**16)
+@_kept
 def _part(text: str, car: Car) -> Work:
     """A part by its name. Left and right count as words, because they are two parts."""
     part = _work(without(text, car), {"a", "an", "the", "of", "for", "and"})
