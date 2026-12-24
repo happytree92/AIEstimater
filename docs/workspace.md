@@ -122,6 +122,8 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
 - **Invoices from a QuickBooks file** count as past jobs too, and the quote names them as “Invoice 1042
   (QuickBooks)”. A price by part number doesn't need the vehicle. A price by name and hours need the make
   and model in the file. Hours need one labor row that names the work, because the invoice has no title.
+  Its rate has to be from half to one and a half times your labor rate, so “Labor, 1 x 1,100.00” is a price
+  and not one hour. Without a labor rate in the settings, a quantity of one gives no hours.
   An invoice that shares its estimate with another gives no hours. A row that only has a part number may
   be a set. An invoice that you left out gives nothing.
 - **The newest day comes first.** A pair with an estimate PDF from this app has the day of that PDF. A pair

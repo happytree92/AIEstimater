@@ -35,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 from starlette.concurrency import run_in_threadpool
 
-from estimator.db.models import ImportedInvoice, Part, Reconciliation
+from estimator.db.models import ImportedInvoice, Part, Reconciliation, Shop
 from estimator.engine.preview import Record
 from estimator.workspace.documents import Short, saved
 from estimator.workspace.quickbooks import (
@@ -259,7 +259,9 @@ async def jobs(
         for key, found in await db.execute(sold):
             if key in counted:
                 lines.setdefault(key, []).append(found)
-    return [(counted[key].day, _job(counted[key], lines[key])) for key in sorted(lines)[::-1]]
+    said = await db.scalar(select(Shop.preferences["hourly_rate"].astext).where(Shop.id == 1))
+    rate = Decimal(said or 0)
+    return [(counted[key].day, _job(counted[key], lines[key], rate)) for key in sorted(lines)[::-1]]
 
 
 async def _also_listed(db: AsyncSession, codes: set[str], texts: Sequence[str]) -> set[str]:
@@ -308,14 +310,25 @@ async def _counted(db: AsyncSession) -> dict[int, Row[Any]]:
     return counted
 
 
-def _job(invoice: Row[Any], rows: list[dict[str, Any]]) -> PastJob:
+def _by_the_hour(row: dict[str, Any], rate: Decimal) -> bool:
+    """Whether a labor row bills hours, or "1 x 1100.00", a price for the job.
+
+    `rate` is what the shop charges for an hour today. Before, it may have been less.
+    """
+    if not rate:
+        return Decimal(row["quantity"]) != 1
+    return rate / 2 <= Decimal(row["rate"]) <= rate * 3 / 2
+
+
+def _job(invoice: Row[Any], rows: list[dict[str, Any]], rate: Decimal) -> PastJob:
     """As a past job. What says nothing about a price or the hours counts as free."""
     lines, kinds = [], []
     for row in rows:
         # Guessed again, because the version that loaded it may have known less.
         kind = row_kind(row["item"], row["description"])
-        partly = kind == "hours" and "estimate" in invoice.flags  # another invoice has the rest
-        free = partly or not _DOUBTFUL.isdisjoint(row["flags"])
+        # Another invoice may have the rest of the hours.
+        no_hours = "estimate" in invoice.flags or not _by_the_hour(row, rate)
+        free = (kind == "hours" and no_hours) or not _DOUBTFUL.isdisjoint(row["flags"])
         # A part number twice is no name.
         name = row["description"] if row["description"].casefold() != row["item"].casefold() else ""
         name = name or ("" if part_number(row) else row["item"])

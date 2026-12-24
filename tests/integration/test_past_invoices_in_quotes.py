@@ -59,9 +59,8 @@ def bearing(price: str) -> Line:
 
 
 def labor(hours: str, text: str = "Replace clutch") -> Line:
-    """500.00 for this many hours."""
-    rate = (500 / Decimal(hours)).quantize(Decimal("1e-10"))
-    return "Mechanic rate", text, hours, str(rate), "500.00"
+    """This many hours at the rate of the shop."""
+    return "Mechanic rate", text, hours, "100.00", str(Decimal(hours) * 100)
 
 
 def billed(ref: str, *lines: Line, day: str = "2026-03-04", **cells: str) -> list[Cells]:
