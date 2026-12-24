@@ -299,7 +299,12 @@ _BROUGHT = re.compile(
 )
 _YEAR = re.compile(r"\d{1,4}")
 _AROUND = "()[],.;:#"  # what can stand next to a part number
-_COUNT = re.compile(r"^\s*\d{1,2}\s+")  # "8 spark plugs"
+_SIZE = re.compile(r"\d{1,2}w-?\d{2,3}|\d\.\dl")  # 5W-30 oil, a 5.0L engine
+_COUNT = re.compile(r"^\s*(?:\d{1,2}(?: ?x)?|\(\d{1,2}\)|qty \d{1,2})\s+")  # "8 spark plugs"
+_LABEL = re.compile(r"\b(?:part (?:no|number|(?=#))|p/n|pn)[\s:.#]+(?=\S*\d)")  # "P/N BP-501"
+# "For my F-150", with the vehicle as \0. "Gasket for F-150 water pump" is for the pump.
+_FOR_CAR = re.compile(r"\bfor\s+(?:(?:a|an|the|my)\s+)?\0\W*$")
+_SMALL = {"a", "an", "the", "of", "and"}
 type Row = tuple[PastJob, dict[str, Any]]
 
 
@@ -311,14 +316,24 @@ def part_number(line: dict[str, Any]) -> str:
 
 def _part(text: str, car: Car) -> Work:
     """A part by its name. Left and right count as words, because they are two parts."""
-    part = _work(without(text, car), {"a", "an", "the", "of", "for", "and"})
+    part = _work(without(text, car), {*_SMALL, "for"})
     return part._replace(words=part.words | part.sides)
 
 
-def part_numbers(item: str) -> set[str]:
-    """What can be a part number in this text. A short number without a letter can be a year."""
-    words = {word.strip(_AROUND) for word in item.casefold().split()}
-    return {word for word in words if part_number({"item": word}) and not _YEAR.fullmatch(word)}
+def part_numbers(item: str, car: Car | None = None) -> set[str]:
+    """What can be a part number in this text. A short number without a letter can be a year.
+
+    A count, a size and the words of this vehicle, such as F-150, are none.
+    """
+    text = _COUNT.sub("", item.casefold())
+    words = {word.strip(_AROUND) for word in _LABEL.sub(" ", text).split()}
+    return {
+        word
+        for word in words
+        if part_number({"item": word})
+        and not (_YEAR.fullmatch(word) or _SIZE.fullmatch(word))
+        and (car is None or without(word, car).strip())
+    }
 
 
 def own_numbers(*cells: str) -> set[str]:
@@ -326,30 +341,42 @@ def own_numbers(*cells: str) -> set[str]:
     return {number for cell in cells if len(cell.split()) == 1 for number in part_numbers(cell)}
 
 
-def _beside(text: str, numbers: Collection[str], car: Car | None = None) -> Work:
-    """What the text says besides these part numbers and this vehicle."""
-    words = [word for word in text.casefold().split() if word.strip(_AROUND) not in numbers]
-    return _part(" ".join(words), car or Car())
+def _beside(text: str, numbers: Collection[str]) -> str:
+    """What the text says besides these part numbers. Each of them leaves a "#"."""
+    words = _LABEL.sub(" ", text.casefold()).split()
+    return " ".join("#" if word.strip(_AROUND) in numbers else word for word in words)
+
+
+def _pairs(text: str) -> set[tuple[str, str]]:
+    """Each word of the text with the one before it."""
+    words = [word.strip(_AROUND) for word in text.split()]
+    return set(zip(["", *words], words, strict=False))
 
 
 def same_part(item: str, code: str, name: str, *also: str, car: Car | None = None) -> bool:
     """Whether this number in a text is the part's own. `also` can hold others of the same part.
 
     "Pad clips, fits BP-501" has it too, and no list holds every way to say that. So it counts only
-    if the name on record has every other word of the text, and there is no number of another part.
-    A count before the text and the words of the quote's own vehicle say nothing about the part.
+    if the name on record has every other word of the text, also "for". The number of another part
+    has to be there after the same word: "PB-90 bearing, replaces PB-76" is not PB-76, which
+    replaces PB-90. A count before the text and the quote's own vehicle say nothing about the part.
     """
-    numbers, own = part_numbers(item), own_numbers(code, *also)
-    others = [number for number in numbers - own if without(number, car or Car()).strip()]
-    if code.strip().casefold() not in numbers or others:
+    own, car = own_numbers(code, *also), car or Car()
+    said, known = _beside(_COUNT.sub("", item.casefold()), own), _beside(name, own)
+    mentioned = {number for _, number in _pairs(said) & _pairs(known)}
+    if (
+        code.strip().casefold() not in part_numbers(item)
+        or part_numbers(item, car) - own - mentioned
+    ):
         return False
-    ours, theirs = _beside(_COUNT.sub("", item), own, car), _beside(name, own)
-    return ours.words | ours.ends <= theirs.words | theirs.ends
+    said = _FOR_CAR.sub(" ", without(said, car, "\0"))
+    ours, theirs = _work(said, _SMALL), _work(known, _SMALL)
+    return ours.words | ours.ends | ours.sides <= theirs.words | theirs.ends | theirs.sides
 
 
 def same_name(one: str, other: str, own: Collection[str]) -> bool:
     """Whether two names for a part that surely has these numbers don't disagree entirely."""
-    ours, theirs = _beside(one, own).words, _beside(other, own).words
+    ours, theirs = (_part(_beside(name, own), Car()).words for name in (one, other))
     return not ours or not theirs or bool(ours & theirs)
 
 
@@ -411,6 +438,7 @@ def last_charge(
     would look right and be out of date.
     """
     known, car = own or part_numbers(item), None
+    mine: set[str] = set()
 
     def fits(line: dict[str, Any], sure: Collection[str]) -> bool:
         name = row_name(line)
@@ -418,8 +446,13 @@ def last_charge(
             return same_name(item, name, sure)
         return same_part(item, part_number(line), name, car=vehicle)
 
+    if not own:
+        # "PB-90, replaces PB-76" has two. The newest row of its own number has every word.
+        newest = [_with_number({number}, jobs)[:1] for number in known]
+        mine = {part_number(line) for rows in newest for _, line in rows if fits(line, own)}
+        known = mine if len(mine) == 1 else known
     rows = _with_number(known, jobs)
-    doubt = bool(rows) and not fits(rows[0][1], own)
+    doubt = bool(rows) and (len(mine) > 1 or not fits(rows[0][1], own))
     if doubt or not rows:
         if own:
             return None
@@ -430,7 +463,8 @@ def last_charge(
             return None  # none, two parts of one job, or the one that is in doubt
         car = rows[0][0].car
     named = rows[0]
-    if code := part_number(named[1]):
+    code = part_number(named[1])
+    if code and not _SIZE.fullmatch(code):
         rows = _with_number(part_numbers(code), jobs)
     charged = [row for row in rows if _was_charged(row[1])]
     if not charged:

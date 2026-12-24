@@ -6,7 +6,13 @@ any list holds. So it counts only if the record's name has every other word of t
 
 import pytest
 
-from estimator.workspace.similar import PastJob, last_charge, same_part
+from estimator.workspace.similar import (
+    PastJob,
+    last_charge,
+    own_numbers,
+    part_numbers,
+    same_part,
+)
 from estimator.workspace.vehicle import Car
 
 SEDAN = Car(year=2012, make="Toyota", model="Camry")
@@ -52,6 +58,21 @@ def price(text: str, *jobs: PastJob, own: set[str] | None = None) -> str | None:
         ("Spark plugs SPK-7 8", "SPK-7", "Spark plugs"),
         ("8 mm bolt BT-8", "BT-8", "Bolt"),
         ("Mustang water pump WP-21", "WP-21", "Water pump"),
+        # "For" says what another part belongs to, also if the record names that part.
+        ("Gasket for WP-21", "WP-21", "Water pump with gasket"),
+        ("Clips for BP-501", "BP-501", "Brake pads with clips"),
+        ("Clips for part no. BP-501", "BP-501", "Brake pads with clips"),
+        # The same two numbers, the other way round.
+        ("PB-76 Pilot bearing, replaces PB-90", "PB-90", "Pilot bearing, replaces PB-76"),
+        ("Pilot bearing, replaces PB-90, PB-76", "PB-90", "Pilot bearing, replaces PB-76"),
+        ("PB-90 Pilot bearing, replaces PB-75", "PB-90", "Pilot bearing, replaces PB-76"),
+        # Another grade or size is another part.
+        ("Engine oil 0W-20 OIL-9", "OIL-9", "Engine oil 5W-30"),
+        ("Water pump 3.5L WP-21", "WP-21", "Water pump 5.0L"),
+        # A label or a count in any other place is a word like every other.
+        ("Part number plate BP-501", "BP-501", "Plate"),
+        ("Spark plugs x 8 SPK-7", "SPK-7", "Spark plugs"),
+        ("8x10 bolt BT-8", "BT-8", "Bolt"),
     ],
 )
 def test_a_number_beside_other_words_finds_nothing(text: str, item: str, name: str) -> None:
@@ -76,6 +97,27 @@ def test_a_number_beside_other_words_finds_nothing(text: str, item: str, name: s
         ("LF hub HUB-205", "HUB-205", "Left front hub"),
         ("Pilot bearing PB-77", "PB-77", "PB-77 Pilot bearing"),
         ("8 spark plugs SPK-7", "SPK-7", "Spark plugs"),
+        ("8x spark plugs SPK-7", "SPK-7", "Spark plugs"),
+        ("8 x spark plugs SPK-7", "SPK-7", "Spark plugs"),
+        ("(8) spark plugs SPK-7", "SPK-7", "Spark plugs"),
+        ("Qty 8 spark plugs SPK-7", "SPK-7", "Spark plugs"),
+        ("Brake pads, part no. BP-501", "BP-501", "Brake pads"),
+        ("Brake pads part number BP-501", "BP-501", "Brake pads"),
+        ("Brake pads P/N BP-501", "BP-501", "Brake pads"),
+        ("Brake pads (PN: BP-501)", "BP-501", "Brake pads"),
+        ("Brake pads # BP-501", "BP-501", "Brake pads"),
+        ("Brake pads, part #BP-501", "BP-501", "Brake pads"),
+        ("Gasket for water pump WG-21", "WG-21", "Gasket for water pump"),
+        # As it is listed. The record has the other number too, after the same word.
+        ("PB-90 Pilot bearing, replaces PB-76", "PB-90", "Pilot bearing, replaces PB-76"),
+        ("Pilot bearing (PB-90), replaces PB-76", "PB-90", "Pilot bearing, replaces PB-76"),
+        ("Pilot bearing, replaces PB-76 (PB-90)", "PB-90", "Pilot bearing, replaces PB-76"),
+        # A grade or a size is no second number.
+        ("Engine oil 5W-30 OIL-9", "OIL-9", "Engine oil 5W-30"),
+        ("0W20 engine oil OIL-9", "OIL-9", "Engine oil 0W20"),
+        ("Water pump 5.0L WP-21", "WP-21", "5.0L water pump"),
+        # A record has a longer name than what an owner types.
+        ("Intake manifold INT-4", "INT-4", "Intake manifold gasket set"),
     ],
 )
 def test_a_part_by_its_own_number_keeps_its_price(text: str, item: str, name: str) -> None:
@@ -106,6 +148,58 @@ def test_the_vehicle_of_the_quote_says_nothing_about_the_part(text: str) -> None
     assert str(found.price) == "89.00"
     assert price(text, pump) is None, "on the Camry these words are about something else"
     assert last_charge(f"{text} clips", "Water pump", TRUCK, [pump]) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Spark plugs for F-150 SPK-7",
+        "SPK-7 spark plugs for my F-150",
+        "Spark plugs for a 2016 Ford F-150 5.0L, SPK-7",
+        "8 spark plugs for the F150 (SPK-7)",
+    ],
+)
+def test_for_with_the_vehicle_of_the_quote_says_nothing_either(text: str) -> None:
+    assert same_part(text, "SPK-7", "Spark plugs", car=TRUCK)
+    assert not same_part(text, "SPK-7", "Spark plugs", car=SEDAN)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Gasket for WP-21 F-150",
+        "Gasket for F-150 water pump WP-21",
+        "Gasket for a WP-21, F-150",
+        "Gasket for F-250 WP-21",
+    ],
+)
+def test_for_with_more_than_the_vehicle_still_counts(text: str) -> None:
+    """The gasket is for the pump of the F-150 here."""
+    assert not same_part(text, "WP-21", "Water pump with gasket", car=TRUCK)
+
+
+def test_two_numbers_find_the_part_that_is_recorded_so() -> None:
+    """Whichever of the two was sold last."""
+    ours, old = sold("PB-90", "Pilot bearing, replaces PB-76"), sold("PB-76", "Pilot bearing", "19")
+    for jobs in ([ours, old], [old, ours]):
+        assert price("PB-90 Pilot bearing, replaces PB-76", *jobs) == "89.00"
+        assert price("PB-76 Pilot bearing, replaces PB-90", *jobs) is None
+    either = "Pilot bearing PB-76 or PB-90"
+    both = [sold("PB-76", either, "19"), sold("PB-90", either)]
+    assert price(either, *both) is None, "nobody knows which one"
+
+
+@pytest.mark.parametrize("item", ["5W-30", "0w20", "75W-140", "5.0L"])
+def test_a_grade_or_a_size_is_no_part_number(item: str) -> None:
+    assert part_numbers(f"Engine oil {item}") == own_numbers(item) == set()
+    assert price(f"Pump {item}", sold(item, "Engine oil")) is None
+    assert part_numbers("Seal 5W-30X 15.0L") == {"5w-30x", "15.0l"}, "only these exact shapes"
+
+
+def test_oil_that_is_billed_under_its_grade_keeps_its_price_by_name() -> None:
+    oil = sold("5W-30", "Engine oil")._replace(car=SEDAN)
+    assert price("Engine oil", oil) == "89.00"
+    assert price("Engine oil 0W-20", oil) is None
 
 
 def test_a_number_that_is_known_to_be_its_own_needs_only_a_shared_word() -> None:
