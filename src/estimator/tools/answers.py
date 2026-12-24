@@ -284,9 +284,12 @@ class Answers:
         now = held is not None and held.message == self.latest
         old: set[Decimal | str] = {*sizes} if drops or held else set()
         if held and not now:
-            # "450, no discount" says which number counts. "Never mind the 450" takes it back.
+            # "450, leave the rest the same" may give the price. "Never mind the 450" rejects it.
             before = unused(self.said[held.message], set(), ())
-            old |= {one.amount for one in before if keeps or one.changes}
+            again = self._left(self.latest, [line, *others])
+            gone = {one.amount for one in again if one.rejected}
+            gone -= {one.amount for one in again if not one.rejected}
+            old |= {one.amount for one in before if one.changes or (keeps and one.amount in gone)}
         more = self._more(line, others, old)
         # "Leave it. Call me at 5" is no price, also if the AI quotes all of it.
         both = stays(without_sizes(words, sizes), "", line, others)

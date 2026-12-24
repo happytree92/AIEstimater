@@ -375,6 +375,123 @@ def test_cost_plus_markup_settles_an_unclear_price_beside_the_cost(shop: Shop) -
     assert "| $356.25 | $356.25 |" in reply
 
 
+# --- The number that holds the line, said again beside "keep it" ----------------------------------
+
+
+def waiting(shop: Shop) -> None:
+    """The kit was $680 and the clutch 6 hours. Now both wait, for a price, a cost or hours."""
+    start(shop, LISTED_KIT, CLUTCH)
+    told(shop, "clutch 6 hours", hours("6 hours", "L2"))
+
+
+LATER = "kit is 450. 400 if he pays cash"
+LESS_TIME = "clutch 9 hours, knock 1 hour off for the lift"
+NINE = hours("9 hours", "L2")
+MY_COST = "kit runs me 450. it runs me 430 if I pay cash"
+
+REPEATED = [
+    (LATER, SHOW, f"450, {KEEP}", sell("450"), "$450.00"),
+    (LATER, SHOW, f"{KEEP}, 450", sell("450"), "$450.00"),
+    (LOWER, sell("450"), f"450, {KEEP}", sell("450"), "$450.00"),
+    (LOWER, sell("$50 discount"), f"450 and {KEEP}", sell("450"), "$450.00"),
+    (LOWER, sell("450"), "never mind, 450", sell("450"), "$450.00"),
+    ("make the kit 450 or 460", sell("450 or 460"), f"450, {KEEP}", sell("450"), "$450.00"),
+    ("sell the kit for four fifty", sell("four fifty"), f"four fifty, {KEEP}", None, ""),
+    (LESS_TIME, NINE, f"9 hours, {KEEP}", NINE, "| 9 hr |"),
+    (MY_COST, SHOW, f"450 is my cost, {KEEP}", cost("450 is my cost"), "$562.50"),
+]
+
+
+@pytest.mark.parametrize("tried", ["all of it", "only keep", "nothing", "keep, then the number"])
+@pytest.mark.parametrize(("first", "hold", "message", "number", "charged"), REPEATED)
+def test_a_number_said_again_beside_keep_it_is_not_taken_back(
+    shop: Shop, first: str, hold: Call, message: str, number: Call | None, charged: str, tried: str
+) -> None:
+    """The old value never returns in silence. The number itself can still settle the line."""
+    is_time = "hours" in first
+    position, line, old = (2, "L2", "| 6 hr |") if is_time else (1, "L1", "$680.00")
+    keep = "never mind" if "never mind" in message else KEEP
+
+    def call(words: str) -> Call:
+        return hours(words, line) if is_time else sell(words)
+
+    waiting(shop)
+    told(shop, first, hold)
+    calls = {
+        "all of it": [call(message)],
+        "only keep": [call(keep)],
+        "nothing": [SHOW],
+        "keep, then the number": [call(keep), number or call(keep)],
+    }[tried]
+    refused, reply = told(shop, message, *calls)
+    assert old not in row(shop, position)
+    if tried == "keep, then the number" and number:
+        assert refused == [True, False]
+        assert charged in row(shop, position)
+        return
+    if tried != "nothing":
+        assert all(refused)
+    assert "**Total" not in reply
+    assert "you wrote “" in row(shop, position)
+
+
+@pytest.mark.parametrize(
+    ("first", "hold", "message", "number", "charged"), [case for case in REPEATED if case[3]]
+)
+def test_that_number_alone_settles_the_line(
+    shop: Shop, first: str, hold: Call, message: str, number: Call, charged: str
+) -> None:
+    waiting(shop)
+    told(shop, first, hold)
+    assert told(shop, message, number)[0] == [False]
+    assert charged in row(shop, 2 if "hours" in first else 1)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        *("never mind the 450, keep the old price", "forget the $450, leave it as it was"),
+        *("not 450, keep the old price", "keep the old price, forget the 450"),
+        *("never mind", KEEP, "never mind the $50 off, keep the old price"),
+        "never mind the 450 bucks, leave the kit alone",
+    ],
+)
+def test_a_number_that_is_rejected_there_brings_the_old_price_back(
+    shop: Shop, message: str
+) -> None:
+    waiting(shop)
+    told(shop, LOWER, sell("$50 discount"))
+    assert told(shop, message, sell(message))[0] == [False]
+    assert "| $680.00 | $680.00 |" in row(shop)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        *("don't forget the 450, leave the rest the same", "why not 450? leave the rest the same"),
+        *("never mind the 50, 450, leave the rest the same", "forget it, 450, keep the old hours"),
+        *("never mind the 450 or so, 450 it is, keep the old hours",),
+        "forget the 450 is for cash, leave the rest the same",
+    ],
+)
+def test_words_that_only_look_like_a_rejection_are_asked_about(shop: Shop, message: str) -> None:
+    waiting(shop)
+    told(shop, LOWER, sell("$50 discount"))
+    assert told(shop, message, sell(message))[0] == [True]
+    assert waits(shop)
+
+
+def test_a_number_for_another_line_is_not_lost_with_it(shop: Shop) -> None:
+    """The kit gets its price back, and the reply still says that nothing took the 450."""
+    start(shop, LISTED_KIT, WHEEL)
+    told(shop, "flywheel 320", sell("flywheel 320", "L2"))
+    told(shop, LOWER, sell("$50 discount"))
+    told(shop, "keep the kit the same, flywheel is 450", sell("keep the kit the same"))
+    assert "$680.00" in row(shop)
+    assert "flywheel is 450" in row(shop, 2)
+    assert waits(shop, 2)
+
+
 # --- The change itself is never the price --------------------------------------------------------
 
 

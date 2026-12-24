@@ -124,6 +124,15 @@ _LOOSE_END = re.compile(r" *(?:$|off\b|[.,;!])")
 
 _CORRECTED = re.compile(r"[\s.!?;,]*(?:no|nope|wait|actually|make that)\b")
 _DENIED = re.compile(r"(?<!why )\b(?:not|instead of) $")  # "8.5 hours, not 10"
+# "Never mind the 450, keep the old price". In "forget the 450 is for cash" it may still count.
+_REJECTS = re.compile(
+    r"(?<!n't )(?<!dont )(?<!not )(?<!never )(?<!cannot )\b(?:never ?mind|forget)(?: about)?"
+    r"(?: (?:the|that))? $"
+)
+_REJECTED = re.compile(
+    r"(?: (?:bucks|dollars|price|cost|idea|i (?:said|wrote)|for (?:it|that|the \w+)))*"
+    r" *(?:$|[.,;!]|(?:and |but )?(?:just )?(?:keep|leave)\b)"
+)
 _LABOR = re.compile(r"\blabou?r\b")
 _WORK = re.compile(r"\b(?:labou?r|jobs?|install(?:ed|ation|ing)?|replacement|fitted)\b")
 _AND_WORK = re.compile(
@@ -211,6 +220,7 @@ class Unused(str):
     no_count: bool  # not surely how many, beside another price: "belt is 20 plugs are 12 each"
     is_markup: bool  # "the usual 25% markup"
     corrects: bool  # "no, make it 8"
+    rejected: bool  # "never mind the 450"
     named: frozenset[str]  # the lines that the words name
     lines: frozenset[str]  # those right beside it, as in "the plugs are $48"
 
@@ -740,6 +750,10 @@ def unused(
         one.no_count = about.is_either and about.has_other_price
         one.is_markup = MARKUP_SIZE.match(message.text, amount.end) is not None
         one.corrects = _CORRECTED.match(one) is not None
+        one.rejected = bool(
+            _REJECTS.search(message.text[: amount.start])
+            and _REJECTED.match(message.text, group[-1].end)
+        )
         one.named, one.lines = _lines_named(about, one, lines)
         found.append(one)
     return found
