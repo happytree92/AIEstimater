@@ -166,6 +166,11 @@ def _digits(ref: str) -> str:
     return re.sub("[^0-9]", "", ref)
 
 
+def _keys(ref: str, total: Decimal) -> tuple[Any, Any]:
+    """By its number, or as a possible copy: INV 8100 may be 8100 if the total is the same."""
+    return ref.casefold(), (_digits(ref), total)
+
+
 def _shared(reading: Reading, known: Known) -> set[str]:
     """The estimates that belong to more than one invoice. Each may hold only some of the hours."""
     refs: defaultdict[str, set[str]] = defaultdict(set)
@@ -272,6 +277,14 @@ async def _also_listed(db: AsyncSession, codes: set[str], texts: Sequence[str]) 
     return codes.union(*(part_numbers(" ".join(part[key] for key in fields)) for part in listed))
 
 
+async def days(db: AsyncSession, refs: Sequence[tuple[str, Decimal]]) -> list[date | None]:
+    """The day of the saved invoice for each of these numbers and totals. A pair may have none."""
+    table = ImportedInvoice
+    saved_ones = await db.execute(select(table.ref, table.total, table.day).order_by(table.day))
+    known = {key: day for ref, total, day in saved_ones for key in _keys(ref, total)}
+    return [next((known[key] for key in _keys(*one) if key in known), None) for one in refs]
+
+
 async def _counted(db: AsyncSession) -> dict[int, Row[Any]]:
     """The invoices that count, without their lines. One job counts once.
 
@@ -288,7 +301,7 @@ async def _counted(db: AsyncSession) -> dict[int, Row[Any]]:
     )
     held: set[Any] = set()
     for ref, total in pairs:
-        held |= {ref.casefold(), (_digits(ref), Decimal(total))}
+        held |= {*_keys(ref, Decimal(total))}
     table = ImportedInvoice
     small = select(table.id, table.ref, table.day, table.total, table.car, table.flags, table.off)
     rows = (await db.execute(small.order_by(table.id))).all()
@@ -303,9 +316,7 @@ async def _counted(db: AsyncSession) -> dict[int, Row[Any]]:
         copies[content(row.day, row.total, said)].append(row)
     counted: dict[int, Row[Any]] = {}
     for group in copies.values():
-        if held.isdisjoint(
-            key for row in group for key in (row.ref.casefold(), (_digits(row.ref), row.total))
-        ):
+        if held.isdisjoint(key for row in group for key in _keys(row.ref, row.total)):
             counted |= {row.id: row for row in [row for row in group if not row.off][:1]}
     return counted
 

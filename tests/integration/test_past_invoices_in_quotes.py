@@ -220,6 +220,31 @@ def test_a_pair_from_our_own_pdf_has_the_day_of_that_pdf(shop: Shop, day: str, s
     assert source(ask(shop, BEARING), 1) == said
 
 
+@pytest.mark.parametrize(
+    ("ref", "off"),
+    [("i-7", False), ("i-7", True), ("INV 7", False)],
+    ids=["the number", "left out", "a possible duplicate"],
+)
+def test_a_pair_without_a_day_has_the_day_of_the_same_invoice(
+    shop: Shop, ref: str, off: bool
+) -> None:
+    """The pair holds the price then. As a job without a day it came after the older one."""
+    paper: Line = ("Other", "Everything else", "1", "25.00", "25.00")  # 56.00, as in the pair
+    imports = load(
+        shop,
+        billed("T-1", bearing("19.00"), day="2025-03-04"),
+        billed(ref, bearing("31.00"), paper, day="2026-03-04"),
+    )
+    if off:
+        imports.leave_out(ref)
+    past_clutch_job(shop, "7", bearing="31.00")
+    reply = ask(shop, BEARING)
+    assert "| $31.00 | $31.00 |" in row(reply, 1)
+    assert source(reply, 1) == f"Suggested from {PAIR}"
+    load(shop, billed("T-2", bearing("37.00"), day="2026-03-05"))
+    assert source(ask(shop, BEARING), 1) == named("T-2"), "a newer one still goes first"
+
+
 # 3. One job counts once
 
 # What the database holds for a pair that waits for the owner: a new one, and one that was

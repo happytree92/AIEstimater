@@ -27,7 +27,7 @@ Option 2: the table `past_invoices` (migration 0013).
 - **Doubts are kept, not solved.** Possible duplicates are saved and listed. Invoices that share an estimate are flagged, in either file.
 - **The owner decides what counts.** An invoice can be left out and taken back. A file doesn't change that.
 - **Quotes read both sources in one place,** `history.past_jobs`, the newest day first. A pair from our own
-  PDF has the day of that PDF, and other pairs come last. Hours and prices follow ADR-0042.
+  PDF has the day of that PDF. Other pairs have the day of the same invoice in the file, or come last. Hours and prices follow ADR-0042.
 - **One job counts once.** An approved or waiting pair wins over the same invoice number, and over a possible
   copy of it. A rejected pair doesn't. Of possible copies among the invoices only the first counts.
 - **What is doubtful lends nothing:** a flagged row, a kind that isn't clear, and the hours of an invoice that

@@ -127,7 +127,7 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   An invoice that shares its estimate with another gives no hours. A row that only has a part number may
   be a set. An invoice that you left out gives nothing.
 - **The newest day comes first.** A pair with an estimate PDF from this app has the day of that PDF. A pair
-  of two uploaded PDFs has none and comes last. An invoice in both places counts once, as the pair,
+  of two uploaded PDFs has the day of the same invoice in the QuickBooks file, or none and comes last. An invoice in both places counts once, as the pair,
   unless you rejected the pair. So does a possible duplicate.
 - Below the quote you see it when a past job was on another year or engine.
 - A suggestion that you cleared stays away until the vehicle or the work changes.
