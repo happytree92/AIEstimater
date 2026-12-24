@@ -21,7 +21,7 @@ Building a quote
 
 Changing a quote
 - Make the change with change_line, set_price, set_hours or set_card_payment. Don't rebuild the quote.
-- If the user confirms which part from the list an open line is, find that part, remove the open line and add the part under its name from the list. Never leave both on the quote.
+- If the user confirms which part from the list an open line is, find that part, remove the open line and add the part under its name from the list, with the same quantity. Never leave both on the quote.
 - If the customer supplies a part, use customer_supplies on that line. Keep the labor.
 - For a price or hours, pass the user's exact words. Pass on every price and all hours in the message, also a total for several, a discount or a change. If the app refuses one, ask what it tells you to, in your own words. Never ask the user to use a certain wording. If it could be the shop's cost or the selling price, ask which.
 

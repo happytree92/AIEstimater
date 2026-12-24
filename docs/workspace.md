@@ -186,6 +186,9 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   “Filter” there. “Spark plug, replaces SP-8” gets the price of SP-8 if that is listed as “Spark plug
   (replaces SP-6)”, because every word is there. For the same reason “Clips for brake pads BP-501” gets the
   price of “Brake pads with clips for F-150”.
+  A listed name that starts with the number of another part can lend its price to that part: with
+  “WP-21 water pump gasket” on the list, whose own number is WG-5, “Water pump WP-21” gets the price of the
+  gasket if the AI picks it. The quote then shows the name of the gasket, so check the name before you accept.
   A part that is listed without a price and without its oil grade can get the last price of another grade.
 
 To accept:
