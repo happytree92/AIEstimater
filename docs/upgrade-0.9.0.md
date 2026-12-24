@@ -7,10 +7,60 @@ With Portainer, follow the [Portainer guide](portainer.md) for the steps.
 For the person or agent running the installation. Never paste keys, passwords,
 the contents of `.env.pilot` or shop records into a chat, issue or log.
 
-**Tested so far:** a real AI model ran 0.10.0 with invented records on 2026-12-23.
-Small jobs reached the right total and big ones didn't. No real AI has run 0.10.1 or 0.11.0
-yet: they were tested with a script in the AI's place. Don't use it for real
-quotes or real customer records yet. See the [roadmap](ROADMAP.md).
+**Tested so far:** a real AI model ran 0.11.0 with invented records on 2026-12-23, and four of
+five small jobs reached the exact total. No real AI has run 0.12.0 yet: it was tested with a
+script in the AI's place. Don't use it for real quotes or real customer records yet. See the
+[roadmap](ROADMAP.md).
+
+## From 0.11.0 to 0.12.0
+
+Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md). Totals and PDFs
+stay as they are. **Reload every open workspace page,** then sign in again. The database gets
+one new table and one empty column. Going back to 0.11.0 needs no restore.
+
+**What is new**
+
+- **The chat takes ordinary answers.** “Kit runs me 285, flywheel's 320 to the customer, figure 9
+  hours” works in one message. Your words stand beside each number. What the app can't
+  use leaves its line open and says why.
+- **Hours and prices from past jobs are filled in,** marked **Suggested**, with the job they come
+  from. They count in the total.
+- **No PDF until you accept the quote.** Say “looks good” right after the quote is shown, or press
+  **Accept this quote** in the workspace. A later change in the chat needs a new yes.
+- **A part number finds a price only for that part.** In 0.11.0 “Pilot bearing, replaces PB-76” could
+  get the price of PB-76. The app now asks if it isn't sure.
+- **Past invoices can be loaded from one file,** under **Administration → Past invoices from
+  QuickBooks**. It needs [its own layout](workspace.md#layout-of-the-past-invoices-file). **No quote
+  uses them yet.** That comes in a later release. Use invented invoices only.
+- **More invoice rows are recognized,** such as “Mechanic rate” as labor.
+
+**Do this once**
+
+1. **Enter the vehicle of each past job.** Without make and model a job gives neither hours nor a
+   price by name. As administrator open **Job history → Review invoice pairs**. The list marks the
+   jobs without one. Open a job, fill in **Year, Make, Model, Engine and trim**, and click **Save
+   vehicle**. An approved job stays approved.
+2. **Give each past job a plain title,** such as “2015 Mustang GT clutch”. Hours are suggested only
+   for exactly the same work. Another word in the title, such as a customer's name, counts as more work.
+3. **If you use your own profile files,** add the tool `accept` to the list in `profiles/estimator.yaml`,
+   copy the new `prompts/estimator.v4.md`, and name it in the `system_prompt` line. Without `accept`
+   you can accept a quote only in the workspace.
+
+**What to know**
+
+- **Correcting a discount can set a wrong price.** After “knock 40 off the kit”, the answer “make it
+  30” sets the price to $30, and not the discount. The same goes for a percentage and for hours, and “forget the
+  40 core” can become a price of $40. **Say the whole price instead:** “the kit is $420”. After a price that
+  the app couldn't use, “450, leave the rest the same” can bring the old price back. Your words
+  stand beside the price, so check them before you say yes. The next release fixes this.
+- **Labor can't have a fixed price in the chat.** It is hours times the shop rate.
+- **A missing tax rate, labor rate or markup** still has to be set in Administration.
+- **The app may still leave out a part that the past job had,** such as a belt. Compare the quote
+  with the job it names.
+- **A quote from before the update** can be made into a PDF as before, until the chat changes it.
+- **After going back to 0.11.0,** a suggested value and a line that waits for your answer show as
+  missing, and a PDF needs no yes. If 0.11.0 saves such a quote, what was suggested or
+  waiting is gone. Loaded past invoices stay in the database and show again when you return.
 
 ## From 0.10.1 to 0.11.0
 

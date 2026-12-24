@@ -2,15 +2,15 @@
 
 **Read [`GOAL.md`](../GOAL.md) before this page.** This page says where the work stands and what comes next. Every session rewrites it and keeps it to about a page. History belongs in [`audit-log.md`](audit-log.md).
 
-Last updated: 2026-12-23, during milestone 2.
+Last updated: 2026-12-24, during milestone 2.
 
 ## 1. Where things stand
 
-**Current milestone: 2, small jobs finish easily.** Milestone 1 is released as 0.10.1, waiting for the live test. The Owner accepted two known cases in it (D-099). 2.1 to 2.4 are released as 0.11.0 (D-100). In the Owner's test with a real AI, four of five small jobs reached the exact total. 2.5 to 2.7 follow in the next release. Milestone 0 waits for the Owner (§3). An unattended run started on 2026-12-23, in the lead's chat only, up to the end of milestone 3 ([`team.md`](project/team.md)).
+**Current milestone: 2, small jobs finish easily.** Milestone 1 is released as 0.10.1, waiting for the live test. The Owner accepted two known cases in it (D-099). 2.1 to 2.4 are released as 0.11.0 (D-100). In the Owner's test with a real AI, four of five small jobs reached the exact total. 2.5, 2.6 and the first parts of the QuickBooks import go out as 0.12.0 (D-105), waiting for the live test. 2.7 follows in the next release. Milestone 0 waits for the Owner (§3). An unattended run started on 2026-12-23, in the lead's chat only, up to the end of milestone 3 ([`team.md`](project/team.md)).
 
 - **A real AI has run 0.10.0.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
 - **The AI is good. The app around it gets in the way.** In 0.10.0 it refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016. In the test of 0.11.0 the last two were fixed, except for one hidden number.
-- **Every pull request now prints the reply score:** 38 of 120 ordinary messages understood, none misread. Milestone 2 has to reach 108.
+- **Every pull request prints the reply score:** 120 of 120 ordinary messages understood (38 before 2.6), none misread. The authors saw some of them. Of 200 others, 132 were understood, 48 rightly asked about, 20 asked about needlessly and none misread.
 - **Going back a version is safe from 0.10.1 on,** and there is [one page for Portainer](portainer.md).
 - **It isn't ready for real quotes or real records.**
 
@@ -22,11 +22,11 @@ Last updated: 2026-12-23, during milestone 2.
 
 | # | Pull request | Size |
 |---|---|---|
-| 2.6 | Ordinary answers. Two parts are in 0.10.1: the owner's price stays when they also give a cost, and a price the app can't read leaves the line open. Only the owner's words since the current quote began may give a price or hours, not those from another car in the same chat. | M |
-| 2.7 | Never lose an answer | M |
-| 5, Load | **The QuickBooks import, before milestone 3.** The Owner decided it (D-102). `GOAL.md` and `ROADMAP.md` say so once the Owner merges that change. Built and tested with invented files. | L |
+| 2.6, rest | A corrected discount must not become the price ("knock 40 off", then "make it 30"). The cases are in `workspace.md` (D-105). | S |
+| 2.7 | Never lose an answer. In review as two pull requests: missing rates and what the past job had, then the fit of parts. | M |
+| 5, Load | **The QuickBooks import, before milestone 3.** The Owner decided it (D-102). Reading a file, saving it and the page are done. Next: quotes use the invoices, then more ways to look through them. Built and tested with invented files. | L |
 
-Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md). **Don't extend `stated.py` or `meant.py`.** 2.6 removes them.
+Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).
 
 **Later (moves no milestone, so don't build):** more AI providers, comparing suppliers, placing orders, browser setup, accounting links, a price list for fixed-price work.
 
