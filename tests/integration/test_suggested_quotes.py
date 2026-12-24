@@ -437,7 +437,11 @@ def test_a_change_in_the_chat_needs_a_new_yes(quote: Quote) -> None:
         assert "error" not in answer, (words, answer)
         assert "accept" in reply.casefold(), words
         assert "accept" in refused(quote).casefold(), words
-        accept_in_workspace(quote)
+        # On another vehicle the parts have to fit too. The button alone doesn't say so (2.7).
+        if call[0] == "set_job":
+            tell(quote, "looks good", accept("looks good"))
+        else:
+            accept_in_workspace(quote)
     harmless: list[tuple[str, Call]] = [
         ("It is for Demo Two", ("set_job", other_vehicle()[1] | {"customer": "Demo Two"})),
         ("Show it", ("show_quote", {})),

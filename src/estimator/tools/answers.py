@@ -11,7 +11,7 @@ are about the vehicle or the shop's rate, or that the owner never wrote.
 from collections.abc import Sequence, Set
 from decimal import Decimal
 
-from estimator.tools.agreed import doubt
+from estimator.tools.agreed import doubt, without_nos
 from estimator.tools.held import (
     drops_change,
     had_value,
@@ -41,6 +41,7 @@ from estimator.tools.owner_words import (
 from estimator.tools.price_words import What, kinds_in, wants_markup
 from estimator.tools.render import hide_quotes, number_shown
 from estimator.workspace.documents import Document, Entry, Held, Kept, Said
+from estimator.workspace.similar import part_numbers
 from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import numbers_written
 
@@ -96,6 +97,11 @@ class Answers:
         self.before: Document | None = None  # the quote as it was when this reply began
 
     # --- Reading ---------------------------------------------------------------------
+
+    def wrote(self, part: Set[str], quote: int) -> bool:
+        """Whether the owner gave all of these part numbers for this quote. "Not PB-77" doesn't."""
+        said = map(without_nos, self.said[self._since(quote) :])
+        return part <= set().union(*map(part_numbers, said))
 
     def _since(self, quote: int) -> int:
         """The first message that counts for this quote. What was said for the car before doesn't.

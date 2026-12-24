@@ -48,6 +48,7 @@ _BESIDE = "|".join(
 _SIGNS = r"[ \n.,;:!()\u2014\u2013-]"
 _BETWEEN = rf"{_SIGNS}+(?:(?:and|so|then) )?"
 _CLAUSE = re.compile(r"[;!?\n()\u2014]|[.,:](?!\d)|\s[-\u2013]\s|\bbut\b")
+_NO = re.compile(r"\b(?:no|not|never|without)\b|n't\b")
 _NUMBER = re.compile(r"(?<![\w$.,-])(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?![\w%]|[.,]\d)")
 _SHORT = {
     r"\b(that|it)'?s\b": r"\1 is",
@@ -87,13 +88,14 @@ def _is_yes(text: str, *, beside: str, more: str, numbers: Set[Decimal]) -> bool
     return re.search(rf"(?<!\w)(?:{yes})(?!\w)", spoken) is not None
 
 
-def _line(names: Set[str]) -> str:
+def _line(names: Set[str], *, fits: bool) -> str:
     """The yes phrases that name one line: "the hours are fine", "11 works", "bearing too"."""
     words = "|".join(sorted(map(re.escape, names | {"N"}), key=len, reverse=True))
     line = rf"(?:(?:the|these|those|that|your) )?(?:{words})(?: (?:{words})){{0,9}}"
+    fit = rf"|(?:{line}|it|they|that|this|these|those|both|all of them) (?:will )?fits?"
     return (
         rf"{line} (?:{_IS} {_GOOD}|works|too|also)|{line} it is"
-        rf"|(?:use|do|go with) (?:the )?N(?: (?:{words}))?"
+        rf"|(?:use|do|go with) (?:the )?N(?: (?:{words}))?{fit if fits else ''}"
     )
 
 
@@ -106,6 +108,11 @@ def _clause_of(said: str, found: re.Match[str]) -> tuple[str, str]:
     return said[start:end].strip() + ("?" if said[end : end + 1] == "?" else ""), said[end:]
 
 
+def without_nos(message: str) -> str:
+    """The clauses of a message that have no "not" or the like: "not PB-77" gives nothing."""
+    return "\n".join(part for part in _CLAUSE.split(_plain(message)) if not _NO.search(part))
+
+
 def doubt(
     quoted: str,
     message: str,
@@ -114,13 +121,17 @@ def doubt(
     names: Set[str] = frozenset(),
     numbers: Set[Decimal] = frozenset(),
     whole: bool = True,
+    fits: bool = False,
+    named: bool = False,
 ) -> str | None:
     """Why the latest message is no plain yes, or None if it is one.
 
     `whole` means a yes to the whole quote. Then all of the message counts, and it may name the
     `customer`. Otherwise only the clause around the quoted words counts, and it may use the
     `names` of the lines. If it uses none of them, all of the message counts here too.
-    `numbers` are the total, or the quantities of those lines.
+    `numbers` are the total, or the quantities of those lines. `fits` means that the yes also says
+    that a part fits. Then all of the message counts: "it fits" may follow an "if". `named` means
+    that a yes to some lines has to say so or name them. A bare "yes" may answer another question.
     """
     said, words = _plain(message), _plain(quoted).strip(" .,;:!?\"'\n")
     found = re.search(rf"(?<!\w){re.escape(words)}(?!\w)", said) if words else None
@@ -132,9 +143,11 @@ def doubt(
         beside = rf"(?:(?:it|that|this|the quote) is )?for {re.escape(_plain(customer))}"
     if not whole:
         clause, _ = _clause_of(said, found)
-        more = _line(names)
+        more = _line(names, fits=fits)
+        if named and not re.search(rf"(?<!\w)(?:{more})(?!\w)", _written_out(said, numbers)):
+            return "That yes doesn't say what it is for."
         # The AI chose the lines. A bare "yes" doesn't say which, so then nothing else may follow.
-        if re.search(rf"(?<!\w)(?:{more})(?!\w)", _written_out(clause, numbers)):
+        if not fits and re.search(rf"(?<!\w)(?:{more})(?!\w)", _written_out(clause, numbers)):
             about, beside = clause, ""
     if _is_yes(about, beside=beside, more=more, numbers=numbers):
         return None

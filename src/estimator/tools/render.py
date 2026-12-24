@@ -5,6 +5,7 @@ from collections.abc import Iterator, Sequence, Set
 from decimal import Decimal
 
 from estimator.engine.preview import PricedLine, Totals
+from estimator.tools.fit import FROM_A_JOB, doubts
 from estimator.workspace.documents import YOU_WROTE, Document, Entry
 from estimator.workspace.vehicle import Car, compare, differs
 
@@ -104,6 +105,8 @@ def _other_vehicles(doc: Document) -> Iterator[str]:
     ours = doc.car or Car()
     found: dict[str, list[str]] = {}  # the lines, by what differs on them
     for position, line in enumerate(doc.lines, 1):
+        if line.needs_review(doc.vehicle) and FROM_A_JOB in line.concern:
+            continue  # the doubt about its fit says so
         notes: list[str] = []
         for car in line.suggested.cars if line.suggested and from_a_job(line) else ():
             said = [differs(ours, car)] if compare(ours, car) != "same" else []
@@ -117,6 +120,15 @@ def _other_vehicles(doc: Document) -> Iterator[str]:
     for note, lines in found.items():
         which = f"Line {lines[0]} is" if len(lines) == 1 else f"Lines {', '.join(lines)} are"
         yield f"**{which} suggested from a different vehicle:** {cell(note)}."
+
+
+def _to_check(doc: Document) -> list[str]:
+    """The doubts about the fit. A yes to the quote settles them, so it needs them on screen."""
+    rows = []
+    for reason, lines in doubts(doc):
+        parts = ", ".join(f"{cell(line.description)} (line {at})" for at, line in lines)
+        rows.append(f"**Check the fit** of {parts}. {cell(reason)}")
+    return rows
 
 
 def _was(line: Entry) -> str:
@@ -224,6 +236,11 @@ def block(
     is a similar past job, and what it had and this quote doesn't.
     """
     rows, finished = _drawn(number, doc), price(doc)[1] is not None
+    for note in (checks := _to_check(doc)):
+        rows += ["", note]
+    if checks:
+        too = " A yes to the whole quote says so too." if finished else ""
+        rows += ["", f"If it fits, say “it fits”.{too}"]
     if any(line.suggested for line in doc.lines):
         amount = "total" if finished else "amount"
         rows += ["", f"This {amount} includes suggested values. Check the lines that say so."]
@@ -256,9 +273,11 @@ def block(
 
 
 def shows(reply: str, number: int, doc: Document) -> bool:
-    """Whether the app drew this very quote in the reply: the same lines, amounts and total."""
+    """Whether the app drew this very quote in the reply: the same lines, amounts, total and
+    doubts about the fit."""
 
     def words(text: str) -> str:
         return f" {' '.join(re.findall(r'\w+', text))} "  # the chat window may change the spacing
 
-    return words("\n".join(_drawn(number, doc))) in words(reply)
+    seen = words(reply)
+    return all(words(part) in seen for part in ("\n".join(_drawn(number, doc)), *_to_check(doc)))

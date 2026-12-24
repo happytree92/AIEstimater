@@ -120,6 +120,27 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
 - **“Nothing similar on record”** stands above a new quote when no approved job did the same work on the
   same make and model.
 
+### Check the fit
+
+**“Check the fit of …”** below the quote names a part that may not fit this car. There is no PDF until you
+say that it fits. The app asks when:
+
+- the part comes from a past job on another year, engine or model, and no job on this car had it. A part that
+  the AI picked from the parts list isn't asked about, unless the app doubts that it is that part. Neither
+  is a part number that you wrote yourself. “Not PB-77” doesn't count as writing it;
+- you change the car in the chat and the part stays on the quote. Filling in a missing engine is no change,
+  unless the job that had the part was on another engine;
+- the AI sees something to check. It then says “The assistant says”.
+
+Say “it fits” for the part alone. While another line is still open, a bare “yes” isn't enough for that,
+because it may answer another question. A yes to the whole quote counts for the fit too, so there is no second
+question. Here, give a reason under **Details**, **Fitment check**. **Accept this quote** works after that.
+Another car, part number or name on the line asks again.
+
+- **Known limits.** A car that you change here, and not in the chat, raises no doubt by itself. Fluids and
+  other materials are never asked about, and neither is a part that the customer brings. A number that you
+  turn down without “not”, “no”, “never” or “without”, such as “PB-77 was the wrong one”, still counts as yours.
+
 ### Accept a quote
 
 A quote from the chat can hold values that nobody typed: hours and prices from past

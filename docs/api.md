@@ -292,7 +292,7 @@ A line of a document may carry `suggested`, with `quantity`, `unit_price`, `sour
 ([data model](data-model.md#suggested-values-and-accepting-migration-0012)).
 
 - `POST /estimates/{number}/accept` takes the `generation` and returns the accepted estimate.
-  It answers 409 if another tab changed the estimate or a line isn't finished, and names the line.
+  It answers 409 if another tab changed the estimate or a line isn't finished or may not fit, and names the line.
 - `PUT /estimates/{number}` ignores the `needs_acceptance` it is sent and keeps the stored one.
 - `POST /estimates/{number}/export` answers 409 until the quote is accepted.
 - `POST /progress` counts suggested values. The lines and totals that rest on one say `suggested`.
@@ -316,9 +316,13 @@ Below the quote the app lists the prices and times in the latest message that no
 `set_rate` takes which rate (`tax`, `labor` or `markup`) and the user's exact words, and the app reads
 the number. It changes this quote only, never the settings. A tool result has `ask_for` while a rate is
 missing. `past_job_also_had` names the parts and materials that the similar past job had and the quote
-lacks, never with a price. `leave_out` takes those names and the user's exact words, and works only for a plain no.
+lacks, never with a price. `check_fit` names the lines with a part that may not fit, and why. `leave_out` takes those names and the user's exact words, and works only for a plain no.
+
+A line in `add_lines` may have a `concern`: what the AI wants the user to check about the fit. It can't
+hold a number that nobody gave.
 
 The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It
 works only if the last assistant message in the request holds the quote as the app drew it. So the
-client must send that message back unchanged, as Open WebUI does. The spacing may differ
+client must send that message back unchanged, as Open WebUI does. A yes also confirms the fit of those
+lines, if the message named the doubt. The spacing may differ
 ([ADR-0044](adr/0044-accepting-a-quote.md)).

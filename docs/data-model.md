@@ -294,6 +294,11 @@ workspace, ends it. `taken_off` on the draft lists lines that were removed while
 they wait again if they come back. All of these are left out when empty. 0.10.1 and 0.11.0 ignore them, and
 show a line that waits as missing.
 
+`concern` on a line holds one sentence on each line of text. The chat writes its own, about a past job or
+the vehicle before, in front of what the AI or the owner wrote. The owner's yes in the chat is an ordinary
+`decision`, with their words as the reason. So 0.10.1 and 0.11.0 hold back the PDF as well. Only a yes
+in the chat or a reason on the page settles a concern: the page's accept button gets a 409 while one is open.
+
 `markup_percent` on the draft is the markup that the owner gave in the chat for this quote only. Without
 it the setting counts. The tax and labor rate already have their own fields. `declined` lists the parts
 that the owner said no to, by number and name, so that the chat doesn't name them again. Both are left

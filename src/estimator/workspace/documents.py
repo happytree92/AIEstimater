@@ -214,6 +214,16 @@ class Entry(Record):
         values["suggested_unit_price"] = likely.unit_price
         return Line.model_validate(values)
 
+    def confirmed(self, vehicle: str, words: str) -> Entry:
+        """The line after the owner's yes to its fit, if there was a doubt."""
+        if not self.needs_review(vehicle):
+            return self
+        about = ("kind", "code", "description", "reference", "expected_code", "concern")
+        values = {key: getattr(self, key) for key in about}
+        reason = f"{YOU_WROTE}\u201c{words[:400]}\u201d in the chat"
+        decision = FitmentDecision(vehicle=vehicle, reason=reason, **values)
+        return self.model_copy(update={"decision": decision})
+
     def needs_review(self, vehicle: str) -> bool:
         mismatch = self.expected_code and self.code.upper() != self.expected_code.upper()
         if not (mismatch or self.concern):
@@ -330,10 +340,11 @@ class Document(Record):
         """Whether the owner has seen and agreed to every value on the quote."""
         return not self.needs_acceptance and not any(line.suggested for line in self.lines)
 
-    def accept(self, line_ids: Collection[str] = ()) -> Document:
+    def accept(self, line_ids: Collection[str] = (), *, words: str = "") -> Document:
         """The owner says yes, to the whole quote or to these lines.
 
-        All or nothing: it raises ValueError if one of them is not there or not finished.
+        All or nothing: it raises ValueError if one of them is not there or not finished. Their
+        `words` also settle a doubt about the fit. Without them it has to be settled first.
         """
         lines = {line.line_id: line for line in self.lines}
         if unknown := [key for key in line_ids if key not in lines]:
@@ -354,7 +365,13 @@ class Document(Record):
             raise ValueError("Enter the sales tax rate first.")
         if not lines:
             raise ValueError("Add at least one line first.")
-        after = tuple(line.accept() if line.line_id in chosen else line for line in self.lines)
+        for position, line in enumerate(self.lines, 1):
+            if line.line_id in chosen and line.needs_review(self.vehicle) and not words:
+                raise ValueError(f"Line {position}: check that this part fits, under Details.")
+        after = tuple(
+            line.accept().confirmed(self.vehicle, words) if line.line_id in chosen else line
+            for line in self.lines
+        )
         # A yes to some lines says nothing on the others, even if nothing is suggested there.
         waits = self.needs_acceptance and bool(line_ids)
         return self.model_copy(update={"lines": after, "needs_acceptance": waits})
@@ -366,7 +383,10 @@ class Document(Record):
         """
         for position, line in enumerate(self.lines, 1):
             if line.needs_review(self.vehicle):
-                raise ValueError(f"Line {position}: resolve the fitment conflict in Details.")
+                then = "" if self.accepted() else " Then accept the quote."
+                raise ValueError(
+                    f"Line {position}: check that this part fits, under Details.{then}"
+                )
         if self.tax_percent is None:
             raise ValueError("Enter the sales tax rate before exporting.")
         result = self.calculate()

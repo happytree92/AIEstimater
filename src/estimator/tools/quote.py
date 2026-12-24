@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from estimator.db.models import Estimate, Part
 from estimator.engine.preview import Record
 from estimator.observability.logging import get_logger
+from estimator.tools import prose
 from estimator.tools.agreed import doubt, no_doubt
 from estimator.tools.answers import (
     AND,
@@ -26,6 +27,15 @@ from estimator.tools.answers import (
     ToolError,
     clean,
     own_price,
+)
+from estimator.tools.fit import (
+    BY_THE_AI,
+    after_a_change,
+    doubts,
+    noted,
+    numbers_on,
+    on_record,
+    other_vehicle,
 )
 from estimator.tools.held import has_value, hold, needs_price
 from estimator.tools.items import names, same_item
@@ -389,6 +399,10 @@ class Toolbox:
                 }
             )
         had = also_had(doc, self._past[1] if self._past else ())
+        check = [
+            {"lines": [line.line_id for _, line in lines], "why": clean(reason)}
+            for reason, lines in doubts(doc)
+        ]
         rates = {"enter_hourly_rate": "labor rate", "enter_markup": "markup"}
         ask = ["sales tax rate"] if doc.tax_percent is None else []
         ask += [name for issue, name in rates.items() if issue in issues]
@@ -402,6 +416,7 @@ class Toolbox:
             "needs_acceptance": not doc.accepted(),
             **({"ask_for": ask} if ask else {}),
             **({"past_job_also_had": had.names()} if had else {}),
+            **({"check_fit": check} if check else {}),
         }
 
     # --- Lookups -------------------------------------------------------------------
@@ -523,10 +538,11 @@ class Toolbox:
             if not same_fields(car, old.car) or not same_request(old.brief, doc.brief, car):
                 # Otherwise a value that the owner cleared would come back with a customer's name.
                 doc = await self._picked_again(db, old, doc, jobs)
+            doc = self._checked_again(record.id, old, doc, jobs)
         return self._save(record, doc)
 
     async def _add_lines(self, db: AsyncSession, body: AddLines) -> dict[str, Any]:
-        no_amounts(*(line.description for line in body.lines))
+        no_amounts(*(text for line in body.lines for text in (line.description, line.concern)))
         record, doc = await self._open(db)
         if len(doc.lines) + len(body.lines) > 200:
             raise ToolError("A quote holds up to 200 lines.")
@@ -537,6 +553,10 @@ class Toolbox:
         added = [
             await self._line(db, f"L{first + offset}", new, doc, jobs)
             for offset, new in enumerate(body.lines)
+        ]
+        added = [
+            self._with_concern(record.id, new, line, doc, jobs)
+            for new, line in zip(body.lines, added, strict=True)
         ]
         # What waited for the owner waits again, whatever the parts list or a past job says.
         left = list(doc.taken_off)
@@ -579,6 +599,52 @@ class Toolbox:
             return self._counted(entry, new.quantity.strip() or None)
         except ValidationError:
             raise ToolError(f"Check the quantity and name of “{new.description[:60]}”.") from None
+
+    def _with_concern(
+        self, quote: int, new: NewLine, line: Entry, doc: Document, jobs: Sequence[PastJob]
+    ) -> Entry:
+        """The new line with what to check about its fit: what code knows, and what the AI says."""
+        said = " ".join(new.concern.split())
+        known = prose.known(
+            [*self._said, *self.names, doc.vehicle, line.description], codes=[line.code]
+        )
+        if said and prose.checked(said, known, price="")[0] != said:
+            raise ToolError("Leave numbers that nobody gave out of `concern`.")
+        concern = f"{BY_THE_AI}{said}" if said else ""
+        # A pick from the parts list was found for this vehicle, but not one that is in doubt.
+        if line.kind == "part" and not (new.part_id and line.catalogue_id):
+            concern = noted(concern, self._from_a_job(quote, line, new.description, doc, jobs))
+        return line.model_copy(update={"concern": concern})
+
+    def _from_a_job(
+        self, quote: int, line: Entry, item: str, doc: Document, jobs: Sequence[PastJob]
+    ) -> str:
+        """What to check about a part that nobody picked from the parts list."""
+        car, numbers = doc.car or Car(), numbers_on(line, item)
+        known = on_record(numbers, jobs).keys()
+        if known and self._answers.wrote(known, quote):
+            return ""  # the owner's own number
+        charge = last_charge(item, doc.brief, car, jobs)
+        return clean(other_vehicle(numbers, charge, car, jobs))
+
+    def _checked_again(
+        self, quote: int, old: Document, doc: Document, jobs: Sequence[PastJob]
+    ) -> Document:
+        """The quote with what to check about its parts now, after a change of the vehicle or work.
+
+        The owner's decisions name the vehicle. Another way to write it asks nothing again.
+        """
+        lines = []
+        for before, line in zip(old.lines, doc.lines, strict=True):
+            if line.kind == "part" and (old.vehicle != doc.vehicle or line != before):
+                found = self._from_a_job(quote, line, line.description, doc, jobs)
+                note = clean(after_a_change(before, line, old, doc, jobs, found))
+                line = line.model_copy(update={"concern": noted(line.concern, note)})
+            decision = line.decision
+            if decision and decision.vehicle == old.vehicle and same_fields(old.car, doc.car):
+                decision = decision.model_copy(update={"vehicle": doc.vehicle})
+            lines.append(line.model_copy(update={"decision": decision}))
+        return doc.model_copy(update={"lines": tuple(lines)})
 
     def _counted(self, line: Entry, quantity: str | None) -> Entry:
         """The line with this many. A number that the user never wrote is only suggested."""
@@ -990,6 +1056,8 @@ class Toolbox:
         record, doc = await self._open(db)
         self._show = True  # also after a refusal, so that the next yes is about what is on screen
         names, known = self._about(doc, body.lines)
+        chosen = [ln for ln in doc.lines if not body.lines or ln.line_id in body.lines]
+        unsure = any(line.needs_review(doc.vehicle) for line in chosen)
         if problem := doubt(
             body.words,
             self._answer,
@@ -997,6 +1065,9 @@ class Toolbox:
             names=names,
             numbers=known,
             whole=not body.lines,
+            fits=unsure,
+            # Beside an open line the chat may have asked "is it that part?" as well.
+            named=unsure and ((found := doc.calculate()) is None or found.totals is None),
         ):
             raise ToolError(
                 f"{problem} Nothing is accepted. Make the change they ask for, if there is one. "
@@ -1004,13 +1075,13 @@ class Toolbox:
             )
         stored = saved(Document, record.document)
         shown = self._was_shown(record, doc) or self._were_shown(record, doc, body.lines)
-        if doc != stored or not (doc.accepted() or shown):
+        if doc != stored or not (shown or (doc.accepted() and not unsure)):
             raise ToolError(
                 "The user has not seen the quote as it is now. Call show_quote, and ask them "
                 "to check it and accept it."
             )
         try:
-            after = doc.accept(body.lines)
+            after = doc.accept(body.lines, words=self._answer)
         except ValueError as exc:
             raise ToolError(clean(str(exc))) from None
         if not body.lines and (had := also_had(doc, await self._past_jobs(db, record))):
@@ -1032,8 +1103,14 @@ class Toolbox:
         """
         if not line_ids or self._seen is None or self._seen[0] != record.id:
             return False
-        before = {line.line_id: line for line in self._seen[1].lines}
-        return all(before.get(ln.line_id) == ln for ln in doc.lines if ln.line_id in line_ids)
+        seen = self._seen[1]
+        before = {line.line_id: line for line in seen.lines}
+        return all(
+            before.get(line.line_id) == line
+            and (seen.vehicle == doc.vehicle or not line.needs_review(doc.vehicle))
+            for line in doc.lines
+            if line.line_id in line_ids
+        )
 
     @staticmethod
     def _about(doc: Document, line_ids: Sequence[str]) -> tuple[set[str], set[Decimal]]:

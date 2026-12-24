@@ -182,6 +182,16 @@ def same_fields(one: Car | None, other: Car | None) -> bool:
     return one.year == other.year and _read(one) == _read(other)
 
 
+def only_adds(old: Car, new: Car) -> bool:
+    """Whether the second vehicle is the first with a gap filled in, or another way to write it.
+
+    What is taken away counts as a change. Otherwise a 5.0L becomes a 5.2L in two steps.
+    """
+    ours, theirs = _read(old), _read(new)
+    kept = ours.sizes <= theirs.sizes and ours.trims <= theirs.trims and not _names(ours, theirs)
+    return compare(old, new) == "same" and kept and (not old.year or bool(new.year))
+
+
 def differs(quote: Car, job: Car) -> str:
     """What to know about the past job's vehicle, such as "2014, not 2016". Empty if nothing."""
     ours, theirs = _read(quote), _read(job)
