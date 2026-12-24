@@ -1153,3 +1153,7 @@ See ADR-0037 and D-078. No server deployment.
   Below the quote it names the parts that the similar past job had and this quote lacks, such as the
   drive belt that the AI left out in the live test. ADR-0046. The change passed 600 lines without
   tests, so the fit of parts, long part numbers and the tax on labor are a pull request of their own.
+- **2.7, second half.** A part from a job on another vehicle, or one that stays when the vehicle
+  changes, holds the PDF back until the owner says that it fits. The AI can raise a doubt too. A
+  bare "yes" doesn't settle a fit while another line is still open. A ten-digit part number shows
+  in the chat, and the shop can turn the tax on labor off (on by default, D-103). ADR-0046.
