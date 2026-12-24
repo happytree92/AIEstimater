@@ -6,6 +6,8 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
+from datetime import UTC, date
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -20,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 
 from estimator.db.models import AssistantEvent, Export, Reconciliation
 from estimator.engine.preview import Money, Record, exact_decimal
+from estimator.workspace import past_invoices
 from estimator.workspace.documents import Document, Notes, saved
 from estimator.workspace.row_kinds import guess_kind as guess_kind
 from estimator.workspace.similar import PastJob
@@ -514,8 +517,14 @@ async def vehicles(db: AsyncSession) -> dict[int, Car]:
     return {key: saved(Car, car) for key, car in await db.execute(stmt)}
 
 
-async def past_jobs(db: AsyncSession, *, exclude_chain: str | None = None) -> list[PastJob]:
-    """The approved jobs that can lend hours and prices to a quote, the newest first."""
+async def past_jobs(
+    db: AsyncSession, cars: Iterable[Car], texts: Iterable[str], *, exclude_chain: str | None = None
+) -> list[PastJob]:
+    """The jobs that can lend hours and prices to a quote, the newest first.
+
+    They are the approved pairs, and the invoices from a QuickBooks file as far as they matter for
+    these vehicles and texts (ADR-0045). A pair has the day of our own PDF, or none and comes last.
+    """
     review = Reconciliation.review
     stmt = (
         select(
@@ -524,16 +533,29 @@ async def past_jobs(db: AsyncSession, *, exclude_chain: str | None = None) -> li
             review["invoice"]["lines"],
             review["categories"],
             Reconciliation.hour_rows,
+            Export.created,
+        )
+        .outerjoin(
+            Export,
+            (Export.estimate_id == Reconciliation.estimate_id)
+            & (Export.revision == Reconciliation.revision),
         )
         .where(Reconciliation.approved_chain.is_not(None))
         .order_by(Reconciliation.id.desc())
     )
     if exclude_chain:
         stmt = stmt.where(Reconciliation.approved_chain != exclude_chain)
-    return [
-        PastJob(label, saved(Car, car or {}), lines, kinds or by_hand(lines, marked), not kinds)
-        for label, car, lines, kinds, marked in await db.execute(stmt)
+    found = [
+        (
+            created.astimezone(UTC).date() if created else date.min,
+            PastJob(
+                label, saved(Car, car or {}), lines, kinds or by_hand(lines, marked), not kinds
+            ),
+        )
+        for label, car, lines, kinds, marked, created in await db.execute(stmt)
     ]
+    found += await past_invoices.jobs(db, [*cars], [*texts])
+    return [job for _, job in sorted(found, key=lambda dated: dated[0], reverse=True)]
 
 
 async def same_vehicle(db: AsyncSession, rows: list[JobRow], car: Car) -> list[JobRow]:

@@ -18,13 +18,14 @@ from estimator.workspace.vehicle import Car, compare, without
 
 
 class PastJob(NamedTuple):
-    """An approved job, with the rows of its invoice and what the owner said each one is."""
+    """A job that was billed, with the rows of its invoice and what each one is."""
 
     label: str
     car: Car
     lines: list[dict[str, Any]]
     kinds: list[str]
     before_kinds: bool = False  # approved before the app asked what each row is
+    title: str | None = None  # what names the work, if the label doesn't. LF-7 is only a number
 
 
 class Likely(NamedTuple):
@@ -227,6 +228,10 @@ def _torn(vehicle: Car, jobs: Sequence[PastJob]) -> bool:
 # --- Hours --------------------------------------------------------------------------------
 
 
+def _title(job: PastJob) -> str:
+    return job.label if job.title is None else job.title
+
+
 def _labor(job: PastJob) -> tuple[list[Work], Decimal] | None:
     """What the labor of a job was for, and its hours. Only a job with one labor row lends them.
 
@@ -237,7 +242,7 @@ def _labor(job: PastJob) -> tuple[list[Work], Decimal] | None:
     billed = [line for line, kind in rows if kind == "hours"]
     if len(billed) != 1 or not _counts(line := billed[0]):
         return None
-    title = _works(_NUMBER_OF_JOB.sub(" ", job.label.casefold().replace("_", " ")), job.car)
+    title = _works(_NUMBER_OF_JOB.sub(" ", _title(job).casefold().replace("_", " ")), job.car)
     # An item such as "Diagnostic labor" says as much as the description beside it.
     item = "" if part_number(line) else str(line.get("item", ""))
     row = _joined(_works(item, job.car), _works(line["description"], job.car), job.car)
@@ -359,7 +364,7 @@ def _with_name(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> l
             mine = ours
             if kind == "part":  # a fluid is the same at both ends
                 mine = _placed(ours, _works(work, vehicle))
-                theirs = _placed(theirs, _works(job.label, job.car))
+                theirs = _placed(theirs, _works(_title(job), job.car))
             if (mine.words, mine.ends) == (theirs.words, theirs.ends):
                 found.append((job, line))
     return [] if _torn(vehicle, [job for job, _ in found]) else found
@@ -388,7 +393,9 @@ def last_charge(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> 
         car = rows[0][0].car
     named = rows[0]
     if code := part_number(named[1]):
+        # The description may name other numbers, such as the one that this part replaces.
         rows = _with_number(f"{code} {named[1]['description']}", jobs)
+        rows = [row for row in rows if part_number(row[1]) == code]
     charged = [row for row in rows if _was_charged(row[1])]
     if not charged:
         return Charge(None, *named, car)

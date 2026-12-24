@@ -650,7 +650,9 @@ class Toolbox:
             raise ToolError("A quote holds up to 200 lines.")
         taken = [int(m[1]) for line in doc.lines if (m := re.fullmatch(r"L(\d+)", line.line_id))]
         first = max(taken, default=0) + 1
-        jobs = await history.past_jobs(db, exclude_chain=await self._own(db))
+        texts = [text for line in body.lines for text in (line.part_id, line.description)]
+        own = await self._own(db)
+        jobs = await history.past_jobs(db, [doc.car or Car()], texts, exclude_chain=own)
         added = [
             await self._line(db, f"L{first + offset}", new, doc, jobs)
             for offset, new in enumerate(body.lines)
@@ -746,9 +748,10 @@ class Toolbox:
             return {}
         # The invoice's own name for what was charged, not the model's.
         code = part_number(charge.line) and charge.line["item"].strip()
-        known: dict[str, Any] = {"code": code, "description": clean(charge.line["description"])}
-        if code and (details := await self._with_number(db, f"{code} {known['description']}")):
+        name = clean(charge.line["description"])[:500]
+        if code and (details := await self._with_number(db, f"{code} {name}")):
             return await self._listed(db, details, doc, jobs)
+        known = {"code": code} | ({"description": name} if name else {})
         return known | self._charged(charge)
 
     @staticmethod
@@ -813,7 +816,9 @@ class Toolbox:
         """The suggestions for another vehicle or work. The owner's own values stay."""
         if not doc.lines:
             return doc
-        jobs = await history.past_jobs(db, exclude_chain=await self._own(db))
+        cars = [old.car or Car(), doc.car or Car()]
+        texts = [t for line in doc.lines for t in (line.catalogue_id, line.code, line.description)]
+        jobs = await history.past_jobs(db, cars, texts, exclude_chain=await self._own(db))
         lines = [await self._priced_again(db, line, old, doc, jobs) for line in doc.lines]
         doc = doc.model_copy(update={"lines": tuple(lines)})
         return self._with_hours(doc, jobs, doc.lines)

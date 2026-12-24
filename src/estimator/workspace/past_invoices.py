@@ -5,19 +5,37 @@
 
 import re
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from collections.abc import Collection, Sequence
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from typing import Annotated, Any
 
 from fastapi import HTTPException
 from pydantic import BeforeValidator
-from sqlalchemy import ARRAY, BigInteger, any_, func, insert, literal, select, text, update
+from sqlalchemy import (
+    ARRAY,
+    BigInteger,
+    ColumnElement,
+    Row,
+    Text,
+    any_,
+    column,
+    func,
+    insert,
+    literal,
+    or_,
+    select,
+    text,
+    true,
+    update,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 from starlette.concurrency import run_in_threadpool
 
-from estimator.db.models import ImportedInvoice, Reconciliation
+from estimator.db.models import ImportedInvoice, Part, Reconciliation
 from estimator.engine.preview import Record
 from estimator.workspace.documents import Short, saved
 from estimator.workspace.quickbooks import (
@@ -27,7 +45,10 @@ from estimator.workspace.quickbooks import (
     Reading,
     content,
     read_invoices,
+    row_kind,
 )
+from estimator.workspace.similar import PastJob, part_number, part_numbers
+from estimator.workspace.vehicle import Car, compare
 
 type Known = dict[str, ImportedInvoice]  # by the number in small letters, without the lines
 
@@ -117,9 +138,7 @@ async def _duplicates(
         paid[found.day, found.total].add(key)
     # The lines are most of the table. They matter only where another number has the same total.
     ids = [row.id for key, row in known.items() if paid.get((row.day, row.total), {key}) != {key}]
-    rows = select(ImportedInvoice.ref, ImportedInvoice.lines).where(
-        ImportedInvoice.id == any_(literal(ids, ARRAY(BigInteger)))
-    )
+    rows = select(ImportedInvoice.ref, ImportedInvoice.lines).where(_one_of(ids))
     alike = (await db.execute(rows)).all()
 
     def compare() -> list[list[str]]:
@@ -185,3 +204,119 @@ async def leave_out(db: AsyncSession, body: Choice) -> dict[str, Any]:
     if ref is None:
         raise HTTPException(404, "There is no saved invoice with this number.")
     return {"ref": ref, "off": body.off}
+
+
+# --- What they lend to a quote --------------------------------------------------------------
+
+_DOUBTFUL = {"amount", "negative", "zero"}  # flags of a row that says nothing about its price
+
+
+def _one_of(ids: Collection[int]) -> ColumnElement[bool]:
+    return ImportedInvoice.id == any_(literal([*ids], ARRAY(BigInteger)))
+
+
+async def _lines(db: AsyncSession, ids: Collection[int]) -> dict[int, list[dict[str, Any]]]:
+    rows = select(ImportedInvoice.id, ImportedInvoice.lines).where(_one_of(ids))
+    return {row.id: row.lines for row in await db.execute(rows)} if ids else {}
+
+
+async def jobs(
+    db: AsyncSession, cars: Sequence[Car], texts: Sequence[str]
+) -> list[tuple[date, PastJob]]:
+    """The invoices that can lend prices or hours, with their day. The last one loaded is first.
+
+    Those for one of these vehicles come whole. Of the others only the rows with a part number that
+    may be asked for, because reading every row for each message takes too long. The texts are the
+    names, part numbers and parts list IDs on the lines of the quote.
+    """
+    counted = await _counted(db)
+    near = {
+        key
+        for key, row in counted.items()
+        if row.car and any(compare(car, saved(Car, row.car)) != "other" for car in cars)
+    }
+    lines = await _lines(db, near)
+    # A name finds a row on the same model, and the number on it the newest price anywhere.
+    codes = part_numbers(" ".join(texts))
+    codes |= {code for rows in lines.values() for row in rows if (code := part_number(row))}
+    if codes := await _also_listed(db, codes, texts):
+        each = func.jsonb_array_elements(ImportedInvoice.lines).table_valued(
+            column("line", JSONB), with_ordinality="place"
+        )
+        each = each.render_derived()
+        item = func.lower(each.c.line["item"].astext)
+        sold = (
+            select(ImportedInvoice.id, each.c.line)
+            .join(each, true())
+            .where(item == any_(literal([*codes], ARRAY(Text))), ~_one_of(near))
+            .order_by(ImportedInvoice.id, each.c.place)
+        )
+        for key, found in await db.execute(sold):
+            if key in counted:
+                lines.setdefault(key, []).append(found)
+    return [(counted[key].day, _job(counted[key], lines[key])) for key in sorted(lines)[::-1]]
+
+
+async def _also_listed(db: AsyncSession, codes: set[str], texts: Sequence[str]) -> set[str]:
+    """These part numbers, and the others of the same parts in the parts list."""
+    names = [func.lower(Part.details[key].astext).in_(codes) for key in ("name", "sku")]
+    listed = await db.scalars(select(Part.details).where(or_(Part.external_id.in_(texts), *names)))
+    fields = ("name", "sku", "description")
+    return codes.union(*(part_numbers(" ".join(part[key] for key in fields)) for part in listed))
+
+
+async def _counted(db: AsyncSession) -> dict[int, Row[Any]]:
+    """The invoices that count, without their lines. One job counts once.
+
+    A pair that is approved or waits wins over the same invoice, and over a possible copy of it.
+    Of copies among the invoices the first counts that the owner didn't leave out.
+    """
+    review = Reconciliation.review
+    # A pair that isn't approved and has a decision since its last correction was rejected.
+    waits = Reconciliation.decision == func.coalesce(review["edition"].as_integer(), 0)
+    pairs = await db.execute(
+        select(Reconciliation.invoice_ref, review["invoice"]["total"].astext).where(
+            or_(Reconciliation.approved_chain.is_not(None), waits)
+        )
+    )
+    held: set[Any] = set()
+    for ref, total in pairs:
+        held |= {ref.casefold(), (_digits(ref), Decimal(total))}
+    table = ImportedInvoice
+    small = select(table.id, table.ref, table.day, table.total, table.car, table.flags, table.off)
+    rows = (await db.execute(small.order_by(table.id))).all()
+    paid: defaultdict[Any, list[Row[Any]]] = defaultdict(list)
+    for row in rows:
+        paid[row.day, row.total].append(row)
+    # The lines matter only where another invoice has the same day and total.
+    lines = await _lines(db, [row.id for same in paid.values() if len(same) > 1 for row in same])
+    copies: defaultdict[Any, list[Row[Any]]] = defaultdict(list)
+    for row in rows:
+        said = [saved(InvoiceRow, line) for line in lines.get(row.id, ())]
+        copies[content(row.day, row.total, said)].append(row)
+    counted: dict[int, Row[Any]] = {}
+    for group in copies.values():
+        if held.isdisjoint(
+            key for row in group for key in (row.ref.casefold(), (_digits(row.ref), row.total))
+        ):
+            counted |= {row.id: row for row in [row for row in group if not row.off][:1]}
+    return counted
+
+
+def _job(invoice: Row[Any], rows: list[dict[str, Any]]) -> PastJob:
+    """As a past job. What says nothing about a price or the hours counts as free."""
+    lines, kinds = [], []
+    for row in rows:
+        # Guessed again, because the version that loaded it may have known less.
+        kind = row_kind(row["item"], row["description"])
+        partly = kind == "hours" and "estimate" in invoice.flags  # another invoice has the rest
+        free = partly or not _DOUBTFUL.isdisjoint(row["flags"])
+        name = row["description"] or ("" if part_number(row) else row["item"])
+        amount = "0" if free else row["amount"]
+        lines.append(
+            {"item": row["item"], "description": name, "quantity": row["quantity"]}
+            | {"amount": amount}
+        )
+        kinds.append(kind)
+    car = saved(Car, invoice.car or {})
+    return PastJob(f"Invoice {invoice.ref} (QuickBooks)", car, lines, kinds, title="")
