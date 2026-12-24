@@ -6,7 +6,7 @@ Last updated: 2026-12-24, during milestone 2.
 
 ## 1. Where things stand
 
-**Current milestone: 2, small jobs finish easily.** Milestone 1 is released as 0.10.1, waiting for the live test. The Owner accepted two known cases in it (D-099). 2.1 to 2.4 are released as 0.11.0 (D-100). In the Owner's test with a real AI, four of five small jobs reached the exact total. 2.5, 2.6 and the first parts of the QuickBooks import go out as 0.12.0 (D-105), waiting for the live test. 2.7 follows in the next release. Milestone 0 waits for the Owner (§3). An unattended run started on 2026-12-23, in the lead's chat only, up to the end of milestone 3 ([`team.md`](project/team.md)).
+**Current milestone: 2, small jobs finish easily.** Milestone 1 is released as 0.10.1, waiting for the live test. The Owner accepted two known cases in it (D-099). 2.1 to 2.4 are released as 0.11.0 (D-100). In the Owner's test with a real AI, four of five small jobs reached the exact total. 2.5, 2.6 and the first parts of the QuickBooks import go out as 0.12.0 (D-105), waiting for the live test. 2.7 follows in the next release. Milestone 0 waits for the Owner (§3). The unattended run that started on 2026-12-23 ends with 0.12.0.
 
 - **A real AI has run 0.10.0.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
 - **The AI is good. The app around it gets in the way.** In 0.10.0 it refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016. In the test of 0.11.0 the last two were fixed, except for one hidden number.
@@ -18,13 +18,15 @@ Last updated: 2026-12-24, during milestone 2.
 
 ## 2. The next pull requests
 
+**The Owner stopped all coding after release 0.12.0. Build nothing until they say so.** Then the live test's findings come first, and the open drafts below next. Each says what its review and test found.
+
 **Claim one before starting,** with a draft pull request. Take the next free ADR and D numbers from `main` just before merging.
 
 | # | Pull request | Size |
 |---|---|---|
 | 2.6, rest | A corrected discount must not become the price ("knock 40 off", then "make it 30"). The cases are in `workspace.md` (D-105). | S |
-| 2.7 | Never lose an answer. In review as two pull requests: missing rates and what the past job had, then the fit of parts. | M |
-| 5, Load | **The QuickBooks import, before milestone 3.** The Owner decided it (D-102). Reading a file, saving it and the page are done. Next: quotes use the invoices, then more ways to look through them. Built and tested with invented files. | L |
+| 2.7 | Never lose an answer. Two drafts, both sent back by review: missing rates and what the past job had (#78), then the fit of parts (#79). | M |
+| 5, Load | **The QuickBooks import, before milestone 3.** The Owner decided it (D-102). Reading a file, saving it and the page are done. Next: quotes use the invoices (draft #76, needs its reviews and test), then more ways to look through them. Built and tested with invented files. | L |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).
 
