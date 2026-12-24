@@ -17,8 +17,8 @@ from estimator.tools.owner_words import (
     clash,
     read,
     unused,
-    wants_markup,
 )
+from estimator.tools.price_words import wants_markup
 from estimator.workspace.documents import Entry
 
 type What = Literal["hours", "supplier_cost", "selling_price"]
@@ -150,25 +150,25 @@ def test_a_price_for_the_item_by_name_is_for_each() -> None:
 
 
 @pytest.mark.parametrize(
-    ("quoted", "said", "name", "kind", "code"),
+    ("quoted", "said", "name", "kind", "holds"),
     [
-        ("90", "pump is 87", PUMP, "selling_price", "unclear"),
-        ("87 and 38", "87 and 38", PUMP, "selling_price", "unclear"),
-        ("80 to 90", "pump is 80 to 90", PUMP, "selling_price", "unclear"),
-        ("80", "pump is 80 to 90", PUMP, "selling_price", "unclear"),
-        ("$20", "knock $20 off the pump", PUMP, "selling_price", "unclear"),
-        ("5 hours", "5 hours", PUMP, "selling_price", "unclear"),
-        ("$87", "$87", PUMP_WORK, "hours", "unclear"),
-        ("87", "pump runs me 87", PUMP, "selling_price", "unclear"),
-        ("300", "pump installed is 300", PUMP, "selling_price", "unclear"),
-        ("87", "pump is 87", GASKET, "selling_price", "unclear"),
-        ("125", "pump and gasket are 125", PUMP, "selling_price", "unclear"),
-        ("$148", "$148 for the rotors", ROTORS, "selling_price", "unclear"),
-        ("2", "2 rotors at 74", ROTORS, "selling_price", "count"),
+        ("90", "pump is 87", PUMP, "selling_price", True),
+        ("87 and 38", "87 and 38", PUMP, "selling_price", True),
+        ("80 to 90", "pump is 80 to 90", PUMP, "selling_price", True),
+        ("80", "pump is 80 to 90", PUMP, "selling_price", True),
+        ("$20", "knock $20 off the pump", PUMP, "selling_price", True),
+        ("5 hours", "5 hours", PUMP, "selling_price", True),
+        ("$87", "$87", PUMP_WORK, "hours", True),
+        ("87", "pump runs me 87", PUMP, "selling_price", True),
+        ("300", "pump installed is 300", PUMP, "selling_price", True),
+        ("87", "pump is 87", GASKET, "selling_price", True),
+        ("125", "pump and gasket are 125", PUMP, "selling_price", True),
+        ("$148", "$148 for the rotors", ROTORS, "selling_price", True),
+        ("2", "2 rotors at 74", ROTORS, "selling_price", False),
     ],
 )
-def test_a_refusal_has_a_code_and_a_sentence(
-    quoted: str, said: str, name: str, kind: What, code: str
+def test_a_refusal_says_what_to_ask_and_whether_the_line_waits(
+    quoted: str, said: str, name: str, kind: What, holds: bool
 ) -> None:
     """Only a count and the vehicle hold no line. The sentence is for the AI."""
     target = next(entry for entry in QUOTE if entry.description == name)
@@ -180,7 +180,7 @@ def test_a_refusal_has_a_code_and_a_sentence(
     else:
         refused = clash(number, kind, target, [o for o in QUOTE if o is not target])
     assert refused is not None
-    assert (refused.code if isinstance(refused, Refusal) else "unclear") == code
+    assert (not isinstance(refused, Refusal) or refused.holds) is holds
     assert str(refused).endswith(".")
 
 

@@ -10,34 +10,23 @@ are about the vehicle or the shop's rate, or that the owner never wrote.
 
 from collections.abc import Sequence
 from decimal import Decimal
-from typing import Any
 
 from estimator.tools.agreed import doubt
+from estimator.tools.held import hold, is_owners, needs_price, release, stays, values
 from estimator.tools.owner_words import (
     Number,
     RefusedError,
     Unused,
-    What,
-    calls_it_cost,
     clash,
     number_at,
     numbers,
     quoted,
     read,
-    stays,
     unused,
-    wants_markup,
 )
-from estimator.tools.render import WAITING, WAITING_FOR_COST, hide_quotes, number_shown
-from estimator.workspace.documents import (
-    YOU_WROTE,
-    Document,
-    Entry,
-    Held,
-    Kept,
-    Said,
-    Suggested,
-)
+from estimator.tools.price_words import What, kinds_in, wants_markup
+from estimator.tools.render import hide_quotes, number_shown
+from estimator.workspace.documents import Document, Entry, Held, Said
 from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import numbers_written
 
@@ -63,82 +52,9 @@ def clean(text: str) -> str:
     return IDENTIFIER.sub("[removed]", text)
 
 
-def hold(line: Entry, held: Held) -> Entry:
-    """The line without its price or hours, until the owner gives a clear one.
-
-    What it said before is kept aside, to show what the owner's words were about.
-    """
-    if line.kind == "customer_supplied":
-        return line  # it has no price to wait for
-    fields = _kept_fields(line)
-    if old := line.held:
-        # What it waited for before is still open, also if this number finds its place elsewhere.
-        again = old.message == held.message and old.numbers and held.numbers
-        numbers = (*old.numbers, *held.numbers) if again else ()
-        both: dict[str, Any] = {
-            "kept": old.kept,
-            "price": held.price or old.price,
-            "numbers": numbers,
-        }
-        both |= {"message": max(old.message, held.message), "words": old.words or held.words}
-        held = held.model_copy(update=both)
-    else:
-        kept = Kept.model_validate(line.model_dump(include=fields))
-        held = held.model_copy(update={"kept": kept})
-    values: dict[str, Any] = dict.fromkeys(fields) | {"held": held, "source": ""}
-    if line.kind == "labour":
-        values["hours_confirmed"] = False
-    else:
-        # The versions before this one know only this mark.
-        values["source"] = WAITING if needs_price(held) else WAITING_FOR_COST
-        likely = line.suggested or Suggested()
-        values["suggested"] = likely.model_copy(update={"unit_price": None})
-    return line.model_copy(update=values)
-
-
-def _kept_fields(line: Entry) -> set[str]:
-    return set(Kept.model_fields) - (set() if line.kind == "labour" else {"quantity"})
-
-
-def needs_price(held: Held) -> bool:
-    """Whether the owner named or had a selling price, so that their cost alone settles nothing."""
-    kept = held.kept
-    return held.price or bool(kept and kept.unit_price is not None and is_owners(kept.source))
-
-
-def release(line: Entry) -> Entry:
-    """The line as it was before it was held."""
-    if line.held is None or line.held.kept is None:
-        return line
-    values = {field: getattr(line.held.kept, field) for field in _kept_fields(line)}
-    confirmed = line.kind == "labour" and values["quantity"] is not None
-    return line.model_copy(update=values | {"held": None, "hours_confirmed": confirmed})
-
-
-def is_owners(source: str) -> bool:
-    """Whether a price with this source is the owner's own. One typed in the workspace has none."""
-    return not source or source.startswith(YOU_WROTE)
-
-
-def has_value(line: Entry) -> bool:
-    """Whether the line has a price or hours now, also if they are only suggested."""
-    if line.kind == "labour":
-        return line.effective_quantity is not None
-    likely = line.suggested.unit_price if line.suggested else None
-    return any(value is not None for value in (line.unit_price, line.unit_cost, likely))
-
-
 def own_price(line: Entry) -> bool:
     """Whether this kind of line has a price of its own. Labor and customer parts don't."""
     return line.kind not in ("labour", "customer_supplied")
-
-
-def _values(line: Entry) -> set[Decimal]:
-    """Every amount and quantity on the line, also what it kept aside."""
-    found = {line.effective_quantity, line.unit_price, line.unit_cost}
-    if line.held and (kept := line.held.kept):
-        found |= {kept.quantity, kept.unit_price, kept.unit_cost}
-    return {value for value in found if value is not None}
 
 
 class Answers:
@@ -183,11 +99,10 @@ class Answers:
             raise RefusedNumberError(str(exc), line, kind, words) from None
         question = hide_quotes(self._asked[number.at], by_user=False)
         if problem := clash(number, kind, line, others, question):
-            holds = problem.code == "unclear"
-            raise RefusedNumberError(clean(problem), line, kind, words, holds=holds)
+            raise RefusedNumberError(clean(problem), line, kind, words, holds=problem.holds)
         # "Clutch and brakes, 10 hours" is not 10 hours on both, and "go 450 on that" one price.
-        used = {(each.at, each.place) for other in others for each in self._numbers(other)}
-        if not number.each and (number.at, number.place) in used:
+        used = any((number.at, number.place) in self._places(other) for other in others)
+        if used and not number.each:
             ask = "how to split it" if kind == "hours" else "what each one costs"
             sentence = f"Another line already uses that number. Ask {ask}."
             raise RefusedNumberError(sentence, line, kind, words)
@@ -206,7 +121,7 @@ class Answers:
     def old_cost(self, line: Entry, words: str) -> Number | None:
         """The owner's cost from before the hold, for "just do my cost plus markup"."""
         held = line.held
-        if held is None or held.kept is None or calls_it_cost(held.words):
+        if held is None or held.kept is None or "supplier_cost" in kinds_in(held.words):
             return None
         said = quoted(words, self.said, ())
         newer = said and said.at >= held.message and any(one.value for one in said.prices)
@@ -221,7 +136,8 @@ class Answers:
             return None
         question = hide_quotes(self._asked[self.latest], by_user=False)
         yes = doubt(words, self.said[-1]) is None
-        if not stays(words, self.said[-1], question if yes else "", line, others):
+        theirs = quoted(words, self.said, (), since=self.latest)
+        if not theirs or not stays(self.said[-1], question if yes else "", line, others):
             return None
         held = line.held
         if held is None:
@@ -274,7 +190,7 @@ class Answers:
         if line.unit_price is None or not is_owners(line.source):
             return False
         price = self.number(line.said, line.unit_price)
-        sold = price is not None and price.says_selling()
+        sold = price is not None and "selling_price" in kinds_in(price.clause)
         if not line.source or cost.value < line.unit_price:
             return True
         if price and sold and price.at == cost.at:
@@ -346,13 +262,11 @@ class Answers:
         if {n.place for n in taken if n.at == held.message}.issuperset(held.numbers):
             return release(line)
         words = unused(self.said[held.message], set(), lines)
+        waits = [one for one in words if one.places & {*held.numbers}]
         later = {n.value for n in taken if n.at > held.message}
-        elsewhere = all(
-            one.value in later and not one.changes and line.line_id not in one.named
-            for one in words
-            if one.places & {*held.numbers}
-        )
-        return release(line) if elsewhere else line
+        if any(o.value not in later or o.changes or line.line_id in o.named for o in waits):
+            return line
+        return release(line) if waits else line
 
     def _still_refused(self, quote: int, line: Entry, lines: Sequence[Entry]) -> Entry:
         """The line, held for what this reply refused if any of it is still open."""
@@ -399,10 +313,10 @@ class Answers:
                 line
                 for line in doc.lines
                 if line.line_id in one.named
-                or (not one.named and _values(line) != _values(before.get(line.line_id, line)))
+                or (not one.named and values(line) != values(before.get(line.line_id, line)))
             ]
             old = (before[line.line_id] for line in lines if line.line_id in before)
-            return any(one.value in _values(line) for line in (*lines, *old))
+            return any(one.value in values(line) for line in (*lines, *old))
 
         return [one for one in self._left(self.latest, doc.lines) if not is_known(one)]
 

@@ -131,6 +131,7 @@ def test_a_number_that_is_read(said: str, number: str) -> None:
         # The AI may quote fewer or more words. The number and "each" stay the same.
         ("450", "sell the kit for $450 please", "450"),
         ("12", "plugs are 12 each", "12 each"),
+        ("$450", "sell the kit at $450ea", "450 each"),
         ("$12", "plugs are $12 a piece", "12 each"),
         ("SELL THE KIT", "sell the kit 450", None),
         ("Sell The Kit  450", "sell the kit 450", "450"),

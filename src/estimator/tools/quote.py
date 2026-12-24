@@ -25,13 +25,12 @@ from estimator.tools.answers import (
     RefusedNumberError,
     ToolError,
     clean,
-    has_value,
-    hold,
-    needs_price,
     own_price,
 )
+from estimator.tools.held import has_value, hold, needs_price
 from estimator.tools.items import names, same_item
-from estimator.tools.owner_words import What, numbers
+from estimator.tools.owner_words import numbers
+from estimator.tools.price_words import What
 from estimator.tools.render import (
     PLUS_MARKUP,
     block,

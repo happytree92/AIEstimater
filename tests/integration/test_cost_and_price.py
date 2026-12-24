@@ -385,7 +385,6 @@ def test_an_unclear_price_does_not_stand_in_for_a_clear_one(shop: Shop) -> None:
     ("message", "words"),
     [
         ("They pay me four fifty for the clutch kit", "four fifty"),
-        ("Sell the clutch kit at $450ea", "$450"),
         ("Sell the clutch kit for $2k", "$2000"),
         ("Sell the clutch kit for 440 to 460", "460"),
         ("Knock $50 off the clutch kit", "$50 off"),

@@ -20,6 +20,7 @@ CHANGES = [
     *("$50 knocked off the pump", "give him a $50 break on the pump", "a break of 50 on the pump"),
     *("come off 50 on the pump", "we can come off another 50", "50 taken off the pump"),
     *("pump at 50 percent off", "bump the pump 50", "pump goes up 50", "pump -50"),
+    *("pump's 50 over what I said", "50 on top of that for the pump"),
 ]
 HOURS = [
     *("2 hours less on the brakes", "brakes 2 hours lower", "2 hours under book on the brakes"),
