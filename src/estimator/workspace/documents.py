@@ -47,6 +47,9 @@ class Preferences(Record):
     monthly_calls: int = Field(default=100, ge=0, le=10000)
 
 
+LAST_CHARGED = "Last charged on"  # the start of the source of an accepted past price
+
+
 class FitmentDecision(Record):
     vehicle: Short
     kind: Kind
@@ -66,6 +69,9 @@ class Suggested(Record):
     source: Short = ""  # the past job they come from
     jobs: int = Field(default=0, ge=0)  # how many similar jobs agree
     differs: Short = ""  # the vehicle of that job, such as "2014 Ford F-150"
+    # The same as fields. They are compared when the quote is drawn, because its own vehicle may
+    # be corrected later. Two if the value is between two jobs. An earlier version ignores them.
+    cars: tuple[Car, ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
 class Entry(Record):
@@ -89,6 +95,8 @@ class Entry(Record):
     decision: FitmentDecision | None = None
     # Left out when there is none. An earlier version ignores it and asks for the value.
     suggested: Suggested | None = Field(default=None, exclude_if=lambda value: value is None)
+    # The past price is for a whole set, such as "Spark plugs" or "Engine oil" billed as one.
+    one_set: StrictBool = Field(default=False, exclude_if=lambda value: not value)
 
     @property
     def effective_quantity(self) -> Decimal | None:
@@ -99,6 +107,8 @@ class Entry(Record):
 
     def tidied(self) -> Entry:
         """Without a suggested value that can't count: the real one is there, or no price fits."""
+        if self.one_set and self.effective_quantity not in (None, 1):
+            return self._without_set_price().tidied()
         if self.suggested is None:
             return self
         fixed = self.kind in ("labour", "customer_supplied")
@@ -108,6 +118,15 @@ class Entry(Record):
         left = self.suggested.model_copy(update={"quantity": quantity, "unit_price": price})
         empty = quantity is None and price is None
         return self.model_copy(update={"suggested": None if empty else left})
+
+    def _without_set_price(self) -> Entry:
+        """The price of a set is not the price of each piece, also after the owner said yes."""
+        values: dict[str, Any] = {"one_set": False}
+        if self.suggested:
+            values["suggested"] = self.suggested.model_copy(update={"unit_price": None})
+        if self.source.startswith(LAST_CHARGED):  # and not a price of the owner's own
+            values |= {"unit_price": None, "source": ""}
+        return self.model_copy(update=values)
 
     def accept(self) -> Entry:
         """The same line with its suggested values as real ones, and where they came from."""
@@ -121,15 +140,16 @@ class Entry(Record):
             if line.kind == "labour":
                 values["hours_confirmed"], source = True, "Hours from"
         if found.unit_price is not None:
-            values["unit_price"], source = found.unit_price, "Last charged on"
+            values["unit_price"], source = found.unit_price, LAST_CHARGED
         if source and found.source:
             values["source"] = f"{source} {found.source}"[:160]
         return line.model_copy(update=values)
 
     def for_engine(self) -> Line:
         """What the engine needs to know. It never hears where a value comes from."""
-        likely = self.tidied().suggested or Suggested()
-        values = self.model_dump(include=set(Line.model_fields))
+        line = self.tidied()
+        likely = line.suggested or Suggested()
+        values = line.model_dump(include=set(Line.model_fields))
         # A blank description is fine while typing. The gate before the PDF checks it.
         values["description"] = self.description or "Pending"
         values["suggested_quantity"] = likely.quantity

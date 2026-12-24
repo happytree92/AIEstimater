@@ -1,0 +1,171 @@
+{
+ "note": "Entirely invented jobs, part numbers and prices. The first three jobs, the parts list and the settings are those of docs/project/live-conversations.md. The oldest job comes first.",
+ "settings": {"hourly_rate": "120", "tax_percent": "6", "markup_percent": "25"},
+ "parts": [
+  ["TEST-001", "QVX-30110", "Clutch kit, 2011-2017 Mustang GT 5.0L", "680.00"],
+  ["TEST-002", "RBX-204", "Brake and clutch fluid, sold by the bottle", "17.00"],
+  ["TEST-003", "BPD-410", "Front brake pads, 2012-2020 F-150", "89.00"],
+  ["TEST-004", "RTR-552", "Front brake rotor, 2012-2020 F-150", "74.00"],
+  ["TEST-005", "HDK-19", "Front brake hardware kit, 2012-2020 F-150", "18.00"],
+  ["TEST-006", "WPM-233", "Water pump, 2012-2017 Camry 2.5L", "142.00"],
+  ["TEST-007", "CLT-GAL", "Engine coolant, sold by the gallon", "19.00"],
+  ["TEST-008", "SBT-88", "Drive belt, 2012-2017 Camry 2.5L", "46.00"],
+  ["TEST-009", "SPK-62", "Spark plug, 2011-2017 Mustang GT 5.0L", "6.40"],
+  ["TEST-010", "OIL-530", "Engine oil 5W-30, sold by the quart", "9.60"],
+  ["TEST-011", "OFL-20", "Oil filter", "14.00"],
+  ["TEST-012", "GRO-7590", "Gear oil 75W-90, sold by the quart", "16.50"]
+ ],
+ "jobs": [
+  {
+   "name": "clutch",
+   "label": "2015 Ford Mustang GT clutch",
+   "car": {"year": 2015, "make": "Ford", "model": "Mustang GT", "engine": "5.0L"},
+   "billed": [
+    ["QVX-30110", "Clutch kit", "1", "680.00", "part"],
+    ["PB-77", "Pilot bearing", "1", "23.00", "part"],
+    ["RBX-204", "Brake and clutch fluid", "1", "17.00", "material"],
+    ["Labor", "Replace clutch", "11", "1320.00", "hours"]
+   ]
+  },
+  {
+   "name": "front brakes",
+   "label": "2014 Ford F-150 front brakes",
+   "car": {"year": 2014, "make": "Ford", "model": "F-150", "engine": "5.0L"},
+   "billed": [
+    ["BPD-410", "Front brake pads", "1", "89.00", "part"],
+    ["RTR-552", "Front brake rotor", "2", "148.00", "part"],
+    ["HDK-19", "Front brake hardware kit", "1", "18.00", "part"],
+    ["Labor", "Replace front pads and rotors", "2.5", "300.00", "hours"]
+   ]
+  },
+  {
+   "name": "water pump",
+   "label": "2012 Toyota Camry water pump",
+   "car": {"year": 2012, "make": "Toyota", "model": "Camry", "engine": "2.5L"},
+   "billed": [
+    ["WPM-233", "Water pump", "1", "142.00", "part"],
+    ["CLT-GAL", "Engine coolant", "2", "38.00", "material"],
+    ["SBT-88", "Drive belt", "1", "46.00", "part"],
+    ["Labor", "Replace water pump", "4", "480.00", "hours"]
+   ]
+  },
+  {
+   "name": "head gaskets",
+   "label": "Head gaskets, 2015 Mustang GT",
+   "car": {"year": 2015, "make": "Ford", "model": "Mustang GT", "engine": "5.0L"},
+   "billed": [
+    ["HGS-118", "Head gasket set", "1", "312.00", "part"],
+    ["SPK-62", "Spark plugs", "8", "51.20", "part"],
+    ["OIL-530", "Engine oil 5W-30", "8", "76.80", "material"],
+    ["SBT-90", "Drive belt", "1", "52.00", "part"],
+    ["Labor", "Replace head gaskets", "22", "2640.00", "hours"]
+   ]
+  },
+  {
+   "name": "oil pan",
+   "label": "Invoice_1042",
+   "car": {"year": 2013, "make": "Ford", "model": "Mustang GT", "engine": "5.0L"},
+   "billed": [
+    ["OPG-31", "Oil pan gasket", "1", "48.00", "part"],
+    ["Shop supplies", "Shop supplies", "1", "12.00", "fee"],
+    ["Shop labor", "R&R oil pan gasket", "6", "720.00", "hours"]
+   ]
+  },
+  {
+   "name": "rear brakes",
+   "label": "job-6-rear-brakes-2011-f150-invoice",
+   "car": {"year": 2011, "make": "Ford", "model": "F-150", "engine": "5.0L"},
+   "billed": [
+    ["BPD-411", "Rear brake pads", "1", "72.00", "part"],
+    ["RTR-560", "Rear brake rotor", "2", "136.00", "part"],
+    ["Labor:Brakes", "R&R rear pads & rotors", "2.2", "264.00", "hours"]
+   ]
+  },
+  {
+   "name": "F-250 brakes",
+   "label": "2016 F-250 front brakes",
+   "car": {"year": 2016, "make": "Ford", "model": "F-250", "engine": "6.2L"},
+   "billed": [
+    ["BPD-460", "Front brake pads", "1", "118.00", "part"],
+    ["Labor", "Front brake job", "3.4", "408.00", "hours"]
+   ]
+  },
+  {
+   "name": "alternator",
+   "label": "2009 Camry alt",
+   "car": {"year": 2009, "make": "Toyota", "model": "Camry", "engine": "2.4L"},
+   "billed": [
+    ["ALT-77R", "Alternator, reman", "1", "265.00", "part"],
+    ["SBT-71", "Drive belt", "1", "41.00", "part"],
+    ["Labor", "Replace alternator and drive belt", "1.8", "216.00", "hours"]
+   ]
+  },
+  {
+   "name": "transmission",
+   "label": "08 Silverado trans",
+   "car": {"year": 2008, "make": "Chevrolet", "model": "Silverado 1500", "engine": "5.3L"},
+   "billed": [
+    ["TRN-60E", "Transmission, reman", "1", "1850.00", "part"],
+    ["Torque converter", "Torque converter, customer supplied", "1", "0.00", "part"],
+    ["Transmission fluid", "Transmission fluid", "12", "108.00", "material"],
+    ["Labor", "R&R transmission", "8.5", "1020.00", "hours"]
+   ]
+  },
+  {
+   "name": "wheel bearing",
+   "label": "Outback LF wheel bearing",
+   "car": {"year": 2011, "make": "Subaru", "model": "Outback", "engine": "2.5L"},
+   "billed": [
+    ["HUB-205", "Front wheel hub assembly", "1", "189.00", "part"],
+    ["Labor", "Replace LF wheel bearing", "2.1", "252.00", "hours"]
+   ]
+  },
+  {
+   "name": "slave cylinder",
+   "label": "2016 Civic clutch slave cylinder",
+   "car": {"year": 2016, "make": "Honda", "model": "Civic", "engine": "2.0L"},
+   "billed": [
+    ["CSC-19", "Clutch slave cylinder", "1", "64.00", "part"],
+    ["Brake fluid", "Brake fluid DOT 4", "1", "9.00", "material"],
+    ["Labor", "Replace clutch slave cylinder and bleed", "1.5", "180.00", "hours"]
+   ]
+  },
+  {
+   "name": "clutch adjustment",
+   "label": "2014 Civic - adjust clutch",
+   "car": {"year": 2014, "make": "Honda", "model": "Civic", "engine": "1.8L"},
+   "billed": [
+    ["Labor", "Adjust clutch", "0.5", "60.00", "hours"]
+   ]
+  },
+  {
+   "name": "radiator",
+   "label": "Invoice_1077",
+   "car": {"year": 2012, "make": "Jeep", "model": "Wrangler", "engine": "3.6L"},
+   "billed": [
+    ["RAD-36", "Radiator", "1", "214.00", "part"],
+    ["HSE-12", "Radiator hose, lower", "1", "31.00", "part"],
+    ["CLT-GAL", "Engine coolant", "2", "38.00", "material"],
+    ["Shop labor", "Shop labor", "3", "360.00", "hours"]
+   ]
+  },
+  {
+   "name": "starter",
+   "label": "2015 Mustang GT starter",
+   "car": {"year": 2015, "make": "Ford", "model": "Mustang GT", "engine": "5.0L"},
+   "billed": [
+    ["STR-50", "Starter", "1", "168.00", "unknown"],
+    ["Labor", "Replace starter", "1.2", "144.00", "unknown"]
+   ]
+  },
+  {
+   "name": "no vehicle",
+   "label": "2015 Ford Mustang GT clutch, second car",
+   "car": null,
+   "billed": [
+    ["QVX-30110", "Clutch kit", "1", "640.00", "part"],
+    ["Labor", "Replace clutch", "14", "1680.00", "hours"]
+   ]
+  }
+ ]
+}

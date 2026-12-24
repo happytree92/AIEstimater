@@ -46,13 +46,13 @@ def other_vehicle() -> Call:
     return job(year="2016", customer=CUSTOMER)
 
 
-def first_quote(shop: Shop, pair: int, *, name: str = "chat-1", customer: str = CUSTOMER) -> str:
+def first_quote(shop: Shop, *, name: str = "chat-1", customer: str = CUSTOMER) -> str:
     """The first reply of a new chat: one listed price, one past price and past hours."""
     shop.history.clear()
     lines = add(
         new("part", "Clutch kit", part_id="7001"),
-        new("part", "Pilot bearing", past_line=f"{pair}.2"),
-        new("labour", "Replace clutch", "", past_line=f"{pair}.1"),
+        new("part", "Pilot bearing"),
+        new("labour", "Replace clutch", ""),
     )
     return shop.say(ASK, [job(customer=customer), lines], "Does this look right?", chat=name)
 
@@ -61,7 +61,7 @@ def first_quote(shop: Shop, pair: int, *, name: str = "chat-1", customer: str = 
 def quote(shop: Shop) -> Quote:
     """A finished quote from the chat that nobody has accepted."""
     pair = chat.past_clutch_job(shop)
-    first_quote(shop, pair)
+    first_quote(shop)
     (listed,) = shop.client.get(API + "/estimates").json()
     return Quote(shop, number=listed["id"], pair=pair)
 
@@ -466,7 +466,7 @@ def test_a_plain_yes_accepts_what_was_shown(quote: Quote) -> None:
     refusals = {}
     for number, (message, words) in enumerate(YES, 2):
         name = f"chat-{number}"
-        first_quote(quote.shop, quote.pair, name=name)
+        first_quote(quote.shop, name=name)
         newest = replace(quote, number=quote.send("GET", "/estimates")[0]["id"])
         assert is_open(newest)
         answer, _ = tell(newest, message, accept(words), name=name)
@@ -578,7 +578,8 @@ def test_a_quote_cannot_be_accepted_in_the_reply_that_starts_it(quote: Quote) ->
 @pytest.mark.parametrize("order", ["customer first", "yes first"])
 def test_a_customer_and_a_yes_fit_in_one_message(shop: Shop, order: str) -> None:
     """If the AI saves the customer first. Otherwise the name is a word that nobody knows yet."""
-    first_quote(shop, chat.past_clutch_job(shop), customer="")
+    chat.past_clutch_job(shop)
+    first_quote(shop, customer="")
     quote = Quote(shop, number=shop.client.get(API + "/estimates").json()[0]["id"])
     calls = [job(customer=CUSTOMER), accept("Looks good")]
     said = "Looks good, it is for Demo Customer"
@@ -592,7 +593,8 @@ def test_a_customer_and_a_yes_fit_in_one_message(shop: Shop, order: str) -> None
 
 
 def test_a_missing_customer_is_said(shop: Shop) -> None:
-    first_quote(shop, chat.past_clutch_job(shop), customer="")
+    chat.past_clutch_job(shop)
+    first_quote(shop, customer="")
     quote = Quote(shop, number=shop.client.get(API + "/estimates").json()[0]["id"])
     answer, reply = tell(quote, "Yes", accept("Yes"))
     assert "error" not in answer, "the numbers are fine"

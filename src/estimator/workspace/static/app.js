@@ -4,7 +4,7 @@ import { library } from "./references.js";
 import { draftKeys, jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
 import { cardFee, feeSetting, feeTyped, percentage, startingMarkup } from "./pricing.js";
-import { dropSuggested, quantityOf, suggestedNote, waits } from "./suggested.js";
+import { dropSetPrice, dropSuggested, quantityOf, suggestedNote, waits } from "./suggested.js";
 import { carBoxes, carText, typedCar, yearProblem } from "./vehicle.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -494,6 +494,13 @@ $("app").addEventListener("input", (e) => {
         l.markup_percent = null;
         el.placeholder = "Rate";
         row.querySelector("[data-basis]")?.remove();
+      }
+      if (key === "quantity" && dropSetPrice(l)) {
+        const box = row.querySelector("[data-key=unit_price]");
+        box.classList.remove("suggested");
+        box.placeholder = box.dataset.label;
+        box.value = l.unit_price ?? "";
+        row.querySelector("[data-suggested]").textContent = suggestedNote(l);
       }
       if (key === "quantity" && l.kind === "labour") {
         delete l.source;
