@@ -268,10 +268,17 @@ async def jobs(
     rate = Decimal(said or 0)
     noted = select(ImportedInvoice.id, ImportedInvoice.notes).where(_one_of(near))
     notes = {row.id: row.notes for row in await db.execute(noted)}
-    return [
-        (counted[key].day, _job(counted[key], lines[key], notes.get(key, ()), rate))
-        for key in sorted(lines)[::-1]
-    ]
+    cars_of: dict[str, Car] = {}  # the same object is faster to compare
+
+    def build() -> list[tuple[date, PastJob]]:
+        found = []
+        for key in sorted(lines)[::-1]:
+            invoice = counted[key]
+            car = cars_of.setdefault(str(invoice.car), saved(Car, invoice.car or {}))
+            found.append((invoice.day, _job(invoice, car, lines[key], notes.get(key, ()), rate)))
+        return found
+
+    return await run_in_threadpool(build)
 
 
 async def _also_listed(db: AsyncSession, codes: set[str], texts: Sequence[str]) -> set[str]:
@@ -337,11 +344,13 @@ def _by_the_hour(row: dict[str, Any], rate: Decimal) -> bool:
 
 
 def _job(
-    invoice: Row[Any], rows: list[dict[str, Any]], notes: Sequence[str], rate: Decimal
+    invoice: Row[Any], car: Car, rows: list[dict[str, Any]], notes: Sequence[str], rate: Decimal
 ) -> PastJob:
-    """As a past job. What says nothing about a price or the hours counts as free."""
-    lines, kinds = [], []
-    car = saved(Car, invoice.car or {})
+    """As a past job. What says nothing about a price or the hours counts as free.
+
+    It changes the rows, which come fresh from the database, because copies take long.
+    """
+    kinds = []
     for row in rows:
         # Guessed again, because the version that loaded it may have known less.
         kind = row_kind(row["item"], row["description"])
@@ -355,11 +364,8 @@ def _job(
             )
         # A part number twice is no name.
         name = row["description"] if row["description"].casefold() != row["item"].casefold() else ""
-        name = name or ("" if part_number(row) else row["item"])
-        amount = "0" if free else row["amount"]
-        lines.append(
-            {"item": row["item"], "description": name, "quantity": row["quantity"]}
-            | {"amount": amount}
-        )
+        row["description"] = name or ("" if part_number(row) else row["item"])
+        if free:
+            row["amount"] = "0"
         kinds.append(kind)
-    return PastJob(f"Invoice {invoice.ref} (QuickBooks)", car, lines, kinds, title="")
+    return PastJob(f"Invoice {invoice.ref} (QuickBooks)", car, rows, kinds, title="")

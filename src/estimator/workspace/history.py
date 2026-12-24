@@ -25,7 +25,7 @@ from estimator.engine.preview import Money, Record, exact_decimal
 from estimator.workspace import past_invoices
 from estimator.workspace.documents import Document, Notes, saved
 from estimator.workspace.row_kinds import guess_kind as guess_kind
-from estimator.workspace.similar import PastJob
+from estimator.workspace.similar import PastJob, PastJobs
 from estimator.workspace.similar import part_number as part_number
 from estimator.workspace.terms import PHRASES, vocabulary
 from estimator.workspace.vehicle import Car, Entered, compare
@@ -519,7 +519,7 @@ async def vehicles(db: AsyncSession) -> dict[int, Car]:
 
 async def past_jobs(
     db: AsyncSession, cars: Iterable[Car], texts: Iterable[str], *, exclude_chain: str | None = None
-) -> list[PastJob]:
+) -> PastJobs:
     """The jobs that can lend hours and prices to a quote, the newest first.
 
     They are the approved pairs, and the invoices from a QuickBooks file as far as they matter for
@@ -560,7 +560,7 @@ async def past_jobs(
         for (_, _, label, car, lines, kinds, marked, created), day in zip(pairs, days, strict=True)
     ]
     found += await past_invoices.jobs(db, [*cars], [*texts])
-    return [job for _, job in sorted(found, key=lambda dated: dated[0], reverse=True)]
+    return PastJobs(job for _, job in sorted(found, key=lambda dated: dated[0], reverse=True))
 
 
 async def same_vehicle(db: AsyncSession, rows: list[JobRow], car: Car) -> list[JobRow]:

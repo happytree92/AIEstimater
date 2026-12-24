@@ -24,6 +24,7 @@ Tests that hold today already, and must go on doing so, say "Guard" in their fir
 """
 
 import json
+import statistics
 import time
 from datetime import date, timedelta
 from decimal import Decimal
@@ -658,18 +659,20 @@ def test_a_price_and_hours_from_the_file_need_a_yes_before_the_pdf(shop: Shop) -
 # 9. Speed
 
 
-def test_a_message_does_not_read_every_invoice_again(shop: Shop) -> None:
+@pytest.mark.parametrize("near", [50, 2000], ids=["many models", "one model"])
+def test_a_message_does_not_read_every_invoice_again(shop: Shop, near: int) -> None:
     """2,000 invoices with 40,000 rows, and a quote with 15 lines.
 
     An answer may read the small columns of all of them, or their lines once. Reading 40,000 lines
-    for each message takes longer than the owner should wait.
+    for each message takes longer than the owner should wait. If they are all for the model of the
+    quote, there is no way around it, and it still has to be fast.
     """
     asked = [f"ASK-{n}" for n in range(14)]
     start = date(2020, 1, 1)
     invoices = []
     for n in range(2000):
         filler = [(f"QVX-{n}-{k}", "Clutch kit", "1", "680.00", "680.00") for k in range(18)]
-        # Each part is on five invoices, and 50 are for the same model.
+        # Each part is on five invoices.
         part = (
             asked[n // 5] if n < 70 else f"QVX-{n}",
             "Gasket",
@@ -677,10 +680,11 @@ def test_a_message_does_not_read_every_invoice_again(shop: Shop) -> None:
             f"{n + 1}.00",
             f"{n + 1}.00",
         )
-        car = MUSTANG if n % 40 == 0 else {}
+        car = MUSTANG if n % (2000 // near) == 0 else {}
         day = (start + timedelta(days=n)).isoformat()
         invoices.append(billed(f"T-{n}", *filler, part, labor("11"), day=day, **car))
     load(shop, *invoices)
+    del invoices  # so that the garbage collector has only the memory of the app to go through
     lines = [*(new("part", f"Gasket {number}") for number in asked), CLUTCH]
 
     read: list[int] = []
@@ -700,8 +704,10 @@ def test_a_message_does_not_read_every_invoice_again(shop: Shop) -> None:
             for position in range(1, 15):
                 assert f"| ${5 * position}.00 | ${5 * position}.00 |" in row(reply, position)
             assert "| 11 hr |" in row(reply, 15)
-            assert "50 jobs agree" in row(reply, 15)
-            assert message == 0 or sum(read) < 500, "a quarter of the invoices"
+            assert f"{near} jobs agree" in row(reply, 15)
+            assert message == 0 or near == 2000 or sum(read) < 500, "a quarter of the invoices"
     finally:
         event.remove(Engine, "after_cursor_execute", count)
-    assert min(took) < 1
+    first, *others = took
+    assert first < 2
+    assert statistics.median(others) < 1

@@ -8,7 +8,7 @@ anything unclear gets nothing.
 import re
 from collections.abc import Callable, Collection, Sequence
 from decimal import Decimal
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from typing import Any, NamedTuple
 
 from estimator.engine.comparison import historical_hours
@@ -263,15 +263,17 @@ def _labor(job: PastJob) -> tuple[list[Work], Decimal] | None:
     # An item such as "Diagnostic labor" says as much as the description beside it.
     item = "" if part_number(line) else str(line.get("item", ""))
     row = _joined(_works(item, job.car), _works(line["description"], job.car), job.car)
+    named = _joined(title, row, job.car)
+    words = {work.words for work in named}
     parts = [
         work._replace(several=work.several or Decimal(line["quantity"]) > 1)
         for line, kind in rows
         if kind == "part"
         for work in _works(line["description"], job.car)
+        if work.words in words
     ]
     works = [
-        _placed(work, title, [part for part in parts if part.words == work.words])
-        for work in _joined(title, row, job.car)
+        _placed(work, title, [part for part in parts if part.words == work.words]) for work in named
     ]
     return works, Decimal(line["quantity"])
 
@@ -289,8 +291,9 @@ def likely_hours(
     found: list[Likely | None] = []
     for line in lines:
         ours = [_placed(own, whole) for own in _works(line, vehicle)] or whole
-        taken = [row for row in left if _same_work(ours, row[1])]
-        left = [row for row in left if row not in taken]
+        same = [_same_work(ours, works) for _, works, _ in left]
+        taken = [row for row, fits in zip(left, same, strict=True) if fits]
+        left = [row for row, fits in zip(left, same, strict=True) if not fits]
         # Another engine counts only if there is no other job, and so does the other side.
         taken = [row for row in taken if _same_engine(vehicle, row[0].car)] or taken
         taken = [row for row in taken if _together(row[1]).sides == _together(ours).sides] or taken
@@ -321,6 +324,7 @@ _BROUGHT = re.compile(
 )
 _YEAR = re.compile(r"\d{1,4}")
 _AROUND = "()[],.;:#"  # what can stand next to a part number
+_CODE = re.compile(r"(?=.*\d)\S+")
 _COUNT = re.compile(r"^\s*\d{1,2}\s+")  # "8 spark plugs"
 type Row = tuple[PastJob, dict[str, Any]]
 
@@ -328,7 +332,7 @@ type Row = tuple[PastJob, dict[str, Any]]
 def part_number(line: dict[str, Any]) -> str:
     """The item name when it looks like a catalogue code, such as QVX-30110."""
     item = str(line.get("item", "")).strip()
-    return item.casefold() if re.fullmatch(r"(?=.*\d)\S+", item) else ""
+    return item.casefold() if _CODE.fullmatch(item) else ""
 
 
 @_kept
@@ -383,18 +387,39 @@ def row_name(line: dict[str, Any]) -> str:
     return "" if {word.strip(_AROUND) for word in name.casefold().split()} <= own else name
 
 
-def _with_number(numbers: Collection[str], jobs: Sequence[PastJob]) -> list[Row]:
-    return [
-        (job, line)
-        for job in jobs
-        for line, kind in zip(job.lines, job.kinds, strict=True)
-        # Jobs approved before rows had kinds have only "unknown". The number is enough.
-        if (kind in ("part", "material") or (kind == "unknown" and job.before_kinds))
-        and part_number(line) in numbers
-    ]
+class PastJobs(tuple[PastJob, ...]):
+    """Past jobs whose rows are read once, for all lines of a quote. There can be thousands."""
+
+    @cached_property
+    def numbered(self) -> dict[str, list[tuple[int, Row]]]:
+        """The rows of each part number, with their place among all of them."""
+        found: dict[str, list[tuple[int, Row]]] = {}
+        rows = (
+            (job, line)
+            for job in self
+            for line, kind in zip(job.lines, job.kinds, strict=True)
+            # Jobs approved before rows had kinds have only "unknown". The number is enough.
+            if kind in ("part", "material") or (kind == "unknown" and job.before_kinds)
+        )
+        for place, row in enumerate(rows):
+            if code := part_number(row[1]):
+                found.setdefault(code, []).append((place, row))
+        return found
+
+    @cached_property
+    def named(self) -> dict[int, list[Work]]:
+        """What each row of a job calls its part, by the id of the job."""
+        return {
+            id(job): [_part(line["description"], job.car) for line in job.lines] for job in self
+        }
 
 
-def _with_name(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> list[Row]:
+def _with_number(numbers: Collection[str], jobs: PastJobs) -> list[Row]:
+    found = [placed for number in set(numbers) for placed in jobs.numbered.get(number, ())]
+    return [row for _, row in sorted(found, key=lambda placed: placed[0])]
+
+
+def _with_name(item: str, work: str, vehicle: Car, jobs: PastJobs) -> list[Row]:
     """The rows for this part by name, on the same model and engine, the closest year first."""
     ours = _part(item, vehicle)
     if not any(word.isalpha() for word in ours.words):
@@ -403,11 +428,8 @@ def _with_name(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> l
     for job in _same_model(vehicle, jobs):
         if not _same_engine(vehicle, job.car):
             continue
-        for line, kind in zip(job.lines, job.kinds, strict=True):
-            if kind not in ("part", "material"):
-                continue
-            theirs = _part(line["description"], job.car)
-            if theirs.words != ours.words:
+        for line, kind, theirs in zip(job.lines, job.kinds, jobs.named[id(job)], strict=True):
+            if theirs.words != ours.words or kind not in ("part", "material"):
                 continue
             mine = ours
             if kind == "part":  # a fluid is the same at both ends
@@ -435,6 +457,7 @@ def last_charge(
     newest charge. If that has another name, nobody knows which part it was, and an older price
     would look right and be out of date.
     """
+    jobs = jobs if isinstance(jobs, PastJobs) else PastJobs(jobs)
     known, car = own or part_numbers(item), None
 
     def fits(line: dict[str, Any], sure: Collection[str]) -> bool:
