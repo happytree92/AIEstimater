@@ -3,6 +3,7 @@ import { assemblyTools } from "./assembly.js";
 import { library } from "./references.js";
 import { draftKeys, jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
+import { pastInvoices } from "./quickbooks.js";
 import { cardFee, feeSetting, feeTyped, percentage, startingMarkup } from "./pricing.js";
 import { dropSetPrice, dropSuggested, quantityOf, suggestedNote, waits } from "./suggested.js";
 import { carBoxes, carText, typedCar, yearProblem } from "./vehicle.js";
@@ -64,7 +65,8 @@ async function api(path, data, method = data === undefined ? "GET" : "POST") {
       $("app").hidden = true;
       $("login").hidden = false;
     }
-    throw new Error(typeof err.detail === "string" ? err.detail : "Request failed. Please retry.");
+    const text = typeof err.detail === "string" ? err.detail : "Request failed. Please retry.";
+    throw Object.assign(new Error(text), { status: res.status });
   }
   return res.headers.get("content-type")?.includes("pdf") ? res.blob() : res.json();
 }
@@ -716,7 +718,7 @@ async function settings() {
       "<h3>QuickBooks inventory · " +
       user.parts +
       " items</h3><p>Review a UTF-8 CSV before importing. Existing IDs are updated, missing ones are kept.</p>" +
-      '<input id="csv" type="file" accept=".csv,text/csv" aria-label="Inventory file"><p id="changes"></p><button class="plain" data-act="import">Check CSV</button><h3>Historical jobs</h3><button class="plain" data-act="pair">Import a QuickBooks pair</button><button class="plain" data-act="batch">Import multiple pairs</button><button class="plain" data-act="benchmark">Test history suggestions</button><div id="historyScore" aria-live="polite"></div><h3>Technical library</h3><button class="plain" data-act="manual">Add reference PDF</button>',
+      '<input id="csv" type="file" accept=".csv,text/csv" aria-label="Inventory file"><p id="changes"></p><button class="plain" data-act="import">Check CSV</button><h3>Historical jobs</h3><button class="plain" data-act="pair">Import a QuickBooks pair</button><button class="plain" data-act="batch">Import multiple pairs</button><button class="plain" data-act="benchmark">Test history suggestions</button><div id="historyScore" aria-live="polite"></div><h3>Past invoices from QuickBooks</h3><p>Load hundreds of past invoices from one CSV file.</p><button class="plain" data-act="pastInvoices">Load past invoices</button><h3>Technical library</h3><button class="plain" data-act="manual">Add reference PDF</button>',
   );
   $("csv").onchange = () => {
     $("changes").textContent = "";
@@ -1142,6 +1144,9 @@ async function perform(action, b) {
       return;
     case "pair":
       jobs.start();
+      return;
+    case "pastInvoices":
+      await pastInvoices({ api, show, money });
       return;
     case "linkInvoice":
       jobs.start({ estimate_id: Number(b.dataset.id), revision: Number(b.dataset.revision) });
