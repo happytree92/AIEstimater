@@ -215,6 +215,11 @@ def _one_of(ids: Collection[int]) -> ColumnElement[bool]:
     return ImportedInvoice.id == any_(literal([*ids], ARRAY(BigInteger)))
 
 
+def _any(codes: Collection[str]) -> ColumnElement[Any]:
+    # As one value, because thousands of them are too many for a list.
+    return any_(literal([*codes], ARRAY(Text)))
+
+
 async def _lines(db: AsyncSession, ids: Collection[int]) -> dict[int, list[dict[str, Any]]]:
     rows = select(ImportedInvoice.id, ImportedInvoice.lines).where(_one_of(ids))
     return {row.id: row.lines for row in await db.execute(rows)} if ids else {}
@@ -248,7 +253,7 @@ async def jobs(
         sold = (
             select(ImportedInvoice.id, each.c.line)
             .join(each, true())
-            .where(item == any_(literal([*codes], ARRAY(Text))), ~_one_of(near))
+            .where(item == _any(codes), ~_one_of(near))
             .order_by(ImportedInvoice.id, each.c.place)
         )
         for key, found in await db.execute(sold):
@@ -259,7 +264,7 @@ async def jobs(
 
 async def _also_listed(db: AsyncSession, codes: set[str], texts: Sequence[str]) -> set[str]:
     """These part numbers, and the others of the same parts in the parts list."""
-    names = [func.lower(Part.details[key].astext).in_(codes) for key in ("name", "sku")]
+    names = [func.lower(Part.details[key].astext) == _any(codes) for key in ("name", "sku")]
     listed = await db.scalars(select(Part.details).where(or_(Part.external_id.in_(texts), *names)))
     fields = ("name", "sku", "description")
     return codes.union(*(part_numbers(" ".join(part[key] for key in fields)) for part in listed))
@@ -311,7 +316,9 @@ def _job(invoice: Row[Any], rows: list[dict[str, Any]]) -> PastJob:
         kind = row_kind(row["item"], row["description"])
         partly = kind == "hours" and "estimate" in invoice.flags  # another invoice has the rest
         free = partly or not _DOUBTFUL.isdisjoint(row["flags"])
-        name = row["description"] or ("" if part_number(row) else row["item"])
+        # A part number twice is no name.
+        name = row["description"] if row["description"].casefold() != row["item"].casefold() else ""
+        name = name or ("" if part_number(row) else row["item"])
         amount = "0" if free else row["amount"]
         lines.append(
             {"item": row["item"], "description": name, "quantity": row["quantity"]}

@@ -8,6 +8,7 @@ anything unclear gets nothing.
 import re
 from collections.abc import Sequence
 from decimal import Decimal
+from functools import lru_cache
 from typing import Any, NamedTuple
 
 from estimator.engine.comparison import historical_hours
@@ -117,6 +118,7 @@ def _together(works: Sequence[Work]) -> Work:
     return works[0]._replace(ends=ends, sides=sides, several=several, pads=pads)
 
 
+@lru_cache(maxsize=2**16)  # each message reads the same rows again. Nobody changes the list
 def _works(text: str, car: Car) -> list[Work]:
     """Each work that the text names, in order. Empty if it says no more than "Labor"."""
     text = _REMOVE_AND_REPLACE.sub(" replace ", vocabulary(without(text, car)))
@@ -222,7 +224,8 @@ def _same_engine(vehicle: Car, job: Car) -> bool:
 def _torn(vehicle: Car, jobs: Sequence[PastJob]) -> bool:
     """Whether the engine of the quote is not known, and these jobs were on different ones."""
     known = vehicle.engine or vehicle.sizes()
-    return not known and any(not _same_engine(a.car, b.car) for a in jobs for b in jobs)
+    cars = {job.car for job in jobs}
+    return not known and any(not _same_engine(one, other) for one in cars for other in cars)
 
 
 # --- Hours --------------------------------------------------------------------------------
@@ -312,6 +315,7 @@ def part_number(line: dict[str, Any]) -> str:
     return item.casefold() if re.fullmatch(r"(?=.*\d)\S+", item) else ""
 
 
+@lru_cache(maxsize=2**16)
 def _part(text: str, car: Car) -> Work:
     """A part by its name. Left and right count as words, because they are two parts."""
     part = _work(without(text, car), {"a", "an", "the", "of", "for", "and"})
@@ -361,11 +365,13 @@ def _with_name(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> l
             if kind not in ("part", "material"):
                 continue
             theirs = _part(line["description"], job.car)
+            if theirs.words != ours.words:
+                continue
             mine = ours
             if kind == "part":  # a fluid is the same at both ends
                 mine = _placed(ours, _works(work, vehicle))
                 theirs = _placed(theirs, _works(_title(job), job.car))
-            if (mine.words, mine.ends) == (theirs.words, theirs.ends):
+            if mine.ends == theirs.ends:
                 found.append((job, line))
     return [] if _torn(vehicle, [job for job, _ in found]) else found
 
@@ -407,7 +413,9 @@ def last_charge(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> 
         return None  # "Spark plug" is one of them
     # "Engine oil" billed as one is all of the oil, not a quart. Unsorted rows could be oil.
     kinds = {job.kinds[job.lines.index(row)] for row in ones}
-    one_set = plural or bool(kinds & {"material", "unknown"})
+    # So may be a row with only a part number, which an imported invoice can have.
+    unnamed = not all(row["description"] for row in ones)
+    one_set = plural or unnamed or bool(kinds & {"material", "unknown"})
     each = {Decimal(row["amount"]) / Decimal(row["quantity"]) for row in sold}
     price = each.pop()
     # An older price would look right and be out of date.

@@ -749,7 +749,9 @@ class Toolbox:
         # The invoice's own name for what was charged, not the model's.
         code = part_number(charge.line) and charge.line["item"].strip()
         name = clean(charge.line["description"])[:500]
-        if code and (details := await self._with_number(db, f"{code} {name}")):
+        # Another number in the name may be the part that this one replaces.
+        said = " ".join(word for word in name.split() if not part_numbers(word))
+        if code and (details := await self._with_number(db, f"{code} {said}")):
             return await self._listed(db, details, doc, jobs)
         known = {"code": code} | ({"description": name} if name else {})
         return known | self._charged(charge)
