@@ -533,8 +533,7 @@ class Toolbox:
     def _counted(self, line: Entry, quantity: str | None) -> Entry:
         """The line with this many. A number that the user never wrote is only suggested."""
         known = Entry.model_validate(line.model_dump() | {"quantity": quantity})
-        said = numbers(self._said) | numbers_written(self._said)  # "two", and "5 liters"
-        if known.quantity in (None, 1, *said):
+        if known.quantity in (None, 1, *numbers(self._said)):
             return known.tidied()
         likely = line.suggested or Suggested()
         likely = likely.model_copy(update={"quantity": known.quantity})

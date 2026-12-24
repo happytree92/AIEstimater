@@ -241,3 +241,54 @@ def test_a_cost_never_removes_a_typed_price(shop: Shop, line: dict[str, str], wo
     refused, _ = told(shop, "it runs me 290 now", markup("runs me 290"))
     assert refused == [True]
     assert "| $500.00 | $500.00 |" in row(shop)
+
+
+# --- Naming a line -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("labor", ["Cam swap", "Replace camshaft"])
+def test_the_first_price_of_the_cam_conversation(shop: Shop, labor: str) -> None:
+    lines = [new("part", "Camshaft"), new("part", "Oil pump"), new("labour", labor, "")]
+    start(shop, *lines, said="Cam swap, 2015 Mustang GT")
+    calls = [cost("cam costs me 450", "L2"), cost("cam costs me 450", "L1")]
+    refused, reply = told(shop, "cam costs me 450", *calls)
+    assert refused == [True, False]
+    assert "| 1 | Camshaft | 1 | $562.50 | $562.50 |" in reply
+    assert "| 2 | Oil pump | 1 |  | **needs your price** |" in reply
+
+
+def test_a_name_for_two_lines_asks_and_only_one_waits(shop: Shop) -> None:
+    pads = [new("part", "Front brake pads"), new("part", "Rear brake pads")]
+    start(shop, *pads)
+    refused, _ = told(shop, "pads are 89", sell("89", "L1"))
+    assert refused == [True]
+    refused, reply = told(shop, "front pads 89, rear pads 79", sell("89", "L1"), sell("79", "L2"))
+    assert refused == [False, False]
+    assert "**Total $184.80**" in reply
+
+
+def test_a_short_message_without_commas(shop: Shop) -> None:
+    lines = [new("part", "Front rotors", "2"), new("part", "Front pads")]
+    start(shop, *lines, new("labour", "Front brakes", ""), said="2 front rotors, 2015 Mustang GT")
+    message = "rotors 78 each pads 65 1.5 hrs"
+    calls = [sell("rotors 78 each"), sell("pads 65", "L2"), hours("1.5 hrs", "L3")]
+    refused, reply = told(shop, message, *calls)
+    assert refused == [False] * 3
+    # 156 + 65 + 150, plus 10 % tax.
+    assert "**Total $408.10**" in reply
+    assert "Not used" not in reply
+
+
+def test_a_size_is_not_a_quantity_that_the_owner_gave(shop: Shop) -> None:
+    oil = new("material", "Engine oil 5W-30", "5")
+    reply = shop.say("Oil change with 5W-30, 2015 Mustang GT", [job(), add(oil)], "Added.")
+    assert "uantity suggested" in reply
+    reply = shop.say("5 liters", [quantity("5")], "Done.")
+    assert "uantity suggested" not in reply
+
+
+def test_a_price_equal_to_a_size_on_the_quote_counts(shop: Shop) -> None:
+    start(shop, new("material", "Engine oil 5W-30", "1", part_id="7004"))
+    assert "$" in row(shop)
+    reply = shop.say("the oil is 30", "Each?")
+    assert "**needs your price**" in reply

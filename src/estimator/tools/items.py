@@ -5,6 +5,8 @@ The AI picks a record from the parts list or a past job. `same_item` can only re
 
 import re
 
+from estimator.workspace.terms import ALIASES
+
 
 def word_set(words: str) -> frozenset[str]:
     return frozenset(words.split())
@@ -34,10 +36,15 @@ def stem(word: str) -> str:
     return word[:-1] if len(word) > 3 and word.endswith("s") and not word.endswith("ss") else word
 
 
+def known_as(word: str) -> str:
+    """The word that names an item, however it is said: "cams" is the camshaft."""
+    return stem(ALIASES.get(word, word))
+
+
 def _in_order(text: str) -> list[str]:
     words = re.findall(r"[a-z0-9]+(?:'[a-z]+)?", text.casefold())
     named = (word for word in words if len(word) > 2 and not word[0].isdigit())
-    return [stem(word) for word in named if word not in _PLAIN]
+    return [known_as(word) for word in named if word not in _PLAIN]
 
 
 def names(text: str) -> set[str]:
@@ -66,7 +73,9 @@ def called(words: set[str], description: str) -> int:
     "Bearing" is the pilot bearing, and not the clutch kit with one in the box.
     """
     first = next(iter(_phrases(description)), [])
-    return 2 if first and first[-1] in words else int(not words.isdisjoint(first))
+    if first and (first[-1] in words or any(len(w) > 4 and first[-1].endswith(w) for w in words)):
+        return 2  # "cooler" is the intercooler too
+    return int(not words.isdisjoint(first))
 
 
 def _code(text: str) -> str:

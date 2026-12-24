@@ -128,7 +128,7 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
 - Below the quote you see it when a past job was on another year or engine.
 - A suggestion that you cleared stays away until the vehicle or the work changes.
 - **Known limits.** Different names for the same work get nothing, such as serpentine belt and
-  drive belt, or “trans” and transmission. Another word in the title, such as a customer's name, counts
+  drive belt. A few short names are known, such as alt, rad and trans. Another word in the title, such as a customer's name, counts
   as more work. Put only the vehicle and the work there. A shorter title is taken as the same thing,
   so with the title “Clutch” and the row “Clutch slave cylinder” the hours count for the cylinder.
 

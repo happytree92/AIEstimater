@@ -7,14 +7,14 @@ the kind are no reason to ask again, because the owner sees the quote before say
 """
 
 import re
-from collections.abc import Sequence, Set
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from decimal import Decimal
 from functools import lru_cache
 from itertools import pairwise
 from typing import Literal, NamedTuple
 
-from estimator.tools.items import called, names, opposite, stem
+from estimator.tools.items import called, known_as, names, opposite, stem
 from estimator.workspace.documents import Entry
 
 type What = Literal["hours", "supplier_cost", "selling_price"]
@@ -31,6 +31,7 @@ type Code = Literal[
     "kind",
     "work",
     "line",
+    "which",
     "several",
 ]
 
@@ -125,6 +126,7 @@ _CHANGED_AFTER = re.compile(
 )
 _OFF = re.compile(r" ?(?:%|percent)? ?off\b")
 _CORRECTED = re.compile(r"[\s.!?;,]*(?:no|nope|wait|actually|make that)\b")
+_DENIED = re.compile(r"(?<!why )\b(?:not|instead of) $")  # "8.5 hours, not 10"
 _MARKUP = re.compile(r"\bmark(?:ed)?(?: (?:it|that|them))?[ -]?up\b|\bcost plus\b(?! ?[$\d])")
 _NONE = re.compile(r"(?:\b(?:no|not|without|skip|forget)|n't)(?: \w+){0,3} $")
 
@@ -187,6 +189,7 @@ class _Amount(NamedTuple):
     value: Decimal | None
     kind: Literal["money", "hours", "bare"]
     each: bool
+    written: Decimal | None  # what the digits say, also in "5 liters", unless they are in a name
 
 
 class _Clause(NamedTuple):
@@ -317,6 +320,7 @@ class _Message:
             value = None if round_one or value % 1 else value + _PARTS[part]
         if value is not None and said["minutes"]:
             value /= 60
+        counted = value
         kind: Literal["money", "hours", "bare"] = "bare"
         if said["sign"] or said["money"]:
             kind = "money"
@@ -337,7 +341,8 @@ class _Message:
         engine = re.search(r"\b(?:an?|the) $", before) and re.fullmatch(r"\d\.\d", said["digits"])
         if spoiled or (kind == "bare" and (year or engine)):
             value = None
-        return _Amount(start, end, value, kind, bool(said["each"]))
+        count = None if piece or year else counted
+        return _Amount(start, end, value, kind, bool(said["each"]), count)
 
     def _split(self) -> list[_Clause]:
         """Cut the text at commas, "and" and the like, but not inside a number."""
@@ -543,6 +548,9 @@ def _run_together(text: str, first: _Amount, second: _Amount) -> bool:
         return False
     if first.kind == second.kind == "hours" and gap == "and":  # "2 hours and 15 min"
         return True
+    if first.kind == "bare" and second.kind == "hours" and gap in ("", "and"):
+        # "8 and 10 hours" is, and "pads 65 1.5 hrs" is a price and a time.
+        return not first.each and first.value is not None and first.value <= _MANY
     unit = first.kind == "bare" != second.kind and not first.each  # "8 and 10 hours"
     between_two = unit or text[: first.start].endswith("between ")
     return (gap == "and" and between_two) or (not gap and text[second.start] not in "$€£")
@@ -552,7 +560,7 @@ def numbers(messages: Sequence[str]) -> set[Decimal]:
     """Every number the owner wrote, to tell which quantities they never mentioned."""
     counts = {"pair": 2, "couple": 2, "both": 2, "dozen": 12}
     texts = [_message(message) for message in messages]
-    found = {amount.value for text in texts for amount in text.amounts}
+    found = {amount.written for text in texts for amount in text.amounts}
     words = {word for text in texts for word in re.findall(r"[a-z]+", text.text)}
     return {value for value in found if value is not None} | {
         Decimal(count) for word, count in counts.items() if word in words
@@ -575,11 +583,13 @@ def _mentions(text: str, lines: Sequence[Entry]) -> list[_Mention]:
     known = {line.line_id: names(line.description) for line in lines}
     found: list[_Mention] = []
     for match in re.finditer(r"[a-z0-9]+(?:'[a-z]+)?", text):
-        word, long = stem(match[0]), len(match[0]) > 3
+        word, size = known_as(match[0]), len(match[0])
         called = {
             line
             for line, words in known.items()
-            if word in words or (long and any(name.startswith(word) for name in words))
+            if word in words
+            or (size > 3 and any(name.startswith(word) for name in words))
+            or (size > 4 and any(name.endswith(word) for name in words))  # "cooler"
         }
         joined = bool(found) and text[found[-1].end : match.start()] in (" ", "-")
         if not called or (word == "cover" and not joined):
@@ -652,8 +662,12 @@ def unused(said: str, used: Set[int], lines: Sequence[Entry], question: str = ""
         kind = next((one.kind for one in group if one.kind != "bare"), "bare")
         if about_car and kind == "bare" and not about.named:
             continue
+        if _DENIED.search(message.text[: amount.start][-20:]):
+            continue
         clause = message.clause(amount)
-        one = Unused(message.text[clause.start : clause.end].strip()[:_SHOWN])
+        whole = message.text[clause.start : clause.end]
+        # "Kit 450 flywheel 320" is one clause, and the 450 may be on the quote.
+        one = Unused((about.own if len(group) == 1 else whole).strip()[:_SHOWN])
         one.places, one.value = places, amount.value if len(group) == 1 else None
         one.is_time = kind == "hours" or (None if kind == "bare" else False)
         one.kinds = frozenset(_kinds(about.own) or _kinds(about.zone))
@@ -664,6 +678,17 @@ def unused(said: str, used: Set[int], lines: Sequence[Entry], question: str = ""
         one.named, one.lines = _lines_named(about, one, lines)
         found.append(one)
     return found
+
+
+def _best(words: set[str], lines: Set[str], *kinds: Mapping[str, str]) -> set[str]:
+    """Which of these lines the words fit best. Each of `kinds` has names by line ID.
+
+    A later kind counts only if the words name nothing of the first. So for a price, the work is
+    no better match for "cam" than the camshaft.
+    """
+    known = next((names for names in kinds if lines & {*names}), {})
+    fits = {line: called(words, known[line]) for line in lines if line in known}
+    return {line for line, fit in fits.items() if fit == max(fits.values())}
 
 
 def _lines_named(
@@ -682,9 +707,7 @@ def _lines_named(
     named, beside = set[str](), set[str]()
     for mention in about.named:
         words = names(text[mention.start : mention.end])
-        known = next((wanted for wanted in kinds if mention.lines & {*wanted}), {})
-        fits = {line: called(words, known[line]) for line in mention.lines if line in known}
-        best = {line for line, fit in fits.items() if fit == max(fits.values(), default=0)}
+        best = _best(words, mention.lines, *kinds)
         named |= best
         after = _ITS_PRICE.fullmatch(text[mention.end : amount.start][:_NEAR])
         before = _FOR_ITEM.fullmatch(text[amount.end : mention.start][:_NEAR])
@@ -702,7 +725,7 @@ class _About:
     """Which of the owner's words go with one number, when others have words of their own."""
 
     def __init__(self, message: _Message, place: int, lines: Sequence[Entry], kind: What) -> None:
-        self.message, self.amount = message, message.amounts[place]
+        self.message, self.place, self.amount = message, place, message.amounts[place]
         # Hours are only for work. A price can be mixed up with any other line.
         usable = [line for line in lines if kind != "hours" or line.kind == "labour"]
         self.mentions = _mentions(message.text, usable)
@@ -741,7 +764,9 @@ class _About:
             named = self._inside(start, first) or (paid and not self._inside(one.end, two.start))
             if loose:
                 return loose[0 if named else -1].start
-            return one.end if named else two.start
+            # "Cam 425 springs 310" ends with a number, so each name comes before its own.
+            ends = not re.search(r"[a-z]{3,}", self.message.text[numbers[-1].end : end])
+            return one.end if named or ends else two.start
 
         left = cut(numbers[at - 1], self.amount) if at else start
         return left, cut(self.amount, numbers[at + 1]) if at + 1 < len(numbers) else end
@@ -813,7 +838,8 @@ def clash(
     about = _About(number.message, number.place, [target, *others], kind)
     own, amount, each = about.own, about.amount, number.each
     bare, hours = amount.kind == "bare", kind == "hours"
-    named = any(target.line_id in mention.lines for mention in about.named)
+    fits = _fitting(about, [target, *others], question, hours=hours)
+    named = any(target.line_id in lines for lines in fits)
     said = _kinds(own) or _kinds(about.zone)
     work = {other.line_id for other in others if other.kind == "labour"}
     if about.is_count:
@@ -838,12 +864,10 @@ def clash(
         works = {*_WORK.findall(own)} - {*target.description.casefold().split()}
         if works and target.kind in ("part", "material"):
             return Refusal("work", "That includes the work. Ask what this item costs on its own.")
-    if (about.named and not named) or opposite(names(about.zone), names(target.description)):
-        meant = {line for mention in about.named for line in mention.lines}
-        theirs = [other.description for other in others if other.line_id in meant] or [
-            "another line"
-        ]
-        return Refusal("line", f"Those words are about {theirs[0]}. Use that line, or ask.")
+    if (fits and not named) or opposite(names(about.zone), names(target.description)):
+        return Refusal("line", "Those words may be about another item. Ask which one is meant.")
+    if not each and all(len(lines) > 1 for lines in fits if target.line_id in lines) and named:
+        return Refusal("which", "Those words fit more than one line. Ask which one is meant.")
     if not each and about.is_shared(target, set() if hours else work):
         return Refusal("several", "That is one number for more than one line. Ask how to split it.")
     if not each and _TOTAL.search(own) and not about.is_own and (work or not hours):
@@ -853,6 +877,32 @@ def clash(
             "several", "Ask for the price of one. That may be for each or for all of them."
         )
     return None
+
+
+def _fitting(
+    about: _About, lines: Sequence[Entry], question: str, *, hours: bool
+) -> list[set[str]]:
+    """For each name in the owner's words, the lines that it fits best.
+
+    A question that names only one of them settles it: "What do the rear pads cost?"
+    """
+    labor = {line.line_id: line.description for line in lines if line.kind == "labour"}
+    others = {line.line_id: line.description for line in lines if line.line_id not in labor}
+    mentions, text = about.named, about.message.text
+    if hours and not mentions and about.amount.kind == "bare":
+        other = _About(about.message, about.place, lines, "selling_price")
+        mentions = other.named if other.is_own else []  # "belt 9" is no time for the brakes
+    kinds = (labor, others) if hours else (others, labor)
+    asked = " ".join(re.split(r"[.!;]", part)[-1] for part in question.casefold().split("?")[:-1])
+    found = list[set[str]]()
+    for mention in mentions:
+        best = _best(names(text[mention.start : mention.end]), mention.lines, *kinds)
+        of_these = [line for line in lines if line.line_id in best]
+        told = {
+            line for one in _mentions(asked, of_these) if len(one.lines) == 1 for line in one.lines
+        }
+        found.append(told if len(best) > 1 == len(told) else best)
+    return found
 
 
 def _is_about_the_car(question: str) -> bool:

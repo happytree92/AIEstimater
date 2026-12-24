@@ -552,11 +552,11 @@ def four_lines(shop: Shop) -> None:
 @pytest.mark.parametrize(
     ("said", "call", "problem"),
     [
-        ("The flywheel costs me $300", ("L1", "$300", "supplier_cost"), "about Flywheel"),
+        ("The flywheel costs me $300", ("L1", "$300", "supplier_cost"), "another item"),
         ("It costs me $40", ("L2", "$40", "selling_price"), "what the shop pays or"),
         ("We sell it at $40", ("L2", "$40", "supplier_cost"), "what the shop pays or"),
         ("Flywheel and clutch kit cost me $900", ("L1", "$900", "supplier_cost"), "more than one"),
-        ("Use 10 hours for the clutch", ("L4", "10 hours"), "about Replace clutch"),
+        ("Use 10 hours for the clutch", ("L4", "10 hours"), "another item"),
         ("Brakes and clutch, 10 hours", ("L4", "10 hours"), "how to split"),
     ],
 )
@@ -605,7 +605,8 @@ def test_a_refusal_never_repeats_private_details(shop: Shop) -> None:
     wrong = {"line": "L1", "words": "$300", "meaning": "supplier_cost"}
     seen: list[dict[str, Any]] = []
     shop.say("The flywheel costs me $300", [("set_price", wrong)], noting(seen, "Which one?"))
-    assert "about Flywheel" in seen[0]["error"]
+    assert "another item" in seen[0]["error"]
+    assert "Flywheel" not in seen[0]["error"], "the model would put it there without asking"
     assert phone not in seen[0]["error"]
 
 

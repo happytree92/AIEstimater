@@ -352,7 +352,7 @@ HOURS: What = "hours"
         ("289", "11 hrs for the clutch adn the flywheel costs me 289", WHEEL, COST),
         ("45", "pilot bearing 45 plugs 60 each flywheel 28", PILOT, COST),
         ("60 each", "pilot bearing 45 plugs 60 each flywheel 28", PLUGS, COST),
-        ("89", "charge 89 for pads", FRONT, SELL),
+        ("89", "charge 89 for front pads", FRONT, SELL),
         ("9", "charge 12 each on the plugs and 9 labor on the clutch", CLUTCH, HOURS),
         ("28", "pilot bearing 45 plugs 60 each flywheel 28 thats what i pay", WHEEL, COST),
         # Nothing names a line, so the AI's word counts.

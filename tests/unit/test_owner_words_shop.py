@@ -90,9 +90,9 @@ def price(name: str) -> set[tuple[str, What]]:
         ("48", "pump 87 gasket 48 and 2.7 to swap the pump", price(GASKET)),
         ("210", "pump, 87, cust pays 210", {(PUMP, "selling_price")}),
         ("74", "2 rotors up front @ 74", price(ROTORS)),
-        # "Tens" is short for one line, and "belt" for two.
+        # "Tens" is short for one line. A belt is no tensioner.
         ("64", "tens 64", price(TENSIONER)),
-        ("38", "belt 38", price(BELT) | price(TENSIONER)),
+        ("38", "belt 38", price(BELT)),
     ],
 )
 def test_only_these_lines_take_the_number(
@@ -272,3 +272,16 @@ def test_the_words_that_are_shown_hold_the_number_and_fit(filler: str) -> None:
     clause = read("87 for the pump", [f"{filler * 20}87 for the pump {filler * 20}"]).clause
     assert "87" in clause
     assert len(clause) <= 130
+
+
+def test_the_note_leaves_out_what_is_on_the_quote() -> None:
+    assert unused("pump 87 gasket 48", {0}, QUOTE) == ["gasket 48"]
+    assert unused("brakes are 8.5 hours not 10", {0}, QUOTE) == []
+
+
+@pytest.mark.parametrize("repeated", ["40 ", "pump 40 ", "4 pumps ", "pump, $40, ", "40 to ", "a "])
+def test_what_is_left_of_a_very_long_message_is_found_quickly(repeated: str) -> None:
+    text = (repeated * 60_000)[:60_000]
+    started = perf_counter()
+    unused(f"{text} pump 40", set(), QUOTE, text)
+    assert perf_counter() - started < 10
