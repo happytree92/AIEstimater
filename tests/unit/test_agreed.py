@@ -142,7 +142,7 @@ def test_other_words_are_no_yes_to_a_line(message: str, quoted: str, names: set[
     assert doubt(quoted, message, names=names, numbers=HOURS, whole=False)
 
 
-@pytest.mark.parametrize("customer", ["OK Tire", "Great Lakes Towing", "Good"])
+@pytest.mark.parametrize("customer", ["OK Example", "Great Example Towing", "Good"])
 def test_the_customers_name_is_never_the_yes(customer: str) -> None:
     message = f"It's for {customer}"
     assert doubt(message, message, customer=customer, numbers=TOTAL)
