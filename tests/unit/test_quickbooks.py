@@ -119,6 +119,7 @@ OTHER_CUSTOMER = {
 PHONE = "-".join(["555", "555", "0142"])
 AREA_PHONE = "(555) " + "-".join(["555", "0100"])
 POWER = "@".join(["640whp", "7200.rpm"])
+DIGIT_ADDRESS = "@".join(["quillax", "7.example.com"])
 VIN = "1EXAMPLE" + "0" * 8 + "1"
 
 type Cells = dict[str, str]
@@ -347,6 +348,9 @@ def test_customers_never_come_out_of_a_file_that_is_refused(
         # As a word processor writes it.
         (PHONE.replace("-", "\u2011"), "[removed]"),
         (f"{AREA_PHONE},quillax@example.com", "[removed]"),
+        # A domain may start with a digit.
+        (f"Write to {DIGIT_ADDRESS}", "Write to [removed]"),
+        (f"Write to (quillax.{DIGIT_ADDRESS.replace('@', '@shop.')})", "Write to [removed]"),
         ("Call " + "+1" + "555" * 2 + "0100" + " first", "Call [removed] first"),
         ("Call " + "1" + "555" * 2 + "0100" + " first", "Call [removed] first"),
         (f"Call +1 {AREA_PHONE} or 1-{PHONE}", "Call [removed] or [removed]"),
@@ -743,6 +747,16 @@ def test_the_kind_comes_from_the_whole_description(end: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "work", ["Sub-let: " * 9, "Fit it: " * 12 + "sub-let", "Fit it - " * 12 + "sub-let"]
+)
+def test_a_dash_inside_a_word_separates_nothing(work: str) -> None:
+    """The kind reads only so many names, and "sub let" would count as labor."""
+    lines: list[Line] = [("Labor", work, "1", "5.00", "5.00")]
+    (row,) = only(read_invoices(write(invoice(lines=lines)))).rows
+    assert row.kind == guess_kind("Labor", work) == "unknown"
+
+
+@pytest.mark.parametrize(
     ("quantity", "rate", "amount", "flags"),
     [
         ("2", "10.00", "20.00", set()),
@@ -1101,9 +1115,10 @@ def test_labor_with_thousands_of_empty_lines_does_not_hang() -> None:
     assert reading.invoices[0].rows[0].description == line[1]
 
 
-def test_descriptions_full_of_colons_do_not_hang() -> None:
-    """Each colon starts another name to guess from."""
-    line: Line = ("Labor", ":" * 200, "1", "5.00", "5.00")
+@pytest.mark.parametrize("text", [":" * 200, "- " * 400, ":-" * 200])
+def test_descriptions_full_of_separators_do_not_hang(text: str) -> None:
+    """Each one starts another name to guess from."""
+    line: Line = ("Labor", text, "1", "5.00", "5.00")
     content = write(*(invoice(f"T-{n}", [line] * 100) for n in range(200)))
     started = time.perf_counter()
     assert len(read_invoices(content).invoices) == 200

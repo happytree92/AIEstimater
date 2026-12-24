@@ -9,12 +9,13 @@ import csv
 import json
 import re
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from datetime import date
 from decimal import Decimal
 from hashlib import sha256
 from io import StringIO
+from itertools import islice
 from typing import Any
 
 from pydantic import ConfigDict, ValidationError
@@ -41,9 +42,13 @@ SHORT = 160
 LONG = 4000
 REMOVED = "[removed]"
 
-# A whole address, because "@" alone is in "Dyno tune @ 22 psi" and "8@5.00". It starts at the
-# beginning of a word: trying every letter of a long one takes minutes in a large file.
-_ADDRESS = re.compile(r"(?<!\S)[^\s@]++@[^\W\d][^\s@.]*+\.[^\W\d]\S*+")
+# A whole address, because "@" alone is in "Dyno tune @ 22 psi" and "8@5.00". A digit may
+# follow the "@" only behind a name that starts with a letter, because power is also written that
+# way. It starts at the beginning of a word: trying every letter of a long one takes minutes in a
+# large file.
+_ADDRESS = re.compile(
+    r"(?<!\S)(?:[^\s@]++@[^\W\d][^\s@.]*+|[^\w\s@]*+[^\W\d][^\s@]*+@\w[^\s@]*)\.[^\W\d]\S*+"
+)
 # IDENTIFIER knows only the plain ways to write a phone number.
 _GAP = r"[ ./_\u00a0\u2010-\u2015-]{0,3}"
 _PHONE = re.compile(
@@ -54,8 +59,8 @@ _PHONE = re.compile(
 
 # One prefix, such as "INV 1001". More words may be a name.
 _NUMBER = re.compile(r"(?=.{1,21}$)(?:[A-Za-z]{2,4} )?(?=.*[0-9])[A-Za-z0-9/.#-]+")
-# Every colon or dash can begin another name to guess a kind from, and each takes time.
-_NAMES = re.compile(r"(?:[^:\u2013\u2014-]*+(?::|[\u2013\u2014-]++)){12}")
+# What `guess_kind` splits on. Each begins another name to guess a kind from, and that takes time.
+_SEPARATOR = re.compile(r":|(?<=\s)[\u2013\u2014-]++(?=\s)")
 
 type Cells = dict[str, str]  # what one row says under the headings in READ, and its place
 
@@ -285,9 +290,10 @@ def _row(row: Cells) -> InvoiceRow:
 
 
 def _few_names(text: str) -> str:
-    """After the first twelve colons and dashes the others count as spaces."""
-    if found := _NAMES.match(text):
-        return found[0] + re.sub("[:\u2013\u2014-]", " ", text[found.end() :])
+    """After the first twelve separators the others count as spaces."""
+    if last := next(islice(_SEPARATOR.finditer(text), 11, None), None):
+        rest = text[last.end() :].replace(":", " ")  # first, or a dash between two colons stays
+        return text[: last.end()] + _SEPARATOR.sub(" ", rest)
     return text
 
 
@@ -363,10 +369,13 @@ def _digest(values: list[Any]) -> str:
     return sha256(written.encode()).hexdigest()
 
 
+def content(day: date, total: Decimal, rows: Iterable[InvoiceRow]) -> tuple[Any, ...]:
+    """What a copy of an invoice under another number has too. Line numbers may differ."""
+    return day, total, tuple(_values(row)[1:] for row in rows)
+
+
 def _duplicates(invoices: list[PastInvoice]) -> tuple[tuple[str, ...], ...]:
-    """The same day, total and rows under another number. Line numbers may differ."""
     same: dict[Any, list[str]] = {}
     for found in invoices:
-        rows = tuple(_values(row)[1:] for row in found.rows)
-        same.setdefault((found.day, found.total, rows), []).append(found.ref)
+        same.setdefault(content(found.day, found.total, found.rows), []).append(found.ref)
     return tuple(tuple(refs) for refs in same.values() if len(refs) > 1)

@@ -1108,3 +1108,8 @@ See ADR-0037 and D-078. No server deployment.
   not. Columns about the customer are never picked up. Nothing uses it yet: saving, the upload page
   and quotes follow. Tried in private on the scrubbed export: every invoice was read, and every
   total matched.
+- **QuickBooks import, part 2: saving.** One file is checked first, then confirmed. The same file
+  again changes nothing, and a changed invoice is listed, never overwritten. The invoices have a
+  table of their own, so that an older version runs beside it (ADR-0045). The test cut the
+  connection in the middle of saving, three times: nothing was saved halfway or twice. Quotes don't
+  use these invoices yet.
