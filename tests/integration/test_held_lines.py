@@ -292,3 +292,13 @@ def test_a_price_equal_to_a_size_on_the_quote_counts(shop: Shop) -> None:
     assert "$" in row(shop)
     reply = shop.say("the oil is 30", "Each?")
     assert "**needs your price**" in reply
+
+
+def test_a_wrong_try_later_doesnt_end_an_older_hold(shop: Shop) -> None:
+    """The second number finds its line. The discount on the kit is still open."""
+    start(shop, KIT, WHEEL)
+    told(shop, "go 450 on the kit", sell("go 450 on the kit"))
+    told(shop, "knock $50 off the kit", sell("$50 off"))
+    refused, _ = told(shop, "go 320 on that", sell("$320", "L1"), sell("320", "L2"))
+    assert refused == [True, False]
+    assert waits(shop)

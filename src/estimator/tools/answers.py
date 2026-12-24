@@ -66,9 +66,12 @@ def hold(line: Entry, held: Held) -> Entry:
 
     What it said before is kept aside, to show what the owner's words were about.
     """
-    if line.held:
-        price = held.price or line.held.price
-        held = held.model_copy(update={"kept": line.held.kept, "price": price})
+    if old := line.held:
+        # What it waited for before is still open, also if this number finds its place elsewhere.
+        again = old.message == held.message and old.numbers and held.numbers
+        numbers = (*old.numbers, *held.numbers) if again else ()
+        both = {"kept": old.kept, "price": held.price or old.price, "numbers": numbers}
+        held = held.model_copy(update=both | {"words": old.words or held.words})
     fields = set(Kept.model_fields) - (set() if line.kind == "labour" else {"quantity"})
     if line.held is None:
         kept = Kept.model_validate(line.model_dump(include=fields))
