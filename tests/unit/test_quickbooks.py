@@ -9,15 +9,15 @@ of a row, and never repeat another cell or an unknown heading. All results are f
 
 - `Reading`: `invoices` and `refused` (tuples, by where each invoice first appears in the file) and
   `duplicates` (a tuple of tuples of invoice numbers with the same day, rows and total. All load).
-- `Refused`: `ref` (the invoice number, or empty for rows without one) and `reason`.
+- `Refused`: `ref` (the invoice number, or empty if there is none that looks like one) and `reason`.
 - `PastInvoice`: `ref`, `day` (a date), `rows` (by line number), `car` (a `Car` or None),
-  `vehicle_text`, `estimate` (its number, or empty), `subtotal`, `tax`, `total`, `off` (the total is
+  `vehicle_text`, `estimates` (their numbers), `subtotal`, `tax`, `total`, `off` (the total is
   zero or less: nothing to learn from), `flags` and `digest` (SHA-256 in hex, of the values that are
   read, after cleaning. Not of kinds, flags or other invoices: a new version of the app or
   a neighbor in the file must not make an old invoice look changed).
-  Its flags: "removed" (from vehicle_text), "vehicle" (its columns contradict each other or are no
-  vehicle, so what they say is left out) and "estimate" (more than one number, or a number that
-  another invoice in the file has too).
+  Its flags: "removed" (from vehicle_text or an estimate number), "vehicle" (its
+  columns contradict each other or are no vehicle, so what they say is left out)
+  and "estimate" (more than one number, or a number that another invoice in the file has too).
 - `InvoiceRow`: `line`, `item` (product_service), `description`, `quantity`, `rate`, `amount`,
   `kind` (from `guess_kind`, imported by name) and `flags`: "amount" (quantity times rate, rounded
   to a cent either way, is something else), "negative", "zero" and "removed" (from the item
@@ -26,8 +26,9 @@ of a row, and never repeat another cell or an unknown heading. All results are f
 The number, date, line, product, description, quantity, rate, amount, subtotal, tax and total are
 needed. The vehicle columns, estimate_number and transaction_type may be missing. Nothing else is
 read. Limits: 20,000,000 characters and 100,000 rows in a file, 500 rows in an invoice, 12 digits,
-4 decimals in a quantity or rate and 2 in money, 4,000 characters in a description or vehicle_text
-and 160 in other texts.
+4 decimals in a quantity and 2 in money, 16 digits with 10 decimals in a rate,
+4,000 characters in a description or about the vehicle, 160 in other texts and 21 in an invoice
+number.
 """
 
 import csv
@@ -173,7 +174,7 @@ def refusal(rows: list[Cells]) -> str:
     reading = read_invoices(write(invoice("T-0"), rows, invoice("T-2", LINES[:1])))
     assert [found.ref for found in reading.invoices] == ["T-0", "T-2"]
     (refused,) = reading.refused
-    assert refused.ref == rows[0]["invoice_number"][:160]
+    assert refused.ref == rows[0]["invoice_number"]
     return refused.reason
 
 
@@ -195,7 +196,7 @@ def test_a_good_file_gives_each_invoice_once_with_its_exact_values() -> None:
 
     assert (reading.refused, reading.duplicates) == ((), ())
     one, two = reading.invoices
-    assert (one.ref, one.day, one.estimate) == ("T-1001", date(2026, 3, 4), "E-7")
+    assert (one.ref, one.day, one.estimates) == ("T-1001", date(2026, 3, 4), ("E-7",))
     assert one.car == Car(year=2015, make="Orion", model="Coupe", engine="5.0L")
     assert one.vehicle_text == "Orion coupe, bay 2"
     assert [str(value) for value in (one.subtotal, one.tax, one.total)] == [
@@ -220,7 +221,7 @@ def test_a_good_file_gives_each_invoice_once_with_its_exact_values() -> None:
     assert re.fullmatch(r"[0-9a-f]{64}", one.digest)
 
     assert (two.ref, two.day, two.car, two.vehicle_text) == ("T-1002", date(2026, 11, 30), None, "")
-    assert (two.estimate, two.tax, two.total) == ("", Decimal(0), Decimal("0.21"))
+    assert (two.estimates, two.tax, two.total) == ((), Decimal(0), Decimal("0.21"))
     assert [(row.quantity, row.rate) for row in two.rows] == [(Decimal(2), Decimal("0.105"))]
     assert two.digest != one.digest
 
@@ -345,6 +346,10 @@ def test_customers_never_come_out_of_a_file_that_is_refused(
         # As a word processor writes it.
         (PHONE.replace("-", "\u2011"), "[removed]"),
         (f"{AREA_PHONE},quillax@example.com", "[removed]"),
+        ("Call " + "+1" + "555" * 2 + "0100" + " first", "Call [removed] first"),
+        (f"Call {PHONE}x12 or {PHONE} ext. 3", "Call [removed] or [removed]"),
+        (f"Call {PHONE.replace('-', '/')}", "Call [removed]"),
+        (f"Call {PHONE.replace('-', '_')}", "Call [removed]"),
     ],
 )
 def test_what_identifies_someone_is_replaced_in_free_text(text: str, kept: str) -> None:
@@ -363,9 +368,40 @@ def test_what_identifies_someone_is_replaced_in_free_text(text: str, kept: str) 
 
 def test_a_number_of_seven_digits_is_kept() -> None:
     """Many part numbers look like a phone number without its area code."""
-    lines: list[Line] = [("Bolts", "ARP 555-0100", "1", "5.00", "5.00")]
+    lines: list[Line] = [("Bolts", "QVX 555-0100", "1", "5.00", "5.00")]
     (row,) = only(read_invoices(write(invoice(lines=lines)))).rows
-    assert (row.description, row.flags) == ("ARP 555-0100", ())
+    assert (row.description, row.flags) == ("QVX 555-0100", ())
+
+
+@pytest.mark.parametrize(
+    "text", ["4 tires @ $25", "Dyno tune @ 22 psi", "Pull @6500rpm", "Plugs, 8@5.00"]
+)
+def test_an_at_sign_without_an_address_is_kept(text: str) -> None:
+    found = only(read_invoices(write(invoice(lines=[("Belt", text, "1", "5", "5")]))))
+    assert (found.rows[0].description, found.rows[0].flags) == (text, ())
+    assert only(read_invoices(write(invoice(vehicle_text=text)))).vehicle_text == text
+
+
+def test_an_address_in_an_estimate_number_is_replaced() -> None:
+    found = only(read_invoices(write(invoice(estimate_number="quillax@example.com"))))
+    assert (found.estimates, found.flags) == (("[removed]",), ("removed",))
+
+
+@pytest.mark.parametrize(
+    "number", ["quillax@example.com", "Quillax", "T 1", "9" * 22, "T-1\u200b", "\u0665"]
+)
+def test_a_number_that_does_not_look_like_one_is_not_repeated(number: str) -> None:
+    """With shifted columns it may be a name."""
+    reading = read_invoices(write(invoice(), invoice(number)))
+    assert [found.ref for found in reading.invoices] == ["T-1"]
+    (refused,) = reading.refused
+    assert refused.ref == ""
+    assert refused.reason == "Row 5: The invoice_number doesn't look like a number."
+
+
+@pytest.mark.parametrize("number", ["9" * 21, "INV/2026.04-7#b"])
+def test_other_ways_to_number_invoices(number: str) -> None:
+    assert only(read_invoices(write(invoice(number)))).ref == number
 
 
 @pytest.mark.parametrize(
@@ -388,7 +424,7 @@ def test_numbers_of_ten_digits_that_are_no_phone_are_kept() -> None:
     """Part, invoice and estimate numbers connect records. They are never cleaned."""
     lines: list[Line] = [("5550001234", "Belt", "1", "5.00", "5.00")]
     found = only(read_invoices(write(invoice("2026000142", lines, estimate_number="2026000077"))))
-    assert (found.ref, found.estimate) == ("2026000142", "2026000077")
+    assert (found.ref, found.estimates) == ("2026000142", ("2026000077",))
     assert (found.rows[0].item, found.rows[0].flags) == ("5550001234", ())
 
 
@@ -422,7 +458,7 @@ def test_all_missing_headings_are_named_and_no_others(missing: list[str]) -> Non
 
 def test_columns_that_are_not_needed_may_be_missing() -> None:
     found = only(read_invoices(write(invoice(), headings=NEEDED)))
-    assert (found.car, found.vehicle_text, found.estimate, found.flags) == (None, "", "", ())
+    assert (found.car, found.vehicle_text, found.estimates, found.flags) == (None, "", (), ())
     assert found.digest == only(read_invoices(write(invoice()))).digest
 
 
@@ -462,6 +498,22 @@ def test_the_headings_in_the_guide_are_those_that_are_read() -> None:
     assert only(read_invoices(write(invoice(), headings=headings.split(",")))).ref == "T-1"
 
 
+@pytest.mark.parametrize("mark", [";", "\t"])
+def test_a_file_with_other_separators_says_what_to_do(mark: str) -> None:
+    with pytest.raises(ValueError, match=r"Save the file with commas between the columns\."):
+        read_invoices(GOOD.replace(",", mark))
+
+
+@pytest.mark.parametrize(
+    "second",
+    [write(invoice("T-2")), "\ufeff" + write(invoice("T-2"), headings=NEEDED).upper()],
+    ids=["same columns", "other columns"],
+)
+def test_two_files_in_one_are_refused(second: str) -> None:
+    with pytest.raises(ValueError, match=r"Row 5 .*headings again"):
+        read_invoices(write(invoice()) + second)
+
+
 # 4. Refused as one invoice
 
 
@@ -497,7 +549,6 @@ def changed(index: int, **cells: str) -> list[Cells]:
         pytest.param(changed(1, description="a" * 4001), "description", id="long description"),
         pytest.param(invoice(estimate_number="1" * 161), "estimate_number", id="long estimate"),
         pytest.param(invoice(vehicle_text="a" * 4001), "vehicle_text", id="long vehicle"),
-        pytest.param(invoice("9" * 161), "invoice_number", id="long number"),
         # An estimate has the same columns. Its hours are only what somebody expected.
         pytest.param(invoice(transaction_type="Estimate"), "transaction_type", id="an estimate"),
     ],
@@ -565,7 +616,6 @@ NUMBERS = ["quantity", "rate", "amount", "invoice_subtotal", "invoice_tax", "inv
         ("=5", "5"),
         ("1_000", "1000"),
         ("\u0665", "5"),  # an Arabic five
-        ("1.00000", "1"),
         ("0000000000001", "1"),
         ("NaN", "1"),
         ("sNaN", "1"),
@@ -600,6 +650,11 @@ def test_money_has_no_fractions_of_a_cent() -> None:
     assert re.search(r"\bamount\b", refusal(invoice(lines=lines)))
 
 
+@pytest.mark.parametrize("heading", [name for name in NUMBERS if name != "rate"] + ["line_number"])
+def test_only_a_rate_has_more_than_4_decimals(heading: str) -> None:
+    assert heading in refusal([row | {heading: "1.00000"} for row in single(heading, "1")])
+
+
 def test_a_number_has_at_most_12_digits_with_its_decimals() -> None:
     assert refusal(single("amount", "99999999999.99"))
 
@@ -632,6 +687,31 @@ def test_an_invoice_may_say_so_or_nothing(kind: str) -> None:
 
 
 # 5. Loaded and flagged
+
+
+def test_a_row_with_only_a_description_is_a_note() -> None:
+    note = ("", "Customer declined the belt", "", "", "")
+    rows = invoice()
+    notes = [rows[0] | dict(zip(HEADINGS[4:5] + HEADINGS[6:10], note, strict=True))]
+    notes[0]["line_number"] = ""
+    found = only(read_invoices(write(rows[:1] + notes + rows[1:])))
+    assert found == only(read_invoices(write(rows)))
+    for heading in ("description", "quantity", "rate", "amount"):
+        filled = notes[0] | {heading: "" if heading == "description" else "1"}
+        assert refusal([*rows, filled | {"line_number": "9"}])
+
+
+def test_a_rate_is_kept_as_it_is_written() -> None:
+    lines: list[Line] = [("Labor", "", "1.5", "133.3333333333", "200.00")]
+    (row,) = only(read_invoices(write(invoice(lines=lines)))).rows
+    assert (str(row.rate), row.flags) == ("133.3333333333", ())
+    lines = [("Labor", "", "1.5", "133.33333333333", "200.00")]
+    assert "rate" in refusal(invoice(lines=lines))
+
+
+def test_the_kind_comes_from_the_beginning_of_a_long_description() -> None:
+    lines: list[Line] = [("Work", "x " * 260 + ": alignment", "1", "5.00", "5.00")]
+    assert only(read_invoices(write(invoice(lines=lines)))).rows[0].kind == "unknown"
 
 
 @pytest.mark.parametrize(
@@ -680,7 +760,7 @@ def test_an_invoice_with_nothing_to_pay_is_off(lines: list[Line], off: bool) -> 
 @pytest.mark.parametrize(
     "rows",
     [
-        invoice(vehicle_year="15-25", vehicle_make="Orion"),
+        invoice(vehicle_year="08-14", vehicle_make="Orion"),
         invoice(vehicle_year="15", vehicle_make="Orion"),
         invoice(vehicle_make="Orion", vehicle_model="a" * 51),
         invoice(vehicle_make="Orion", vehicle_model=f"Coupe {VIN}"),
@@ -703,10 +783,10 @@ def test_a_vehicle_or_estimate_number_on_some_of_the_rows_counts_for_the_invoice
     rows[2] |= {"vehicle_model": "Coupe", "estimate_number": "E-7"}
     found = only(read_invoices(write(rows)))
     assert found.car == Car(make="Orion", model="Coupe")
-    assert (found.vehicle_text, found.estimate, found.flags) == ("Orion coupe", "E-7", ())
+    assert (found.vehicle_text, found.estimates, found.flags) == ("Orion coupe", ("E-7",), ())
 
 
-@pytest.mark.parametrize("nothing", ["N/A", "n/a", "none", "None", "-", " UNKNOWN "])
+@pytest.mark.parametrize("nothing", ["N/A", "none", "None", "-", " UNKNOWN ", "nan", "NULL", "NA"])
 def test_a_cell_that_says_there_is_nothing_is_empty(nothing: str) -> None:
     columns = [*HEADINGS[11:16], "estimate_number"]
     filled = dict.fromkeys(columns, nothing)
@@ -714,21 +794,21 @@ def test_a_cell_that_says_there_is_nothing_is_empty(nothing: str) -> None:
     rows = [[row | filled for row in made] for made in (invoice(lines=lines), invoice("T-2"))]
     reading = read_invoices(write(*rows))
     found = reading.invoices[0]
-    assert (found.car, found.vehicle_text, found.estimate, found.flags) == (None, "", "", ())
+    assert (found.car, found.vehicle_text, found.estimates, found.flags) == (None, "", (), ())
     assert (found.rows[0].item, found.rows[0].description) == (nothing.strip(),) * 2
     assert found.digest == only(read_invoices(write(invoice(lines=lines)))).digest
     # Next to a row that says something, it doesn't contradict.
     some = changed(1, vehicle_make="Orion", estimate_number="E-7")
     some[0] |= filled
     found = only(read_invoices(write(some)))
-    assert (found.car, found.estimate, found.flags) == (Car(make="Orion"), "E-7", ())
+    assert (found.car, found.estimates, found.flags) == (Car(make="Orion"), ("E-7",), ())
 
 
 def test_two_vehicle_texts_or_estimate_numbers_on_one_invoice() -> None:
     rows = invoice(vehicle_text="Orion coupe", estimate_number="E-7")
     rows[1] |= {"vehicle_text": "Vela wagon", "estimate_number": "E-8"}
     found = only(read_invoices(write(rows)))
-    assert (found.vehicle_text, found.estimate) == ("", "")
+    assert (found.vehicle_text, found.estimates) == ("", ("E-7", "E-8"))
     assert set(found.flags) == {"vehicle", "estimate"}
 
 
@@ -750,6 +830,27 @@ def test_the_digest_stays_while_nothing_that_is_read_changes() -> None:
     # The same values in other digits, as another export may write them.
     assert digest(rows[0] | {"quantity": "1.00", "rate": "680"}, *rows[1:]) == same
     assert digest(*(row | {"invoice_tax": "0", "invoice_total": "1504.1"} for row in rows)) == same
+
+
+def test_the_digest_ignores_capitals_in_an_estimate_number_and_line_endings() -> None:
+    assert digest(*invoice(estimate_number="e-7")) == digest(*invoice(estimate_number="E-7"))
+    texts = [f"Fit clutch{end}Road test" for end in ("\n", "\r\n", "\r")]
+    made = {digest(*changed(1, description=text, vehicle_text=text)) for text in texts}
+    assert len(made) == 1
+
+
+def test_the_digest_changes_when_a_contradiction_is_corrected() -> None:
+    def some(heading: str, *values: str) -> str:
+        rows = invoice()
+        for row, value in zip(rows, values, strict=False):
+            row[heading] = value
+        return digest(*rows)
+
+    for heading in HEADINGS[11:17]:
+        made = [some(heading, *values) for values in (("V-1", "V-2"), ("V-1", "V-3"), ("",))]
+        assert len(set(made)) == 3
+        assert some(heading, "V-2", "V-1") == made[0]
+    assert some("vehicle_year", "08-14") != some("vehicle_year", "08-15")
 
 
 def test_the_digest_holds_nothing_about_the_customer() -> None:
@@ -897,6 +998,8 @@ def test_invoices_that_share_an_estimate_are_flagged() -> None:
             invoice("T-7", estimate_number="E-9", invoice_date=""),
         )
     )
+    capitals = write(invoice("T-1", estimate_number="E-7"), invoice("T-2", estimate_number="e-7"))
+    assert {found.flags for found in read_invoices(capitals).invoices} == {("estimate",)}
     flagged = {found.ref: found.flags for found in reading.invoices}
     shared = ("estimate",)
     assert flagged == {"T-1": shared, "T-2": (), "T-3": shared, "T-4": (), "T-5": (), "T-6": shared}
@@ -923,6 +1026,7 @@ def test_2000_invoices_with_40000_rows_are_read_in_seconds() -> None:
         pytest.param("memo" + "," * 1_000_000 + "\r\n" + GOOD, id="a million headings"),
         pytest.param(GOOD.replace("Fit", '"' * 100_001), id="100,001 quotes"),
         pytest.param(GOOD + '"' * 100_001, id="100,001 quotes at the end"),
+        pytest.param(";" * 130_000 + "\r\n" + GOOD, id="130,000 semicolons as a heading"),
     ],
 )
 def test_a_hostile_file_is_refused_at_once(content: str) -> None:
@@ -963,8 +1067,15 @@ def test_labor_with_thousands_of_empty_lines_does_not_hang() -> None:
 def test_no_value_is_shown_when_a_result_is_printed() -> None:
     """A description can hold a name that nothing recognizes."""
     reading = read_invoices(write(invoice(vehicle_text="Orion of Quillax", vehicle_make="Orion")))
-    for shown in (reading, reading.invoices[0], reading.invoices[0].rows[0]):
-        assert not re.search("Orion|Clutch|680", f"{shown!r} {shown}")
+    refused = read_invoices(write(invoice(invoice_date="")))
+    for shown in (reading, reading.invoices[0], reading.invoices[0].rows[0], refused):
+        assert not re.search("Orion|Clutch|680|T-1", f"{shown!r} {shown}")
+    assert "T-1" not in f"{refused.refused[0]!r}"
+    row = reading.invoices[0].rows[0]
+    for record, values in ((row, {"line": "Quillax"}), (reading, {"refused": "Quillax"})):
+        with pytest.raises(ValidationError) as caught:
+            type(record).model_validate(values)
+        assert "Quillax" not in str(caught.value)
 
 
 def test_20000_invoices_that_all_look_alike_do_not_hang() -> None:
@@ -1000,9 +1111,9 @@ def decimals(places: int) -> st.SearchStrategy[Decimal]:
     return st.integers(-(10**8), 10**8).map(lambda value: Decimal(value).scaleb(-places))
 
 
-ROW = st.tuples(WORDS, WORDS, decimals(4), decimals(4), decimals(2))
+ROW = st.tuples(WORDS, WORDS, decimals(4), decimals(10), decimals(2))
 INVOICE = st.tuples(
-    NUMBER,
+    NUMBER.filter(lambda text: any(map(str.isdigit, text))),
     st.dates(date(1950, 1, 1), date(2099, 12, 31)),
     NUMBER.filter(says_something) | st.just(""),
     WORDS.filter(says_something),
@@ -1060,7 +1171,8 @@ def test_any_invoices_in_this_layout_come_back_exactly(
     by_ref = {found.ref: found for found in reading.invoices}
     for ref, day, estimate, vehicle, tax, lines in made:
         found = by_ref[ref]
-        assert (found.day, found.estimate, found.vehicle_text) == (day, estimate, vehicle)
+        assert (found.day, found.vehicle_text) == (day, vehicle)
+        assert found.estimates == ((estimate,) if estimate else ())
         assert {
             row.line: (row.item, row.description, row.quantity, row.rate, row.amount)
             for row in found.rows
