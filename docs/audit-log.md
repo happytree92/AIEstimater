@@ -1116,4 +1116,10 @@ See ADR-0037 and D-078. No server deployment.
 - **After 2.5: only a part's own number finds its price.** "Pilot bearing, replaces PB-76" got the
   price of PB-76, from past jobs and from the parts list. A set that was billed with only a part
   number was multiplied. Found while the import of past invoices was built, before any release had
-  it. If the newest row for a number has another name, the app asks.
+  it: 0.11.0 asks in all six cases that were tried. A first fix with a list of words like "replaces"
+  missed "Pad clips, fits BP-501". Now the record has to have every other word of the line, and
+  otherwise the app asks. That costs a question for "OEM water pump WP-21".
+- **QuickBooks import, part 3: imported invoices in quotes.** They lend prices and hours like pairs of
+  PDFs, by the same rules, and the newest day counts. One job counts once, also if a pair holds it.
+  A flagged row or an unclear kind lends nothing. Hours and prices by name need the make and model,
+  which most exports don't have, so for now it is mostly prices by part number.
