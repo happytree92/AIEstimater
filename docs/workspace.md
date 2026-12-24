@@ -128,9 +128,38 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   the app asks.
 - **A price** comes from the parts list, then from the last invoice with the same part number, then
   from a part with the same name on the same model and engine. The quote names that vehicle.
+- **A part number in the name of a line** finds a price only if the parts list or the newest invoice has
+  every other word of the line in its name too. Plural or not is the same, and so is the order.
+  - “Bearing PB-77” finds “Pilot bearing”. The number alone is enough, and so is a number in the column
+    for it, unless the names share no word at all.
+  - A count before the name and the words of the quote's own vehicle don't matter: “8 spark plugs SPK-7”,
+    also “8x”, “(8)” or “qty 8”, and “F-150 water pump WP-21”. Neither do “part no.”, “part number”, “P/N”,
+    “PN” or “#” right before the number.
+  - “For” counts like every other word, so “Gasket for WP-21” doesn't find “Water pump with gasket”. Only
+    “for” with the quote's own vehicle at the end doesn't matter: “Spark plugs for my F-150 SPK-7”. With
+    “for” right before the number the app always asks.
+  - The app asks when the line says more than the record: “Pilot bearing, replaces PB-76”, “Pad clips, fits
+    BP-501”, but also “OEM water pump WP-21”, or “Front brake pads BP-501” for “Brake pads”.
+  - It asks for two part numbers in one name, unless the record has the second one too, after the same word:
+    “PB-90 Pilot bearing, replaces PB-76”, typed as it is listed. An oil grade (5W-30), an engine
+    size (5.0L) or a range of years (2011-2017) is no part number.
+  - If the line and the record both name an oil grade, it has to be the same one, also for a part that the AI
+    picks. “5W30” is the same as “5W-30”. Engine sizes in liters and ranges
+    of years work the same way.
+  - It also asks when the list or the invoice has only the number and no name, and the line says more
+    than the number.
+  - A line may say less than the record: “Intake manifold INT-4” finds “Intake manifold gasket set”. The
+    number is that part's, and the quote shows the record's own name.
+- **A part that the AI picks from the parts list** follows the same rule if the line has a part number.
+  If the line says more than the list, it stays open, and the AI asks you which part it is. A name copied
+  from the list is fine, and so is a line without a part number.
+  - A size or type with a digit in it is fine if the list has it too: “H11 headlight bulb” for “Headlight
+    bulb H11”. The line has to say every word that the list has before it. So “Pilot bearing PB-76” is not the
+    part listed as “Pilot bearing, replaces PB-76”, and “Water pump WP-21” is not “Gasket for water pump WP-21”.
+- **An older price is never used** when the newest invoice for that number has another name.
 - **The price of a set**, such as “Spark plugs” or “Engine oil” billed as one, is only for a quantity
   of one, also after you accepted it. With another quantity the app asks. The same goes for a row
-  billed as one on a job from before the app asked what each row is.
+  billed as one that only has a part number, or on a job from before the app asked what each row is.
 - **Rows that give nothing:** a free part or one that the customer brought, a row with a quantity
   or amount of zero, and a row that is still marked as unknown. A job without its vehicle gives
   neither hours nor a price by name. Enter both in **Review invoice pairs**.
@@ -140,6 +169,11 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   drive belt. A few short names are known, such as alt, rad and trans. Another word in the title, such as a customer's name, counts
   as more work. Put only the vehicle and the work there. A shorter title is taken as the same thing,
   so with the title “Clutch” and the row “Clutch slave cylinder” the hours count for the cylinder.
+  A model name that is also a part, such as Element, counts as the vehicle, so “Filter element” is only
+  “Filter” there. “Spark plug, replaces SP-8” gets the price of SP-8 if that is listed as “Spark plug
+  (replaces SP-6)”, because every word is there. For the same reason “Clips for brake pads BP-501” gets the
+  price of “Brake pads with clips for F-150”.
+  A part that is listed without a price and without its oil grade can get the last price of another grade.
 
 To accept:
 
@@ -267,6 +301,9 @@ Private drafts, inventory, settings and exports live in the application database
 Keep them and all backups outside Git. Customer share links are unavailable.
 
 ## Compare a quote with an invoice
+
+This is about one job at a time, for **Job history**. Hundreds of past invoices without their quotes
+[load from one file](#load-past-invoices-from-quickbooks). Job history doesn't show those.
 
 1. Sign in as admin. In **Job history**, choose **Import a QuickBooks pair**.
    To record actuals for a workspace estimate, open its **Revisions** and
@@ -516,12 +553,39 @@ quote must stay unchanged. With a simulated provider, repeat with a failed
 response followed by a success. Check that retry sends the edited fields
 and that reopening shows the sent question.
 
+## Load past invoices from QuickBooks
+
+No quote uses these invoices yet. Sign in as admin and open **Administration**. Below the imports of
+parts and of PDF pairs is **Past invoices from QuickBooks**.
+
+1. Choose **Load past invoices** and your CSV file. It needs its own
+   [layout](#layout-of-the-past-invoices-file), which an ordinary QuickBooks export doesn't have.
+   The page has an empty example file.
+2. Choose **Check file**. The answer says what is new, already saved, different from what is saved,
+   imported as PDFs, refused and why, or possibly there twice. Nothing is saved yet. Lists show the
+   first 25, the counts are complete.
+3. Choose **Save … invoices**. If the connection fails meanwhile, check the file again. It shows
+   what was saved.
+
+The page sends a file of any size, and the server refuses one with more than 20 MB.
+
+**Saved invoices** shows them below, the newest day first and 25 at a time, with up to three of the
+items with the highest amounts. On the same day numbers are sorted as text, so 1000 comes before 999.
+
+- **Need a look:** an amount isn't quantity times rate, something was removed, the vehicle isn't
+  clear, or the estimate number is not of this invoice alone. What is left out isn't listed here.
+- **May be there twice:** another invoice, or a pair of PDFs, may be the same one. Leave out the
+  extra one. Then the others no longer name it, and the next check of a file doesn't either.
+- **Leave out** keeps an invoice but it no longer counts. **Use again** takes it back. An invoice
+  with a total of zero or less starts as left out. Loading a file never changes your choice.
+  The buttons wait half a second after the list has changed, so a double click changes only one.
+
 ## Layout of the past invoices file
 
-For whoever prepares the file with past invoices from QuickBooks. For now it can be loaded only
-[by API](api.md#past-invoices), and no quote uses it yet. The page follows. It is a CSV file in
-UTF-8 with commas, one row per invoice line, and these headings in the first row, in any order.
-An empty file to start from has only this row:
+For whoever prepares the file with past invoices from QuickBooks. It is loaded
+[on the page](#load-past-invoices-from-quickbooks) or [by API](api.md#past-invoices). It is a CSV
+file in UTF-8 with commas, one row per invoice line, and these headings in the first row, in any
+order. An empty file to start from has only this row:
 
 ```text
 invoice_number,invoice_date,transaction_type,line_number,product_service,description,quantity,rate,amount,invoice_subtotal,invoice_tax,invoice_total,vehicle_year,vehicle_make,vehicle_model,vehicle_engine,vehicle_text,estimate_number
@@ -543,8 +607,9 @@ invoice_number,invoice_date,transaction_type,line_number,product_service,descrip
 - **Not read:** every other column, such as those about the customer. Leave them out if you can.
 - **Descriptions are kept,** so check them for names. In a description or about the vehicle, an
   e-mail address, a VIN or a phone number with its area code is replaced by `[removed]`. So is
-  a part number of ten digits, which looks the same. In `product_service` and `estimate_number`
-  only an e-mail address is replaced.
+  a part number of ten digits, which looks the same. Ten digits with a letter right before or
+  behind them stay, unless separators stand between their groups. In `product_service` and
+  `estimate_number` only an e-mail address is replaced.
 
 **The whole file is refused** if a needed heading is missing, a heading that is read is there
 twice, the columns aren't separated by commas, two files are pasted together, a row has more or

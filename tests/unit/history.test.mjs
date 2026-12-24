@@ -1,4 +1,5 @@
 import "./suggested.test.mjs"; // CI runs only this file
+import "./quickbooks.test.mjs";
 import { loadTemplate } from "../../src/estimator/workspace/static/assembly.js";
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";

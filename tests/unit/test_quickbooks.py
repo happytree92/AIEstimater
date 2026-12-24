@@ -357,6 +357,12 @@ def test_customers_never_come_out_of_a_file_that_is_refused(
         (f"Call {PHONE}x12 or {PHONE} ext. 3", "Call [removed] or [removed]"),
         (f"Call {PHONE.replace('-', '/')}", "Call [removed]"),
         (f"Call {PHONE.replace('-', '_')}", "Call [removed]"),
+        # A letter may touch it.
+        (f"Call {PHONE}c", "Call [removed]c"),
+        (f"C{PHONE}", "C[removed]"),
+        (f"Call{PHONE.replace('-', '.')}cell", "Call[removed]cell"),
+        (f"C{AREA_PHONE}c", "C[removed]c"),
+        (f"Tel+1 {PHONE}x12c", "Tel[removed]c"),
     ],
 )
 def test_what_identifies_someone_is_replaced_in_free_text(text: str, kept: str) -> None:
@@ -378,6 +384,25 @@ def test_a_number_of_seven_digits_is_kept() -> None:
     lines: list[Line] = [("Bolts", "QVX 555-0100", "1", "5.00", "5.00")]
     (row,) = only(read_invoices(write(invoice(lines=lines)))).rows
     assert (row.description, row.flags) == ("QVX 555-0100", ())
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Belt C5555550142",
+        "Belt 5555550142C",
+        "Belt QVX5555550142-A2",
+        "Belt C555-5550142",
+        # More digits on either side are another number.
+        f"Belt 7{PHONE}",
+        f"Belt {PHONE}7",
+        f"Belt C77{PHONE}77C",
+    ],
+)
+def test_digits_that_look_like_a_part_number_are_kept(text: str) -> None:
+    """Without separators between the groups, letters around ten digits make a part number."""
+    (row,) = only(read_invoices(write(invoice(lines=[("Belt", text, "1", "5", "5")])))).rows
+    assert (row.description, row.flags) == (text, ())
 
 
 @pytest.mark.parametrize(
@@ -899,7 +924,7 @@ def test_a_new_digest_needs_a_new_version() -> None:
     """If this fails, raise READER_VERSION. Saved digests would make every invoice look changed."""
     row = invoice(vehicle_make="Orion", estimate_number="E-7", vehicle_text=f"Call {PHONE}")
     assert (quickbooks.READER_VERSION, digest(*row)) == (
-        1,
+        2,
         "749cf2c4de852161259d68bf28c5f98077a244724a5d2fe42a6e1ef243935d66",
     )
 
