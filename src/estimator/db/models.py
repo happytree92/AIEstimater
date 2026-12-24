@@ -3,7 +3,7 @@
 See docs/data-model.md and ADR-0021.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -20,6 +20,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -164,6 +165,31 @@ class Reconciliation(Base):
     review: Mapped[dict[str, Any]] = mapped_column(JSONB)
     # Year, make, model and engine, entered by the owner. Never read from the label.
     car: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ImportedInvoice(Base):
+    """A past invoice from a QuickBooks file. It holds nothing about the customer."""
+
+    __tablename__ = "past_invoices"
+    # T-1 and t-1 are the same invoice.
+    __table_args__ = (Index("uq_past_invoices_ref", text("lower(ref)"), unique=True),)
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    ref: Mapped[str] = mapped_column(Text)  # as the file writes it
+    day: Mapped[date]
+    lines: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    notes: Mapped[list[str]] = mapped_column(JSONB)
+    car: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    vehicle_text: Mapped[str] = mapped_column(Text)
+    estimates: Mapped[list[str]] = mapped_column(JSONB)
+    subtotal: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    tax: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    total: Mapped[Decimal] = mapped_column(Numeric(14, 2))
+    flags: Mapped[list[str]] = mapped_column(JSONB)
+    off: Mapped[bool]  # first from the file, then the owner's
+    digest: Mapped[str] = mapped_column(Text)
+    # Digests of two versions can't be compared.
+    reader_version: Mapped[int] = mapped_column(Integer)
     created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

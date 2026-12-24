@@ -1104,7 +1104,18 @@ See ADR-0037 and D-078. No server deployment.
 - **2.3b, a past job without a vehicle.** Saving or approving one without make and model asks once
   and never blocks. The lists count and mark such jobs, also those approved before 0.11.0. "Ford
   F-150" typed in the model box alone is marked too, though the app can match it.
+- **QuickBooks import, part 1: the reader.** It turns one CSV file into past invoices, or says why
+  not. Columns about the customer are never picked up. Nothing uses it yet: saving, the upload page
+  and quotes follow. Tried in private on the scrubbed export: every invoice was read, and every
+  total matched.
+- **QuickBooks import, part 2: saving.** One file is checked first, then confirmed. The same file
+  again changes nothing, and a changed invoice is listed, never overwritten. The invoices have a
+  table of their own, so that an older version runs beside it (ADR-0045). The test cut the
+  connection in the middle of saving, three times: nothing was saved halfway or twice. Quotes don't
+  use these invoices yet.
 - **After 2.5: only a part's own number finds its price.** "Pilot bearing, replaces PB-76" got the
   price of PB-76, from past jobs and from the parts list. A set that was billed with only a part
   number was multiplied. Found while the import of past invoices was built, before any release had
-  it. If the newest row for a number has another name, the app asks.
+  it: 0.11.0 asks in all six cases that were tried. A first fix with a list of words like "replaces"
+  missed "Pad clips, fits BP-501". Now the record has to have every other word of the line, and
+  otherwise the app asks. That costs a question for "OEM water pump WP-21".
