@@ -106,7 +106,29 @@ def test_another_name_for_the_same_number_is_asked_about(
 def test_a_line_that_names_two_numbers_hides_no_other_line(shop: Shop) -> None:
     fork = ("QVX-9", "Clutch fork", "1", "57.00", "57.00")
     load(shop, billed("T-1", REPLACES, fork))
-    lines = new("part", "Pilot bearing PB-77, replaces PB-76"), new("part", "Clutch fork QVX-9")
-    reply = ask(shop, *lines)
-    assert NO_PRICE in row(reply, 1), "two part numbers in one name"
-    assert "| $57.00 | $57.00 |" in row(reply, 2)
+    names = "Pilot bearing PB-77, replaces PB-76", "Pilot bearing PB-77 PB-76", "Clutch fork QVX-9"
+    reply = ask(shop, *(new("part", name) for name in names))
+    assert "| $31.00 | $31.00 |" in row(reply, 1), "the invoice has the second number there too"
+    assert NO_PRICE in row(reply, 2), "either could be the part's own"
+    assert "| $57.00 | $57.00 |" in row(reply, 3)
+
+
+def test_a_number_of_another_part_in_the_line_lends_no_price(shop: Shop) -> None:
+    pads = ("BP-501", "Brake pads", "1", "89.00", "89.00")
+    clips = ("CL-9", "Clips, fits BP-777", "1", "14.00", "14.00")
+    load(shop, billed("T-1", pads, clips, **MUSTANG))
+    names = "Pad clips, fits BP-501", "Brake pads BP-777", "Brake pads BP-501"
+    reply = ask(shop, *(new("part", name) for name in names))
+    assert NO_PRICE in row(reply, 1)
+    assert NO_PRICE in row(reply, 2), "the number stands in the name of the clips"
+    assert "| $89.00 | $89.00 |" in row(reply, 3)
+
+
+@pytest.mark.parametrize("item", ["Oil", "MO-1", "5W-30"])
+def test_oil_of_another_grade_lends_no_price(shop: Shop, item: str) -> None:
+    load(shop, billed("T-1", (item, "Engine oil 5W-30", "6", "9.00", "54.00"), **MUSTANG))
+    names = "Engine oil 0W-20", "Engine oil 0W-20 MO-1", "Engine oil 5W-30"
+    reply = ask(shop, *(new("part", name) for name in names))
+    assert NO_PRICE in row(reply, 1)
+    assert NO_PRICE in row(reply, 2)
+    assert "| $9.00 | $9.00 |" in row(reply, 3)

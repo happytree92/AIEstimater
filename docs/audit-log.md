@@ -1113,12 +1113,23 @@ See ADR-0037 and D-078. No server deployment.
   table of their own, so that an older version runs beside it (ADR-0045). The test cut the
   connection in the middle of saving, three times: nothing was saved halfway or twice. Quotes don't
   use these invoices yet.
+- **The order, the import and the wording of the records (Owner, 2026-12-24):** the Owner said to
+  merge #67, the import's pull requests as they pass, and #72. The import is therefore covered by
+  the unattended run, though it belongs to milestone 5. Real customer records still wait.
+- **QuickBooks import, part 4: the page.** Administration has "Past invoices from QuickBooks": choose
+  a CSV file, check it, then save. The saved invoices are listed with filters, and each can be left
+  out and used again. One that is left out is no possible duplicate any more. Part 4 came before
+  part 3, because it was ready first.
 - **After 2.5: only a part's own number finds its price.** "Pilot bearing, replaces PB-76" got the
   price of PB-76, from past jobs and from the parts list. A set that was billed with only a part
-  number was multiplied. Found while the import of past invoices was built, before any release had
-  it: 0.11.0 asks in all six cases that were tried. A first fix with a list of words like "replaces"
-  missed "Pad clips, fits BP-501". Now the record has to have every other word of the line, and
-  otherwise the app asks. That costs a question for "OEM water pump WP-21".
+  number was multiplied. Found while the import of past invoices was built. The search by number is
+  new since 0.11.0, but 0.11.0 has the fault when the AI picks a listed part for such a line, and
+  the line then shows that part's name. The lead first told the Owner that 0.11.0 is free of it,
+  and corrected that on the same day.
+  - A first fix with a list of words like "replaces" missed "Pad clips, fits BP-501". Now the record
+    has to have every other word of the line, and otherwise the app asks. That costs a question
+    for "OEM water pump WP-21". A part that the AI picks in doubt is added without a price.
+  - Oils of another grade, such as 0W-20 and 5W-30, no longer lend each other a price.
 - **QuickBooks import, part 3: imported invoices in quotes.** They lend prices and hours like pairs of
   PDFs, by the same rules, and the newest day counts. One job counts once, also if a pair holds it.
   A flagged row or an unclear kind lends nothing. Hours and prices by name need the make and model,
