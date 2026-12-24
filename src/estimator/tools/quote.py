@@ -725,7 +725,7 @@ class Toolbox:
         selling = body.meaning == "selling_price"
         kind: What = "selling_price" if selling else "supplier_cost"
         others = [other for other in doc.lines if other is not line]
-        if old := self._answers.taken_back(line, body.words, others):
+        if old := self._answers.taken_back(line, body.words, kind, others):
             return self._save(record, self._replace(doc, line, old))
         if not own_price(line):
             problem = "Labor uses the shop rate, and customer-supplied parts have no price."
@@ -850,7 +850,7 @@ class Toolbox:
             problem = "That line is not labor."
             raise RefusedNumberError(problem, line, "hours", body.words)
         others = [other for other in doc.lines if other is not line]
-        if old := self._answers.taken_back(line, body.words, others):
+        if old := self._answers.taken_back(line, body.words, "hours", others):
             return self._save(record, self._replace(doc, line, old))
         changed = self._timed(record, body.words, line, others)
         return self._save(record, self._replace(doc, line, changed))

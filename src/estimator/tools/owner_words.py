@@ -197,6 +197,7 @@ class Unused(str):
     __slots__ = ("__dict__",)
     places: frozenset[int]  # which numbers in the message: two for "8 to 10"
     value: Decimal | None  # None if it is unclear, as in "four fifty"
+    amount: Decimal | str  # the value, or else the unclear words themselves
     is_time: bool | None  # None if the words don't say
     kinds: frozenset[What]  # what the words call it
     is_price: bool  # the owner's own words call it what the customer pays
@@ -700,6 +701,8 @@ def unused(
         # "Kit 450 flywheel 320" is one clause, and the 450 may be on the quote.
         one = Unused((about.own if len(group) == 1 else whole).strip()[:_SHOWN])
         one.places, one.value = places, amount.value if len(group) == 1 else None
+        written = message.text[amount.start : group[-1].end]
+        one.amount = written if one.value is None else one.value
         one.is_time = kind == "hours" or (None if kind == "bare" else False)
         one.kinds = called_by(about.own, about.zone)
         one.is_price = calls_it_price(about.own, one.kinds)
