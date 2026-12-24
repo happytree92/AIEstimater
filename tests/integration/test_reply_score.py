@@ -125,7 +125,7 @@ async def build_quote(tools: Toolbox, quote: dict[str, Any]) -> None:
     year, make, model = quote["vehicle"].split(" ", 2)
     car = {"year": year, "make": make, "model": model, "engine": ""}
     job = car | {"work": quote["work"], "customer": "", "new_quote": False}
-    unknown = {"part_id": "", "past_line": "", "hours_words": ""}
+    unknown = {"part_id": "", "hours_words": ""}
     lines = [
         {key: line[key] for key in ("kind", "description", "quantity")} | unknown
         for line in quote["lines"]

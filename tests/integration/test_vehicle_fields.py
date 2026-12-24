@@ -135,26 +135,23 @@ def test_an_engine_word_in_the_work_still_finds_the_job(shop: Shop) -> None:
 
 
 def test_hours_name_the_vehicle_of_the_past_job(shop: Shop) -> None:
-    """Its own vehicle, and not a comparison: that would be wrong once the quote's is corrected."""
-    vin = OLDER | {"model": "F-150 " + "1" * 17}
-    keys = [past(shop, "A", "Job A", TRUCK), past(shop, "B", "Job B", OLDER)]
-    keys += [past(shop, "C", "Job C"), past(shop, "D", "Job D", vin)]
-    look: Call = ("find_past_jobs", {"work": WORK} | typed(TRUCK))
-    for key, shown_as in zip(
-        keys,
-        (
-            "Job A (2016 Ford F-150 5.0L)",
-            "Job B (2014 Ford F-150 5.0L)",
-            "Job C (vehicle not entered)",
-            r"Job D (2014 Ford F-150 \[removed\] 5.0L)",
-        ),
-        strict=True,
+    """Its own vehicle beside them, and below the quote what differs from the quote's now."""
+    vin = OLDER | {"engine": "5.0L " + "1" * 17}
+    for name, car, vehicle in (
+        ("Job A", TRUCK, "2016 Ford F-150 5.0L"),
+        ("Job B", OLDER, "2014 Ford F-150 5.0L"),
+        ("Job C", vin, r"2014 Ford F-150 5.0L \[removed\]"),
+        ("Job D", None, None),  # a job without a vehicle lends no hours
     ):
-        line = chat.new("labour", "Replace front brakes", "", past_line=f"{key}.1")
-        started = [look, job(TRUCK, new_quote=True), chat.add(line)]
-        assert f"| Suggested from {shown_as} |" in shop.say(
-            "Brakes, 2016 F-150 5.0L", started, "Ok."
-        )
+        key = past(shop, name[-1], name, car)
+        line = chat.new("labour", "Replace front brakes", "")
+        started = [job(TRUCK, new_quote=True), chat.add(line)]
+        reply = shop.say("Brakes, 2016 F-150 5.0L", started, "Ok.")
+        assert (f"| Suggested from {name} ({vehicle}) |" in reply) is (vehicle is not None)
+        assert ("**needs the hours**" in reply) is (vehicle is None)
+        assert ("2014, not 2016" in reply) is (car not in (TRUCK, None))
+        assert "1" * 17 not in reply
+        decide(shop.client, key, "reject")
 
 
 def test_only_hours_that_the_ai_was_shown_are_on_record(shop: Shop) -> None:
