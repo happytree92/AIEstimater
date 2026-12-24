@@ -24,6 +24,8 @@ from estimator.workspace.row_kinds import guess_kind
 from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import Car
 
+# Raise it when the cleaning or the digest changes: then an old digest says nothing about a change.
+READER_VERSION = 1
 SUMS = ("invoice_subtotal", "invoice_tax", "invoice_total")
 ROW = ("line_number", "product_service", "description", "quantity", "rate", "amount")
 NEEDED = ("invoice_number", "invoice_date", *ROW, *SUMS)
@@ -41,14 +43,19 @@ REMOVED = "[removed]"
 
 # A whole address, because "@" alone is in "Dyno tune @ 22 psi" and "8@5.00". It starts at the
 # beginning of a word: trying every letter of a long one takes minutes in a large file.
-_ADDRESS = re.compile(r"(?<!\S)[^\s@]++@[^\s@.]++\.[^\W\d]\S*+")
+_ADDRESS = re.compile(r"(?<!\S)[^\s@]++@[^\W\d][^\s@.]*+\.[^\W\d]\S*+")
 # IDENTIFIER knows only the plain ways to write a phone number.
 _GAP = r"[ ./_\u00a0\u2010-\u2015-]{0,3}"
 _PHONE = re.compile(
-    rf"(?:(?:\+1{_GAP})?\(\d{{3}}\)|(?:\+1{_GAP}|\b)\d{{3}}){_GAP}\d{{3}}{_GAP}\d{{4}}"
+    rf"(?:(?:\+|\b)1{_GAP}|\b|(?=\())(?:\(\d{{3}}\)|\d{{3}}){_GAP}\d{{3}}{_GAP}\d{{4}}"
     r"(?: ?(?:x|ext\.?) ?\d{1,6})?\b",
     re.I,
 )
+
+# One prefix, such as "INV 1001". More words may be a name.
+_NUMBER = re.compile(r"(?=.{1,21}$)(?:[A-Za-z]{2,4} )?(?=.*[0-9])[A-Za-z0-9/.#-]+")
+# Every colon or dash can begin another name to guess a kind from, and each takes time.
+_NAMES = re.compile(r"(?:[^:\u2013\u2014-]*+(?::|[\u2013\u2014-]++)){12}")
 
 type Cells = dict[str, str]  # what one row says under the headings in READ, and its place
 
@@ -79,6 +86,7 @@ class PastInvoice(_Quiet):
     rows: tuple[InvoiceRow, ...]
     car: Car | None
     vehicle_text: str
+    notes: tuple[str, ...]  # rows without numbers. They may be all that names the work
     estimates: tuple[str, ...]  # one, unless the rows disagree
     subtotal: Decimal
     tax: Decimal
@@ -113,7 +121,7 @@ def read_invoices(content: str) -> Reading:
     for key in list(groups):
         rows = groups.pop(key)  # taken out, because a large file doesn't fit in memory twice
         ref = rows[0]["invoice_number"]
-        numbered = re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9/.#-]{1,21}", ref)
+        numbered = _NUMBER.fullmatch(ref)
         try:
             if not numbered:
                 raise _no_number(rows)
@@ -135,6 +143,10 @@ def _by_invoice(content: str) -> dict[str, list[Cells]]:
         raise ValueError("Some characters in this file can't be read. Save it as CSV UTF-8.")
     # One kind of line ending, so that another program's doesn't make a cell look changed.
     content = content.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    # Before the table is read, because quotes with another separator behind them can't be.
+    first = content.lstrip().split("\n", 1)[0].casefold()
+    if "invoice_number" in first and "," not in first and re.search("[;\t]", first):
+        raise ValueError("The headings need commas. Save the file with commas between the columns.")
     table = _table(content)
     _, headings = next(table, (0, list(NEEDED)))  # an empty file has no invoices either
     columns = _columns(headings)
@@ -172,10 +184,6 @@ def _table(content: str) -> Iterator[tuple[int, list[str]]]:
 def _columns(headings: list[str]) -> dict[str, int]:
     found = [_heading(cell) for cell in headings]
     if missing := [name for name in NEEDED if name not in found]:
-        if any("invoice_number" in name and {";", "\t"} & {*name} for name in found):
-            raise ValueError(
-                "The headings need commas. Save the file with commas between the columns."
-            )
         raise ValueError(f"Row 1 must hold the headings. Missing: {', '.join(missing)}.")
     if twice := [name for name in READ if found.count(name) > 1]:
         raise ValueError(f"These headings are there more than once: {', '.join(twice)}.")
@@ -221,24 +229,26 @@ def _invoice(ref: str, rows: list[Cells], shared: set[str]) -> PastInvoice:
         raise _RefusedError("The amounts of its rows don't add up to invoice_subtotal.")
     if subtotal + tax != total:
         raise _RefusedError("The invoice_subtotal and invoice_tax don't add up to invoice_total.")
+    notes = tuple(_text(row, "description") for row in rows if _is_note(row))
     said = {heading: _said(rows, heading) for heading in OPTIONAL}
     texts, estimates = said["vehicle_text"], said["estimate_number"]
     vehicle_text = texts[0] if len(texts) == 1 else ""
     car = _car(said)
     checks = {
-        "removed": REMOVED in vehicle_text or REMOVED in " ".join(estimates),
+        "removed": REMOVED in " ".join((vehicle_text, *notes, *estimates)),
         "vehicle": car is None,
         "estimate": len(estimates) > 1 or not shared.isdisjoint(_estimates(rows)),
     }
     # What the columns say, and not what became of it: a corrected file must look changed.
     columns = {name: [text.casefold() for text in texts] for name, texts in said.items() if texts}
-    values = [ref.casefold(), day.isoformat(), subtotal, tax, total, columns]
+    values = [ref.casefold(), day.isoformat(), subtotal, tax, total, columns, sorted(notes)]
     return PastInvoice(
         ref=ref,
         day=day,
         rows=tuple(lines),
         car=car if car and car.text() else None,
         vehicle_text=vehicle_text,
+        notes=notes,
         estimates=estimates,
         subtotal=subtotal,
         tax=tax,
@@ -269,9 +279,16 @@ def _row(row: Cells) -> InvoiceRow:
         quantity=quantity,
         rate=rate,
         amount=amount,
-        kind=guess_kind(item, description[:500]),  # the rest says no more, and takes long
+        kind=guess_kind(item, _few_names(description)),
         flags=_flags(checks),
     )
+
+
+def _few_names(text: str) -> str:
+    """After the first twelve colons and dashes the others count as spaces."""
+    if found := _NAMES.match(text):
+        return found[0] + re.sub("[:\u2013\u2014-]", " ", text[found.end() :])
+    return text
 
 
 def _flags(checks: dict[str, bool]) -> tuple[str, ...]:
@@ -342,7 +359,7 @@ def _values(row: InvoiceRow) -> tuple[Any, ...]:
 
 def _digest(values: list[Any]) -> str:
     # The same for 1 and 1.00.
-    written = json.dumps(values, default=lambda number: f"{number.normalize():f}")
+    written = json.dumps(values, sort_keys=True, default=lambda number: f"{number.normalize():f}")
     return sha256(written.encode()).hexdigest()
 
 

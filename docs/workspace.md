@@ -465,14 +465,15 @@ invoice_number,invoice_date,transaction_type,line_number,product_service,descrip
 - **Needed:** all except `transaction_type`, `estimate_number` and the five about the vehicle.
 - **The same on every row of an invoice:** its date, subtotal, tax and total.
 - **An invoice number** has at most 21 characters and a digit: letters, digits, `-`, `/`, `.` and
-  `#`. T-1 and t-1 are the same invoice.
+  `#`. A short prefix may stand before it, as in INV 1001. T-1 and t-1 are the same invoice.
 - **Empty** in the columns about the vehicle and the estimate is also N/A, NA, NaN, none, null,
   unknown or -.
 - **Dates** are YYYY-MM-DD, from 1950 to 2099.
 - **Numbers** are plain, such as 1250.00 or -5: no currency sign, no comma, at most 12 digits,
   4 decimals in a quantity and 2 in money. A rate may have 10 decimals and 16 digits.
 - **A discount or shipping** has to be a row of its own, or the rows don't add up to the subtotal.
-- **A row with a description** and no quantity, rate and amount is a note. It is skipped.
+- **A row with a description** and no quantity, rate and amount is a note. It is kept with the
+  invoice.
 - **Don't open and save the file in Excel.** It changes dates and long numbers.
 - **Not read:** every other column, such as those about the customer. Leave them out if you can.
 - **Descriptions are kept,** so check them for names. In a description or about the vehicle, an
