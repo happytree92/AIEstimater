@@ -1104,3 +1104,7 @@ See ADR-0037 and D-078. No server deployment.
 - **2.3b, a past job without a vehicle.** Saving or approving one without make and model asks once
   and never blocks. The lists count and mark such jobs, also those approved before 0.11.0. "Ford
   F-150" typed in the model box alone is marked too, though the app can match it.
+- **QuickBooks import, part 1: the reader.** It turns one CSV file into past invoices, or says why
+  not. Columns about the customer are never picked up. Nothing uses it yet: saving, the upload page
+  and quotes follow. Tried in private on the scrubbed export: every invoice was read, and every
+  total matched.
