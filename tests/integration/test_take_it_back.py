@@ -241,6 +241,101 @@ def test_a_cost_that_changed_since_is_not_used(shop: Shop) -> None:
     assert waits(shop)
 
 
+FOUR_FIFTY = ("sell it for four fifty", sell("four fifty"))
+
+
+def held_after_a_cost(shop: Shop, *lines: dict[str, str], hold: tuple[str, Call]) -> None:
+    start(shop, KIT, *lines)
+    told(shop, "kit runs me 285", cost("runs me 285"))
+    assert told(shop, *hold)[0] == [True]
+
+
+@pytest.mark.parametrize("words", ["cost plus markup", "runs me 285"])
+@pytest.mark.parametrize(
+    ("hold", "message", "call"),
+    [
+        (FOUR_FIFTY, "kit runs me 300 now", SHOW),
+        (FOUR_FIFTY, "kit runs me 300 now", cost("runs me 300")),
+        (FOUR_FIFTY, "300 now", SHOW),
+        (FOUR_FIFTY, "actually its 300", cost("300")),
+        (FOUR_FIFTY, "dealer wants three ten now", SHOW),
+        (FOUR_FIFTY, "it went up 20", SHOW),
+        (("sell it for four fifty, runs me 300 now", sell("four fifty")), "ok", SHOW),
+        (("make it four fifty", cost("four fifty")), "ok", SHOW),
+    ],
+)
+def test_a_newer_cost_takes_the_place_of_the_one_before(
+    shop: Shop, hold: tuple[str, Call], message: str, call: Call, words: str
+) -> None:
+    held_after_a_cost(shop, hold=hold)
+    told(shop, message, call)
+    refused, reply = told(shop, "cost plus markup", markup(words))
+    assert refused == [True]
+    assert "**Total" not in reply
+    assert waits(shop)
+    refused, reply = told(shop, "300", markup("300"))
+    assert refused == [False], "the owner has said already that they want the markup"
+    assert "| $375.00 | $375.00 |" in reply
+
+
+def test_the_ai_can_quote_the_newer_cost_itself(shop: Shop) -> None:
+    held_after_a_cost(shop, hold=FOUR_FIFTY)
+    told(shop, "kit runs me 300 now", SHOW)
+    calls = [markup("cost plus markup"), markup("runs me 300")]
+    refused, reply = told(shop, "cost plus markup", *calls)
+    assert refused == [True, False]
+    assert "| $375.00 | $375.00 |" in reply
+
+
+def test_a_cost_after_the_hold_can_be_outdated_too(shop: Shop) -> None:
+    held_after_a_cost(shop, hold=FOUR_FIFTY)
+    told(shop, "kit runs me 300", SHOW)
+    told(shop, "kit runs me 310", SHOW)
+    assert told(shop, "cost plus markup", markup("runs me 300"))[0] == [True]
+    assert "| $387.50 |" in told(shop, "yes", markup("runs me 310"))[1]
+
+
+def test_a_newer_cost_also_counts_when_the_old_price_should_stay(shop: Shop) -> None:
+    held_after_a_cost(shop, hold=FOUR_FIFTY)
+    told(shop, "kit runs me 300 now", SHOW)
+    assert told(shop, "never mind", sell("never mind"))[0] == [True]
+    assert waits(shop)
+
+
+@pytest.mark.parametrize(
+    ("hold", "message", "calls"),
+    [
+        (("knock 50 off the kit", sell("50 off")), "ok", [SHOW]),
+        (("give him 10% off", sell("10% off")), "ok", [SHOW]),
+        (FOUR_FIFTY, "yeah kit runs me 285", [SHOW]),
+        (FOUR_FIFTY, "sell it for four sixty", [sell("four sixty")]),
+        (FOUR_FIFTY, "flywheel runs me 190", [cost("190", "L2")]),
+        (FOUR_FIFTY, "flywheel runs me 190", [SHOW]),
+        (FOUR_FIFTY, "clutch is 9 hours, it has 90k miles", [hours("9 hours", "L3")]),
+        (FOUR_FIFTY, "9 hours", [SHOW]),
+    ],
+)
+@pytest.mark.parametrize("last", ["just do my cost plus markup", "the usual 25% markup"])
+def test_other_numbers_leave_the_cost_from_before(
+    shop: Shop, hold: tuple[str, Call], message: str, calls: list[Call], last: str
+) -> None:
+    held_after_a_cost(shop, WHEEL, CLUTCH, hold=hold)
+    told(shop, message, *calls)
+    refused, reply = told(shop, last, markup(last))
+    assert refused == [False]
+    assert "| 1 | Clutch kit | 1 | $356.25 | $356.25 |" in reply
+
+
+def test_a_number_for_another_line_only_has_to_find_it_first(shop: Shop) -> None:
+    """ "Clutch" can be the kit too, so the 9 may be its cost until the labor has it."""
+    held_after_a_cost(shop, WHEEL, CLUTCH, hold=FOUR_FIFTY)
+    again = markup("cost plus markup")
+    calls = [again, hours("figure 9", "L3"), again]
+    refused, _ = told(shop, "cost plus markup, figure 9 on the clutch", *calls)
+    assert refused == [True, False, False]
+    assert "$356.25" in row(shop)
+
+
 # --- The number finds another line ---------------------------------------------------------------
 
 

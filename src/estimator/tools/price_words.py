@@ -82,6 +82,7 @@ _THEY_PAY = re.compile(
     rf"|\b{_THEM}(?: (?!i |we |me )\S+){{0,3}} pay(?:s|ing)?\b"
 )
 _MARKUP = re.compile(r"\bmark(?:ed)?(?: (?:it|that|them))?[ -]?up\b|\bcost plus\b(?! ?[$\d])")
+MARKUP_SIZE = re.compile(rf"{PERCENT.pattern} (?:{_MARKUP.pattern})")
 _NONE = re.compile(r"(?:\b(?:no|not|without|skip|forget)|n't)(?: \w+){0,3} $")
 
 

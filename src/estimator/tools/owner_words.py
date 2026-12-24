@@ -18,6 +18,7 @@ from typing import Literal, NamedTuple
 from estimator.tools.items import WORD, called, known_as, names, opposite, stem
 from estimator.tools.price_words import (
     HALF_PRICE,
+    MARKUP_SIZE,
     OFF,
     PERCENT,
     What,
@@ -201,13 +202,16 @@ class Unused(str):
     is_price: bool  # the owner's own words call it what the customer pays
     changes: bool  # "$20 off"
     is_rate: bool  # what the shop charges for an hour
+    is_markup: bool  # "the usual 25% markup"
     corrects: bool  # "no, make it 8"
     named: frozenset[str]  # the lines that the words name
     lines: frozenset[str]  # those right beside it, as in "the plugs are $48"
 
     @property
     def may_be_cost(self) -> bool:
-        """Whether it can be what the shop pays. Only a clear selling price can't."""
+        """Whether it can be what the shop pays. A clear selling price can't, nor "25% markup"."""
+        if self.is_markup:
+            return False
         return "supplier_cost" in self.kinds or self.changes or not self.is_price
 
     @property
@@ -690,6 +694,7 @@ def unused(
             amount.each and _HOUR_AFTER.match(message.text, amount.end)
         )
         one.is_rate = bool(rate) and not one.is_time
+        one.is_markup = MARKUP_SIZE.match(message.text, amount.end) is not None
         one.corrects = _CORRECTED.match(one) is not None
         one.named, one.lines = _lines_named(about, one, lines)
         found.append(one)

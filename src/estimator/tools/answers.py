@@ -179,6 +179,31 @@ class Answers:
             return None
         return self.number(held.kept.cost_said, held.kept.unit_cost)
 
+    def check_cost(self, line: Entry, cost: Number, others: Sequence[Entry]) -> None:
+        """While the line waits, cost plus markup is for the latest cost that the owner gave."""
+        if line.held and self._has_newer_cost(line, line.held, cost, others, len(self.said)):
+            raise ToolError(
+                "The user wrote another number since then that may be their cost for this line. "
+                "If it is for another line, set that line first and try again. Otherwise quote "
+                "that number, or ask what the item costs them now."
+            )
+
+    def _has_newer_cost(
+        self, line: Entry, held: Held, cost: Number, others: Sequence[Entry], end: int
+    ) -> bool:
+        """Whether a message after this cost, and before `end`, may have another for the line."""
+        for at in range(cost.at + 1, end):
+            for one in self._left(at, [line, *others]):
+                if not self._may_be_for(line, one) or not one.may_be_cost:
+                    continue
+                # "Knock 50 off the kit" holds a price. That is what the markup replaces.
+                is_price = held.price and "supplier_cost" not in one.kinds
+                if is_price and at == held.message and one.places <= {*held.numbers}:
+                    continue
+                if one.changes or one.value != cost.value:
+                    return True
+        return False
+
     def taken_back(self, line: Entry, words: str, others: Sequence[Entry]) -> Entry | None:
         """The line as it was before the hold, if the owner says that the old price stays."""
         if not self.said or not self.said[-1]:
@@ -196,6 +221,11 @@ class Answers:
             return None  # "leave it, but take 20 off"
         if held.kept is None:
             raise ToolError("The old price was for another quantity. Ask what one costs.")
+        cost = self.number(held.kept.cost_said, held.kept.unit_cost)
+        if cost and held.kept.unit_price is None:
+            since = cost._replace(at=held.message)
+            if self._has_newer_cost(line, held, since, others, self.latest):
+                raise ToolError("The user gave another cost since then. Ask what to charge now.")
         self._refused = [one for one in self._refused if one[1].line_id != line.line_id]
         self.accepted |= {value for value in old if value is not None}
         return release(line)

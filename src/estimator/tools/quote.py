@@ -734,6 +734,8 @@ class Toolbox:
         number = (self._answers.old_cost(line, body.words) if markup else None) or (
             self._answers.heard(record.id, body.words, kind, line, others)
         )
+        if markup:
+            self._answers.check_cost(line, number, others)
         before, line = line, self._answers.tried_again(line, number)
         amount, words = self._shown(number.value, number.clause)
         spot = Said(message=number.at, number=number.place, each=number.each)
