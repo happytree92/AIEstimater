@@ -300,6 +300,7 @@ _BROUGHT = re.compile(
     r"|\b(?:supplied|provided|brought) by\b"
 )
 _YEAR = re.compile(r"\d{1,4}|(?:19|20)\d\d-(?:19|20)\d\d")  # also 2011-2017
+_YEARS = re.compile(r"\b((?:19|20)\d\d-(?:19|20)\d\d)\b")
 _AROUND = "()[],.;:#"  # what can stand next to a part number
 _SIZE = re.compile(r"\d{1,2}w-?\d{2,3}|\d\.\dl")  # 5W-30 oil, a 5.0L engine
 _COUNT = re.compile(r"^\s*(?:\d{1,2}(?: ?x)?|\(\d{1,2}\)|qty \d{1,2})\s+")  # "8 spark plugs"
@@ -357,8 +358,8 @@ def _pairs(text: str) -> set[tuple[str, str]]:
 
 
 def same_size(one: str, other: str) -> bool:
-    """Whether the second text, if it names oil grades or engine sizes, has those of the first."""
-    for shape in (_GRADE, re.compile(r"\b(\d\.\d) ?l\b")):
+    """Whether the second text, if it names oil grades, engine sizes or years, has the first's."""
+    for shape in (_GRADE, _YEARS, re.compile(r"\b(\d\.\d) ?l\b")):
         ours, theirs = (set(shape.findall(text.casefold())) for text in (one, other))
         if theirs and not ours <= theirs:
             return False
@@ -397,8 +398,8 @@ def same_pick(item: str, name: str, own: Collection[str], car: Car) -> bool:
     """Whether a line can be the part that the AI picked for it. `own` are that part's numbers.
 
     Without a number in the line, the pick stands. "H11 headlight bulb" for "Headlight bulb H11" has
-    one that is not a part number. The word before it on record tells: "Pilot bearing PB-76" doesn't
-    say "replaces", as the part does that replaces PB-76.
+    one that is not a part number. The words before it on record tell. The line needs all of them:
+    "Pilot bearing PB-76" doesn't say "replaces", as the part does that replaces PB-76.
     """
     numbers = part_numbers(item, car)
     if not same_size(item, name):
@@ -406,8 +407,12 @@ def same_pick(item: str, name: str, own: Collection[str], car: Car) -> bool:
     if not numbers.isdisjoint(own):
         return any(same_part(item, number, name, *own, car=car) for number in own)
     said, known = _beside(_COUNT.sub("", item.casefold()), ()), _beside(name, own)
-    before = {"", *(_singular(word) for _, word in _pairs(said))}
-    mentioned = {number for word, number in _pairs(known) if word in before}
+    words = known.split()
+    mentioned = {
+        word.strip(_AROUND)
+        for place, word in enumerate(words)
+        if word.strip(_AROUND) in numbers and _has_all(said, " ".join(words[:place]), car)
+    }
     return not numbers or (numbers <= mentioned and _has_all(known, said, car))
 
 

@@ -743,11 +743,13 @@ class Toolbox:
             )
         own = set().union(*map(part_numbers, item[1:]))
         # The AI often copies the list's own name, whatever that says.
-        copied = new.description.casefold().split() == item[0].casefold().split()
+        name = item[0] or item[1]
+        copied = new.description.casefold().split() == name.casefold().split()
         if not copied and not same_pick(new.description, " ".join(item), own, doc.car or Car()):
             self._doubts.append(
                 f"“{clean(new.description)}” has no price yet. The part_id you gave is "
-                f"“{clean(item[0] or item[1])}”. Ask the user whether it is that part."
+                f"“{clean(name)}”. Ask the user whether it is that part. If they say yes, "
+                f"remove this line and add it again as “{clean(name)}” with that part_id."
             )
             return {}
         return await self._listed(db, part.details, doc, jobs)

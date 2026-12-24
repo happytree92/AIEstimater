@@ -117,7 +117,8 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
     “PB-90 Pilot bearing, replaces PB-76”, typed as it is listed. An oil grade (5W-30), an engine
     size (5.0L) or a range of years (2011-2017) is no part number.
   - If the line and the record both name an oil grade, it has to be the same one, also for a part that the AI
-    picks. “5W30” is the same as “5W-30”. Engine sizes in liters work the same way.
+    picks. “5W30” is the same as “5W-30”. Engine sizes in liters and ranges
+    of years work the same way.
   - It also asks when the list or the invoice has only the number and no name, and the line says more
     than the number.
   - A line may say less than the record: “Intake manifold INT-4” finds “Intake manifold gasket set”. The
@@ -126,8 +127,8 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   If the line says more than the list, it stays open, and the AI asks you which part it is. A name copied
   from the list is fine, and so is a line without a part number.
   - A size or type with a digit in it is fine if the list has it too: “H11 headlight bulb” for “Headlight
-    bulb H11”. “Pilot bearing PB-76” is not the part listed as “Pilot bearing, replaces PB-76”: the line
-    has to say the word before the number, here “replaces”.
+    bulb H11”. The line has to say every word that the list has before it. So “Pilot bearing PB-76” is not the
+    part listed as “Pilot bearing, replaces PB-76”, and “Water pump WP-21” is not “Gasket for water pump WP-21”.
 - **An older price is never used** when the newest invoice for that number has another name.
 - **The price of a set**, such as “Spark plugs” or “Engine oil” billed as one, is only for a quantity
   of one, also after you accepted it. With another quantity the app asks. The same goes for a row
@@ -143,7 +144,8 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   so with the title “Clutch” and the row “Clutch slave cylinder” the hours count for the cylinder.
   A model name that is also a part, such as Element, counts as the vehicle, so “Filter element” is only
   “Filter” there. “Spark plug, replaces SP-8” gets the price of SP-8 if that is listed as “Spark plug
-  (replaces SP-6)”, because every word is there.
+  (replaces SP-6)”, because every word is there. For the same reason “Clips for brake pads BP-501” gets the
+  price of “Brake pads with clips for F-150”.
   A part that is listed without a price and without its oil grade can get the last price of another grade.
 
 To accept:

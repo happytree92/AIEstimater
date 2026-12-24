@@ -232,6 +232,18 @@ def test_two_engine_sizes_are_never_the_same_part() -> None:
     assert not same_part(text, "WP-21", "Water pump 3.5L", car=TRUCK)
 
 
+def test_two_ranges_of_years_are_never_the_same_part() -> None:
+    pump = sold("WP-21", "Water pump, 2011-2017")
+    for text, expected in (
+        ("Water pump 2008-2010", None),
+        ("Water pump 2011-2017", "89.00"),
+        ("Water pump", "89.00"),
+    ):
+        assert price(text, pump, own={"wp-21"}) == expected, text
+    plain = sold("WP-21", "Water pump")
+    assert price("Water pump 2008-2010", plain, own={"wp-21"}) == "89.00"
+
+
 def test_a_number_that_is_known_to_be_its_own_needs_only_a_shared_word() -> None:
     """In the column for it, a number is the part's own, whatever the name says beside it."""
     ours, old = sold("PB-78", "Pilot bearing, late type"), sold("PB-76", "Pilot bearing", "19.00")
