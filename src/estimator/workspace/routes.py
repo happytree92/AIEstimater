@@ -10,7 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, SecretStr
@@ -195,6 +195,15 @@ async def inventory(body: Inventory, db: DB) -> dict[str, int]:
 @private.post("/past-invoices", dependencies=[Depends(admin)])
 async def import_invoices(body: past_invoices.Upload, db: DB) -> dict[str, Any]:
     return await past_invoices.load(db, body)
+
+
+@private.get("/past-invoices", dependencies=[Depends(admin)])
+async def saved_invoices(
+    db: DB,
+    show: past_invoices.Show = "all",
+    page: Annotated[int, Query(ge=1, le=10_000_000)] = 1,
+) -> dict[str, Any]:
+    return await past_invoices.listed(db, show, page)
 
 
 @private.put("/past-invoices", dependencies=[Depends(admin)])

@@ -1113,3 +1113,10 @@ See ADR-0037 and D-078. No server deployment.
   table of their own, so that an older version runs beside it (ADR-0045). The test cut the
   connection in the middle of saving, three times: nothing was saved halfway or twice. Quotes don't
   use these invoices yet.
+- **The order, the import and the wording of the records (Owner, 2026-12-24):** the Owner said to
+  merge #67, the import's pull requests as they pass, and #72. The import is therefore covered by
+  the unattended run, though it belongs to milestone 5. Real customer records still wait.
+- **QuickBooks import, part 4: the page.** Administration has "Past invoices from QuickBooks": choose
+  a CSV file, check it, then save. The saved invoices are listed with filters, and each can be left
+  out and used again. One that is left out is no possible duplicate any more. Part 4 came before
+  part 3, because it was ready first.

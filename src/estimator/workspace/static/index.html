@@ -228,6 +228,47 @@
       </div>
       <div id="body"></div>
     </dialog>
+    <template id="pastInvoices">
+      <p>
+        Quotes don't use these invoices yet. The file needs the layout of the example file, with
+        dates like 2026-03-31. An ordinary QuickBooks export has another layout. Don't open and
+        save the file in Excel, because it changes the dates.
+      </p>
+      <p>
+        Customer columns are not read. Descriptions are kept, so check them for names.
+        <a
+          download="past-invoices-example.csv"
+          href="data:text/csv;charset=utf-8,invoice_number,invoice_date,transaction_type,line_number,product_service,description,quantity,rate,amount,invoice_subtotal,invoice_tax,invoice_total,vehicle_year,vehicle_make,vehicle_model,vehicle_engine,vehicle_text,estimate_number%0D%0A"
+          >Download an empty example file</a
+        >
+      </p>
+      <label>CSV file<input id="pastFile" type="file" accept=".csv,text/csv" /></label>
+      <div class="modal-actions">
+        <button class="plain" id="pastCheck">Check file</button>
+        <button class="primary" id="pastSave">Save invoices</button>
+      </div>
+      <div role="status">
+        <p id="pastWorking"></p>
+        <p id="pastProblem" class="danger"></p>
+        <div id="pastAnswer"></div>
+      </div>
+      <h3 id="savedTop">Saved invoices</h3>
+      <label
+        >Show<select id="savedShow">
+          <option value="all">All</option>
+          <option value="flagged">Need a look</option>
+          <option value="duplicates">May be there twice</option>
+          <option value="off">Left out</option>
+        </select></label
+      >
+      <p id="savedProblem" class="danger" role="alert"></p>
+      <div id="savedInvoices"></div>
+      <div class="modal-actions">
+        <span id="savedPlace" class="tiny" role="status"></span><span class="spacer"></span>
+        <button class="plain" id="savedNewer">Newer</button>
+        <button class="plain" id="savedOlder">Older</button>
+      </div>
+    </template>
     <div id="toast" role="alert" hidden></div>
   </body>
 </html>
