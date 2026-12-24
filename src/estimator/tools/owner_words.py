@@ -224,7 +224,7 @@ class Unused(str):
     value: Decimal | None  # None if it is unclear, as in "four fifty"
     is_time: bool | None  # None if the words don't say
     kinds: frozenset[What]  # what the words call it
-    lines: frozenset[str]  # that it names
+    lines: frozenset[str]  # with a price of their own, that it names
 
 
 def _plain(text: str) -> str:
@@ -609,7 +609,10 @@ def unused(said: str, used: Set[int], lines: Sequence[Entry], question: str = ""
 
 
 def _lines_beside(about: _About, price: Unused, lines: Sequence[Entry]) -> frozenset[str]:
-    """The lines whose item stands beside this price. "The belt is a 6 rib" gives none."""
+    """The lines, except labor, whose item stands beside this price.
+
+    "The belt is a 6 rib" gives none.
+    """
     text, amount, said = about.message.text, about.amount, set[str]()
     if not (about.is_own or "selling_price" in price.kinds):
         return frozenset()
@@ -624,9 +627,9 @@ def _lines_beside(about: _About, price: Unused, lines: Sequence[Entry]) -> froze
         fits = {
             line.line_id: called(words, line.description)
             for line in lines
-            if line.line_id in mention.lines
+            if line.line_id in mention.lines and line.kind != "labour"
         }
-        said |= {line for line, fit in fits.items() if fit == max(fits.values())}
+        said |= {line for line, fit in fits.items() if fit == max(fits.values(), default=0)}
     return frozenset(said)
 
 

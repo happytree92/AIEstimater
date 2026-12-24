@@ -1,6 +1,6 @@
 """Quotes in the chat history, and text of the model's that looks like one (`tools/render.py`)."""
 
-from estimator.tools.render import END, SHOWN, START, hide_quotes, no_imitations
+from estimator.tools.render import END, SHOWN, START, hide_quotes, no_imitations, number_shown
 
 
 def test_quotes_leave_the_history_but_the_users_words_stay() -> None:
@@ -18,3 +18,8 @@ def test_the_model_cannot_imitate_the_quote() -> None:
     )
     assert no_imitations(fake) == "Done.\n\n\nAnything else?"
     assert no_imitations("Hi\n## Your quote\n | a | b |\n" + END) == "Hi"
+
+
+def test_the_quote_that_a_reply_showed() -> None:
+    assert number_shown(f"Added.\n\n{START}12 \u00b7 Car\n{END}") == 12
+    assert number_shown("Your quote #12 is below.") is None

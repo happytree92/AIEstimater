@@ -11,7 +11,14 @@ from typing import Literal
 import pytest
 
 from estimator.engine.preview import Kind
-from estimator.tools.owner_words import Refusal, RefusedError, clash, read, unused
+from estimator.tools.owner_words import (
+    Refusal,
+    RefusedError,
+    clash,
+    read,
+    unused,
+    wants_markup,
+)
 from estimator.workspace.documents import Entry
 
 type What = Literal["hours", "supplier_cost", "selling_price"]
@@ -220,3 +227,48 @@ def test_a_very_long_message_is_read_quickly(repeated: str) -> None:
     for said in (f"{text} pump 40", f"pump 40 {text}"):
         taken("40", said, text)
     assert perf_counter() - started < 20, "a pattern that backtracks takes minutes"
+
+
+@pytest.mark.parametrize(
+    ("said", "lines"),
+    [
+        ("the pump is $87", {PUMP}),
+        ("pump 87, call me", {PUMP}),
+        ("go 87 on the pump", {PUMP}),
+        ("10% off the pump", {PUMP}),
+        ("pump and gasket $125 to the customer", {PUMP, GASKET}),
+        ("belt 38", {BELT}),  # and not the belt tensioner
+        # Nothing says that these are prices of the item.
+        ("the belt is a 6 rib", set()),
+        ("pump for a 350 small block", set()),
+        ("$300 for the pump labor", set()),
+        ("the pump is in. it was 87", set()),
+    ],
+)
+def test_the_lines_that_an_unused_price_names(said: str, lines: set[str]) -> None:
+    (left,) = unused(said, set(), QUOTE)
+    assert left.lines == lines
+
+
+def test_an_answer_about_the_vehicle_is_not_unused() -> None:
+    assert unused("it's 350", set(), QUOTE, "Which engine does it have?") == []
+    assert unused("it's 350", set(), QUOTE, "What does the pump cost?") == ["it's 350"]
+
+
+@pytest.mark.parametrize(
+    ("said", "wanted"),
+    [
+        *(("just do my cost plus markup", True), ("the usual mark-up", True)),
+        *(("mark it up", True), ("cost plus", True), ("cost plus 50", False)),
+        *(("no markup on this one", False), ("don't mark it up", False), ("runs me 87", False)),
+    ],
+)
+def test_only_the_owner_asks_for_the_markup(said: str, wanted: bool) -> None:
+    assert wants_markup(said) is wanted
+
+
+@pytest.mark.parametrize("filler", ["and so on ", "x" * 300 + " ", "4 plugs at 12, "])
+def test_the_words_that_are_shown_hold_the_number_and_fit(filler: str) -> None:
+    clause = read("87 for the pump", [f"{filler * 20}87 for the pump {filler * 20}"]).clause
+    assert "87" in clause
+    assert len(clause) <= 130
