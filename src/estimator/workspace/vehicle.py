@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterable
 from decimal import Decimal
+from functools import lru_cache
 from typing import Annotated, Literal, NamedTuple
 
 from pydantic import AfterValidator, BeforeValidator, Field
@@ -53,6 +54,9 @@ _TRIM = re.compile(
     "|slt|sle|laramie|denali|gt|z71|4x4|[24a]wd"
 )
 
+# In a model name they also name the part: a hybrid battery is not any battery.
+_ALSO_PARTS = {"hybrid", "electric", "diesel", "turbo"}
+
 
 class _Read(NamedTuple):
     make: str
@@ -77,6 +81,7 @@ def _liters(engine: str) -> str:
     return re.sub(r"(?<![\w.])\d(?= ?l\b)", r"\g<0>.0", engine.casefold())  # 5L is 5.0L
 
 
+@lru_cache(maxsize=4096)  # a quote is compared with every past job, line by line
 def _read(car: Car) -> _Read:
     make = "".join(_words(car.make))
     make = _MAKES.get(make, make)
@@ -94,6 +99,39 @@ def _read(car: Car) -> _Read:
     trims = {word for word in (*model[1:], *rest) if _TRIM.fullmatch(word)}
     model = model[:1] + [word for word in model[1:] if word not in trims]
     return _Read(make, model, trims, set(car.sizes()), {*rest} - trims)
+
+
+def without(text: str, car: Car) -> str:
+    """The text in lower case, without the year, make, model, trim and engine size of this car.
+
+    Other words of the engine stay. In "Replace turbo" they are the work.
+    """
+    text = text.casefold().replace("_", " ")
+    said = _said(car)
+    return said.sub(" ", text) if said else text
+
+
+@lru_cache(maxsize=4096)
+def _said(car: Car) -> re.Pattern[str] | None:
+    """The ways to write this vehicle, or None if nothing is known of it."""
+    make, model = car.make.casefold(), car.model.casefold()
+    alike = [short for short, full in _MAKES.items() if full == "".join(_words(make))]
+    engine = [word for word in _words(car.engine) if _CYLINDERS.fullmatch(word)]
+    told = [make, *alike, *(_MAKES.get(word, "") for word in make.split())]
+    told += [*model.split(), *_read(car).trims, *engine]
+    names = "|".join(
+        r"[\W_]?".join(re.findall(r"[^\W\d_]+|\d+", word))  # F-150 is also F150 and F 150
+        for word in sorted(set(told) - _ALSO_PARTS, key=len, reverse=True)
+        # A lone 3 or S also counts or measures something.
+        if len(_words(word)) == 1 and len(word) > 1
+    )
+    found = [rf"{re.escape(size)} ?(?:l|lit(?:er|re)s?)?" for size in car.sizes()]
+    found += [names] if names else []
+    if car.year:
+        found += [str(car.year)]
+        found += [rf"'?{car.year % 100:02}(?=[\W_]+(?:{names})(?![^\W_]))"] if names else []
+    pattern = "|".join(found)
+    return re.compile(rf"(?<![^\W_])(?:{pattern})(?![^\W_])") if found else None
 
 
 def _longer(one: list[str], other: list[str]) -> bool:
@@ -129,6 +167,13 @@ def compare(quote: Car, job: Car) -> Match:
     if quote.year and job.year and quote.year != job.year:
         return "other_year"
     return "same" if same and _same_engine(ours, theirs) else "other_engine"
+
+
+def same_fields(one: Car | None, other: Car | None) -> bool:
+    """Whether two ways to write a vehicle are the same one: "5.0" and "5.0L"."""
+    if one is None or other is None:
+        return one is other
+    return one.year == other.year and _read(one) == _read(other)
 
 
 def differs(quote: Car, job: Car) -> str:

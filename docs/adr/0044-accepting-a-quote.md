@@ -22,7 +22,7 @@ Option 3.
 
 - A suggested value has its own field, `suggested`, and the real field stays empty. `needs_acceptance` marks a quote that the chat changed and nobody accepted. One function, `Document.for_customer`, is the gate before every PDF and every frozen export.
 - The tool `accept` takes the owner's exact words from their latest message, for the whole quote or for named lines. It accepts nothing unless
-  - the latest message is nothing but a yes (`estimator.tools.agreed`). It is closed by default: the message has to be built from a short list of phrases, such as "looks good" or "go with that". Any other word, number or question is no yes. A list of single words was tried first, and "Please confirm the total" got through it. For named lines this holds for the clause around the words, which may also name the line and its number;
+  - the latest message is nothing but a yes (`estimator.tools.agreed`). It is closed by default: the message has to be built from a short list of phrases, such as "looks good" or "go with that". Any other word, number or question is no yes. A list of single words was tried first, and "Please confirm the total" got through it. For named lines this holds for the clause around the words, which may also name the line and its number. If it names none of the lines, the whole message has to be a yes;
   - the assistant's last reply had this very quote in it, with the same lines, amounts and total;
   - nothing changed since. `estimates.shown_generation` holds the version that the chat drew last.
 - After a refusal the quote is shown again, so the next yes counts.
