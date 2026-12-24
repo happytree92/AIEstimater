@@ -8,7 +8,8 @@ readable or not, until the owner settles it. The only exceptions are words that 
 are about the vehicle or the shop's rate, or that the owner never wrote.
 """
 
-from collections.abc import Sequence
+import re
+from collections.abc import Sequence, Set
 from decimal import Decimal
 
 from estimator.tools.agreed import doubt
@@ -30,6 +31,7 @@ from estimator.workspace.documents import Document, Entry, Held, Said
 from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import numbers_written
 
+_SIZE = re.compile(r"(?<=the )\$?\d[\d.,]*%? ", re.I)  # "never mind the $50 discount"
 AND = " · "  # between the user's words for a price and for the cost of the same line
 
 
@@ -110,7 +112,55 @@ class Answers:
             raise ToolError(
                 "The user said something else about this line since then. Ask what it is now."
             )
+        if self._is_unsettled(line, number, kind, others):
+            raise ToolError(
+                "In that message the user wrote something else about this line too, and it is "
+                "still open. If their latest message gives the number, quote that one. Otherwise "
+                "ask for the one number that counts now."
+            )
         return number
+
+    def _is_unsettled(
+        self, line: Entry, number: Number, kind: What, others: Sequence[Entry]
+    ) -> bool:
+        """Whether the message that holds the line says more about it than this older number.
+
+        In the reply to that message the line is held for the rest anyway. Later, the number alone
+        would end the wait without the owner.
+        """
+        held = line.held
+        if held is None or number.at != held.message or number.at == self.latest:
+            return False
+        if held.words and not held.numbers:
+            return True  # for words without a number, or for an older message too
+        used = {n.place for other in others for n in self._numbers(other) if n.at == number.at}
+        used.add(number.place)
+        if kind == "selling_price" and (kept := held.kept):
+            paid = self.number(kept.cost_said, kept.unit_cost)
+            used |= {paid.place} if paid and paid.at == number.at else set()
+        question = hide_quotes(self._asked[number.at], by_user=False)
+        found = unused(self.said[number.at], used, [line, *others], question)
+        left = [one for one in found if self._may_be_for(line, one)]
+        old = {one.value for one in unused(self.said[number.at], set(), ())}
+        if not self._says_more(line, old, others):
+            last = _SIZE.sub("", self.said[-1])
+            left = [one for one in left if not (one.changes and stays(last, "", line, others))]
+        if kind == "supplier_cost" and self._wants_markup(held):
+            left = [one for one in left if one.may_be_cost]
+        # "It costs me 285, sell it for 450": one clear cost leaves the price as it is.
+        only_cost = kind == "selling_price" and len(left) == 1 and left[0].is_clear_cost
+        return bool(left) and not only_cost
+
+    @staticmethod
+    def _may_be_for(line: Entry, one: Unused) -> bool:
+        """Whether a number that no line has may be for this one. In doubt it may."""
+        if one.is_time and line.kind != "labour":
+            return False
+        holds = line.held is not None and not one.places.isdisjoint(line.held.numbers)
+        return not one.named or line.line_id in one.named or (holds and not one.lines)
+
+    def _wants_markup(self, held: Held) -> bool:
+        return any(wants_markup(message) for message in self.said[held.message + 1 :])
 
     def tried_again(self, line: Entry, number: Number) -> Entry:
         """The line as it was before the AI's own first try with this number was refused."""
@@ -125,8 +175,7 @@ class Answers:
             return None
         said = quoted(words, self.said, ())
         newer = said and said.at >= held.message and any(one.value for one in said.prices)
-        wanted = any(wants_markup(message) for message in self.said[held.message + 1 :])
-        if newer or not wanted:
+        if newer or not self._wants_markup(held):
             return None
         return self.number(held.kept.cost_said, held.kept.unit_cost)
 
@@ -143,16 +192,18 @@ class Answers:
         if held is None:
             return line
         old = {one.value for one in unused(self.said[held.message], set(), ())}
-        left = [one for one in self._left(self.latest, [line, *others]) if one.value not in old]
-        if held.message == self.latest or any(
-            not one.named or line.line_id in one.named for one in left
-        ):
+        if held.message == self.latest or self._says_more(line, old, others):
             return None  # "leave it, but take 20 off"
         if held.kept is None:
             raise ToolError("The old price was for another quantity. Ask what one costs.")
         self._refused = [one for one in self._refused if one[1].line_id != line.line_id]
         self.accepted |= {value for value in old if value is not None}
         return release(line)
+
+    def _says_more(self, line: Entry, old: Set[Decimal | None], others: Sequence[Entry]) -> bool:
+        """Whether the latest message has a number for this line that is not one of the old ones."""
+        left = [one for one in self._left(self.latest, [line, *others]) if one.value not in old]
+        return any(not one.named or line.line_id in one.named for one in left)
 
     def number(self, spot: Said | None, value: Decimal | None) -> Number | None:
         """The owner's number behind this value, unless the value or the message changed since."""

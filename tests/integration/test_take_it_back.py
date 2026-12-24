@@ -25,6 +25,7 @@ from tests.integration.test_ordinary_answers import (
 )
 from tests.integration.test_prices_left_out import note
 from tests.integration.test_quote_chat import Call, Shop
+from tests.integration.test_refusals_hold import SHOW
 
 shop = chat.shop
 
@@ -118,6 +119,104 @@ def test_the_price_for_another_quantity_doesnt_come_back(shop: Shop) -> None:
     refused, _ = told(shop, "keep the old price", sell("keep the old price"))
     assert refused == [True]
     assert waits(shop)
+
+
+# --- An older number, in a later reply -----------------------------------------------------------
+
+LOWER = "kit is 450 with a $50 discount"
+
+
+@pytest.mark.parametrize("words", ["450", "kit is 450"])
+@pytest.mark.parametrize(
+    ("message", "before"),
+    [
+        (LOWER, [sell("450")]),
+        (LOWER, [sell("450"), sell("$50 discount")]),
+        (LOWER, [sell("$50 discount")]),
+        ("kit is 450. 400 if he pays cash", [SHOW]),
+        ("kit is 450. make it a C-note and change", [sell("a C-note and change")]),
+    ],
+)
+def test_the_ai_cant_settle_it_with_a_number_from_the_same_message(
+    shop: Shop, message: str, before: list[Call], words: str
+) -> None:
+    start(shop, KIT)
+    told(shop, message, *before)
+    assert waits(shop)
+    refused, reply = told(shop, "he pays by card", sell(words))
+    assert refused == [True]
+    assert "**Total" not in reply
+    assert waits(shop)
+
+
+def test_the_other_number_cant_settle_it_either(shop: Shop) -> None:
+    start(shop, KIT)
+    told(shop, "kit is 450. 400 if he pays cash", SHOW)
+    for message in ("ok thanks", "never mind"):
+        assert told(shop, message, sell("400"))[0] == [True]
+        assert waits(shop)
+
+
+def test_the_ai_cant_settle_the_hours_or_a_cost_that_way(shop: Shop) -> None:
+    start(shop, KIT, CLUTCH)
+    told(shop, "clutch 9 hours, knock 1 hour off for the lift", hours("9 hours", "L2"))
+    assert told(shop, "he pays by card", hours("clutch 9 hours", "L2"))[0] == [True]
+    assert NEEDS_HOURS in row(shop, 2)
+    told(shop, "kit runs me 285 with a $20 discount", cost("runs me 285"))
+    assert told(shop, "cost plus markup", markup("runs me 285"))[0] == [True]
+    assert waits(shop)
+
+
+@pytest.mark.parametrize(
+    ("message", "words", "charged"),
+    [
+        ("yes, 450", "450", "$450.00"),
+        ("so 400 then", "so 400 then", "$400.00"),
+        ("never mind the discount", "never mind the discount", "$450.00"),
+        ("never mind the discount", "kit is 450", "$450.00"),
+        ("never mind the $50 discount", "kit is 450", "$450.00"),
+    ],
+)
+@pytest.mark.parametrize("first", ["450", "$50 discount"])
+def test_the_owner_says_which_number_counts(
+    shop: Shop, first: str, message: str, words: str, charged: str
+) -> None:
+    start(shop, KIT)
+    told(shop, LOWER, sell(first))
+    calls = [sell(words)]
+    if first != "450" and words.startswith("never mind"):
+        calls.append(sell("kit is 450"))  # the line had no price before that message
+    refused, reply = told(shop, message, *calls)
+    assert not any(refused)
+    assert f"| {charged} | {charged} |" in reply
+
+
+def test_another_change_with_it_is_still_open(shop: Shop) -> None:
+    start(shop, KIT)
+    told(shop, LOWER, sell("450"))
+    for message in ("never mind the discount, make it 20 off", "never mind the $40 discount"):
+        assert told(shop, message, sell("kit is 450"))[0] == [True]
+        assert waits(shop)
+
+
+def test_what_the_ai_left_out_can_still_follow_in_the_next_reply(shop: Shop) -> None:
+    """What the message says about other lines, and one clear cost, leave the price as it is."""
+    start(shop, KIT, WHEEL, CLUTCH)
+    shop.say("kit costs me 285, sell it for 450, flywheel 320, clutch 9 hours", "Which car?")
+    calls = [sell("sell it for 450"), cost("kit costs me 285")]
+    calls += [sell("flywheel 320", "L2"), hours("9 hours", "L3")]
+    refused, reply = told(shop, "2015 Mustang GT", *calls)
+    assert refused == [False] * 4
+    # 450 + 320 + 900, plus 10 % tax.
+    assert "**Total $1,837.00**" in reply
+
+
+def test_cost_plus_markup_settles_an_unclear_price_beside_the_cost(shop: Shop) -> None:
+    start(shop, KIT)
+    told(shop, "kit costs me 285, sell it for four fifty", sell("four fifty"))
+    refused, reply = told(shop, "just cost plus markup", markup("kit costs me 285"))
+    assert refused == [False]
+    assert "| $356.25 | $356.25 |" in reply
 
 
 # --- Cost plus markup -----------------------------------------------------------------------------

@@ -205,6 +205,16 @@ class Unused(str):
     named: frozenset[str]  # the lines that the words name
     lines: frozenset[str]  # those right beside it, as in "the plugs are $48"
 
+    @property
+    def may_be_cost(self) -> bool:
+        """Whether it can be what the shop pays. Only a clear selling price can't."""
+        return "supplier_cost" in self.kinds or self.changes or not self.is_price
+
+    @property
+    def is_clear_cost(self) -> bool:
+        plain = self.value is not None and not self.changes and not self.corrects
+        return plain and self.kinds == {"supplier_cost"}
+
 
 class Quoted(NamedTuple):
     """The owner's words that the AI quoted, whether or not the app can read them."""
