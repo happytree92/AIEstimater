@@ -50,9 +50,11 @@ one new table and one empty column. Going back to 0.11.0 needs no restore.
 
 - **Correcting a discount can set a wrong price.** After “knock 40 off the kit”, the answer “make it
   30” sets the price to $30, and not the discount. The same goes for a percentage and for hours, and “forget the
-  40 core” can become a price of $40. **Say the whole price instead:** “the kit is $420”. After a price that
-  the app couldn't use, “450, leave the rest the same” can bring the old price back. Your words
+  40 core” can become a price of $40. **Say the whole price instead:** “the kit is $420”. Your words
   stand beside the price, so check them before you say yes. The next release fixes this.
+- **A new value as large as the change is refused.** The labor is 2 hours and you say “knock an hour off”:
+  then “1 hour” doesn't work. Say “never mind” first, and the hours in your next message.
+- **If you say yes to another part from the list,** give your own price for it again.
 - **Labor can't have a fixed price in the chat.** It is hours times the shop rate.
 - **A missing tax rate, labor rate or markup** still has to be set in Administration.
 - **The app may still leave out a part that the past job had,** such as a belt. Compare the quote
