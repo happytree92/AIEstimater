@@ -229,6 +229,20 @@ def test_what_needs_a_look_is_flagged_and_what_is_ordinary_is_not(imports: Impor
     assert listed(imports, show="flagged")["count"] == 4
 
 
+def test_what_is_left_out_needs_no_look_and_keeps_its_flags(imports: Imports) -> None:
+    wrong: list[Line] = [("Belt", "", "2", "70.00", "150.00")]
+    imports.load(write(invoice("T-1", wrong), invoice("T-2", LINES[:1], vehicle_year="Quillax")))
+    assert refs(imports, show="flagged") == ["T-1", "T-2"]
+    imports.leave_out("T-1")
+    imports.leave_out("T-2")
+    assert listed(imports, show="flagged") == {"count": 0, "invoices": []}
+    for show in ("all", "off"):
+        flags = {ref: row["flags"] for ref, row in by_ref(imports, show=show).items()}
+        assert flags == {"T-1": ["amount"], "T-2": ["vehicle"]}, show
+    imports.leave_out("T-1", off=False)
+    assert refs(imports, show="flagged") == ["T-1"]
+
+
 def test_possible_duplicates_name_each_other_until_one_is_left_out(imports: Imports) -> None:
     imports.load(write(invoice("T-1"), invoice("T-2", LINES[:1]), invoice("T-3")))
     content = write(

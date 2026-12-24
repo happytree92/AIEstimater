@@ -501,11 +501,13 @@ No quote uses these invoices yet. Sign in as admin.
 3. Choose **Save … invoices**. If the connection fails meanwhile, check the file again. It shows
    what was saved.
 
+The page sends a file of any size, and the server refuses one with more than 20 MB.
+
 **Saved invoices** shows them below, the newest day first and 25 at a time, with up to three of the
-items with the highest amounts.
+items with the highest amounts. On the same day numbers are sorted as text, so 1000 comes before 999.
 
 - **Need a look:** an amount isn't quantity times rate, something was removed, the vehicle isn't
-  clear, or the estimate number is not of this invoice alone.
+  clear, or the estimate number is not of this invoice alone. What is left out isn't listed here.
 - **May be there twice:** another invoice, or a pair of PDFs, may be the same one. Leave out the
   extra one. Then the others no longer name it, and the next check of a file doesn't either.
 - **Leave out** keeps an invoice but it no longer counts. **Use again** takes it back. An invoice

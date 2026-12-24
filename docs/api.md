@@ -238,7 +238,8 @@ It answers 400 with the reason if the whole file can't be used, and 409 if it is
 checked. An error while saving saves nothing.
 
 `GET /past-invoices` lists what is saved, newest day first, then by number, 25 at a time. `page`
-starts at 1. `show` is `all`, `off` (left out), `flagged` or `duplicates`. It returns:
+starts at 1. `show` is `all`, `off` (left out), `flagged` (not left out) or `duplicates`. Numbers are
+sorted as text, so 1000 comes before 999. It returns:
 
 - `count`: how many invoices there are on all pages.
 - `invoices`: each with `ref`, `day`, `total`, `off`, `rows` (how many, without notes), `items` (up to

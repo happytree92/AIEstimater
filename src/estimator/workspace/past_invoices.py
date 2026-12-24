@@ -231,7 +231,7 @@ async def listed(db: AsyncSession, show: Show, page: int) -> dict[str, Any]:
     wanted: dict[Show, ColumnElement[bool]] = {
         "all": true(),
         "off": ImportedInvoice.off.is_(True),
-        "flagged": or_(ImportedInvoice.flags != [], *marked),
+        "flagged": ImportedInvoice.off.is_(False) & or_(ImportedInvoice.flags != [], *marked),
         "duplicates": _one_of(same),
     }
     rows = await db.scalars(
