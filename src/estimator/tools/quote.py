@@ -39,6 +39,7 @@ from estimator.workspace.similar import (
     PastJob,
     last_charge,
     likely_hours,
+    own_name,
     part_number,
     part_numbers,
     same_part,
@@ -749,9 +750,7 @@ class Toolbox:
         # The invoice's own name for what was charged, not the model's.
         code = part_number(charge.line) and charge.line["item"].strip()
         name = clean(charge.line["description"])[:500]
-        # Another number in the name may be the part that this one replaces.
-        said = " ".join(word for word in name.split() if not part_numbers(word))
-        if code and (details := await self._with_number(db, f"{code} {said}")):
+        if code and (details := await self._with_number(db, own_name(code, name))):
             return await self._listed(db, details, doc, jobs)
         known = {"code": code} | ({"description": name} if name else {})
         return known | self._charged(charge)
@@ -807,7 +806,7 @@ class Toolbox:
             values["markup_percent"] = prefs.markup_percent if cost else None
             values["source"] = "Parts list cost plus markup" if cost else ""
             if not cost:
-                item = " ".join(details[key] for key in ("name", "sku", "description"))
+                item = own_name(f"{details['name']} {details['sku']}", details["description"])
                 if not part_numbers(item):
                     item = details["description"] or details["name"]
                 car = doc.car or Car()
@@ -842,7 +841,7 @@ class Toolbox:
             before = last_charge(line.description, old.brief, old.car or Car(), jobs)
             named = before is not None and part_number(before.line) == line.code.casefold()
             code = "" if named else line.code
-            item = f"{code} {line.description}" if part_numbers(code) else line.description
+            item = own_name(code, line.description) if part_numbers(code) else line.description
             values |= {"code": code} | await self._by_name(db, item, doc, jobs)
         likely = values["suggested"] or Suggested()
         quantity = line.suggested.quantity if line.suggested else None

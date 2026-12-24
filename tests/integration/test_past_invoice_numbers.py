@@ -13,6 +13,7 @@ from tests.integration.test_past_invoices_in_quotes import (
     MUSTANG,
     NO_PRICE,
     PAIR,
+    PIN,
     agreed,
     ask,
     billed,
@@ -85,3 +86,26 @@ def test_thousands_of_parts_on_the_same_model_are_no_problem(shop: Shop) -> None
         invoices.append(billed(f"T-{n}", *lines, day=day, **MUSTANG))
     load(shop, *invoices)
     assert "| $5.00 | $5.00 |" in row(ask(shop, new("part", "Gasket QVX-7-7")), 1)
+
+
+@pytest.mark.parametrize("line", [BEARING, PIN], ids=["by number", "by name"])
+@pytest.mark.parametrize("price", ["31.00", "0.00"])
+def test_another_name_for_the_same_number_is_asked_about(
+    shop: Shop, line: dict[str, str], price: str
+) -> None:
+    """The older 23.00 would look right. As for a pair of PDFs, see `test_own_part_number.py`."""
+    renamed = ("PB-77", "Input shaft brg", "1", price, price)
+    old = ("PB-77", "Pilot bearing", "1", "23.00", "23.00")
+    load(shop, billed("T-1", old, **MUSTANG))
+    assert "| $23.00 | $23.00 |" in row(ask(shop, line), 1)
+    load(shop, billed("T-2", renamed, ("Belt", "", "1", "9", "9"), day="2026-03-05"))
+    assert NO_PRICE in row(ask(shop, line), 1)
+
+
+def test_a_line_that_names_two_numbers_hides_no_other_line(shop: Shop) -> None:
+    fork = ("QVX-9", "Clutch fork", "1", "57.00", "57.00")
+    load(shop, billed("T-1", REPLACES, fork))
+    lines = new("part", "Pilot bearing PB-77, replaces PB-76"), new("part", "Clutch fork QVX-9")
+    reply = ask(shop, *lines)
+    assert "| $31.00 | $31.00 |" in row(reply, 1)
+    assert "| $57.00 | $57.00 |" in row(reply, 2)

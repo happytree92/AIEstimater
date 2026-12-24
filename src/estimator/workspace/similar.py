@@ -306,6 +306,7 @@ _BROUGHT = re.compile(
     r"|\b(?:supplied|provided|brought) by\b"
 )
 _YEAR = re.compile(r"\d{1,4}")
+_REPLACED = re.compile(r"\b(?:replaces|replacing|supersedes|instead of)\b.*", re.S)
 type Row = tuple[PastJob, dict[str, Any]]
 
 
@@ -324,8 +325,13 @@ def _part(text: str, car: Car) -> Work:
 
 def part_numbers(item: str) -> set[str]:
     """What can be a part number in this text. A short number without a letter can be a year."""
-    words = {word.strip("()[],.;:#") for word in item.casefold().split()}
+    words = {word.strip("()[],.;:#") for word in _REPLACED.sub("", item.casefold()).split()}
     return {word for word in words if part_number({"item": word}) and not _YEAR.fullmatch(word)}
+
+
+def own_name(number: str, name: str) -> str:
+    """Both, without other numbers in the name. They can be of the part that this one replaces."""
+    return " ".join([number, *(word for word in name.split() if not part_numbers(word))])
 
 
 def same_part(item: str, code: str, name: str) -> bool:
@@ -338,17 +344,14 @@ def same_part(item: str, code: str, name: str) -> bool:
     return not ours or not theirs or bool(ours & theirs)
 
 
-def _with_number(item: str, jobs: Sequence[PastJob]) -> list[Row]:
-    if not (known := part_numbers(item)):
-        return []
+def _with_number(numbers: set[str], jobs: Sequence[PastJob]) -> list[Row]:
     return [
         (job, line)
         for job in jobs
         for line, kind in zip(job.lines, job.kinds, strict=True)
         # Jobs approved before rows had kinds have only "unknown". The number is enough.
         if (kind in ("part", "material") or (kind == "unknown" and job.before_kinds))
-        and (code := part_number(line)) in known
-        and same_part(item, code, line["description"])
+        and part_number(line) in numbers
     ]
 
 
@@ -387,9 +390,12 @@ def last_charge(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> 
 
     The part number in the item decides, whatever the vehicle. Without one, the name has to be
     the same on the same model and engine, and the closest year counts. Then the number on that
-    row finds the newest charge.
+    row finds the newest charge. If that has another name, nobody knows which part it was, and an
+    older price would look right and be out of date.
     """
-    rows, car = _with_number(item, jobs), None
+    rows, car = _with_number(part_numbers(item), jobs), None
+    if rows and not same_part(item, part_number(rows[0][1]), rows[0][1]["description"]):
+        return None
     if not rows:
         rows = _with_name(item, work, vehicle, jobs)
         rows = [row for row in rows if _was_charged(row[1])] or rows
@@ -399,22 +405,27 @@ def last_charge(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> 
         car = rows[0][0].car
     named = rows[0]
     if code := part_number(named[1]):
-        # The description may name other numbers, such as the one that this part replaces.
-        rows = _with_number(f"{code} {named[1]['description']}", jobs)
-        rows = [row for row in rows if part_number(row[1]) == code]
+        rows = _with_number(part_numbers(code), jobs)
     charged = [row for row in rows if _was_charged(row[1])]
     if not charged:
         return Charge(None, *named, car)
     job = charged[0][0]
     sold = [row for one, row in charged if one is job]
+    names = (item, named[1]["description"])
+    if code and not all(
+        same_part(own_name(code, name), code, row["description"])
+        for name in names
+        for row in (rows[0][1], *sold)
+    ):
+        return Charge(None, *named, car)
     ones = [row for row in sold if Decimal(row["quantity"]) == 1]
     plural = any(_part(row["description"], job.car).several for row in ones)
     if plural and car and not _part(item, vehicle).several:
         return None  # "Spark plug" is one of them
     # "Engine oil" billed as one is all of the oil, not a quart. Unsorted rows could be oil.
     kinds = {job.kinds[job.lines.index(row)] for row in ones}
-    # So may be a row with only a part number, which an imported invoice can have.
-    unnamed = not all(row["description"] for row in ones)
+    # So may be a row with only a part number.
+    unnamed = any(row["description"].casefold() in ("", part_number(row)) for row in ones)
     one_set = plural or unnamed or bool(kinds & {"material", "unknown"})
     each = {Decimal(row["amount"]) / Decimal(row["quantity"]) for row in sold}
     price = each.pop()

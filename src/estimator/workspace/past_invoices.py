@@ -242,7 +242,7 @@ async def jobs(
     }
     lines = await _lines(db, near)
     # A name finds a row on the same model, and the number on it the newest price anywhere.
-    codes = part_numbers(" ".join(texts))
+    codes = {code for said in texts for code in part_numbers(said)}
     codes |= {code for rows in lines.values() for row in rows if (code := part_number(row))}
     if codes := await _also_listed(db, codes, texts):
         each = func.jsonb_array_elements(ImportedInvoice.lines).table_valued(
