@@ -186,18 +186,15 @@ def test_a_typing_mistake_in_a_past_job_never_stops_the_chat(shop: Garage) -> No
     much = "99999999"
     rows = [
         ["Labor", "Replace starter", much, "9.00", "hours"],
-        ["Labor", "Replace flywheel", much, "9.00", "hours"],
-        ["Labor", "R&R flywheel", much, "9.00", "hours"],
         ["Part", "Knock sensor", "0.0001", "9000000000.00", "part"],
     ]
-    bill(shop, "A", "Starter and flywheel", CAR, rows)
+    bill(shop, "A", "Starter", CAR, rows)
     sell(shop, "B", "Glow plug", "1", "9000000000.00")
-    names = ("Replace starter", "Replace flywheel", "Replace clutch")
+    names = ("Replace starter", "Replace clutch")
     parts = new("part", "Knock sensor"), new("part", "Glow plug", "8")
     lines = add(*map(labor, names), *parts)
     reply = start(shop, "Starter", [job(MUSTANG, "Starter"), lines])
     assert "**needs the hours**" in row(reply, 1)
-    assert "**needs the hours**" in row(reply, 2)
-    assert "| 11 hr |" in row(reply, 3), "only the line with the mistake loses its value"
-    assert "**needs your price**" in row(reply, 4)
-    assert "| 8 |  | **needs your price** | Quantity suggested |" in row(reply, 5)
+    assert "| 11 hr |" in row(reply, 2), "only the line with the mistake loses its value"
+    assert "**needs your price**" in row(reply, 3)
+    assert "| 8 |  | **needs your price** | Quantity suggested |" in row(reply, 4)

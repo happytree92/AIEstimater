@@ -156,15 +156,10 @@ def test_an_item_name_alone_still_names_the_brakes() -> None:
 LEFT, RIGHT = "Replace LF wheel bearing", "Replace RF wheel bearing"
 
 
-def test_left_and_right_are_never_added_up() -> None:
-    job = billed("Front wheel bearings", (LEFT, "1.8"), (RIGHT, "1.8"))
-    for work in ("LF wheel bearing", "RF wheel bearing", "Front wheel bearing"):
-        assert hours(work, job) == "1.8", work
-    lines = ["Replace RF wheel bearing", "Replace LF wheel bearing", "Wheel bearing, LF"]
-    uneven = billed("Bearings", (LEFT, "1.8"), (RIGHT, "2.4"))
-    found = [row and str(row.hours) for row in likely_hours(lines, "Bearings", SEDAN, [uneven])]
-    assert found == ["2.4", "1.8", None]
-    assert hours("Front wheel bearing", uneven) is None, "nobody said which side"
+def test_either_side_lends_its_hours_to_one_side() -> None:
+    for job in (billed("Bearing", (LEFT, "1.8")), billed("Bearing", (RIGHT, "1.8"))):
+        for work in ("LF wheel bearing", "RF wheel bearing", "Front wheel bearing"):
+            assert hours(work, job) == "1.8", work
 
 
 @pytest.mark.parametrize(
@@ -271,34 +266,27 @@ def test_a_number_in_front_of_a_title_is_no_word(title: str) -> None:
     assert hours("Front brakes", billed(title, ("Labor", "2"))) == "2"
 
 
-def test_several_labor_rows_are_each_for_what_they_name() -> None:
-    """And only if they name everything in the title. Otherwise nobody knows which has the rest."""
-    title = "Cam swap, headers and clutch"
-    rows = [("Cam swap", "20"), ("Install headers", "6"), ("Replace clutch", "8")]
-    whole = billed(title, *rows)
-    for work, taken in (("Cam swap", "20"), ("Headers", "6"), ("Clutch", "8")):
-        assert hours(work, whole) == taken
-        assert hours(work, billed(title, *rows[:2])) is None, "the clutch is in one of them"
-        assert hours(work, billed(title, *rows, ("Mechanic rate", "3"))) is None, "for which?"
-    assert hours(title, whole) is None, "no single row was for all of it"
-    more = billed("Clutch", ("Replace clutch", "8"), ("Bleed brakes", "1"))
-    assert hours("Clutch", more) == "8"
+@pytest.mark.parametrize(
+    ("title", "rows"),
+    [
+        ("Cam swap", [("R&R heads", "14"), ("Cam swap", "12")]),
+        ("Cam swap and clutch", [("Cam swap", "12"), ("Replace clutch", "8")]),
+        ("Cam swap", [("Cam swap", "12"), ("Bleed brakes", "1")]),
+        ("Cam swap", [("Mechanic rate", "12"), ("Mechanic rate", "3")]),
+        ("Cam swap", [("Cam swap", "12"), ("R&R heads", "0")]),
+        ("Front wheel bearings", [(LEFT, "1.8"), (RIGHT, "1.8")]),
+    ],
+)
+def test_only_a_job_with_one_labor_row_lends_hours(title: str, rows: list[tuple[str, str]]) -> None:
+    works = (title, "Cam swap", "Replace clutch", "Heads", "LF wheel bearing")
+    assert [hours(work, billed(title, *rows)) for work in works] == [None] * len(works)
 
 
-def test_two_rows_that_may_be_for_the_same_thing_lend_nothing() -> None:
-    """The heads came off for the gaskets, so that job took 26 hours and neither 20 nor 6."""
-    rows = ("R&R heads", "20"), ("Replace head gaskets", "6")
-    for label in ("Head gaskets", "Invoice 12"):
-        for work in ("Heads", "Head gaskets"):
-            assert hours(work, billed(label, *rows)) is None, label
-    both = billed("Clutch and clutch fork", ("Clutch", "8"), ("Clutch fork", "1"))
-    assert hours("Clutch", both) == "8", "the title says that these are two things"
-
-
-def test_a_shorter_name_is_the_same_thing_also_in_several_rows() -> None:
-    job = billed("Left front CV axle and brakes", ("Replace axle", "2"), ("Brakes", "3"))
-    assert hours("Left front CV axle", job) == "2"
-    assert hours("Replace axle", job) is None
+def test_the_hours_of_one_job_go_on_one_line_only() -> None:
+    left, right = billed("Bearing", (LEFT, "1.8")), billed("Bearing", (RIGHT, "2.4"))
+    lines = ["Replace RF wheel bearing", "Replace LF wheel bearing"]
+    found = likely_hours(lines, "Bearings", SEDAN, [left, right])
+    assert [row and str(row.hours) for row in found] == ["2.4", None]
 
 
 @pytest.mark.parametrize(
@@ -433,3 +421,11 @@ def test_a_material_billed_as_one_is_all_of_it() -> None:
 def test_an_item_can_say_that_the_customer_brought_the_part() -> None:
     assert price("Clutch kit", sold("Clutch kit", "1", "40.00", item="Customer supplied")) is None
     assert price("Clutch kit", sold("Clutch kit", "1", "640.00", item="Clutch kit")) == "640.00"
+
+
+def test_a_row_from_before_the_kinds_could_be_all_of_the_oil() -> None:
+    job = sold("Engine oil", "1", "76.80", item="OIL-9")
+    old = job._replace(kinds=["unknown"], before_kinds=True)
+    found = last_charge("OIL-9", "Oil change", SEDAN, [old])
+    assert found is not None
+    assert (found.price, found.one_set) == (Decimal("76.80"), True)

@@ -92,10 +92,9 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   no less. “Clutch and flywheel” gives nothing for a clutch alone, and “pads and rotors” nothing for
   pads. “Front brakes” fits either. Front or rear must be the same on both, or named by neither, and
   one side never gets the hours of both.
-- **What a past job was for** is read from its title and its labor rows together. With one labor row,
-  the hours were for everything that both name. With several, each row counts for what it names, and
-  only if together they cover the title. A row that only says “Labor” or “Mechanic rate” names
-  nothing. A shorter name, such as “axle” under “Left front CV axle”, is the same thing. An item such
+- **Only a past job with one labor row suggests hours.** They were for everything that the title and
+  the row name together. A row that only says “Labor” or “Mechanic rate” names nothing, so then the
+  title says it. A shorter name, such as “axle” under “Left front CV axle”, is the same thing. An item such
   as “Diagnostic labor” counts as work too, so call plain labor just that.
 - **With several jobs** you get the middle one, and the quote says how many took exactly as long. The
   same engine and the same side come first. If the quote has no engine and the jobs have different ones,
@@ -103,7 +102,8 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
 - **A price** comes from the parts list, then from the last invoice with the same part number, then
   from a part with the same name on the same model and engine. The quote names that vehicle.
 - **The price of a set**, such as “Spark plugs” or “Engine oil” billed as one, is only for a quantity
-  of one, also after you accepted it. With another quantity the app asks.
+  of one, also after you accepted it. With another quantity the app asks. The same goes for a row
+  billed as one on a job from before the app asked what each row is.
 - **Rows that give nothing:** a free part or one that the customer brought, a row with a quantity
   or amount of zero, and a row that is still marked as unknown. A job without its vehicle gives
   neither hours nor a price by name. Enter both in **Review invoice pairs**.
@@ -111,7 +111,8 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
 - A suggestion that you cleared stays away until the vehicle or the work changes.
 - **Known limits.** Different names for the same work get nothing, such as serpentine belt and
   drive belt, or “trans” and transmission. Another word in the title, such as a customer's name, counts
-  as more work. Put only the vehicle and the work there.
+  as more work. Put only the vehicle and the work there. A shorter title is taken as the same thing,
+  so with the title “Clutch” and the row “Clutch slave cylinder” the hours count for the cylinder.
 
 To accept:
 

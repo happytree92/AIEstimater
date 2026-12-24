@@ -217,18 +217,12 @@ def test_the_hours_of_one_row_go_on_one_line(lines: list[str]) -> None:
     assert line_by_line(lines, "Replace clutch", MUSTANG, FEW) == [Decimal(11), None]
 
 
-def test_each_line_gets_its_own_row_of_the_same_job() -> None:
-    both = past(
-        "Clutch and front brakes",
-        MUSTANG,
-        ("QVX-30110", "Clutch kit", "1", "680.00", "part"),
-        ("Labor", "Replace clutch", "11", "1320.00", "hours"),
-        ("Labor", "Replace front pads", "1.5", "180.00", "hours"),
-    )
-    older = past("Clutch", MUSTANG, ("Labor", "Replace clutch", "11", "1320.00", "hours"))
+def test_each_line_gets_the_hours_of_its_own_job() -> None:
+    clutch = past("Clutch", MUSTANG, ("Labor", "Replace clutch", "11", "1320.00", "hours"))
+    brakes = past("Brakes", MUSTANG, ("Labor", "Replace front brakes", "1.5", "180.00", "hours"))
     lines = ["Front brakes", "Replace clutch", "Bleed clutch"]
     expected = [Decimal("1.5"), Decimal(11), None]
-    assert line_by_line(lines, "Clutch and front brakes", MUSTANG, [both, older]) == expected
+    assert line_by_line(lines, "Clutch and front brakes", MUSTANG, [clutch, brakes]) == expected
 
 
 def test_a_line_with_its_own_words_does_not_borrow_the_work_of_the_quote() -> None:
@@ -236,26 +230,20 @@ def test_a_line_with_its_own_words_does_not_borrow_the_work_of_the_quote() -> No
     assert line_by_line(lines, "Replace water pump", CAMRY, FEW) == [None, Decimal(4)]
 
 
-def test_two_rows_for_the_same_work_are_one_job() -> None:
-    """Two people worked on it, so the job took 11 hours."""
-    rows: list[Row] = [
-        ("Labor", "Replace clutch", "8", "960.00", "hours"),
-        ("Labor", "R&R clutch", "3", "360.00", "hours"),
-    ]
-    assert line_by_line(["Clutch"] * 2, "Clutch", MUSTANG, [past("Clutch", MUSTANG, *rows)]) == [
-        Decimal(11),
-        None,
-    ]
-
-
-def test_labor_rows_that_do_not_say_what_for_are_not_guessed() -> None:
-    """The title names two works, and nothing says which of them took 11 hours."""
-    rows: list[Row] = [
-        ("Labor", "Labor", "11", "1320.00", "hours"),
-        ("Labor", "Labor", "2.5", "300.00", "hours"),
-    ]
-    job = past("Clutch and front brakes", MUSTANG, *rows)
-    assert line_by_line(["Replace clutch"], "Clutch", MUSTANG, [job]) == [None]
+def test_a_job_with_several_labor_rows_lends_nothing() -> None:
+    """Two people on one clutch, or two kinds of work. Nobody knows which row holds what."""
+    for first, second in (
+        ("Replace clutch", "R&R clutch"),
+        ("Replace clutch", "Replace front pads"),
+        ("Labor", "Labor"),
+    ):
+        rows: list[Row] = [
+            ("Labor", first, "8", "960.00", "hours"),
+            ("Labor", second, "3", "360.00", "hours"),
+        ]
+        for label in ("Clutch", "Clutch and front brakes"):
+            job = past(label, MUSTANG, *rows)
+            assert line_by_line(["Replace clutch"], "Clutch", MUSTANG, [job]) == [None]
 
 
 # --- Several similar jobs -----------------------------------------------------------------

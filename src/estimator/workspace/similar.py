@@ -154,7 +154,9 @@ def _joined(one: list[Work], other: list[Work], car: Car) -> list[Work]:
     noise = {*_WORD.findall(car.text().casefold())}
     for work in other:
         same = [old for old in works if old.words == work.words] or [
-            old for old in works if old.words not in named and _nested(old, work)
+            old
+            for old in works
+            if old.words not in named and (old.words < work.words or old.words > work.words)
         ]
         if len(same) == 1:
             more = {w for w in same[0].words - work.words if w.isalpha() and len(w) > 1} - noise
@@ -163,10 +165,6 @@ def _joined(one: list[Work], other: list[Work], car: Car) -> list[Work]:
         elif not same or any(old.words < work.words for old in same):
             works.append(work)
     return works
-
-
-def _nested(one: Work, other: Work) -> bool:
-    return one.words <= other.words or one.words >= other.words
 
 
 def _placed(work: Work, *hints: Sequence[Work]) -> Work:
@@ -229,72 +227,31 @@ def _torn(vehicle: Car, jobs: Sequence[PastJob]) -> bool:
 # --- Hours --------------------------------------------------------------------------------
 
 
-type Labor = tuple[list[Work], Decimal]  # what a labor row was for, and its hours
+def _labor(job: PastJob) -> tuple[list[Work], Decimal] | None:
+    """What the labor of a job was for, and its hours. Only a job with one labor row lends them.
 
-
-def _labor(job: PastJob) -> list[Labor]:
-    """The labor rows of a job. Empty if nobody can know what they were for.
-
-    The title and the labor rows together say what a job was. One row was for all of it. Several
-    rows are each for what they name, and only if they leave nothing of the title over.
+    That row was for everything that the title and the row name together. With several rows,
+    nobody knows which of them holds what.
     """
     rows = list(zip(job.lines, job.kinds, strict=True))
+    billed = [line for line, kind in rows if kind == "hours"]
+    if len(billed) != 1 or not _counts(line := billed[0]):
+        return None
     title = _works(_NUMBER_OF_JOB.sub(" ", job.label.casefold().replace("_", " ")), job.car)
+    # An item such as "Diagnostic labor" says as much as the description beside it.
+    item = "" if part_number(line) else str(line.get("item", ""))
+    row = _joined(_works(item, job.car), _works(line["description"], job.car), job.car)
     parts = [
         work._replace(several=work.several or Decimal(line["quantity"]) > 1)
         for line, kind in rows
         if kind == "part"
         for work in _works(line["description"], job.car)
     ]
-    billed = [line for line, kind in rows if kind == "hours"]
-    # An item such as "Diagnostic labor" says as much as the description beside it.
-    named = [
-        _joined(
-            [] if part_number(line) else _works(str(line.get("item", "")), job.car),
-            _works(line["description"], job.car),
-            job.car,
-        )
-        for line in billed
+    works = [
+        _placed(work, title, [part for part in parts if part.words == work.words])
+        for work in _joined(title, row, job.car)
     ]
-    every = [work for own in named for work in own]
-    if len(named) == 1:
-        named = [_joined(title, every, job.car)]
-    elif not all(named) or _overlap(title, every):
-        return []
-    else:  # the title may call one of them by a longer name
-        rest = [work for work in title if work.words not in {row.words for row in every}]
-        named = [
-            _joined([it for it in rest if any(it.words > w.words for w in own)], own, job.car)
-            for own in named
-        ]
-    return [
-        (
-            [_placed(w, title, [part for part in parts if part.words == w.words]) for w in own],
-            Decimal(line["quantity"]),
-        )
-        for own, line in zip(named, billed, strict=True)
-        if _counts(line)
-    ]
-
-
-def _overlap(title: list[Work], rows: list[Work]) -> bool:
-    """Whether something in the title has no row, or two rows may be for the same thing.
-
-    With "R&R heads" and "Replace head gaskets", the gaskets took the hours of both.
-    """
-    said = {work.words for work in title}
-    return not all(any(_nested(it, row) for row in rows) for it in title) or any(
-        one.words < other.words and one.words not in said for one in rows for other in rows
-    )
-
-
-def _one_side(sides: frozenset[str], rows: Sequence[Labor]) -> list[Labor]:
-    """The rows for our side, or else for either one. Left and right are never added up."""
-    found: dict[frozenset[str], list[Labor]] = {}
-    for row in rows:
-        found.setdefault(_together(row[0]).sides, []).append(row)
-    alike = len({sum(hours for _, hours in one) for one in found.values()}) == 1
-    return found.get(sides) or (next(iter(found.values())) if alike else [])
+    return works, Decimal(line["quantity"])
 
 
 def likely_hours(
@@ -302,27 +259,21 @@ def likely_hours(
 ) -> list[Likely | None]:
     """The likely hours for each labor line of a quote. `jobs` come with the newest first.
 
-    A line that only says "Labor" is for the work of the quote. The hours of one past row go on
+    A line that only says "Labor" is for the work of the quote. The hours of one past job go on
     one line, so all labor lines are needed here, also those that have their hours already.
     """
-    billed = [(job, _labor(job)) for job in _same_model(vehicle, jobs)]
+    left = [(job, *labor) for job in _same_model(vehicle, jobs) if (labor := _labor(job))]
     whole = _works(work, vehicle)
     found: list[Likely | None] = []
     for line in lines:
         ours = [_placed(own, whole) for own in _works(line, vehicle)] or whole
-        side = _together(ours).sides if ours else frozenset()
-        taken: list[tuple[PastJob, Decimal, bool]] = []
-        for place, (job, rows) in enumerate(billed):
-            fit = _one_side(side, [row for row in rows if _same_work(ours, row[0])])
-            billed[place] = job, [row for row in rows if row not in fit]
-            if fit:
-                total = sum((hours for _, hours in fit), Decimal(0))
-                taken.append((job, total, _together(fit[0][0]).sides == side))
+        taken = [row for row in left if _same_work(ours, row[1])]
+        left = [row for row in left if row not in taken]
         # Another engine counts only if there is no other job, and so does the other side.
         taken = [row for row in taken if _same_engine(vehicle, row[0].car)] or taken
-        taken = [row for row in taken if row[2]] or taken
+        taken = [row for row in taken if _together(row[1]).sides == _together(ours).sides] or taken
         unclear = not taken or _torn(vehicle, [job for job, _, _ in taken])
-        found.append(None if unclear else _middle([(job, hours) for job, hours, _ in taken]))
+        found.append(None if unclear else _middle([(job, hours) for job, _, hours in taken]))
     return found
 
 
@@ -447,8 +398,9 @@ def last_charge(item: str, work: str, vehicle: Car, jobs: Sequence[PastJob]) -> 
     plural = any(_part(row["description"], job.car).several for row in ones)
     if plural and car and not _part(item, vehicle).several:
         return None  # "Spark plug" is one of them
-    # "Engine oil" billed as one is all of the oil, not a quart.
-    one_set = plural or any(job.kinds[job.lines.index(row)] == "material" for row in ones)
+    # "Engine oil" billed as one is all of the oil, not a quart. Unsorted rows could be oil.
+    kinds = {job.kinds[job.lines.index(row)] for row in ones}
+    one_set = plural or bool(kinds & {"material", "unknown"})
     each = {Decimal(row["amount"]) / Decimal(row["quantity"]) for row in sold}
     price = each.pop()
     # An older price would look right and be out of date.
