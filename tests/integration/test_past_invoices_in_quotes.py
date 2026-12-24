@@ -23,19 +23,23 @@ in `test_quote_chat.py`, and names no past job. All data is invented. For the bu
 Tests that hold today already, and must go on doing so, say "Guard" in their first line.
 """
 
+import json
+import time
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
 import pytest
+from sqlalchemy import Engine, event
 
 from tests.integration import test_quote_chat as chat
 from tests.integration.test_newer_drafts import Quote
 from tests.integration.test_past_invoices import Imports, rows
 from tests.integration.test_quote_chat import CAR, FIELDS, Call, Shop, add, new, past_clutch_job
-from tests.integration.test_retrieval_boundary import decide
-from tests.integration.test_suggested_quotes import accept, row
+from tests.integration.test_retrieval_boundary import JOB, decide
+from tests.integration.test_suggested_quotes import accept, export, row, try_export
 from tests.integration.test_workspace import API, sample_pdf
-from tests.unit.test_quickbooks import Cells, Line, invoice, write
+from tests.unit.test_quickbooks import PHONE, Cells, Line, invoice, secrets_in, write
 
 shop = chat.shop  # labor is 100.00 an hour, sales tax 10 %
 
@@ -409,3 +413,267 @@ def test_the_kinds_are_guessed_now_and_not_read_from_the_table(shop: Shop, kind:
     reply = ask(shop, BEARING, CLUTCH)
     assert "| $23.00 | $23.00 |" in row(reply, 1)
     assert "| 11 hr |" in row(reply, 2)
+
+
+# 6. The vehicle and the work
+
+PIN = new("part", "Pilot bearing")  # by its name
+
+
+@pytest.mark.parametrize(
+    "cells",
+    [
+        {},
+        {"vehicle_text": CAR},
+        MUSTANG | {"vehicle_model": ""},
+        MUSTANG | {"vehicle_make": ""},
+        MUSTANG | {"vehicle_model": "F-150"},
+    ],
+    ids=["none", "only a text", "no model", "no make", "another model"],
+)
+def test_without_the_same_model_only_a_part_number_counts(
+    shop: Shop, cells: dict[str, str]
+) -> None:
+    load(shop, billed("T-1", bearing("23.00"), labor("11"), **cells))
+    reply = ask(shop, BEARING, PIN, CLUTCH)
+    assert "| $23.00 | $23.00 |" in row(reply, 1)
+    assert NO_PRICE in row(reply, 2)
+    assert NO_HOURS in row(reply, 3)
+
+
+def test_a_job_on_the_same_model_lends_its_hours_and_names(shop: Shop) -> None:
+    """2 x 23.00 + 1100.00 = 1146.00. Sales tax is 114.60."""
+    load(shop, billed("1042", bearing("23.00"), labor("11"), **MUSTANG | {"vehicle_year": "2014"}))
+    reply = ask(shop, BEARING, PIN, CLUTCH)
+    older = f"{named('1042')} (2014 Ford Mustang GT) |"
+    assert source(reply, 1) == named("1042")
+    assert f"| 2 | Pilot bearing (PB-77) | 1 | $23.00 | $23.00 | {older}" in row(reply, 2)
+    assert f"| 3 | Replace clutch | 11 hr | $100.00/hr | $1,100.00 | {older}" in row(reply, 3)
+    note = "**Lines 2, 3 are suggested from a different vehicle:** 2014, not 2015."
+    assert note in reply
+    assert "**Total $1,260.60**" in reply
+
+
+@pytest.mark.parametrize("ref", ["1042", "INV 1042", "LF-1042", "RR 7", "Clutch-7", "2-FRONT"])
+def test_an_invoice_number_says_nothing_about_the_work(shop: Shop, ref: str) -> None:
+    """A title such as "Invoice LF-7" would name the left front."""
+    wheel = "Replace wheel bearing"
+    hub: Line = ("HUB-205", "Wheel bearing", "1", "189.00", "189.00")
+    load(shop, billed(ref, hub, labor("2", wheel), **MUSTANG))
+    lines = (new("part", "Wheel bearing"), new("labour", wheel, ""), CLUTCH)
+    reply = ask(shop, *lines, work="Wheel bearing")
+    assert "| $189.00 | $189.00 |" in row(reply, 1)
+    assert "| 2 hr |" in row(reply, 2)
+    assert source(reply, 2) == f"{named(ref)} ({CAR})"
+    assert NO_HOURS in row(reply, 3)
+
+
+FREE: Line = ("Mechanic rate", "Fit flywheel", "2", "0", "0")
+MISTYPED: Line = ("Mechanic rate", "Fit flywheel", "2", "100.00", "20.00")
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        pytest.param([labor("11", "")], id="no text"),
+        pytest.param([labor("7"), labor("4")], id="two rows"),
+        pytest.param([labor("11"), labor("2", "")], id="a second row without a text"),
+        pytest.param([labor("11"), FREE], id="a second row for free"),
+        pytest.param([labor("11"), MISTYPED], id="a second row with another amount"),
+        pytest.param([("Mechanic rate", "Replace clutch", "11", "100", "110")], id="amount"),
+    ],
+)
+def test_unclear_labor_lends_no_hours(shop: Shop, lines: list[Line]) -> None:
+    load(shop, billed("T-1", bearing("23.00"), *lines, **MUSTANG))
+    reply = ask(shop, BEARING, CLUTCH, new("labour", "Labor", ""))
+    assert "| $23.00 | $23.00 |" in row(reply, 1)
+    for position in (2, 3):
+        assert NO_HOURS in row(reply, position)
+
+
+def test_invoices_that_share_an_estimate_lend_prices_and_no_hours(shop: Shop) -> None:
+    """Each may hold only some of the hours. The first came before the second was known."""
+    first = billed("T-1", bearing("23.00"), labor("11"), estimate_number="E-7", **MUSTANG)
+    load(shop, first)
+    assert "| 11 hr |" in row(ask(shop, BEARING, CLUTCH), 2)
+    load(shop, billed("T-2", OTHER, estimate_number="E-7"))
+    reply = ask(shop, PIN, CLUTCH)
+    assert "| $23.00 | $23.00 |" in row(reply, 1)
+    assert NO_HOURS in row(reply, 2)
+
+
+def test_the_name_finds_the_number_and_the_number_the_newest_price(shop: Shop) -> None:
+    """The newer invoice names no vehicle, and writes the number in small letters."""
+    newer: Line = ("pb-77", "Bearing", "1", "31.00", "31.00")
+    load(
+        shop,
+        billed("T-1", bearing("23.00"), **MUSTANG),
+        billed("T-2", newer, day="2026-03-05"),
+    )
+    reply = ask(shop, PIN)
+    assert "| 1 | Pilot bearing (PB-77) | 1 | $31.00 | $31.00 |" in row(reply, 1)
+    assert source(reply, 1).startswith(named("T-2"))
+
+
+def test_the_name_of_a_part_may_be_in_the_item(shop: Shop) -> None:
+    """As in a pair of PDFs, where the item stands for a missing description."""
+    load(shop, billed("T-1", ("Pilot bearing", "", "1", "23.00", "23.00"), **MUSTANG))
+    assert "| 1 | Pilot bearing | 1 | $23.00 | $23.00 |" in row(ask(shop, PIN), 1)
+
+
+def test_another_vehicle_takes_away_what_only_the_name_gave(shop: Shop) -> None:
+    fork: Line = ("QVX-9", "Clutch fork", "1", "57.00", "57.00")
+    load(shop, billed("T-1", bearing("23.00"), labor("11"), **MUSTANG), billed("T-2", fork))
+    ask(shop, new("part", "Clutch fork QVX-9"), PIN, CLUTCH)
+    for car, same in ((F150, False), (FIELDS, True)):
+        reply = tell(shop, "I had the wrong car", job(car, "Clutch", again=True))
+        assert "| $57.00 | $57.00 |" in row(reply, 1)
+        assert ("| $23.00 | $23.00 |" in row(reply, 2)) is same
+        assert ("| 11 hr |" in row(reply, 3)) is same
+
+
+# 7. What must not show, and what stays as it is
+
+
+def test_nothing_about_the_customer_reaches_the_ai_or_the_quote(shop: Shop) -> None:
+    """The file has the customer in its columns, a note and the text about the vehicle."""
+    noted = f"Pilot bearing, call {PHONE}"
+    cells = MUSTANG | {"vehicle_text": "Zephyrine's red one"}
+    found = billed("T-1", ("PB-77", noted, "1", "23.00", "23.00"), labor("11"), **cells)
+    empty = dict.fromkeys(("product_service", "quantity", "rate", "amount"), "")
+    note = found[0] | empty | {"description": "Zephyrine waits", "line_number": "9"}
+    load(shop, [*found, note])
+    look: Call = ("find_past_jobs", FIELDS | {"work": "Replace clutch"})
+    reply = ask(shop, BEARING, CLUTCH)
+    assert r"| 1 | Pilot bearing, call \[removed\] (PB-77) | 1 | $23.00 |" in row(reply, 1)
+    assert "| 11 hr |" in row(reply, 2)
+    reply += tell(shop, "Anything like it before?", look, ("show_quote", {}))
+    quote = newest(shop)
+    sent = json.dumps([request.messages for request in shop.script.requests])
+    assert "call [removed]" in sent
+    assert "23.00" not in sent, "and it sees no price"
+    everything = [reply, sent, json.dumps(quote.saved()), json.dumps(quote.send("GET", quote.path))]
+    for text in everything:
+        assert secrets_in(text) == []
+        assert PHONE not in text
+        assert "zephyrine" not in text.casefold()
+
+
+def test_nothing_else_learns_from_the_file_yet(shop: Shop) -> None:
+    """Guard. The search, Job history, templates and the check of the history know only pairs."""
+    past_clutch_job(shop)
+    draft = shop.client.post(API + "/estimates", json=JOB).json()["id"]
+    look: Call = ("find_past_jobs", FIELDS | {"work": "Replace clutch"})
+
+    def known() -> list[Any]:
+        shop.script.steps = ['{"answer":"Check the clutch.","items":[]}'] * 2
+        query = {"query": "Replace clutch"}
+        cars = query | {"scope": "Replace clutch", "car": FIELDS}
+        asked = [
+            ("/comparisons", query),
+            ("/checks", cars),
+            ("/suggest", {"vehicle": CAR, "brief": "Replace clutch", "car": FIELDS}),
+            ("/history-check", {}),
+            ("/templates", {}),
+        ]
+        answers = [shop.client.post(API + path, json=body) for path, body in asked]
+        message = {"generation": 1, "message": "Replace clutch"}
+        said = shop.client.post(f"{API}/estimates/{draft}/conversation", json=message)
+        listed = shop.client.get(API + "/approvals")
+        assert [answer.text for answer in (*answers, said, listed) if answer.is_error] == []
+        shop.history.clear()
+        shop.say("Any jobs like it?", [look], "One.")
+        found = [answer.json() for answer in (*answers, listed)]
+        return [*found, said.json()["comparisons"], said.json()["labour"], shop.script.last()]
+
+    before = known()
+    assert before[-1]["jobs"]
+    load(shop, billed("T-1", bearing("23.00"), labor("9"), **MUSTANG))
+    assert known() == before
+
+
+def test_invoices_saved_by_a_newer_version_still_count(shop: Shop) -> None:
+    load(shop, billed("T-1", bearing("23.00"), labor("11"), **MUSTANG))
+    ask(shop, KIT)
+    newest(shop).use_a_newer_version()
+    reply = ask(shop, BEARING, PIN, CLUTCH)
+    assert "| $23.00 | $23.00 |" in row(reply, 1)
+    assert "| $23.00 | $23.00 |" in row(reply, 2)
+    assert "| 11 hr |" in row(reply, 3)
+
+
+# 8. Accepted like any other suggestion
+
+
+def test_a_price_and_hours_from_the_file_need_a_yes_before_the_pdf(shop: Shop) -> None:
+    """23.00 + 1100.00 = 1123.00. Sales tax is 112.30."""
+    load(shop, billed("1042", bearing("23.00"), labor("11"), **MUSTANG))
+    assert "**Total $1,235.30**" in ask(shop, BEARING, CLUTCH)
+    quote = newest(shop)
+    refused = try_export(quote)
+    assert refused.status_code == 409
+    assert "accept" in refused.json()["detail"].casefold()
+    reply = tell(shop, "looks good", accept("looks good"))
+    assert "**Total $1,235.30**" in reply
+    assert "uggest" not in reply
+    part, hours = quote.saved()["document"]["lines"]
+    assert (part["unit_price"], hours["quantity"]) == ("23.00", "11")
+    for line in (part, hours):
+        assert "suggested" not in line
+        assert "Invoice 1042 (QuickBooks)" in line["source"], "the shop can still see it"
+    pdf = export(quote)
+    assert "$1,235.30" in pdf
+    for private in ("QuickBooks", "1042", "uggest"):
+        assert private not in pdf
+
+
+# 9. Speed
+
+
+def test_a_message_does_not_read_every_invoice_again(shop: Shop) -> None:
+    """2,000 invoices with 40,000 rows, and a quote with 15 lines.
+
+    An answer may read the small columns of all of them, or their lines once. Reading 40,000 lines
+    for each message takes longer than the owner should wait.
+    """
+    asked = [f"ASK-{n}" for n in range(14)]
+    start = date(2020, 1, 1)
+    invoices = []
+    for n in range(2000):
+        filler = [(f"QVX-{n}-{k}", "Clutch kit", "1", "680.00", "680.00") for k in range(18)]
+        # Each part is on five invoices, and 50 are for the same model.
+        part = (
+            asked[n // 5] if n < 70 else f"QVX-{n}",
+            "Gasket",
+            "1",
+            f"{n + 1}.00",
+            f"{n + 1}.00",
+        )
+        car = MUSTANG if n % 40 == 0 else {}
+        day = (start + timedelta(days=n)).isoformat()
+        invoices.append(billed(f"T-{n}", *filler, part, labor("11"), day=day, **car))
+    load(shop, *invoices)
+    lines = [*(new("part", f"Gasket {number}") for number in asked), CLUTCH]
+
+    read: list[int] = []
+
+    def count(_db: Any, cursor: Any, statement: str, *_: Any) -> None:
+        if "past_invoices" in statement and "lines" in statement:
+            read.append(max(cursor.rowcount, 0))
+
+    took = []
+    event.listen(Engine, "after_cursor_execute", count)
+    try:
+        for message in range(4):
+            read.clear()
+            started = time.perf_counter()
+            reply = ask(shop, *lines)
+            took.append(time.perf_counter() - started)
+            for position in range(1, 15):
+                assert f"| ${5 * position}.00 | ${5 * position}.00 |" in row(reply, position)
+            assert "| 11 hr |" in row(reply, 15)
+            assert "50 jobs agree" in row(reply, 15)
+            assert message == 0 or sum(read) < 500, "a quarter of the invoices"
+    finally:
+        event.remove(Engine, "after_cursor_execute", count)
+    assert min(took) < 1
