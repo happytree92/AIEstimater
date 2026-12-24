@@ -558,6 +558,7 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
         "GET /estimates/{number}/revisions/{revision}": None,
         "GET /templates/{number}/{revision}": None,
         "GET /approvals": None,
+        "GET /without-vehicle": None,
         "GET /approvals/{key}": None,
         "GET /comparisons/{key}": None,
         "GET /comparisons/{key}/hours": None,

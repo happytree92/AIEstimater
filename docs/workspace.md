@@ -267,13 +267,20 @@ Keep them and all backups outside Git. Customer share links are unavailable.
 3. Confirm once. This saves original evidence and reviewed fields in the
    private database. Preview alone does not save anything. Duplicate invoices
    and repeated use of one revision are blocked.
+   If the make or the model is empty, the app asks once before it saves or approves:
+   "Without make and model this job can't suggest its hours." **Go back** keeps
+   everything you typed. **Save anyway** or **Approve anyway** goes on without them. The year
+   and the engine may stay empty. The app also asks when the make is only in the model box,
+   such as "Ford F-150". Put it in its own box.
 4. Open **Job history → Review invoice pairs**. The owner or administrator
    can inspect the saved pair, confirm customer acceptance of that revision
    and approve the final invoice together. A pair with an unclassified row
    can't be approved. Reject a pair to keep it private to this review queue.
    Existing pairs start pending after upgrade.
-   The list shows each job's vehicle, or **Vehicle not entered**. An administrator can
-   enter or correct it here at any time. An approved pair stays approved.
+   The list shows each job's vehicle, and marks a job without one **No make and model**.
+   An administrator can enter or correct it here at any time. An approved pair stays approved.
+   This list and **Job history** say how many approved jobs have no make and model. Open a
+   marked job in **Job history** and choose **Add the vehicle** to fill it in.
 5. Search **Job history** by job label or description. The difference is
    billed total minus quoted total. **Check history** in a draft searches
    locally, even without a provider call. It flags invoice descriptions
