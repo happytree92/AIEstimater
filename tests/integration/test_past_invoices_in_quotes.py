@@ -150,8 +150,9 @@ def test_a_part_that_is_listed_without_a_price_gets_the_last_charge(shop: Shop) 
 
 def test_a_part_without_a_description_keeps_its_name_in_the_chat(shop: Shop) -> None:
     load(shop, billed("1042", ("PB-77", "", "2", "23.00", "46.00")))
-    reply = ask(shop, BEARING)
-    assert "| 1 | Pilot bearing PB-77 (PB-77) | 1 | $23.00 | $23.00 |" in row(reply, 1)
+    reply = ask(shop, new("part", "PB-77"), BEARING)
+    assert "| 1 | PB-77 (PB-77) | 1 | $23.00 | $23.00 |" in row(reply, 1)
+    assert "| 2 | Pilot bearing PB-77 | 1 |  | **needs your price** |" in row(reply, 2)
 
 
 def test_a_long_description_does_not_stop_the_line(shop: Shop) -> None:

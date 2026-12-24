@@ -17,6 +17,7 @@ from tests.integration.test_similar_jobs import (
     bill,
     job,
     list_parts,
+    newest,
     start,
     tell,
 )
@@ -41,8 +42,10 @@ def quoted(shop: Garage, name: str, quantity: str = "1", **values: str) -> str:
 def test_a_part_never_gets_the_past_price_of_the_one_it_replaces(shop: Garage) -> None:
     sell(shop, "A", "PB-78", NAME, "31.00")
     sell(shop, "B", "PB-76", "Pilot bearing", "19.00")
-    for name in ("Pilot bearing PB-78", "PB-78", "Pilot bearing PB-78, replaces PB-76"):
+    for name in ("Pilot bearing PB-78", "PB-78"):
         assert "(PB-78) | 1 | $31.00 | $31.00 | Suggested from Job A |" in quoted(shop, name), name
+    for name in ("replaces PB-76", "see PB-76", "fits PB-76", "PB-78, was PB-76"):
+        assert ASKS in quoted(shop, f"Pilot bearing, {name}"), name
 
 
 def test_a_part_never_gets_the_listed_price_of_the_one_it_replaces(shop: Garage) -> None:
@@ -52,6 +55,34 @@ def test_a_part_never_gets_the_listed_price_of_the_one_it_replaces(shop: Garage)
     # The line has the name from the invoice now. A corrected vehicle looks its price up again.
     reply = tell(shop, "It is a 2012 Camry", [job(CAMRY, "Clutch")])
     assert "(PB-78) | 1 | $31.00 | $31.00 | Suggested from Job A |" in row(reply, 1)
+
+
+@pytest.mark.parametrize("name", ["Pilot bearing, see PB-76", "Bearing clips, fits PB-76", NAME])
+def test_a_listed_price_needs_more_than_a_number_in_the_text(shop: Garage, name: str) -> None:
+    list_parts(shop, ("TEST-076", "PB-76", "Pilot bearing", "19.00"))
+    assert ASKS in quoted(shop, name)
+    for right in ("Bearing PB-76", "F-150 pilot bearing PB-76", "2 pilot bearings PB-76"):
+        assert "| $19.00 | $19.00 | Parts list |" in quoted(shop, right), right
+    # The name stays on the line, and a corrected vehicle looks it up again.
+    start(shop, ASK, [job(F150, "Clutch"), add(new("part", name))])
+    assert ASKS in row(tell(shop, "It is a 2012 Camry", [job(CAMRY, "Clutch")]), 1)
+
+
+def test_a_listed_part_without_a_number_only_mentions_one(shop: Garage) -> None:
+    """Its price is 0.00 on the list, so the app looks at past jobs."""
+    list_parts(shop, ("TEST-079", "Bearing clips", "Bearing clips, see PB-76", "0.00"))
+    sell(shop, "B", "PB-76", "Pilot bearing", "19.00")
+    assert ASKS in quoted(shop, "Bearing clips", part_id="TEST-079")
+
+
+def test_the_ai_cannot_pick_the_part_that_ours_replaces(shop: Garage) -> None:
+    list_parts(shop, ("TEST-076", "PB-76", "Pilot bearing 40 mm", "19.00"))
+    wrong = add(new("part", "Pilot bearing PB-78, replaces PB-76", part_id="TEST-076"))
+    start(shop, ASK, [job(F150, "Clutch"), wrong])
+    assert "part number" in str(shop.script.last()["error"])
+    assert newest(shop).saved()["document"]["lines"] == []
+    for name in ("Pilot bearing", "Bearing PB-76"):
+        assert "| $19.00 | $19.00 | Parts list |" in quoted(shop, name, part_id="TEST-076")
 
 
 def test_a_part_listed_without_a_price_finds_only_its_own_number(shop: Garage) -> None:
@@ -80,6 +111,23 @@ def test_another_name_for_the_same_number_is_asked_about(shop: Garage, name: str
     assert "| $31.00 | $31.00 |" in quoted(shop, "PB-77"), "without a name there is no doubt"
     sell(shop, "B", "PB-77", "Bearing, pilot", "27.00")
     assert "| $27.00 | $27.00 |" in row(start(shop, ASK, ours), 1), "the newest is clear again"
+
+
+def test_a_record_with_only_a_part_number_needs_more_than_a_text(shop: Garage) -> None:
+    """Nothing there says that clips are not the part. In its own column the number is enough."""
+    sell(shop, "A", "SPX-9", "SPX-9", "48.00")
+    list_parts(shop, ("TEST-050", "BP-501", "", "89.00"))
+    assert "| $89.00 | $89.00 | Parts list |" in quoted(shop, "BP-501")
+    for name in ("Brake pad clips, fits BP-501", "Spark plug clips, fits SPX-9"):
+        assert ASKS in quoted(shop, name), name
+    quoted(shop, "Spark plugs")
+    quote = newest(shop)
+    opened = quote.saved()
+    opened["document"]["lines"][0]["code"] = "SPX-9"
+    body = {"generation": opened["generation"], "document": opened["document"]}
+    quote.send("PUT", quote.path, body)
+    reply = tell(shop, "It is a 2012 Camry", [job(CAMRY, "Clutch")])
+    assert "| 1 | Spark plugs (SPX-9) | 1 | $48.00 | $48.00 |" in row(reply, 1)
 
 
 def test_a_free_part_with_another_name_is_asked_about_too(shop: Garage) -> None:

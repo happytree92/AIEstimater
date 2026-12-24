@@ -56,10 +56,11 @@ def test_the_parts_list_is_not_asked_for_the_part_it_replaces(shop: Shop) -> Non
 def test_a_row_without_a_name_may_be_a_set(shop: Shop, text: str) -> None:
     """Nobody can tell from it whether 48.00 was for one plug or for eight."""
     load(shop, billed("T-1", ("SPX-9", text, "1", "48.00", "48.00")))
-    one, eight = (new("part", "Spark plug SPX-9", count) for count in ("1", "8"))
-    reply = ask(shop, one, eight)
-    assert "| 1 | Spark plug SPX-9 (SPX-9) | 1 | $48.00 | $48.00 |" in row(reply, 1)
+    one, eight = (new("part", "SPX-9", count) for count in ("1", "8"))
+    reply = ask(shop, one, eight, new("part", "Spark plug SPX-9"))
+    assert "| $48.00 | $48.00 |" in row(reply, 1)
     assert NO_PRICE in row(reply, 2)
+    assert NO_PRICE in row(reply, 3), "the invoice doesn't say that it is a spark plug"
 
 
 def test_a_name_that_grows_when_it_is_cleaned_does_not_stop_the_line(shop: Shop) -> None:
@@ -107,5 +108,5 @@ def test_a_line_that_names_two_numbers_hides_no_other_line(shop: Shop) -> None:
     load(shop, billed("T-1", REPLACES, fork))
     lines = new("part", "Pilot bearing PB-77, replaces PB-76"), new("part", "Clutch fork QVX-9")
     reply = ask(shop, *lines)
-    assert "| $31.00 | $31.00 |" in row(reply, 1)
+    assert NO_PRICE in row(reply, 1), "two part numbers in one name"
     assert "| $57.00 | $57.00 |" in row(reply, 2)

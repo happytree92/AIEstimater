@@ -611,12 +611,14 @@ def test_a_refusal_never_repeats_private_details(shop: Shop) -> None:
 
 
 def test_a_past_price_is_shown_under_the_invoices_name(shop: Shop) -> None:
-    """Found by its number. A bearing with another name and no number gets nothing."""
+    """Found by its number. A bearing with another name gets nothing, also with the number."""
     past_clutch_job(shop)
-    lines = add(new("part", "Input shaft bearing PB-77"), new("part", "Input shaft bearing"))
+    names = ("Pilot bearings PB-77", "Input shaft bearing PB-77", "Input shaft bearing")
+    lines = add(*(new("part", name) for name in names))
     reply = shop.say("Input shaft bearing, 2015 Mustang GT", [job(), lines], "Added.")
     assert "| 1 | Pilot bearing (PB-77) | 1 | $10.00 |" in reply
-    assert "| 2 | Input shaft bearing | 1 |  | **needs your price** |" in reply
+    assert "| 2 | Input shaft bearing PB-77 | 1 |  | **needs your price** |" in reply
+    assert "| 3 | Input shaft bearing | 1 |  | **needs your price** |" in reply
 
 
 def test_the_first_question_can_name_engines(shop: Shop) -> None:

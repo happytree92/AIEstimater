@@ -101,8 +101,18 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   the app asks.
 - **A price** comes from the parts list, then from the last invoice with the same part number, then
   from a part with the same name on the same model and engine. The quote names that vehicle.
-  Only the part's own number counts, not one that its name mentions, as in “replaces PB-76”. If the
-  newest invoice calls that number something else entirely, the app asks and doesn't use an older price.
+- **A part number in the name of a line** finds a price only if the parts list or the newest invoice has
+  every other word of the line in its name too. Plural or not is the same, and so is the order.
+  - “Bearing PB-77” finds “Pilot bearing”. The number alone is enough, and so is a number in the column
+    for it, unless the names share no word at all.
+  - A count before the name and the words of the quote's own vehicle don't matter: “8 spark plugs SPK-7”,
+    “F-150 water pump WP-21”.
+  - The app asks when the line says more than the record: “Pilot bearing, replaces PB-76”, “Pad clips, fits
+    BP-501”, but also “OEM water pump WP-21”, or “Front brake pads BP-501” for “Brake pads”. It asks for two
+    part numbers in one name. A size such as 5W-30 looks like one.
+  - It also asks when the list or the invoice has only the number and no name, and the line says more
+    than the number.
+- **An older price is never used** when the newest invoice for that number has another name.
 - **The price of a set**, such as “Spark plugs” or “Engine oil” billed as one, is only for a quantity
   of one, also after you accepted it. With another quantity the app asks. The same goes for a row
   billed as one that only has a part number, or on a job from before the app asked what each row is.
@@ -110,7 +120,7 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   or amount of zero, and a row that is still marked as unknown. A job without its vehicle gives
   neither hours nor a price by name. Enter both in **Review invoice pairs**.
 - **Invoices from a QuickBooks file** count as past jobs too, and the quote names them as “Invoice 1042
-  (QuickBooks)”. The part number is enough for a price. A price by name and hours also need the make
+  (QuickBooks)”. A price by part number doesn't need the vehicle. A price by name and hours need the make
   and model in the file. Hours need one labor row that names the work, because the invoice has no title.
   An invoice that shares its estimate with another gives no hours. A row that only has a part number may
   be a set. An invoice that you left out gives nothing.

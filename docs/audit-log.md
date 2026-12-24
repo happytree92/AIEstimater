@@ -1113,3 +1113,7 @@ See ADR-0037 and D-078. No server deployment.
   table of their own, so that an older version runs beside it (ADR-0045). The test cut the
   connection in the middle of saving, three times: nothing was saved halfway or twice. Quotes don't
   use these invoices yet.
+- **After 2.5: only a part's own number finds its price.** "Pilot bearing, replaces PB-76" got the
+  price of PB-76, from past jobs and from the parts list. A set that was billed with only a part
+  number was multiplied. Found while the import of past invoices was built, before any release had
+  it. If the newest row for a number has another name, the app asks.
