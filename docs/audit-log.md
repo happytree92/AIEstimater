@@ -1084,6 +1084,12 @@ See ADR-0037 and D-078. No server deployment.
   them is in the repository, only general wording such as "mechanic rate". They showed that the
   app knew none of the shop's labor rows, which the small change 2.4b fixes, and that labor is
   taxed (D-103). The Owner then moved the import of such files ahead of milestone 3 (D-102).
+- **2.4b, more ordinary names for invoice rows.** "Mechanic rate" and other names for an hourly
+  price are labor. Card charges are fees, and tuning, detailing and outsourced work are services.
+  Tried in private on the scrubbed exports: every labor row is known, none is wrong, and most
+  invoices need no correction. A text that names only a service, a fee or one price, such as
+  "Custom tune" or "Prepaid", stays open. Known limit: a price without cents or a dollar sign,
+  such as "Exhaust 450", still counts as hours. The owner sees each guess before approving.
 - **2.5, second part:** code picks the past job, never the AI. Both must name the same works, word
   for word, on the same make and model. Otherwise the app asks. The first design was looser and
   would have given an oil change the 6 hours of an oil pan gasket. The first check then found
