@@ -107,6 +107,19 @@ class Held(Record):
     kept: Kept | None = None
 
 
+def with_markup[T: (Entry, Kept)](line: T, percent: Decimal | None, *, again: bool = False) -> T:
+    """The line with this markup on its cost, if it has none yet.
+
+    `again` also replaces one that came from the settings or the chat. A markup typed on the page
+    stays: such a line has no source.
+    """
+    if line.unit_cost is None or line.unit_price is not None:
+        return line
+    if line.markup_percent is not None and not (again and line.source):
+        return line
+    return line.model_copy(update={"markup_percent": percent})
+
+
 class Entry(Record):
     line_id: str = Field(min_length=1, max_length=64)
     kind: Kind
@@ -233,6 +246,8 @@ class Document(Record):
     # Empty only in a saved draft that has to wait for the rate.
     tax_percent: Tax | None = None
     hourly_rate: Money | None = None
+    # The markup that the owner gave for this quote alone. Without one the shop's setting counts.
+    markup_percent: Percent | None = Field(default=None, exclude_if=lambda value: value is None)
     # Copied from the settings when chosen, so later changes never alter an estimate.
     # Left out when unused, so earlier versions can still open the draft.
     card_fee: CardFee | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -283,6 +298,19 @@ class Document(Record):
     def tidied(self) -> Document:
         """Without suggested values that can no longer count. Done on every save."""
         return self.model_copy(update={"lines": tuple(line.tidied() for line in self.lines)})
+
+    def with_rate(self, which: Literal["tax", "labor", "markup"], value: Decimal) -> Document:
+        """The quote with a rate of its own. Prices that the owner gave stay as they are."""
+        if which != "markup":
+            field = "tax_percent" if which == "tax" else "hourly_rate"
+            return self.model_copy(update={field: value})
+        lines = [with_markup(line, value, again=True) for line in self.lines]
+        for at, line in enumerate(lines):
+            if line.held and line.held.kept:  # the cost that comes back when the wait ends
+                kept = with_markup(line.held.kept, value, again=True)
+                held = line.held.model_copy(update={"kept": kept})
+                lines[at] = line.model_copy(update={"held": held})
+        return self.model_copy(update={"markup_percent": value, "lines": tuple(lines)})
 
     def same_offer(self, other: Document) -> bool:
         """Whether the customer gets and pays the same. The name on the quote may differ."""

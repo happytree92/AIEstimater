@@ -51,6 +51,7 @@ from estimator.tools.schemas import (
     SetHours,
     SetJob,
     SetPrice,
+    SetRate,
     ShowQuote,
 )
 from estimator.workspace import approvals, build, history
@@ -66,6 +67,7 @@ from estimator.workspace.documents import (
     Suggested,
     TakenOff,
     saved,
+    with_markup,
 )
 from estimator.workspace.similar import (
     Charge,
@@ -105,6 +107,11 @@ def no_amounts(*texts: str) -> None:
     """The model names things. It can't put a price or hours into the quote as a name."""
     if any(_AMOUNT.search(text) for text in texts):
         raise ToolError("Leave prices and hours out of names. Use set_price or set_hours.")
+
+
+def _markup(doc: Document, prefs: Preferences) -> Decimal | None:
+    """The markup for costs on this quote: its own, or else the shop's."""
+    return prefs.markup_percent if doc.markup_percent is None else doc.markup_percent
 
 
 def tidy(car: Car) -> Car:
@@ -179,6 +186,7 @@ class Toolbox:
         # The quote that this reply took a yes to, as it was right after that.
         self._agreed: tuple[int, int] | None = None
         self._show = False
+        self._rates: dict[str, str] = {}  # the owner's words for each rate that this reply set
         self.results: list[str] = []
         self.hours: set[str] = set()  # hours from records or the quote, which it may repeat
         self.names: list[str] = []  # names it may repeat, with the numbers in them
@@ -196,6 +204,7 @@ class Toolbox:
             "change_line": (ChangeLine, self._change_line),
             "set_price": (SetPrice, self._set_price),
             "set_hours": (SetHours, self._set_hours),
+            "set_rate": (SetRate, self._set_rate),
             "set_card_payment": (SetCardPayment, self._set_card_payment),
             "show_quote": (ShowQuote, self._show_quote),
             "accept": (Accept, self._accept),
@@ -261,7 +270,13 @@ class Toolbox:
             shown = {"shown_generation": record.generation, "modified": Estimate.modified}
             await db.execute(update(Estimate).where(Estimate.id == record.id).values(shown))
             doc = saved(Document, record.document)
-            return block(record.id, doc, numbers_written(self._said), self._answers.not_used(doc))
+            return block(
+                record.id,
+                doc,
+                numbers_written(self._said),
+                self._answers.not_used(doc),
+                list(self._rates.values()),
+            )
 
     # --- Quote storage -------------------------------------------------------------
 
@@ -292,15 +307,8 @@ class Toolbox:
     async def _filled(db: AsyncSession, doc: Document) -> Document:
         """Settings the quote was waiting for, once they exist. Values it has never change."""
         prefs = await preferences(db)
-        lines = tuple(
-            line.model_copy(update={"markup_percent": prefs.markup_percent})
-            if line.kind not in ("labour", "customer_supplied")
-            and line.unit_cost is not None
-            and line.unit_price is None
-            and line.markup_percent is None
-            else line
-            for line in doc.lines
-        )
+        markup = _markup(doc, prefs)
+        lines = tuple(with_markup(ln, markup) if own_price(ln) else ln for ln in doc.lines)
         rate = prefs.hourly_rate if doc.hourly_rate is None else doc.hourly_rate
         tax = prefs.tax_percent if doc.tax_percent is None else doc.tax_percent
         return doc.model_copy(update={"lines": lines, "hourly_rate": rate, "tax_percent": tax})
@@ -341,8 +349,10 @@ class Toolbox:
             for word in names(line.description)
         }
         lines = []
+        issues = set[str]()
         for line in doc.lines:
             needs, count = missing(line, priced.get(line.line_id)), counts[line.line_id]
+            issues.update(needs)
             settled = "suggested" if line.suggested else "priced"
             lines.append(
                 {
@@ -354,6 +364,9 @@ class Toolbox:
                     "status": "needs " + ", ".join(needs) if needs else settled,
                 }
             )
+        rates = {"enter_hourly_rate": "labor rate", "enter_markup": "markup"}
+        ask = ["sales tax rate"] if doc.tax_percent is None else []
+        ask += [name for issue, name in rates.items() if issue in issues]
         return {
             "quote": number,
             "vehicle": clean(doc.vehicle),
@@ -362,7 +375,7 @@ class Toolbox:
             "card_fee": doc.card_fee is not None,
             "finished": totals is not None,
             "needs_acceptance": not doc.accepted(),
-        }
+        } | ({"ask_for": ask} if ask else {})
 
     # --- Lookups -------------------------------------------------------------------
 
@@ -450,11 +463,6 @@ class Toolbox:
         record = None if body.new_quote else before
         if record is None:
             prefs = await preferences(db)
-            if prefs.tax_percent is None:
-                raise ToolError(
-                    "No sales tax rate is set, so a quote can't start. Tell the user that an "
-                    "administrator must enter it in the workspace under Administration."
-                )
             doc = Document(
                 brief=body.work,
                 customer=body.customer,
@@ -469,6 +477,7 @@ class Toolbox:
             db.add(record)
             record.document = doc.model_dump(mode="json")
             await db.flush()
+            self._rates = {}  # those were for the quote before
             if before is not None:
                 self._answers.begun[record.id] = self._answers.latest
         else:
@@ -671,8 +680,7 @@ class Toolbox:
             # The shop's own name for what is being charged, not the model's.
             values["description"] = details["description"]
         if price is None:
-            prefs: Preferences = await preferences(db)
-            values["markup_percent"] = prefs.markup_percent if cost else None
+            values["markup_percent"] = _markup(doc, await preferences(db)) if cost else None
             values["source"] = "Parts list cost plus markup" if cost else ""
             if not cost:
                 item = " ".join(details[key] for key in ("name", "sku", "description"))
@@ -784,11 +792,10 @@ class Toolbox:
         else:
             if markup:
                 self._answers.check_markup(line)
-            prefs = await preferences(db)
             update = {
                 "unit_price": None,
                 "unit_cost": amount,
-                "markup_percent": prefs.markup_percent,
+                "markup_percent": _markup(doc, await preferences(db)),
                 "source": f"{words}{PLUS_MARKUP}",
                 "said": None,
                 "cost_said": spot,
@@ -889,6 +896,17 @@ class Toolbox:
         spot = Said(message=number.at, number=number.place)
         values = {"quantity": hours, "hours_confirmed": True, "source": source, "said": spot}
         return line.model_copy(update=values | {"held": None})
+
+    async def _set_rate(self, db: AsyncSession, body: SetRate) -> dict[str, Any]:
+        """A rate in the owner's words, for this quote only. The settings never change here."""
+        record, doc = await self._open(db)
+        rates = {"tax": doc.tax_percent, "labor": doc.hourly_rate}
+        rates["markup"] = _markup(doc, await preferences(db))
+        is_set = rates[body.which] is not None
+        rate = self._answers.rate(record.id, body.which, body.words, is_set=is_set)
+        state = self._save(record, doc.with_rate(body.which, rate.value))
+        self._rates[body.which] = rate.clause
+        return state
 
     async def _set_card_payment(self, db: AsyncSession, body: SetCardPayment) -> dict[str, Any]:
         record, doc = await self._open(db)

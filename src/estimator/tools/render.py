@@ -25,8 +25,8 @@ _MOST_UNUSED = 5
 
 NEEDS = {
     "enter_price": "your price",
-    "enter_markup": "a markup in Administration",
-    "enter_hourly_rate": "a labor rate in Administration",
+    "enter_markup": "a markup",
+    "enter_hourly_rate": "a labor rate",
     "confirm_hours": "you to confirm the hours",
     "quantity": "a quantity",
     "hours": "the hours",
@@ -202,7 +202,7 @@ def _drawn(number: int, doc: Document) -> list[str]:
                 else f"**Not finished:** lines {lines} still need answers."
             )
         if doc.tax_percent is None:
-            rows.append("**Not finished:** the quote needs a sales tax rate in Administration.")
+            rows.append("**Not finished:** the quote needs a sales tax rate.")
         rows.append(f"Priced so far {money(subtotal)}, before tax.")
     return rows
 
@@ -212,15 +212,20 @@ def block(
     doc: Document,
     stated: Set[Decimal] = frozenset(),
     unused: Sequence[str] = (),
+    rates: Sequence[str] = (),
 ) -> str:
     """`stated` holds the numbers the user wrote. Another year or engine size is pointed out.
 
     `unused` are the prices and times in their latest message that no line took.
+    `rates` are their words for each rate that this reply has set.
     """
     rows, finished = _drawn(number, doc), price(doc)[1] is not None
     if any(line.suggested for line in doc.lines):
         amount = "total" if finished else "amount"
         rows += ["", f"This {amount} includes suggested values. Check the lines that say so."]
+    if rates:
+        said = ", ".join(f"\u201c{cell(words)}\u201d" for words in dict.fromkeys(rates))
+        rows += ["", f"**Rates for this quote only:** you wrote {said}."]
     for note in _other_vehicles(doc):
         rows += ["", note]
     if left := list(dict.fromkeys(unused)):

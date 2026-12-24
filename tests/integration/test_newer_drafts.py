@@ -465,6 +465,7 @@ CALLS: dict[str, tuple[str, dict[str, Any]]] = {
         {"line": "L2", "words": "costs me $45 each", "meaning": "supplier_cost"},
     ),
     "set_hours": ("12 hours for the clutch", {"line": "L3", "words": "12 hours"}),
+    "set_rate": ("Use 7 percent tax", {"which": "tax", "words": "Use 7 percent tax"}),
     "set_card_payment": ("They pay by card", {"by_card": True}),
     "show_quote": ("Show the quote", {}),
     "accept": ("The hours are fine", {"lines": ["L3"], "words": "The hours are fine"}),

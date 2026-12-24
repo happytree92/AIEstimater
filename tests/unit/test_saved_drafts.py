@@ -57,14 +57,14 @@ def test_a_tax_rate_of_zero_is_a_rate() -> None:
 @pytest.mark.parametrize(
     ("line", "tax", "problems"),
     [
-        (PRICED, None, ["the quote needs a sales tax rate in Administration."]),
+        (PRICED, None, ["the quote needs a sales tax rate."]),
         (KIT, "10", ["line 1 still needs an answer."]),
         (
             KIT,
             None,
             [
                 "line 1 still needs an answer.",
-                "the quote needs a sales tax rate in Administration.",
+                "the quote needs a sales tax rate.",
             ],
         ),
     ],

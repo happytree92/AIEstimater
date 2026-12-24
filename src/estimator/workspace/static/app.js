@@ -587,7 +587,9 @@ function editLine(l) {
     $("markup").oninput = () => ($("override").value = "");
     $("cost").onchange = () => {
       const [cost, markup, price] = ["cost", "markup", "override"].map((id) => $(id).value.trim());
-      $("markup").value = startingMarkup(l, user.settings, { cost, markup, price });
+      const own = current.document.markup_percent; // given in the chat, for this quote only
+      const usual = own == null ? user.settings : { markup_percent: own };
+      $("markup").value = startingMarkup(l, usual, { cost, markup, price });
     };
   }
   $("applyLine").onclick = () => {

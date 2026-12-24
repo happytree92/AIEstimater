@@ -25,13 +25,16 @@ from estimator.tools.held import (
 from estimator.tools.owner_words import (
     Number,
     Quoted,
+    Rate,
     RefusedError,
     Unused,
+    Which,
     clash,
     number_at,
     numbers,
     quoted,
     read,
+    read_rate,
     unused,
     without_sizes,
 )
@@ -88,6 +91,7 @@ class Answers:
         # What this reply refused: the quote, the line, what holds it, and the prices in the words.
         self._refused: list[tuple[int, Entry, Held, list[Unused]]] = []
         self._not_said: set[str] = set()  # lines for which the AI quoted other words
+        self._rates: set[int] = set()  # the numbers in the latest message that are now a rate
         self.accepted: set[Decimal] = set()  # numbers in a yes, which are no new prices
         self.before: Document | None = None  # the quote as it was when this reply began
 
@@ -141,6 +145,18 @@ class Answers:
                 "ask for the one number that counts now."
             )
         return number
+
+    def rate(self, quote: int, which: Which, words: str, *, is_set: bool) -> Rate:
+        """The tax, labor rate or markup in the owner's words."""
+        try:
+            rate = read_rate(
+                words, self.said, which, self._asked, since=self._since(quote), is_set=is_set
+            )
+        except RefusedError as exc:
+            raise ToolError(str(exc)) from None
+        if rate.at == self.latest:
+            self._rates.add(rate.place)
+        return rate
 
     def _is_unsettled(
         self, line: Entry, number: Number, kind: What, others: Sequence[Entry]
@@ -416,6 +432,7 @@ class Answers:
     def _left(self, at: int, lines: Sequence[Entry]) -> list[Unused]:
         """The prices and times in a message that no line has."""
         used = {n.place for line in lines for n in self._numbers(line) if n.at == at}
+        used |= self._rates if at == self.latest else set()
         question = hide_quotes(self._asked[at], by_user=False)
         return unused(self.said[at], used, lines, question)
 

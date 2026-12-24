@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field
 
 from estimator.engine.preview import Kind, Record
+from estimator.tools.owner_words import Which
 from estimator.workspace.documents import Short
 from estimator.workspace.vehicle import Car
 
@@ -55,6 +56,11 @@ class SetPrice(Record):
 
 class SetHours(Record):
     line: LineId
+    words: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class SetRate(Record):
+    which: Which
     words: Annotated[str, Field(min_length=1, max_length=200)]
 
 
@@ -177,6 +183,17 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             "and the app reads the number. If it can't use them, it says what to ask. If the user "
             "then keeps the old hours, quote that.",
             line=_LINE,
+            words=_text("The few exact words the user wrote around the one number."),
+        ),
+        _tool(
+            "set_rate",
+            "Set the sales tax, the labor rate or the parts markup for this quote only, when the "
+            "user gives it. Quote the user's exact words and the app reads the number. If it "
+            "can't use them, ask for the rate.",
+            which=_text(
+                "tax, labor (what the shop charges an hour), or markup (on parts).",
+                enum=["tax", "labor", "markup"],
+            ),
             words=_text("The few exact words the user wrote around the one number."),
         ),
         _tool(

@@ -12,6 +12,7 @@ TOOL_NAMES: frozenset[str] = frozenset(
         "change_line",
         "set_price",
         "set_hours",
+        "set_rate",
         "set_card_payment",
         "show_quote",
         "accept",

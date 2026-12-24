@@ -29,6 +29,7 @@ from estimator.tools.price_words import (
     is_about_the_car,
     kinds_in,
 )
+from estimator.tools.render import START
 from estimator.workspace.documents import Entry
 
 _ASK = "Ask the owner for one plain number, and quote their answer."
@@ -207,7 +208,7 @@ class Unused(str):
     kinds: frozenset[What]  # what the words call it
     is_price: bool  # the owner's own words call it what the customer pays
     changes: bool  # "$20 off"
-    is_rate: bool  # what the shop charges for an hour
+    is_rate: bool  # what the shop charges for an hour, or the sales tax
     no_count: bool  # not surely how many, beside another price: "belt is 20 plugs are 12 each"
     is_markup: bool  # "the usual 25% markup"
     corrects: bool  # "no, make it 8"
@@ -217,7 +218,7 @@ class Unused(str):
     @property
     def may_be_cost(self) -> bool:
         """Whether it can be what the shop pays. A clear selling price can't, nor "25% markup"."""
-        if self.is_markup:
+        if self.is_markup or self.is_rate:
             return False
         return "supplier_cost" in self.kinds or self.changes or not self.is_price
 
@@ -599,6 +600,152 @@ def numbers(messages: Sequence[str]) -> set[Decimal]:
     }
 
 
+# --- Rates for the whole quote ----------------------------------------------------------------
+
+type Which = Literal["tax", "labor", "markup"]
+# A rate is read only from a statement that is built from these words and one number. Any other
+# word can turn it around, or make it about one part: "not 6 percent tax", "6 percent on parts".
+_RATE_WORDS = {
+    *("use", "just", "is", "are", "at", "of", "it", "its", "the", "a", "my", "our", "your", "for"),
+    *("this", "that", "quote", "one", "job", "should", "be", "make", "set", "put", "charge", "go"),
+    *("do", "please", "say", "percent", "pct", "percentage", "rate", "ok", "okay", "yes", "yeah"),
+    *("we", "i", "want", "usual", "normal", "standard", "regular", "here", "him", "her", "them"),
+    *("change", "customer"),
+}
+_WORDS_OF: dict[Which, set[str]] = {
+    "tax": {"tax", "taxes", "sales", "state"},
+    "labor": {"labor", "labour", "shop", "hourly", "an", "per", "hour", "hr"},
+    "markup": {"markup", "parts", "all", "everything", "on"},
+}
+_NAMED: dict[Which, re.Pattern[str]] = {
+    "tax": re.compile(r"\btax(?:es)?\b"),
+    "labor": re.compile(
+        r"\b(?:labou?r|shop|hourly) rate\b|\bhourly\b|(?:\b(?:an?|per)|/) ?(?:hour|hr)\b"
+    ),
+    "markup": re.compile(r"\bmarkup\b"),
+}
+_MARK_UP = re.compile(r"\bmark(?:ed)?(?: (?:it|them|that|parts|everything))?[ -]?up\b")
+_LARGEST: dict[Which, int] = {"tax": 100, "labor": 1000, "markup": 1000}
+# Without a unit, "tax is 1.06" and "markup is 1.4" are factors, and "1.5" can be hours.
+_LEAST_BARE: dict[Which, int] = {"tax": 2, "labor": 10, "markup": 10}
+_ONLY_NUMBER = re.compile(rf"[\s\d./-]+(?:{PERCENT.pattern})?\s*")
+
+
+class Rate(NamedTuple):
+    """A tax rate, labor rate or markup that the owner gave."""
+
+    value: Decimal
+    at: int  # which message
+    place: int  # which number in it
+    clause: str  # the whole statement around it, for the owner to see
+
+
+def _rates_named(words: str) -> set[Which]:
+    words = _MARK_UP.sub("markup", words)
+    return {which for which, name in _NAMED.items() if name.search(words)}
+
+
+def _asked(reply: str) -> tuple[set[Which], bool]:
+    """The rates that a reply asks for, and whether it asks for nothing else.
+
+    What the quote below it still needs counts only if the reply itself asks nothing.
+    """
+    prose, _, quote = reply.casefold().partition(START.casefold())
+    asked = [text for text in re.split(r"(?<=[.!?\n])", prose) if text.endswith("?")]
+    asked = asked or sorted(set(re.findall(r"\bneeds ([^*.|]+)", quote)))
+    question = " and ".join(asked)
+    return _rates_named(question), not re.search(r"\b(?:and|or)\b|&", question)
+
+
+def read_rate(
+    words: str,
+    messages: Sequence[str],
+    which: Which,
+    replies: Sequence[str],
+    *,
+    since: int,
+    is_set: bool,
+) -> Rate:
+    """The rate in these words of the owner, for the whole quote. Raises RefusedError.
+
+    `replies` has the reply before each message, which may have asked for the rate. If one
+    `is_set` already, "add 2 percent tax" could mean two more.
+    """
+    if (found := _find(words, messages, since)) is None:
+        raise RefusedError("The owner did not write those words. Quote them exactly, or ask.")
+    at, message, spots = found
+    text = message.text
+    places = {
+        place
+        for start, end in spots
+        for place, one in enumerate(message.amounts)
+        if one.start < end and one.end > start and not text[one.start : start].strip("$€£ ")
+    }
+    if len(places) != 1:
+        raise RefusedError("Quote words that hold exactly one number, or ask for the rate.")
+    (place,) = places
+    amount, clause = message.amounts[place], message.clause(message.amounts[place])
+    percent = PERCENT.match(text, amount.end)
+    own = _MARK_UP.sub("markup", text[clause.start : clause.end])
+    names = _rates_named(own)
+    asked, alone = _asked(replies[at])
+    # Without a name, a percentage or "$120" is what the chat asked for, and a bare number only if
+    # it asked for nothing else.
+    is_named = which in names or (asked == {which} and (alone or percent is not None))
+    if not is_named or not _is_plain_rate(message, place, which, is_set=is_set):
+        raise RefusedError(
+            "Those words are not one clear rate for the whole quote. Ask what the rate is."
+        )
+    after = [text[clause.end :], *(plain(later) for later in messages[at + 1 :])]
+    if any(which in _rates_named(later) for later in after):
+        raise RefusedError("The user wrote more about that rate after this. Quote that, or ask.")
+    value = amount.written
+    bare = percent is None and amount.kind == "bare" and not amount.each
+    if (
+        value is None
+        or value > _LARGEST[which]
+        or (which == "labor" and (not value or value != round(value, 2)))
+        or value != round(value, 4)
+        or (bare and value and value < _LEAST_BARE[which])
+    ):
+        raise RefusedError("That number can't be the rate. Ask what the rate is.")
+    return Rate(value, at, place, message.statement(place))
+
+
+def _is_plain_rate(message: _Message, place: int, which: Which, *, is_set: bool) -> bool:
+    """Whether the statement says only what the rate is, and nothing right after it changes that."""
+    text, amount = message.text, message.amounts[place]
+    clause = message.clause(amount)
+    percent = PERCENT.match(text, amount.end)
+    end = percent.end() if percent else amount.end
+    if which == "labor":
+        fits = amount.kind != "hours" and not percent
+        fits = fits and not re.search(r"\.\d{3}", text[amount.start : amount.end])
+    else:
+        fits = amount.kind == "bare" and not amount.each
+    head = re.sub(r"\bto $", "", text[clause.start : amount.start])  # "change the tax to 7"
+    said = _MARK_UP.sub("markup", f"{head} {text[end : clause.end]}")
+    said = re.sub(r"'(?:s|re|d)\b", "", said)
+    known = _RATE_WORDS | _WORDS_OF[which] | (set() if is_set else {"add"})
+    here = message.clauses.index(clause)
+    beside = [
+        text[one.start : one.end]
+        for one in message.clauses[max(here - 1, 0) : here + 2]
+        if one is not clause and one.sentence == clause.sentence
+    ]
+    stop = message.sentence(clause.sentence)[1]
+    return bool(
+        fits
+        and re.fullmatch(r"[a-z :=]*", said)
+        and {*said.replace(":", " ").replace("=", " ").split()} <= known
+        and not any(_ONLY_NUMBER.fullmatch(words) for words in beside)  # "6 & 3/4", "6, 7 percent"
+        and not _LOOSE_HALF.match(text, end)
+        and not _REST_AFTER.match(text, end)
+        and not _CORRECTED.match(text, clause.end)
+        and not re.match(r"\W*\?", text[stop:])
+    )
+
+
 # --- What the number is for ------------------------------------------------------------------
 
 
@@ -736,7 +883,8 @@ def unused(
         rate = _RATE.search(about.own) or (
             amount.each and _HOUR_AFTER.match(message.text, amount.end)
         )
-        one.is_rate = bool(rate) and not one.is_time
+        taxed = PERCENT.match(message.text, amount.end) and _NAMED["tax"].search(about.own)
+        one.is_rate = bool(rate or taxed) and not one.is_time
         one.no_count = about.is_either and about.has_other_price
         one.is_markup = MARKUP_SIZE.match(message.text, amount.end) is not None
         one.corrects = _CORRECTED.match(one) is not None
@@ -915,7 +1063,7 @@ def clash(
     if about.is_either:
         return Refusal("That may be a price, or how many. Ask for the price or time of this line.")
     if _RATE.search(own) and amount.kind != "hours":
-        return Refusal("That is the shop's rate. Only an administrator can change it.")
+        return Refusal("That is the labor rate. Use set_rate for it.")
     if bare and not (each or said or named or _LABOR.search(own)) and is_about_the_car(question):
         return _Elsewhere("That answers the question about the vehicle.")
     if hours:
