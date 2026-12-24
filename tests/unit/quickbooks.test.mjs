@@ -12,9 +12,13 @@
 //   [{ text, items }]: a sentence and the list below it, already cut.
 // cut(items) keeps 25 and says how many more there are.
 // savedRow(row, money) is the text of one row: { title, about, notes, button, label }.
-// savedList({ api, draw }) keeps the list: open(), filter(show), older(), newer() and
-//   leaveOut(ref, off). Its view: invoices, older, newer (can the buttons be used), place, problem.
-// showParts(box, parts) and showSaved(box, invoices, { money, leaveOut }) draw them with
+// savedList({ api, draw, now }) keeps the list: open(), filter(show), older(), newer() and
+//   leaveOut(ref, off). Its view: invoices, older, newer (can the buttons be used), place, problem,
+//   busy (a change is on its way) and said: what became of the last change, { ref, at, text, failed },
+//   where `at` is the place its row had. Before a new list has stood for half a second, leaveOut,
+//   older and newer do nothing: a double click must not hit what has moved under the pointer.
+//   older and newer resolve to true once there is something new at the top of the list.
+// showParts(box, parts) and showSaved(box, invoices, { money, leaveOut, said }) draw them with
 //   createElement and textContent, and never as HTML. Each button has its own click handler. It
 //   calls leaveOut(ref, off) with what it changes the invoice to.
 //
@@ -506,10 +510,11 @@ test("a row says in words why it may need a look", () => {
   ]);
 });
 
-function shelf() {
+// Unless a test keeps the time, nobody clicks twice within half a second.
+function shelf(now = ((time) => () => (time += 1000))(0)) {
   const { api, calls } = later();
   const views = [];
-  const list = page.savedList({ api, draw: (view) => views.push({ ...view }) });
+  const list = page.savedList({ api, draw: (view) => views.push({ ...view }), now });
   const asked = (call = calls.at(-1)) => {
     const [path, query] = call.path.split("?");
     assert.equal(path, "past-invoices");
@@ -521,11 +526,12 @@ function shelf() {
     call.answer({ count, invoices: refs(Math.max(0, Math.min(25, count - from + 1)), from).map((ref) => row({ ref })) });
     await settled();
   };
-  const now = () => {
+  const current = () => {
     const { invoices, older, newer, place, problem } = views.at(-1);
     return { shown: invoices.map(({ ref }) => ref), older, newer, place, problem };
   };
-  return { list, calls, asked, answer, now };
+  const said = () => views.at(-1).said;
+  return { list, calls, asked, answer, now: current, said, view: () => views.at(-1) };
 }
 
 test("the list turns its pages from newer to older and back", async () => {
@@ -556,6 +562,19 @@ test("the last page has nothing older, also when it is full", async () => {
   at.list.open();
   await at.answer(0, 1);
   assert.deepEqual(at.now(), { shown: [], older: false, newer: false, place: "No invoices", problem: "" });
+});
+
+test("turning a page says whether there is something new at the top", async () => {
+  const at = shelf();
+  at.list.open();
+  await at.answer(60, 1);
+  const turned = at.list.older();
+  assert.equal(await at.list.older(), false, "one at a time");
+  await at.answer(60, 26);
+  assert.equal(await turned, true);
+  const lostOne = at.list.newer();
+  at.calls.at(-1).fail(lost());
+  assert.equal(await lostOne, true, "the problem is said there");
 });
 
 test("a filter starts at its first page, and a late answer to the one before doesn't count", async () => {
@@ -625,6 +644,93 @@ test("the list keeps what it shows if the server refuses or doesn't answer", asy
   assert.equal(at.now().problem, "");
 });
 
+test("a second click does nothing until the new list has stood for half a second", async () => {
+  let time = 0;
+  const at = shelf(() => time);
+  const sent = () => at.calls.length;
+  const nothingHappens = async () => {
+    const before = sent();
+    at.list.leaveOut("T-2", true);
+    at.list.older();
+    at.list.newer();
+    await settled();
+    assert.equal(sent(), before);
+  };
+  at.list.open();
+  await nothingHappens();
+  await at.answer(80, 1);
+  await nothingHappens();
+  time += 499;
+  await nothingHappens();
+  time += 1;
+  at.list.leaveOut("T-1", true);
+  assert.deepEqual(at.calls.at(-1).body, { ref: "T-1", off: true });
+  assert.equal(at.view().busy, true);
+  time += 60_000;
+  await nothingHappens(); // the change is on its way
+  at.calls.at(-1).answer({ ref: "T-1", off: true });
+  await settled();
+  await nothingHappens(); // and now the new list
+  await at.answer(79, 2);
+  assert.equal(at.view().busy, false);
+  time += 250;
+  await nothingHappens();
+  time += 250;
+  at.list.older();
+  assert.deepEqual(at.asked(), ["all", "2"]);
+  at.list.filter("off"); // never waits, and what was asked before doesn't count
+  assert.deepEqual(at.asked(), ["off", "1"]);
+  await at.answer(1, 1);
+  time += 500;
+  at.list.leaveOut("T-1", false);
+  at.calls.at(-1).fail(lost());
+  await settled();
+  at.list.leaveOut("T-1", false); // nothing has moved, so it can be tried again at once
+  assert.equal(at.calls.at(-1).method, "PUT");
+});
+
+test("the row that was changed says what became of it", async () => {
+  const at = shelf();
+  at.list.filter("duplicates");
+  await at.answer(3, 1);
+  assert.equal(at.said(), null);
+  at.list.leaveOut("T-2", true);
+  at.calls.at(-1).answer({ ref: "T-2", off: true });
+  await settled();
+  await at.answer(1, 3);
+  assert.deepEqual(at.said(), { ref: "T-2", at: 1, text: "Invoice T-2 is left out.", failed: false });
+  at.list.filter("off");
+  await at.answer(3, 1);
+  assert.equal(at.said(), null, "it was about the other list");
+  at.list.leaveOut("T-3", false);
+  at.calls.at(-1).answer({ ref: "T-3", off: false });
+  await settled();
+  await at.answer(2, 1);
+  assert.deepEqual(at.said(), { ref: "T-3", at: 2, text: "Invoice T-3 is used again.", failed: false });
+  at.list.leaveOut("T-1", false);
+  at.calls.at(-1).fail(lost());
+  await settled();
+  const { text, ...where } = at.said();
+  assert.deepEqual(where, { ref: "T-1", at: 0, failed: true });
+  assert.equal(text, at.now().problem);
+  assert.match(text, /Try again\.$/);
+});
+
+test("a change that worked is shown, also if the list can't be read afterwards", async () => {
+  const at = shelf();
+  at.list.open();
+  await at.answer(2, 1);
+  at.list.leaveOut("T-2", true);
+  at.calls.at(-1).answer({ ref: "T-2", off: true });
+  await settled();
+  at.calls.at(-1).fail(lost());
+  await settled();
+  assert.deepEqual(at.view().invoices.map(({ off }) => off), [false, true]);
+  assert.equal(at.said().text, "Invoice T-2 is left out.");
+  assert.ok(at.now().problem);
+  assert.equal(at.view().busy, false);
+});
+
 // 5. On the page
 
 // Stand-ins for the elements. Setting HTML fails, because text from a file could be in it.
@@ -691,4 +797,20 @@ test("the saved list is drawn as text, with a button on each row", (t) => {
   }
   buttons.forEach((button) => button.click());
   assert.deepEqual(asked, [[HOSTILE, true], ["T-1", false]]);
+});
+
+test("the message stands in the row that was changed, or where it was", (t) => {
+  const at = box(t);
+  const text = "Invoice T-2 is left out.";
+  const rowsWith = (refs, said) => {
+    const invoices = refs.map((ref) => row({ ref }));
+    page.showSaved(at, invoices, { money, leaveOut() {}, said });
+    return at.children.map((el) => el.textContent.includes(text));
+  };
+  const said = { ref: "T-2", at: 1, text, failed: false };
+  assert.deepEqual(rowsWith(["T-1", "T-2", "T-3"], said), [false, true, false]);
+  assert.deepEqual(rowsWith(["T-1", "T-3"], said), [false, true, false]);
+  assert.equal(at.children[1].textContent, text);
+  assert.deepEqual(rowsWith([], said), [true]);
+  assert.deepEqual(rowsWith(["T-1", "T-3"], null), [false, false]);
 });

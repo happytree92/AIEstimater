@@ -1216,6 +1216,19 @@ dialog h2 {
 #savedInvoices .result {
   gap: 12px;
 }
+#savedInvoices[aria-busy="true"] {
+  opacity: 0.55;
+}
+#savedInvoices .said {
+  color: var(--green);
+  font-weight: 600;
+}
+#savedInvoices .said.danger {
+  color: #a03c2c;
+}
+#savedTop {
+  scroll-margin-top: 80px; /* below the title of the window */
+}
 #savedInvoices .note {
   color: #8a5a1c;
 }

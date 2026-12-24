@@ -2,6 +2,7 @@
 
 const PATH = "past-invoices";
 const PAGE = 25;
+const SETTLED = 500; // milliseconds
 const FAILED = "The connection or the server failed. ";
 const FLAGS = {
   amount: "An amount isn't quantity times rate",
@@ -165,51 +166,79 @@ function placeOf(page, shown, count) {
   return number(first) + (last > first ? " to " + number(last) : "") + " of " + number(count);
 }
 
-export function savedList({ api, draw }) {
+export function savedList({ api, draw, now = () => performance.now() }) {
   let shown = { show: "all", page: 1 },
     asked = shown,
     latest = 0,
-    view = { ...shown, invoices: [], older: false, newer: false, place: "", problem: "" };
-  const show = (more) => draw((view = { ...view, ...more }));
-  const failed = (error) => show({ show: shown.show, problem: sentence(error, "Try again.") });
+    reading = false, // the list that was asked for last
+    busy = false, // with a change
+    since = -Infinity, // when the list was drawn
+    view = { invoices: [], older: false, newer: false, place: "", problem: "", said: null };
+  const show = (more) => draw((view = { ...view, show: asked.show, busy, ...more }));
+  // The second click of a double click must not hit what has moved under the pointer meanwhile.
+  const tooEarly = () => reading || busy || now() - since < SETTLED;
 
-  async function read(next) {
+  // Whether there is something new to look at.
+  async function read(next, said = null) {
     const mine = ++latest;
     asked = next;
+    reading = true;
     try {
       const { count, invoices } = await api(PATH + "?" + new URLSearchParams(next));
-      if (mine !== latest) return;
-      if (!invoices.length && next.page > 1) return read({ ...next, page: next.page - 1 });
+      if (mine !== latest) return false;
+      if (!invoices.length && next.page > 1) return read({ ...next, page: next.page - 1 }, said);
       shown = next;
+      reading = false;
+      since = now();
       show({
-        show: next.show,
         invoices,
         older: next.page * PAGE < count,
         newer: next.page > 1,
         place: placeOf(next.page, invoices.length, count),
         problem: "",
+        said,
       });
     } catch (error) {
-      if (mine !== latest) return;
+      if (mine !== latest) return false;
       asked = shown;
-      failed(error);
+      reading = false;
+      show({ problem: sentence(error, "Try again."), said });
     }
+    return true;
+  }
+
+  async function turn(pages) {
+    return tooEarly() ? false : read({ ...asked, page: Math.max(1, asked.page + pages) });
   }
 
   async function leaveOut(ref, off) {
+    if (tooEarly()) return;
+    const at = view.invoices.findIndex((invoice) => invoice.ref === ref),
+      list = asked;
+    // Another list that was asked for meanwhile has no such place.
+    const said = (text, failed) => (asked === list ? { ref, at, text, failed } : null);
+    busy = true;
+    show();
     try {
       await api(PATH, { ref, off }, "PUT");
     } catch (error) {
-      return failed(error);
+      busy = false;
+      const problem = sentence(error, "Try again.");
+      return show({ problem, said: said(problem, true) });
     }
-    return read(asked);
+    busy = false;
+    // In case the list can't be read again.
+    const invoices = view.invoices.map((old) => (old.ref === ref ? { ...old, off } : old));
+    view = { ...view, invoices };
+    const text = "Invoice " + ref + (off ? " is left out." : " is used again.");
+    await read(asked, said(text, false));
   }
 
   return {
     open: () => read({ ...asked, page: 1 }),
     filter: (show) => read({ show, page: 1 }),
-    older: () => read({ ...asked, page: asked.page + 1 }),
-    newer: () => read({ ...asked, page: Math.max(1, asked.page - 1) }),
+    older: () => turn(1),
+    newer: () => turn(-1),
     leaveOut,
   };
 }
@@ -233,20 +262,31 @@ export function showParts(box, parts) {
   );
 }
 
-export function showSaved(box, invoices, { money, leaveOut }) {
-  box.replaceChildren(
-    ...invoices.map((invoice) => {
-      const { title, about, notes, button, label } = savedRow(invoice, money);
-      const text = element("span", title),
-        change = element("button", button, "plain"),
-        row = element("div", "", "result");
-      text.append(element("small", about), ...notes.map((note) => element("small", note, "note")));
-      change.setAttribute("aria-label", label);
-      change.onclick = () => leaveOut(invoice.ref, !invoice.off);
-      row.append(text, change);
-      return row;
-    }),
-  );
+function saidElement({ text, failed }) {
+  const made = element("small", text, failed ? "said danger" : "said");
+  made.tabIndex = -1;
+  return made;
+}
+
+export function showSaved(box, invoices, { money, leaveOut, said }) {
+  const rows = invoices.map((invoice) => {
+    const { title, about, notes, button, label } = savedRow(invoice, money);
+    const text = element("span", title),
+      change = element("button", button, "plain"),
+      row = element("div", "", "result");
+    text.append(element("small", about), ...notes.map((note) => element("small", note, "note")));
+    if (said?.ref === invoice.ref) text.append(saidElement(said));
+    change.setAttribute("aria-label", label);
+    change.onclick = () => leaveOut(invoice.ref, !invoice.off);
+    row.append(text, change);
+    return row;
+  });
+  if (said && !invoices.some(({ ref }) => ref === said.ref)) {
+    const row = element("div", "", "result");
+    row.append(saidElement(said));
+    rows.splice(said.at, 0, row);
+  }
+  box.replaceChildren(...rows);
 }
 
 // Made once. A save goes on when its window is closed, and the next window shows how it ended.
@@ -269,8 +309,9 @@ export function pastInvoices({ api, show, money }) {
     page.pastCheck.onclick = steps.check;
     page.pastSave.onclick = steps.save;
     page.savedShow.onchange = () => list.filter(page.savedShow.value);
-    page.savedOlder.onclick = list.older;
-    page.savedNewer.onclick = list.newer;
+    const turned = async (turning) => (await turning) && page.savedTop.scrollIntoView();
+    page.savedOlder.onclick = () => turned(list.older());
+    page.savedNewer.onclick = () => turned(list.newer());
     steps.open();
     return list.filter("all");
   };
@@ -278,7 +319,7 @@ export function pastInvoices({ api, show, money }) {
 
 const IDS = [
   "pastFile", "pastCheck", "pastSave", "pastWorking", "pastProblem", "pastAnswer",
-  "savedShow", "savedProblem", "savedInvoices", "savedPlace", "savedNewer", "savedOlder",
+  "savedTop", "savedShow", "savedProblem", "savedInvoices", "savedPlace", "savedNewer", "savedOlder",
 ];
 
 function drawSteps(page, view) {
@@ -294,10 +335,15 @@ function drawSteps(page, view) {
 function drawList(page, view, { money, list }) {
   const saved = page.savedInvoices,
     buttons = () => [...saved.querySelectorAll("button")];
-  const at = buttons().indexOf(document.activeElement);
-  showSaved(saved, view.invoices, { money, leaveOut: list.leaveOut });
-  // The button that was pressed is a new one now, or its row is gone.
-  if (at >= 0) (buttons()[at] ?? buttons().at(-1) ?? page.savedShow).focus();
+  const at = buttons().indexOf(document.activeElement),
+    { said } = view;
+  showSaved(saved, view.invoices, { money, leaveOut: list.leaveOut, said });
+  saved.setAttribute("aria-busy", view.busy);
+  // Every button is a new one now. After a change its row may be gone, so the message gets the
+  // focus: pressing Enter again must not leave out the next invoice.
+  buttons()[at]?.focus();
+  if (said && !said.failed && said !== page.said) saved.querySelector(".said").focus();
+  page.said = said;
   page.savedShow.value = view.show;
   page.savedPlace.textContent = view.place;
   page.savedOlder.disabled = !view.older;
