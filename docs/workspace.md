@@ -106,6 +106,10 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
   price to $30, and not the discount. The same goes for a percentage and for hours. “Forget the 40 core” can be read as
   a price of $40. Say the whole price instead, such as “the kit is $420”. The quote shows your words
   beside each price, so check them.
+- **Known limit: a new value as large as the change.** The labor is 2 hours and you say “knock an hour off”. Then
+  “1 hour” is refused each time. Say “never mind” first, and the hours in your next message.
+- **Known limit: another part.** If you say yes to another part from the list, its list price replaces a price that you
+  gave before. Give your price again.
 - **Known limits.** Labor can't have a fixed price. It is hours times the shop rate, and with a price
   for it the line asks for the hours. If the AI doesn't react to a price without “$” that looks like a
   year, such as “kit 1999”, or to words without a number, such as “kit is free”, nothing is held. If you mention a price in passing, such as last year's, the part may wait
