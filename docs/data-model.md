@@ -260,9 +260,9 @@ A line in a draft may have `suggested`: likely values that nobody accepted yet
 ([ADR-0042](adr/0042-suggested-values.md), [ADR-0044](adr/0044-accepting-a-quote.md)).
 It holds a `quantity` and a `unit_price`, the past job they come from (`source`), how
 many similar jobs agree (`jobs`) and the vehicle of that job (`differs`, and `cars` as fields).
-Two jobs are named if the hours are between theirs. `source` also quotes the labor row if that
-did more than the quote asks for. `one_set` marks the price of a whole set, which is dropped on a save
-if the quantity is not one. The real fields stay empty meanwhile. It is left out when there is none.
+Two jobs are named if the hours are between theirs. The real fields stay empty meanwhile. It is
+left out when there is none. `one_set` on the line marks a past price for a whole set. It stays
+after the owner's yes, and a save clears that price if the quantity is not one.
 
 - A price in the parts list is real. A charge on a past invoice and hours from a past job
   are suggested. So is a quantity that the AI picked, unless it is 1 or a number the user wrote.

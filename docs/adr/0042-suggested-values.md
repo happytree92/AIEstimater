@@ -61,7 +61,7 @@ Option 2.
 
 **Working defaults,** to be tuned with the [live conversations](../project/live-conversations.md)
 
-- Hours: the median of similar jobs on the same vehicle model. With one similar job, that job's hours. Jobs on another engine count only if there is no other. A labor row that names no work goes by the job's title, never by its parts.
+- Hours: the median of similar jobs on the same vehicle model. With one similar job, that job's hours. Jobs on another engine or the other side count only if there is no other. The title and the labor rows of a job together say what it was. One row was for all of it, and several are each for what they name, if they cover the title. Parts never say it.
 - Price: the parts list first, then the latest charge for the same part number, then the charge for a part with the same name on the same vehicle model and engine, the closest year first.
 
 ## Consequences

@@ -284,6 +284,16 @@ def test_several_labor_rows_are_each_for_what_they_name() -> None:
     assert hours("Clutch", more) == "8"
 
 
+def test_two_rows_that_may_be_for_the_same_thing_lend_nothing() -> None:
+    """The heads came off for the gaskets, so that job took 26 hours and neither 20 nor 6."""
+    rows = ("R&R heads", "20"), ("Replace head gaskets", "6")
+    for label in ("Head gaskets", "Invoice 12"):
+        for work in ("Heads", "Head gaskets"):
+            assert hours(work, billed(label, *rows)) is None, label
+    both = billed("Clutch and clutch fork", ("Clutch", "8"), ("Clutch fork", "1"))
+    assert hours("Clutch", both) == "8", "the title says that these are two things"
+
+
 def test_a_shorter_name_is_the_same_thing_also_in_several_rows() -> None:
     job = billed("Left front CV axle and brakes", ("Replace axle", "2"), ("Brakes", "3"))
     assert hours("Left front CV axle", job) == "2"

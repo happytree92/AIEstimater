@@ -195,11 +195,11 @@ def _same_work(ours: Sequence[Work], theirs: Sequence[Work]) -> bool:
 
 def _as_much(ours: Work, theirs: Work) -> bool:
     """Not one for several, one side for both, or only the pads for pads and rotors."""
-    if (ours.words, ours.ends, ours.several) != (theirs.words, theirs.ends, theirs.several):
-        return False
-    if ours.pads and theirs.pads and ours.pads != theirs.pads:
-        return False
-    return not ours.several or (len(ours.sides) == 1) == (len(theirs.sides) == 1)
+    return (
+        (ours.words, ours.ends, ours.several) == (theirs.words, theirs.ends, theirs.several)
+        and (not ours.pads or not theirs.pads or ours.pads == theirs.pads)
+        and (not ours.several or (len(ours.sides) == 1) == (len(theirs.sides) == 1))
+    )
 
 
 def _counts(line: dict[str, Any]) -> bool:
@@ -248,40 +248,53 @@ def _labor(job: PastJob) -> list[Labor]:
     ]
     billed = [line for line, kind in rows if kind == "hours"]
     # An item such as "Diagnostic labor" says as much as the description beside it.
-    items = ["" if part_number(line) else str(line.get("item", "")) for line in billed]
     named = [
-        _joined(_works(item, job.car), _works(line["description"], job.car), job.car)
-        for item, line in zip(items, billed, strict=True)
+        _joined(
+            [] if part_number(line) else _works(str(line.get("item", "")), job.car),
+            _works(line["description"], job.car),
+            job.car,
+        )
+        for line in billed
     ]
+    every = [work for own in named for work in own]
     if len(named) == 1:
-        named = [_joined(title, named[0], job.car)]
-    else:
-        every = [work for own in named for work in own]
-        if not all(named) or not all(any(_nested(it, own) for own in every) for it in title):
-            return []
-        longer = [it for it in title if it.words not in {work.words for work in every}]
+        named = [_joined(title, every, job.car)]
+    elif not all(named) or _overlap(title, every):
+        return []
+    else:  # the title may call one of them by a longer name
+        rest = [work for work in title if work.words not in {row.words for row in every}]
         named = [
-            _joined([it for it in longer if any(it.words > w.words for w in own)], own, job.car)
+            _joined([it for it in rest if any(it.words > w.words for w in own)], own, job.car)
             for own in named
         ]
-    placed = [
-        [_placed(w, title, [part for part in parts if part.words == w.words]) for w in own]
-        for own in named
-    ]
     return [
-        (own, Decimal(line["quantity"]))
-        for own, line in zip(placed, billed, strict=True)
+        (
+            [_placed(w, title, [part for part in parts if part.words == w.words]) for w in own],
+            Decimal(line["quantity"]),
+        )
+        for own, line in zip(named, billed, strict=True)
         if _counts(line)
     ]
 
 
-def _one_side(sides: frozenset[str], rows: Sequence[Labor]) -> tuple[bool, list[Labor]]:
+def _overlap(title: list[Work], rows: list[Work]) -> bool:
+    """Whether something in the title has no row, or two rows may be for the same thing.
+
+    With "R&R heads" and "Replace head gaskets", the gaskets took the hours of both.
+    """
+    said = {work.words for work in title}
+    return not all(any(_nested(it, row) for row in rows) for it in title) or any(
+        one.words < other.words and one.words not in said for one in rows for other in rows
+    )
+
+
+def _one_side(sides: frozenset[str], rows: Sequence[Labor]) -> list[Labor]:
     """The rows for our side, or else for either one. Left and right are never added up."""
     found: dict[frozenset[str], list[Labor]] = {}
     for row in rows:
         found.setdefault(_together(row[0]).sides, []).append(row)
     alike = len({sum(hours for _, hours in one) for one in found.values()}) == 1
-    return sides in found, found.get(sides) or (next(iter(found.values())) if alike else [])
+    return found.get(sides) or (next(iter(found.values())) if alike else [])
 
 
 def likely_hours(
@@ -300,10 +313,11 @@ def likely_hours(
         side = _together(ours).sides if ours else frozenset()
         taken: list[tuple[PastJob, Decimal, bool]] = []
         for place, (job, rows) in enumerate(billed):
-            own, fit = _one_side(side, [row for row in rows if _same_work(ours, row[0])])
+            fit = _one_side(side, [row for row in rows if _same_work(ours, row[0])])
             billed[place] = job, [row for row in rows if row not in fit]
             if fit:
-                taken.append((job, sum((hours for _, hours in fit), Decimal(0)), own))
+                total = sum((hours for _, hours in fit), Decimal(0))
+                taken.append((job, total, _together(fit[0][0]).sides == side))
         # Another engine counts only if there is no other job, and so does the other side.
         taken = [row for row in taken if _same_engine(vehicle, row[0].car)] or taken
         taken = [row for row in taken if row[2]] or taken

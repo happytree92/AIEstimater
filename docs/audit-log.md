@@ -1094,7 +1094,10 @@ See ADR-0037 and D-078. No server deployment.
   for word, on the same make and model. Otherwise the app asks. The first design was looser and
   would have given an oil change the 6 hours of an oil pan gasket. The first check then found
   that calipers got the hours of a pads job, and that one labor row for a whole big job lent all
-  its hours to a small quote. So extra work on the past job is no longer ignored. The five small
-  live conversations now run on every pull request, with their exact totals.
+  its hours to a small quote. So extra work on the past job is no longer ignored, and the title and
+  the labor rows are read together: “Cam swap, headers and clutch” with one row “Cam swap labor” is
+  a job for all three. Pads get nothing from pads and rotors, and the price of a set stays the price
+  of a set after a yes. The five small live conversations now run on every pull request, with
+  their exact totals.
 - **Known limits of 2.5:** it asks more often than an owner may expect. "Clutch" and "clutch and
   flywheel", "clutch" and "clutch kit", or "serpentine belt" and "drive belt" don't match.
