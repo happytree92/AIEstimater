@@ -101,14 +101,15 @@ def _read(car: Car) -> _Read:
     return _Read(make, model, trims, set(car.sizes()), {*rest} - trims)
 
 
-def without(text: str, car: Car) -> str:
+def without(text: str, car: Car, instead: str = " ") -> str:
     """The text in lower case, without the year, make, model, trim and engine size of this car.
 
-    Other words of the engine stay. In "Replace turbo" they are the work.
+    Other words of the engine stay. In "Replace turbo" they are the work. `instead` takes the place
+    of each word that goes.
     """
     text = text.casefold().replace("_", " ")
     said = _said(car)
-    return said.sub(" ", text) if said else text
+    return said.sub(instead, text) if said else text
 
 
 @lru_cache(maxsize=4096)
