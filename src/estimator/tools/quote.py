@@ -800,9 +800,11 @@ class Toolbox:
                     record, doc = await self._open(db)
                     doc = self._answers.settled(record.id, doc)
                     self._save_holds(record, doc)
-                    # A price or change that was passed over is said below the quote.
+                    # A change that was passed over is said below the quote, and so is a price
+                    # for a line that still charges the old one.
+                    old = {line.line_id for line in doc.lines if has_value(line)}
                     left = self._answers.not_used(doc)
-                    self._show = self._show or any(one.changes or one.named for one in left)
+                    self._show = self._show or any(one.changes or one.named & old for one in left)
         except (SQLAlchemyError, ToolError, ValueError) as exc:
             log.error("settle_failed", error=type(exc).__name__)
 
