@@ -9,7 +9,7 @@ import csv
 import json
 import re
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from datetime import date
 from decimal import Decimal
@@ -369,10 +369,13 @@ def _digest(values: list[Any]) -> str:
     return sha256(written.encode()).hexdigest()
 
 
+def content(day: date, total: Decimal, rows: Iterable[InvoiceRow]) -> tuple[Any, ...]:
+    """What a copy of an invoice under another number has too. Line numbers may differ."""
+    return day, total, tuple(_values(row)[1:] for row in rows)
+
+
 def _duplicates(invoices: list[PastInvoice]) -> tuple[tuple[str, ...], ...]:
-    """The same day, total and rows under another number. Line numbers may differ."""
     same: dict[Any, list[str]] = {}
     for found in invoices:
-        rows = tuple(_values(row)[1:] for row in found.rows)
-        same.setdefault((found.day, found.total, rows), []).append(found.ref)
+        same.setdefault(content(found.day, found.total, found.rows), []).append(found.ref)
     return tuple(tuple(refs) for refs in same.values() if len(refs) > 1)

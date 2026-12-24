@@ -35,7 +35,7 @@ from estimator.engine.comparison import delivered
 from estimator.engine.preview import Preview, Record
 from estimator.observability.logging import get_logger
 from estimator.settings import Environment, Settings
-from estimator.workspace import approvals, assistant, build, references
+from estimator.workspace import approvals, assistant, build, past_invoices, references
 from estimator.workspace import history as evidence
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize, read_catalogue
@@ -190,6 +190,16 @@ async def inventory(body: Inventory, db: DB) -> dict[str, int]:
         "unchanged": len(values) - len(changed),
         "omitted": len(previous.keys() - {v["external_id"] for v in values}),
     }
+
+
+@private.post("/past-invoices", dependencies=[Depends(admin)])
+async def import_invoices(body: past_invoices.Upload, db: DB) -> dict[str, Any]:
+    return await past_invoices.load(db, body)
+
+
+@private.put("/past-invoices", dependencies=[Depends(admin)])
+async def leave_invoice_out(body: past_invoices.Choice, db: DB) -> dict[str, Any]:
+    return await past_invoices.leave_out(db, body)
 
 
 class Search(Record):
