@@ -86,6 +86,36 @@ A quote from the chat can hold values that nobody typed: hours and prices from p
 jobs, and quantities that the AI picked. They count in the total and are marked
 **Suggested**, with the job they come from. There is no PDF until you accept the quote.
 
+The app picks the past job itself, and leaves a line open if it isn't sure:
+
+- **Hours** come from an approved job on the same make and model that did the same work, no more and
+  no less. “Clutch and flywheel” gives nothing for a clutch alone, and “pads and rotors” nothing for
+  pads. “Front brakes” fits either. Front or rear must be the same on both, or named by neither, and
+  one side never gets the hours of both.
+- **Only a past job with one labor row suggests hours.** They were for everything that the title and
+  the row name together. A row that only says “Labor” or “Mechanic rate” names nothing, so then the
+  title says it. A shorter name, such as “axle” under “Left front CV axle”, is the same thing. An item such
+  as “Diagnostic labor” counts as work too, so call plain labor just that.
+- **With several jobs** you get the middle one, and the quote says how many took exactly as long. The
+  same engine and the same side come first. If the quote has no engine and the jobs have different ones,
+  the app asks.
+- **A price** comes from the parts list, then from the last invoice with the same part number, then
+  from a part with the same name on the same model and engine. The quote names that vehicle.
+- **The price of a set**, such as “Spark plugs” or “Engine oil” billed as one, is only for a quantity
+  of one, also after you accepted it. With another quantity the app asks. The same goes for a row
+  billed as one on a job from before the app asked what each row is.
+- **Rows that give nothing:** a free part or one that the customer brought, a row with a quantity
+  or amount of zero, and a row that is still marked as unknown. A job without its vehicle gives
+  neither hours nor a price by name. Enter both in **Review invoice pairs**.
+- Below the quote you see it when a past job was on another year or engine.
+- A suggestion that you cleared stays away until the vehicle or the work changes.
+- **Known limits.** Different names for the same work get nothing, such as serpentine belt and
+  drive belt, or “trans” and transmission. Another word in the title, such as a customer's name, counts
+  as more work. Put only the vehicle and the work there. A shorter title is taken as the same thing,
+  so with the title “Clutch” and the row “Clutch slave cylinder” the hours count for the cylinder.
+
+To accept:
+
 - **In the chat,** say “looks good” or “yes” right after the quote is shown. You can also
   accept one line, such as “the hours are fine”. If the last reply didn't show the quote, or
   the quote changed since, it is shown again first. Only a plain yes counts: with a
@@ -237,13 +267,20 @@ Keep them and all backups outside Git. Customer share links are unavailable.
 3. Confirm once. This saves original evidence and reviewed fields in the
    private database. Preview alone does not save anything. Duplicate invoices
    and repeated use of one revision are blocked.
+   If the make or the model is empty, the app asks once before it saves or approves:
+   "Without make and model this job can't suggest its hours." **Go back** keeps
+   everything you typed. **Save anyway** or **Approve anyway** goes on without them. The year
+   and the engine may stay empty. The app also asks when the make is only in the model box,
+   such as "Ford F-150". Put it in its own box.
 4. Open **Job history → Review invoice pairs**. The owner or administrator
    can inspect the saved pair, confirm customer acceptance of that revision
    and approve the final invoice together. A pair with an unclassified row
    can't be approved. Reject a pair to keep it private to this review queue.
    Existing pairs start pending after upgrade.
-   The list shows each job's vehicle, or **Vehicle not entered**. An administrator can
-   enter or correct it here at any time. An approved pair stays approved.
+   The list shows each job's vehicle, and marks a job without one **No make and model**.
+   An administrator can enter or correct it here at any time. An approved pair stays approved.
+   This list and **Job history** say how many approved jobs have no make and model. Open a
+   marked job in **Job history** and choose **Add the vehicle** to fill it in.
 5. Search **Job history** by job label or description. The difference is
    billed total minus quoted total. **Check history** in a draft searches
    locally, even without a provider call. It flags invoice descriptions
@@ -358,8 +395,8 @@ Typing in the boxes writes **Vehicle on the quote**. A text that was there befor
 make and model are filled in. You can still change that text, but
 then the boxes are cleared, because the app can't read a vehicle from a text.
 **Job history** searches every vehicle. A draft with empty boxes matches on the work alone, except
-in the assistant, which needs them to suggest past work. In the chat, jobs on another
-vehicle are used too, and the AI is told what differs. Matching uses
+in the assistant, which needs them to suggest past work. In the chat the AI
+also sees jobs on another vehicle, and is told what differs. Values come only from the same model. Matching uses
 words and simple plurals. Different names for the same component can
 miss. Try another term in **Job history** for a broader search.
 

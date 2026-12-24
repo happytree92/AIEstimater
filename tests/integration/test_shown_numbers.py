@@ -334,7 +334,7 @@ SAME_NUMBER_ANOTHER_MEANING = [
     "The bell housing bolts take 9 ft-lb.",  # 9 quarts
     "The cooler holds 8 quarts.",  # 8 spark plugs
     "The rev limit is 7001 rpm.",  # the ID of the clutch kit in the parts list
-    "Gap the plugs at 1.1 mm.",  # the app's own reference to a row of a past job
+    "Gap the plugs at 1.1 mm.",
 ]
 
 
@@ -345,7 +345,6 @@ def test_the_same_number_with_another_unit_is_not_checked(chat: Shop) -> None:
     seen = [(text, shown(chat, text, look)) for text in SAME_NUMBER_ANOTHER_MEANING]
     results = json.dumps(chat.script.requests[-1].messages[-1])
     assert "7001" in results
-    assert "1.1" in results
     report(pair for pair in seen if pair[1] not in marked(pair[0]))
 
 

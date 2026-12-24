@@ -82,7 +82,7 @@ class Script:
 
 
 def new(kind: str, description: str, quantity: str = "1", **values: str) -> dict[str, str]:
-    blank = {"part_id": "", "past_line": "", "hours_words": ""}
+    blank = {"part_id": "", "hours_words": ""}
     return {"kind": kind, "description": description, "quantity": quantity} | blank | values
 
 
@@ -221,10 +221,11 @@ def test_replace_the_clutch(shop: Shop) -> None:
     kit = "Clutch kit with release bearing (QVX-30110)"
     assert f"| 1 | {kit} | 1 | $680.00 | $680.00 | Parts list |" in reply
     assert "| 2 | Throwout bearing | 1 |  | **needs your price** |  |" in reply
-    assert "| 3 | Replace clutch | hr" not in reply
-    assert "**needs the hours**" in reply
-    assert "lines 2, 3 still need answers" in reply
-    assert "Priced so far $680.00, before tax." in reply
+    # The hours of the past job fill in by themselves. The bearing there was another one.
+    source = f"Suggested from {CAR} clutch ({CAR})"
+    assert f"| 3 | Replace clutch | 11 hr | $100.00/hr | $1,100.00 | {source} |" in reply
+    assert "line 2 still needs an answer" in reply
+    assert "Priced so far $1,780.00, before tax." in reply
     assert reply.rstrip().endswith(END)
 
     reply = shop.say(
@@ -413,8 +414,8 @@ def test_a_free_part_on_an_old_invoice_has_no_price(shop: Shop) -> None:
     shop.client.put(
         f"{API}/approvals/{paid}", json={"version": 1, "action": "reject"}
     ).raise_for_status()
-    free = past_clutch_job(shop, "TWO", "0.00")
-    reuse = [job(), add(new("part", "Pilot bearing", past_line=f"{free}.2"))]
+    past_clutch_job(shop, "TWO", "0.00")
+    reuse = [job(), add(new("part", "Pilot bearing"))]
     reply = shop.say("Bearing, 2015 Mustang GT", reuse, "Added.")
     assert "| 1 | Pilot bearing (PB-77) | 1 |  | **needs your price** |" in reply
 
@@ -610,11 +611,12 @@ def test_a_refusal_never_repeats_private_details(shop: Shop) -> None:
 
 
 def test_a_past_price_is_shown_under_the_invoices_name(shop: Shop) -> None:
-    key = past_clutch_job(shop)
-    build = [job(), add(new("part", "Input shaft bearing", past_line=f"{key}.2"))]
-    reply = shop.say("Input shaft bearing, 2015 Mustang GT", build, "Added.")
+    """Found by its number. A bearing with another name and no number gets nothing."""
+    past_clutch_job(shop)
+    lines = add(new("part", "Input shaft bearing PB-77"), new("part", "Input shaft bearing"))
+    reply = shop.say("Input shaft bearing, 2015 Mustang GT", [job(), lines], "Added.")
     assert "| 1 | Pilot bearing (PB-77) | 1 | $10.00 |" in reply
-    assert "Input shaft" not in reply
+    assert "| 2 | Input shaft bearing | 1 |  | **needs your price** |" in reply
 
 
 def test_the_first_question_can_name_engines(shop: Shop) -> None:
@@ -650,8 +652,8 @@ def test_only_the_newest_price_counts(shop: Shop) -> None:
             db.execute(update(Reconciliation).values(approved_chain="import:other"))
     finally:
         engine.dispose()
-    newest = past_clutch_job(shop, "NEW", "10.00", quantity="3")
-    reuse = [job(), add(new("part", "Pilot bearing", past_line=f"{newest}.2"))]
+    past_clutch_job(shop, "NEW", "10.00", quantity="3")
+    reuse = [job(), add(new("part", "Pilot bearing"))]
     reply = shop.say("Bearing, 2015 Mustang GT", reuse, "Added.")
     assert "| 1 | Pilot bearing (PB-77) | 1 |  | **needs your price** |" in reply
 
@@ -769,7 +771,7 @@ def test_a_downgrade_leaves_drafts_the_earlier_version_can_open(shop: Shop, fres
             ("add_lines", {"lines": [new("part", "Kit", part_id="nope")]}),
             "not in the parts list",
         ),
-        ("Go", ("add_lines", {"lines": [new("part", "Kit", past_line="1.1")]}), "not available"),
+        ("Go", ("add_lines", {"lines": [new("part", "Kit", past_line="1.1")]}), "past_line"),
         (
             "Go",
             ("add_lines", {"lines": [new("part", "Kit") | {"unit_price": "5"}]}),
@@ -811,12 +813,11 @@ def test_past_jobs_give_prices_and_hours_to_confirm(shop: Shop) -> None:
         assert past["same_vehicle"] is True
         assert past["added_after_quoting"] == ["Pilot bearing"]
         assert [item["kind"] for item in past["billed"]] == ["part", "hours", "part"]
-        lines = [new("part", "Pilot bearing", past_line=f"{key}.2")]
-        lines += [new("labour", "Replace clutch", quantity="", past_line=f"{key}.1")]
-        # Neither wording nor a labour row may lend its price to a part.
-        lines += [new("part", "Clutch kit", past_line=f"{key}.0")]
-        lines += [new("part", "Clutch cable", past_line=f"{key}.1")]
-        return [job(), add(*lines), add(new("part", "Flywheel", past_line=f"{key}.2"))]
+        assert "past_line" not in past["billed"][0], "the app picks, not the model"
+        lines = [new("part", "Pilot bearing"), new("labour", "Replace clutch", quantity="")]
+        # One shared word is not the same part.
+        lines += [new("part", "Clutch kit"), new("part", "Clutch cable")]
+        return [job(), add(*lines), add(new("part", "Flywheel"))]
 
     reply = shop.say(
         "Clutch on a 2015 Mustang GT",
@@ -824,26 +825,29 @@ def test_past_jobs_give_prices_and_hours_to_confirm(shop: Shop) -> None:
         reuse,
         "The last job took a similar time. How many hours should I use?",
     )
-    assert f"| $10.00 | $10.00 | Suggested from {CAR} clutch |" in reply
+    assert f"| $10.00 | $10.00 | Suggested from {CAR} clutch ({CAR}) |" in reply
     assert f"| 11 hr | $100.00/hr | $1,100.00 | Suggested from {CAR} clutch ({CAR}) |" in reply
-    assert "| 3 | Clutch kit | 1 |  | **needs your price** |" in reply
+    assert (
+        f"| 3 | Clutch kit | 1 | $10.00 | $10.00 | Suggested from {CAR} clutch ({CAR}) |" in reply
+    )
     assert "| 4 | Clutch cable | 1 |  | **needs your price** |" in reply
-    assert "Flywheel" not in reply, "a past bearing is not a flywheel"
-    assert "Priced so far $1,110.00, before tax." in reply
+    assert "| 5 | Flywheel | 1 |  | **needs your price** |" in reply
+    assert "Priced so far $1,120.00, before tax." in reply
     assert "This amount includes suggested values." in reply
 
-    # Withdrawn records stop at once, even for a reference the model already holds.
+    # Withdrawn records stop at once.
     decision = f"{API}/approvals/{key}"
     shop.client.put(decision, json={"version": 1, "action": "reject"}).raise_for_status()
     seen: list[dict[str, Any]] = []
-    shop.say(
+    reply = shop.say(
         "Add another bearing",
         [
-            add(new("part", "Pilot bearing", past_line=f"{key}.2")),
+            add(new("part", "Pilot bearing")),
             ("find_past_jobs", {"work": "Replace clutch"} | FIELDS),
         ],
         noting(seen, "I could not reuse that."),
     )
+    assert "| 6 | Pilot bearing | 1 |  | **needs your price** |" in reply
     assert seen == [{"jobs": []}]
 
 

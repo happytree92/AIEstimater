@@ -11,7 +11,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from pydantic import Field, ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -20,14 +20,32 @@ from estimator.engine.preview import CENT, Kind, Record
 from estimator.observability.logging import get_logger
 from estimator.tools.agreed import doubt
 from estimator.tools.meant import names, same_item, says_selling, wrong_line, wrong_meaning
-from estimator.tools.render import WAITING, block, missing, price, shows
+from estimator.tools.render import (
+    WAITING,
+    WAITING_FOR_COST,
+    block,
+    from_a_job,
+    missing,
+    price,
+    shows,
+)
 from estimator.tools.stated import About, numbers, stated_hours, stated_price, times_said
 from estimator.workspace import approvals, build, history
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
 from estimator.workspace.documents import Document, Entry, Preferences, Short, Suggested, saved
+from estimator.workspace.similar import (
+    Charge,
+    PastJob,
+    last_charge,
+    likely_hours,
+    part_number,
+    part_numbers,
+    same_part,
+    same_request,
+)
 from estimator.workspace.suggest import IDENTIFIER
-from estimator.workspace.vehicle import Car, compare, differs, short_years
+from estimator.workspace.vehicle import Car, compare, differs, same_fields, short_years
 
 log = get_logger(__name__)
 
@@ -77,7 +95,6 @@ class NewLine(Record):
     description: Text
     quantity: Annotated[str, Field(max_length=16)]
     part_id: Short
-    past_line: Annotated[str, Field(max_length=40)]
     hours_words: Annotated[str, Field(max_length=200)]
 
 
@@ -152,10 +169,9 @@ _NEW_LINE = {
         "description": _text("Short name of the part or work. No prices."),
         "quantity": _text("How many, such as 1 or 2.5. Empty for labor or if unknown."),
         "part_id": _text("The part_id from find_parts for exactly this part, else empty."),
-        "past_line": _text("The past_line from find_past_jobs for exactly this item, else empty."),
         "hours_words": _text("Labor only: the user's exact words giving the hours, else empty."),
     },
-    "required": ["kind", "description", "quantity", "part_id", "past_line", "hours_words"],
+    "required": ["kind", "description", "quantity", "part_id", "hours_words"],
     "additionalProperties": False,
 }
 SCHEMAS: dict[str, dict[str, Any]] = {
@@ -189,7 +205,8 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         ),
         _tool(
             "add_lines",
-            "Add parts, materials, labor, services or fees. The app prices each line.",
+            "Add parts, materials, labor, services or fees. The app prices each line, and fills in "
+            "likely hours and prices from past jobs for the same work.",
             lines={"type": "array", "items": _NEW_LINE, "description": "The lines to add."},
         ),
         _tool(
@@ -260,6 +277,52 @@ def no_amounts(*texts: str) -> None:
 def clean(text: str) -> str:
     """Drop anything shaped like a VIN, phone number or email from a shop record."""
     return IDENTIFIER.sub("[removed]", text)
+
+
+def tidy(car: Car) -> Car:
+    """The vehicle of a past job, without a VIN that somebody typed into it."""
+    fields = ("make", "model", "engine")
+    return car.model_copy(update={key: clean(getattr(car, key))[:50] for key in fields})
+
+
+def from_jobs(
+    jobs: Sequence[PastJob],
+    agree: int,
+    *,
+    quantity: Decimal | None = None,
+    unit_price: Decimal | None = None,
+) -> Suggested | None:
+    """A likely value, with the one or two past jobs that it comes from.
+
+    None if no quote can hold the value, as after a typing mistake on an invoice.
+    """
+    cars = tuple(tidy(job.car) for job in jobs)
+    room = 160 // len(jobs) - 5  # for the " and " between two names
+    labels = [job.label[:room] if len(jobs) > 1 else job.label[:160] for job in jobs]
+    try:
+        return Suggested(
+            source=" and ".join(labels),
+            jobs=agree,
+            differs=" and ".join(dict.fromkeys(car.text() for car in cars))[:160],
+            cars=cars,
+            quantity=quantity,
+            unit_price=unit_price,
+        )
+    except ValidationError:
+        return None
+
+
+def readable(line: Entry, doc: Document) -> Entry:
+    """The line without a past price or hours that are too large to count, as after a typing
+    mistake on an invoice. That is no reason to refuse what the user asks for."""
+    if line.suggested is None or not from_a_job(line):
+        return line
+    try:
+        price(doc.model_copy(update={"lines": (line,)}))
+    except ValueError:
+        count = None if line.kind == "labour" else line.suggested.quantity
+        return line.model_copy(update={"suggested": Suggested(quantity=count)}).tidied()
+    return line
 
 
 class Toolbox:
@@ -404,6 +467,7 @@ class Toolbox:
     def _save(self, record: Estimate, doc: Document, *, agreed: bool = False) -> dict[str, Any]:
         """What the chat changes needs the owner's yes, unless only the customer's name did."""
         doc = doc.tidied()
+        doc = doc.model_copy(update={"lines": tuple(readable(ln, doc) for ln in doc.lines)})
         same = agreed or doc.same_offer(saved(Document, record.document))
         if not same:
             doc = doc.model_copy(update={"needs_acceptance": True})
@@ -485,15 +549,13 @@ class Toolbox:
             ]
         }
 
-    async def _past(self, db: AsyncSession) -> list[history.JobRow]:
-        """Approved jobs only, newest import first, never this quote's own chain."""
+    async def _own(self, db: AsyncSession) -> str | None:
+        """This quote's own invoices, which it must not learn from."""
         record = await self._current(db)
-        return await history.records(
-            db, exclude_chain=approvals.chain(record) if record is not None else None
-        )
+        return None if record is None else approvals.chain(record)
 
     async def _find_past_jobs(self, db: AsyncSession, body: FindPastJobs) -> dict[str, Any]:
-        rows = await self._past(db)
+        rows = await history.records(db, exclude_chain=await self._own(db))
         cars = {row[0]: Car() for row in rows} | await history.vehicles(db)
         reviews = {key: review for key, _, _, review in rows}
         jobs: list[dict[str, Any]] = []
@@ -506,15 +568,12 @@ class Toolbox:
                 kinds = review.get("categories") or ["unknown"] * len(review["invoice"]["lines"])
                 items = [
                     {
-                        "past_line": f"{found['id']}.{index}",
                         "kind": kind,
                         "item": clean(line.get("item", "")),
                         "description": clean(line["description"]),
                         "quantity": line["quantity"],
                     }
-                    for index, (line, kind) in enumerate(
-                        zip(review["invoice"]["lines"], kinds, strict=True)
-                    )
+                    for line, kind in zip(review["invoice"]["lines"], kinds, strict=True)
                     if kind != "fee"
                 ]
                 jobs.append(
@@ -579,6 +638,9 @@ class Toolbox:
                 }
             )
             await build.identities(db, record, doc)
+            if not same_fields(car, old.car) or not same_request(old.brief, doc.brief, car):
+                # Otherwise a value that the owner cleared would come back with a customer's name.
+                doc = await self._picked_again(db, old, doc)
         return self._save(record, doc)
 
     async def _add_lines(self, db: AsyncSession, body: AddLines) -> dict[str, Any]:
@@ -588,8 +650,10 @@ class Toolbox:
             raise ToolError("A quote holds up to 200 lines.")
         taken = [int(m[1]) for line in doc.lines if (m := re.fullmatch(r"L(\d+)", line.line_id))]
         first = max(taken, default=0) + 1
+        jobs = await history.past_jobs(db, exclude_chain=await self._own(db))
         added = [
-            await self._line(db, f"L{first + offset}", new) for offset, new in enumerate(body.lines)
+            await self._line(db, f"L{first + offset}", new, doc, jobs)
+            for offset, new in enumerate(body.lines)
         ]
         for index, line in enumerate(added):
             if line.hours_confirmed:
@@ -597,9 +661,12 @@ class Toolbox:
                 about = self._hours(body.lines[index].hours_words, line.description)[2]
                 others = [other for other in (*doc.lines, *added) if other is not line]
                 self._belongs(wrong_line(about, line, others, doc.vehicle))
-        return self._save(record, doc.model_copy(update={"lines": (*doc.lines, *added)}))
+        doc = doc.model_copy(update={"lines": (*doc.lines, *added)})
+        return self._save(record, self._with_hours(doc, jobs, added))
 
-    async def _line(self, db: AsyncSession, line_id: str, new: NewLine) -> Entry:
+    async def _line(
+        self, db: AsyncSession, line_id: str, new: NewLine, doc: Document, jobs: Sequence[PastJob]
+    ) -> Entry:
         values: dict[str, Any] = {
             "line_id": line_id,
             "kind": new.kind,
@@ -611,16 +678,8 @@ class Toolbox:
             if new.hours_words:
                 hours, words, _ = self._hours(new.hours_words, new.description)
                 values |= {"quantity": hours, "hours_confirmed": True, "source": words}
-            elif new.past_line:
-                line, label, kind = await self._past_line(db, new.past_line)
-                if kind == "hours" and Decimal(line["quantity"]):
-                    key = int(new.past_line.partition(".")[0])
-                    theirs = (await history.vehicles(db)).get(key, Car()).text()
-                    vehicle = clean(theirs)[:57] or "vehicle not entered"
-                    likely = {"quantity": line["quantity"], "source": label[:160], "jobs": 1}
-                    values["suggested"] = likely | {"differs": vehicle}
         elif new.kind in ("part", "material"):
-            values |= await self._known_price(db, new)
+            values |= await self._known_price(db, new, doc, jobs)
         try:
             entry = Entry.model_validate(values)
             if new.kind == "labour":
@@ -638,54 +697,92 @@ class Toolbox:
         likely = likely.model_copy(update={"quantity": known.quantity})
         return line.model_copy(update={"quantity": None, "suggested": likely})
 
-    async def _known_price(self, db: AsyncSession, new: NewLine) -> dict[str, Any]:
-        """The shop's own price: the parts list first, then the last invoice for the same part."""
-        if new.part_id:
-            part = await db.get(Part, new.part_id)
-            if part is None:
-                raise ToolError("That part_id is not in the parts list. Search again.")
-            item = [part.details[key] for key in ("description", "name", "sku")]
-            if not same_item(new.description, *item):
-                raise ToolError(
-                    f"That part_id is “{clean(item[0] or item[1])}”, not “{new.description}”. "
-                    "Search for the right part, or add the line without a part_id."
-                )
-            return await self._listed(db, part.details)
-        if not new.past_line:
-            return {}
-        line, _, kind = await self._past_line(db, new.past_line)
-        if not same_item(new.description, line["description"], line.get("item", "")):
-            raise ToolError(
-                f"That past_line is “{clean(line['description'])}”, not “{new.description}”. "
-                "Use the matching one, or leave it empty."
+    @staticmethod
+    def _with_hours(doc: Document, jobs: Sequence[PastJob], lines: Sequence[Entry]) -> Document:
+        """The quote with likely hours on those of these labor lines that have none."""
+        labor = [line for line in doc.lines if line.kind == "labour"]
+        # The other lines count too: the hours of one past job go on one line.
+        likely = likely_hours([ln.description for ln in labor], doc.brief, doc.car or Car(), jobs)
+        found = {line.line_id: hours for line, hours in zip(labor, likely, strict=True)}
+        changed = {
+            line.line_id: line.model_copy(
+                update={
+                    "suggested": from_jobs(own.source, own.agree, quantity=own.hours)
+                    if (own := found[line.line_id])
+                    else None
+                }
             )
-        code = history.part_number(line)
-        if not code or kind not in ("part", "material", "unknown"):
-            return {}  # wording alone never carries a price from one job to another
+            for line in lines
+            if line.kind == "labour" and line.quantity is None
+        }
+        after = tuple(changed.get(line.line_id, line) for line in doc.lines)
+        return doc.model_copy(update={"lines": after})
+
+    async def _known_price(
+        self, db: AsyncSession, new: NewLine, doc: Document, jobs: Sequence[PastJob]
+    ) -> dict[str, Any]:
+        """The shop's own price: the parts list first, then the last invoice for the same part."""
+        if not new.part_id:
+            return await self._by_name(db, new.description, doc, jobs)
+        part = await db.get(Part, new.part_id)
+        if part is None:
+            raise ToolError("That part_id is not in the parts list. Search again.")
+        item = [part.details[key] for key in ("description", "name", "sku")]
+        if not same_item(new.description, *item):
+            raise ToolError(
+                f"That part_id is “{clean(item[0] or item[1])}”, not “{new.description}”. "
+                "Search for the right part, or add the line without a part_id."
+            )
+        return await self._listed(db, part.details, doc, jobs)
+
+    async def _by_name(
+        self, db: AsyncSession, item: str, doc: Document, jobs: Sequence[PastJob]
+    ) -> dict[str, Any]:
+        """For a part that the model didn't pick from the parts list."""
+        if details := await self._with_number(db, item):
+            return await self._listed(db, details, doc, jobs)
+        charge = last_charge(item, doc.brief, doc.car or Car(), jobs)
+        if charge is None:
+            return {}
         # The invoice's own name for what was charged, not the model's.
-        known = {"code": line["item"], "description": clean(line["description"])}
+        code = part_number(charge.line) and charge.line["item"].strip()
+        known: dict[str, Any] = {"code": code, "description": clean(charge.line["description"])}
+        if code and (details := await self._with_number(db, f"{code} {known['description']}")):
+            return await self._listed(db, details, doc, jobs)
+        return known | self._charged(charge)
+
+    @staticmethod
+    async def _with_number(db: AsyncSession, item: str) -> dict[str, Any] | None:
+        """The one part in the parts list whose number is in this text."""
+        if not (known := part_numbers(item)):
+            return None
+        fields = [Part.details[key].astext for key in ("name", "sku")]
+        named = or_(*(func.lower(field).in_(known) for field in fields))
         listed = [
             details
-            for details in await db.scalars(select(Part.details))
-            if code in (details["name"].strip().casefold(), details["sku"].strip().casefold())
+            for details in await db.scalars(select(Part.details).where(named))
+            if any(
+                same_part(item, details[key], f"{details['name']} {details['description']}")
+                for key in ("name", "sku")
+            )
         ]
-        if len(listed) == 1:
-            return await self._listed(db, listed[0])
-        # The newest real charge for this part, whichever job the model picked. A free one,
-        # such as a part the customer supplied, says nothing about its price.
-        for _, _, _, review in await self._past(db):
-            for row in history.billed_work(review):
-                quantity, amount = Decimal(row["quantity"]), Decimal(row["amount"])
-                if history.part_number(row) != code or not quantity or not amount:
-                    continue
-                each = amount / quantity
-                if each != each.quantize(CENT):
-                    return known  # no exact price each, so ask
-                likely = {"unit_price": each.quantize(CENT), "source": review["label"][:160]}
-                return known | {"suggested": likely | {"jobs": 1}}
-        return known
+        return listed[0] if len(listed) == 1 else None
 
-    async def _listed(self, db: AsyncSession, details: dict[str, Any]) -> dict[str, Any]:
+    @staticmethod
+    def _charged(charge: Charge | None) -> dict[str, Any]:
+        """A past price is only suggested, and only if there is a clear one."""
+        if charge is None or charge.price is None:
+            return {}
+        if not (likely := from_jobs([charge.job], 1, unit_price=charge.price)):
+            return {}
+        # A part number is the same part on any vehicle. A name has to be checked.
+        cars = tuple(map(tidy, [charge.car])) if charge.car else ()
+        shown = {"differs": cars[0].text() if cars else "", "cars": cars}
+        return {"suggested": likely.model_copy(update=shown), "one_set": charge.one_set}
+
+    async def _listed(
+        self, db: AsyncSession, details: dict[str, Any], doc: Document, jobs: Sequence[PastJob]
+    ) -> dict[str, Any]:
         # Parts priced on each invoice are often listed at 0.00. That is not a price.
         price, cost = (v if v and Decimal(v) else None for v in (details["price"], details["cost"]))
         values = {
@@ -704,18 +801,46 @@ class Toolbox:
             prefs: Preferences = await preferences(db)
             values["markup_percent"] = prefs.markup_percent if cost else None
             values["source"] = "Parts list cost plus markup" if cost else ""
+            if not cost:
+                item = " ".join(details[key] for key in ("name", "sku", "description"))
+                if not part_numbers(item):
+                    item = details["description"] or details["name"]
+                car = doc.car or Car()
+                values |= self._charged(last_charge(item, doc.brief, car, jobs))
         return values
 
-    async def _past_line(self, db: AsyncSession, ref: str) -> tuple[dict[str, Any], str, str]:
-        """An approved invoice line, checked again now in case approval was withdrawn."""
-        match = re.fullmatch(r"(\d{1,18})\.(\d{1,3})", ref)
-        for key, _, _, review in await self._past(db) if match else []:
-            lines = review["invoice"]["lines"]
-            if match and key == int(match[1]) and int(match[2]) < len(lines):
-                kinds = review.get("categories") or ["unknown"] * len(lines)
-                index = int(match[2])
-                return lines[index], review["label"], kinds[index]
-        raise ToolError("That past_line is not available. Search past jobs again.")
+    async def _picked_again(self, db: AsyncSession, old: Document, doc: Document) -> Document:
+        """The suggestions for another vehicle or work. The owner's own values stay."""
+        if not doc.lines:
+            return doc
+        jobs = await history.past_jobs(db, exclude_chain=await self._own(db))
+        lines = [await self._priced_again(db, line, old, doc, jobs) for line in doc.lines]
+        doc = doc.model_copy(update={"lines": tuple(lines)})
+        return self._with_hours(doc, jobs, doc.lines)
+
+    async def _priced_again(
+        self, db: AsyncSession, line: Entry, old: Document, doc: Document, jobs: Sequence[PastJob]
+    ) -> Entry:
+        priced = line.unit_price is not None or line.unit_cost is not None
+        waits = line.source in (WAITING, WAITING_FOR_COST)
+        if line.kind not in ("part", "material") or priced or waits:
+            return line
+        values: dict[str, Any] = {"suggested": None, "one_set": False}
+        if line.catalogue_id:
+            if part := await db.get(Part, line.catalogue_id):
+                values |= await self._listed(db, part.details, doc, jobs)
+                values = {key: values[key] for key in ("suggested", "one_set")}
+        else:
+            # A number that only the name gave, on the vehicle before, says nothing any more.
+            before = last_charge(line.description, old.brief, old.car or Car(), jobs)
+            named = before is not None and part_number(before.line) == line.code.casefold()
+            code = "" if named else line.code
+            item = f"{code} {line.description}" if part_numbers(code) else line.description
+            values |= {"code": code} | await self._by_name(db, item, doc, jobs)
+        likely = values["suggested"] or Suggested()
+        quantity = line.suggested.quantity if line.suggested else None
+        values["suggested"] = likely.model_copy(update={"quantity": quantity})
+        return Entry.model_validate(line.model_dump() | values).tidied()
 
     async def _change_line(self, db: AsyncSession, body: ChangeLine) -> dict[str, Any]:
         record, doc = await self._open(db)
@@ -740,7 +865,7 @@ class Toolbox:
             r"\b(?:each|ea|apiece)\b", line.source.partition(AND)[0]
         ):
             # That price was for the old quantity. Ask again instead of multiplying it.
-            source = "" if line.unit_price is None else WAITING
+            source = WAITING_FOR_COST if line.unit_price is None else WAITING
             blank = {"unit_price": None, "unit_cost": None, "markup_percent": None}
             changed = changed.model_copy(update=blank | {"source": source})
         return self._save(record, self._replace(doc, line, changed))
