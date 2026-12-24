@@ -12,10 +12,10 @@ def word_set(words: str) -> frozenset[str]:
 
 # Words that say what is done or paid, not which item it is.
 _PLAIN = word_set(
-    "the and for from with new our your this that each per one all any some job jobs labor labour "
+    "the and for from with new our your this that each per one all any some job jobs labor "
     "work service replace replacing replacement install installed installation remove removal "
     "repair change price cost part parts item shop hour hours not sold his her its are was"
-)
+) | {"labour"}
 _HOLDERS = {"kit", "set", "assembly", "pack"}  # a clutch kit is a clutch, not a kind of kit
 _OTHER_NAMES = (("throwout", "release"), ("throw out", "release"), ("input shaft", "pilot"))
 _SIDES = (

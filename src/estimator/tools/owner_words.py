@@ -89,6 +89,8 @@ _BARE = r"(?: (?:the|it|that|this|price|cost|labou?r|time|hours|by|about|up|down
 _CHANGED = "That is a change to a number, and not the new one."
 _DENIED = "The owner says that it is not this number, or not any more."
 _LIMIT = "That is a limit."
+_OFFER = "The customer would like that price. The owner didn't agree to it."
+_CLOCK = "That is a time of day."
 # What the words before a number, with their last space, say against it.
 _BEFORE = (
     (rf"\b(?:another|extra|additional|minus|less|more|from) $|{_CHANGE}{_BARE} $", _CHANGED),
@@ -96,6 +98,8 @@ _BEFORE = (
     (rf"{_NO}|\bno $|\bused to\b|\b(?:previous|previously|originally)\b", _DENIED),
     (r"\bold (?:price|cost|one|quote|number|rate|hours)\b", _DENIED),
     (r"\b(?:under|over|below|above|least|most|than|within|max|maximum|minimum) $", _LIMIT),
+    (r"\b(?:wants?|wanted|hoping|willing) to pay $|\boffer(?:s|ed)? (?:me |us )?$", _OFFER),
+    (r"\bby $|\b(?:open|close|call|text|come|be|here)(?: \w+)? at $", _CLOCK),
     (rf"^(?!.*(?:{_CHANGE}|\b(?:mark|bring|move|round|go|get)\b)).*\bup to $", _LIMIT),
 )
 # "Drop the price $20" changes it. "Drop links $20" and "drop the pan, 2 hours" don't.
@@ -139,7 +143,7 @@ _COSTS = re.compile(
     r"|\b(?:charges|supplier|vendor|dealer|wholesale|markup)\b"
 )
 _SELLS = re.compile(
-    r"\b(?:sell|sells|selling|retail|bill)\b(?! (?:me|us|was|is|came)\b)"
+    r"\b(?:sell|sells|selling|retails?|bill)\b(?! (?:me|us|was|is|came)\b)"
     r"|(?<!they )(?<!he )(?<!dealer )\bcharg(?:e|ed|ing)\b(?! (?:me|us)\b)"
     rf"|\b(?:cost|costs|price) {_TO_THEM}|\bcustomer(?:'s)? (?:cost|price)\b"
     rf"|\bto (?:the |my )?(?:cust(?:omer)?|client)\b|\b{_THEM} gets?\b"
@@ -164,7 +168,7 @@ _VERB = re.compile(
     r"\b(?:(?:is|are|was|were)(?! (?:fine|good|ok|okay|fair|plenty|enough|right"
     r"|total|my|all|included)\b)"
     r"|went|needs?|brought|brings?|supplied|using|order(?:ed)?|reus(?:e|ing)|has|have|got|looks?"
-    r"|came|goes|replace|keep|check|skip|leave|forget|warranty|don'?t|we're)\b|^ ?no\b"
+    r"|came|goes|replace|keep|check|skip|leave|forget|not sure|warranty|don'?t|we're)\b|^ ?no\b"
 )
 _STATES = re.compile(r"'s\b|\b(?:is|are|was|were|costs?|costing|runs?|will)\b|:")
 _INTO = re.compile(r" (?:in|inside|on|for|of|behind|from|under)(?: (?:the|this|that|my|his|a))? ")
@@ -411,7 +415,7 @@ def _run_together(text: str, first: _Amount, second: _Amount) -> bool:
     """Whether two numbers next to each other belong together: "8 to 10", "2 for $80"."""
     vague = r"\b(?:about|maybe|like|all|the|could be|might be)\b"
     gap = " ".join(re.sub(vague, " ", text[first.end : second.start][:_NEAR]).split())
-    if gap in ("minus", "less", "to", "or", "-", "/", "plus", "+", "x"):
+    if gap.endswith(("minus", "less")) or gap in ("to", "or", "-", "/", "plus", "+", "x"):
         return {first.kind, second.kind} != {"money", "hours"}
     if second.value is None:  # "10 hours 30 minutes"
         return gap in ("", "and") and _MINUTES.match(text, second.end) is not None
@@ -463,27 +467,27 @@ class _Mention(NamedTuple):
 
 
 def _mentions(text: str, lines: Sequence[Entry]) -> list[_Mention]:
+    """Every place that names a line. "Serp" is the serpentine belt, and "cat" may be two parts."""
     known = {line.line_id: names(line.description) for line in lines}
     every = {word for words in known.values() for word in words}
+    called: dict[str, set[str]] = {}
     found: list[_Mention] = []
-    run: set[str] = set()
     for match in re.finditer(r"[a-z0-9]+(?:'[a-z]+)?", text):
         word = stem(match[0])
-        if word not in every:  # "serp" is the serpentine belt
-            longer = [name for name in every if len(word) > 3 and name.startswith(word)]
-            if len(longer) != 1:
-                continue
-            word = longer[0]
+        if match[0] not in called:
+            short = word in every or len(match[0]) > 3
+            called[match[0]] = {
+                line
+                for line, words in known.items()
+                if short and any(name.startswith(word) for name in words)
+            }
         joined = bool(found) and text[found[-1].end : match.start()] in (" ", "-")
-        if word == "cover" and not joined:
+        if not called[match[0]] or (word == "cover" and not joined):
             continue  # "5 hours should cover it" names no valve cover
-        if joined and (fit := tuple(id_ for id_, all_ in known.items() if run | {word} <= all_)):
-            run.add(word)
-            found[-1] = _Mention(found[-1].start, match.end(), fit)
+        if joined and (both := called[match[0]].intersection(found[-1].lines)):
+            found[-1] = _Mention(found[-1].start, match.end(), tuple(sorted(both)))
         else:
-            run = {word}
-            fit = tuple(id_ for id_, words in known.items() if word in words)
-            found.append(_Mention(*match.span(), fit))
+            found.append(_Mention(*match.span(), tuple(sorted(called[match[0]]))))
     return found
 
 
