@@ -11,7 +11,7 @@ from typing import Literal
 import pytest
 
 from estimator.engine.preview import Kind
-from estimator.tools.owner_words import clash, read
+from estimator.tools.owner_words import Refusal, RefusedError, clash, read, unused
 from estimator.workspace.documents import Entry
 
 type What = Literal["hours", "supplier_cost", "selling_price"]
@@ -134,6 +134,74 @@ def test_the_number_is_read_right_or_not_at_all(quoted: str, said: str, value: s
 def test_a_price_for_the_item_by_name_is_for_each() -> None:
     assert read("74", ["74 a rotor"], "Front rotors").each
     assert not read("74", ["74 a rotor"], "Water pump").each
+
+
+@pytest.mark.parametrize(
+    ("quoted", "said", "name", "kind", "code"),
+    [
+        ("90", "pump is 87", PUMP, "selling_price", "not_said"),
+        ("87 and 38", "87 and 38", PUMP, "selling_price", "not_one"),
+        ("80 to 90", "pump is 80 to 90", PUMP, "selling_price", "not_one"),
+        ("80", "pump is 80 to 90", PUMP, "selling_price", "not_one"),
+        ("$20", "knock $20 off the pump", PUMP, "selling_price", "change"),
+        ("5 hours", "5 hours", PUMP, "selling_price", "hours"),
+        ("$87", "$87", PUMP_WORK, "hours", "money"),
+        ("87", "pump runs me 87", PUMP, "selling_price", "kind"),
+        ("300", "pump installed is 300", PUMP, "selling_price", "work"),
+        ("87", "pump is 87", GASKET, "selling_price", "line"),
+        ("125", "pump and gasket are 125", PUMP, "selling_price", "several"),
+        ("$148", "$148 for the rotors", ROTORS, "selling_price", "several"),
+        ("2", "2 rotors at 74", ROTORS, "selling_price", "count"),
+    ],
+)
+def test_a_refusal_has_a_code_and_a_sentence(
+    quoted: str, said: str, name: str, kind: What, code: str
+) -> None:
+    """The code tells `quote.py` what to do next. The sentence is for the AI."""
+    target = next(entry for entry in QUOTE if entry.description == name)
+    refused: RefusedError | Refusal | None
+    try:
+        number = read(quoted, [said])
+    except RefusedError as problem:
+        refused = problem
+    else:
+        refused = clash(number, kind, target, [o for o in QUOTE if o is not target])
+    assert refused is not None
+    assert refused.code == code
+    assert str(refused).endswith(".")
+
+
+@pytest.mark.parametrize(
+    ("quoted", "said", "clause"),
+    [
+        ("87", "Pump is 87, if they have it. Call me", "pump is 87, if they have it"),
+        ("$87", "gasket 48\npump $87, no wait 94", "pump $87, no wait 94"),
+        ("5 hours", "5 hours", "5 hours"),
+    ],
+)
+def test_the_owner_sees_the_whole_clause(quoted: str, said: str, clause: str) -> None:
+    assert read(quoted, [said]).clause == clause
+
+
+def test_the_place_tells_equal_numbers_apart() -> None:
+    said = ["pump 87 and tensioner 87"]
+    assert [read(words, said).place for words in ("pump 87", "tensioner 87")] == [0, 1]
+    with pytest.raises(RefusedError, match="Quote"):
+        read("87", said)
+
+
+@pytest.mark.parametrize(
+    ("said", "used", "left"),
+    [
+        ("pump 87, gasket 48 and figure 5 hours", {0}, ["gasket 48", "figure 5 hours"]),
+        ("pump 87, gasket 48 and figure 5 hours", {0, 1, 2}, []),
+        ("pump is four fifty", set(), ["pump is four fifty"]),
+        ("add 2 rotors for the 2015 one, it has 90k miles", set(), []),
+        ("half the bolts are shot, order a few", set(), []),
+    ],
+)
+def test_prices_and_times_that_no_line_has_used(said: str, used: set[int], left: list[str]) -> None:
+    assert unused(said, used, QUOTE) == left
 
 
 @pytest.mark.parametrize(
