@@ -21,18 +21,19 @@ from estimator.observability.logging import get_logger
 from estimator.tools.agreed import doubt
 from estimator.tools.answers import (
     AND,
-    PLUS_MARKUP,
     Answers,
     RefusedNumberError,
     ToolError,
     clean,
     has_value,
     hold,
+    needs_price,
     own_price,
 )
 from estimator.tools.items import names, same_item
 from estimator.tools.owner_words import What, numbers
 from estimator.tools.render import (
+    PLUS_MARKUP,
     block,
     from_a_job,
     missing,
@@ -493,19 +494,23 @@ class Toolbox:
             await self._line(db, f"L{first + offset}", new, doc, jobs)
             for offset, new in enumerate(body.lines)
         ]
-        for index, new in enumerate(body.lines):
-            line = added[index]
-            if line.kind == "labour" and new.hours_words:
-                others = [other for other in (*doc.lines, *added) if other is not line]
-                added[index] = self._timed(record, new.hours_words, line, others)
         # What waited for the owner waits again, whatever the parts list or a past job says.
         left = list(doc.taken_off)
         for index, new in enumerate(body.lines):
             again = [off for off in left if self._is_same(off, added[index], new.description)]
             left = [off for off in left if off not in again]
-            if again and not added[index].hours_confirmed:
+            if again:
                 waits = hold(added[index], again[-1].held)
                 added[index] = waits.model_copy(update={"held": again[-1].held})
+        for index, new in enumerate(body.lines):
+            line = added[index]
+            if line.kind == "labour" and new.hours_words:
+                others = [other for other in (*doc.lines, *added) if other is not line]
+                try:
+                    added[index] = self._timed(record, new.hours_words, line, others)
+                except ToolError as exc:
+                    if line.held is None or isinstance(exc, RefusedNumberError):
+                        raise  # hours from before the hold don't end it, and the line still waits
         doc = doc.model_copy(update={"lines": (*doc.lines, *added), "taken_off": tuple(left)})
         return self._save(record, self._with_hours(doc, jobs, added))
 
@@ -709,7 +714,9 @@ class Toolbox:
             since = spot.message if spot else self._answers.latest
             changed = hold(changed, Held(message=since, price=line.unit_price is not None))
         if changed.held:
-            waits = changed.held.model_copy(update={"kept": None})
+            waits = changed.held.model_copy(
+                update={"kept": None, "price": needs_price(changed.held)}
+            )
             changed = changed.model_copy(update={"held": waits})
         return self._save(record, self._replace(doc, line, changed))
 
@@ -718,30 +725,36 @@ class Toolbox:
         line = self._find(doc, body.line)
         selling = body.meaning == "selling_price"
         kind: What = "selling_price" if selling else "supplier_cost"
+        others = [other for other in doc.lines if other is not line]
+        if old := self._answers.taken_back(line, body.words, others):
+            return self._save(record, self._replace(doc, line, old))
         if not own_price(line):
             problem = "Labor uses the shop rate, and customer-supplied parts have no price."
-            raise RefusedNumberError(problem, "hours", line, kind, body.words)
-        others = [other for other in doc.lines if other is not line]
-        number = self._answers.heard(record.id, body.words, kind, line, others)
+            raise RefusedNumberError(problem, line, kind, body.words)
+        markup = body.meaning == "cost_plus_markup"
+        number = (self._answers.old_cost(line, body.words) if markup else None) or (
+            self._answers.heard(record.id, body.words, kind, line, others)
+        )
+        before, line = line, self._answers.tried_again(line, number)
         amount, words = self._shown(number.value, number.clause)
         spot = Said(message=number.at, number=number.place, each=number.each)
         update: dict[str, Any]
         if selling:
             # A cost already given stays beside the price. It no longer sets what is charged.
-            old = line.held.kept if line.held and line.held.kept else line
-            cost = self._answers.number(old.cost_said, old.unit_cost)
+            was = line.held.kept if line.held and line.held.kept else line
+            cost = self._answers.number(was.cost_said, was.unit_cost)
             beside = f"{AND}{YOU_WROTE}\u201c{cost.clause}\u201d" if cost else ""
             source = words + (beside if cost and cost.clause != number.clause else "")
             update = {"unit_price": amount, "markup_percent": None, "said": spot}
             update["source"] = source if len(source) <= 160 else words
-            update |= {"unit_cost": old.unit_cost, "cost_said": old.cost_said}
-        elif body.meaning == "supplier_cost" and self._answers.joins(line, number):
+            update |= {"unit_cost": was.unit_cost, "cost_said": was.cost_said}
+        elif body.meaning == "supplier_cost" and self._answers.joins(line, number, body.words):
             beside = f"{AND}{words}" if line.source else ""  # one typed in the workspace has none
             fits = beside not in f"{AND}{line.source}" and len(line.source + beside) <= 160
             update = {"unit_cost": amount, "cost_said": spot}
             update["source"] = line.source + beside if fits else line.source
         else:
-            if body.meaning == "cost_plus_markup":
+            if markup:
                 self._answers.check_markup(line)
             prefs = await preferences(db)
             update = {
@@ -753,28 +766,28 @@ class Toolbox:
                 "cost_said": spot,
             }
         update["held"] = None
-        return self._save(record, self._replace(doc, line, line.model_copy(update=update)))
+        return self._save(record, self._replace(doc, before, line.model_copy(update=update)))
 
     async def _hold(self, refused: RefusedNumberError) -> None:
-        """Every price or time that the app refused holds its line, whatever comes next."""
+        """Whatever the app refused for a line holds it, whatever comes next."""
         if self._sessions is None:
             return
         try:
             async with self._sessions.begin() as db:
                 record, doc = await self._open(db)
                 own = refused.line
-                new = own.line_id not in {line.line_id for line in doc.lines}
-                lines = (*doc.lines, own) if new else doc.lines
-                holds = self._answers.refused(record.id, lines, refused)
-                if new and (held := holds.pop(own.line_id, None)):
-                    # A labor line that isn't added now. It waits when it is.
+                held = self._answers.refused(record.id, doc.lines, refused)
+                if held is None:
+                    return
+                if own.line_id in {line.line_id for line in doc.lines}:
+                    lines = [
+                        hold(ln, held) if ln.line_id == own.line_id else ln for ln in doc.lines
+                    ]
+                    doc = doc.model_copy(update={"lines": tuple(lines)})
+                else:  # a labor line that isn't added now. It waits when it is.
                     off = TakenOff(description=own.description, labor=True, held=held)
                     doc = doc.model_copy(update={"taken_off": (*doc.taken_off, off)})
-                after = tuple(
-                    hold(line, holds[line.line_id]) if line.line_id in holds else line
-                    for line in doc.lines
-                )
-                self._save_holds(record, doc.model_copy(update={"lines": after}))
+                self._save_holds(record, doc)
         except (SQLAlchemyError, ToolError) as exc:
             log.error("hold_line_failed", error=type(exc).__name__)
 
@@ -786,7 +799,7 @@ class Toolbox:
             async with self._sessions.begin() as db:
                 if await self._current(db):
                     record, doc = await self._open(db)
-                    self._save_holds(record, self._answers.settled(doc))
+                    self._save_holds(record, self._answers.settled(record.id, doc))
         except (SQLAlchemyError, ToolError, ValueError) as exc:
             log.error("settle_failed", error=type(exc).__name__)
 
@@ -828,8 +841,10 @@ class Toolbox:
         line = self._find(doc, body.line)
         if line.kind != "labour":
             problem = "That line is not labor."
-            raise RefusedNumberError(problem, "money", line, "hours", body.words)
+            raise RefusedNumberError(problem, line, "hours", body.words)
         others = [other for other in doc.lines if other is not line]
+        if old := self._answers.taken_back(line, body.words, others):
+            return self._save(record, self._replace(doc, line, old))
         changed = self._timed(record, body.words, line, others)
         return self._save(record, self._replace(doc, line, changed))
 

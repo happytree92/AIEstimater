@@ -20,6 +20,7 @@ SHOWN = "[The quote was shown here.]"
 WAITING = "Waiting for a selling price"
 # The same after their cost, which may settle the line. No past price takes its place.
 WAITING_FOR_COST = "Waiting for a price or cost"
+PLUS_MARKUP = ", plus markup"  # how the source of a cost ends
 _MOST_UNUSED = 5
 
 NEEDS = {
@@ -117,16 +118,17 @@ def _other_vehicles(doc: Document) -> Iterator[str]:
 
 
 def _was(line: Entry) -> str:
-    """The owner's own price or hours, and the words that put them in doubt."""
-    kept = line.held.kept if line.held else None
-    if line.held is None or kept is None or not line.held.words:
+    """The words that hold a line, and the owner's own price or hours before them."""
+    held = line.held
+    if held is None or not held.words:
         return ""
-    old = money(kept.unit_price)
-    if line.kind == "labour":
+    old, kept = "", held.kept
+    if kept and line.kind == "labour":
         old = "" if kept.quantity is None else f"{kept.quantity.normalize():f} hr"
-    elif kept.source and not kept.source.startswith(YOU_WROTE):
-        old = ""  # the shop's price, or one from a past job
-    return f"Was {old}, until you wrote \u201c{line.held.words}\u201d" if old else ""
+    elif kept and (not kept.source or kept.source.startswith(YOU_WROTE)):
+        old = money(kept.unit_price)  # not the shop's price, or one from a past job
+    words = f"you wrote \u201c{held.words}\u201d"
+    return f"Was {old}, until {words}" if old else f"Because {words}"
 
 
 def _source(line: Entry, *, rate: str) -> str:
@@ -144,6 +146,10 @@ def _source(line: Entry, *, rate: str) -> str:
         source = _was(line)
     elif line.source in (WAITING, WAITING_FOR_COST):
         source = ""  # saved by an earlier version
+    elif line.source.endswith(PLUS_MARKUP) and line.markup_percent is not None:
+        # So that a cost on the wrong line is easy to see.
+        cost, markup = money(line.unit_cost), f"{line.markup_percent.normalize():f} % markup"
+        source = f"{line.source.removesuffix(PLUS_MARKUP)}, your cost {cost}, plus {markup}"
     else:
         source = line.source or ("Shop labor rate" if rate and line.kind == "labour" else "")
     if picked:  # no past job says how many, the model does

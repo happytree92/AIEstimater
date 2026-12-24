@@ -161,7 +161,9 @@ def test_a_number_that_is_read(said: str, number: str) -> None:
         ("not $40", "not $40", "40"),
         # A number is read whole, even if the quoted words leave a part of it out.
         ("two", "two and a half hours", "2.5"),
-        ("a half hours", "two and a half hours", "2.5"),
+        # But one that begins before the quoted words is not in them.
+        ("a half hours", "two and a half hours", None),
+        ("half", "8 and a half", None),
         ("four hundred", "four hundred fifty dollars", "450"),
         ("8", "8 1/2 hours", "8.5"),
         ("$2", "$2 grand", "2000"),

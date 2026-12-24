@@ -89,7 +89,9 @@ def price(name: str) -> set[tuple[str, What]]:
         ("64", "pump 87/tensioner 64", price(TENSIONER)),
         ("48", "pump 87 gasket 48 and 2.7 to swap the pump", price(GASKET)),
         ("210", "pump, 87, cust pays 210", {(PUMP, "selling_price")}),
-        ("74", "2 rotors up front @ 74", price(ROTORS)),
+        # For each or for both? The owner is asked.
+        ("74", "2 rotors up front @ 74", set()),
+        ("48", "2 rotors at 48, that's for both", set()),
         # "Tens" is short for one line. A belt is no tensioner.
         ("64", "tens 64", price(TENSIONER)),
         ("38", "belt 38", price(BELT)),
@@ -120,8 +122,9 @@ def test_only_these_lines_take_the_number(
         ("48", "paid 48 a while back for the plugs", "48"),
         ("48", "48 a good deal", "48"),
         ("12", "12 a pop", "12 each"),
-        ("12", "4 plugs at 12", "12 each"),
-        ("12", "4 plugs @ $12", "12 each"),
+        ("12", "4 plugs at 12", "12"),
+        ("12", "4 plugs @ $12", "12"),
+        ("12", "4 plugs at 12 each", "12 each"),
         ("450", "kit at 450", "450"),
         ("450", "bolts 10, kit at 450", "450"),
         # Time that the work takes.
@@ -149,25 +152,25 @@ def test_a_price_for_the_item_by_name_is_for_each() -> None:
 @pytest.mark.parametrize(
     ("quoted", "said", "name", "kind", "code"),
     [
-        ("90", "pump is 87", PUMP, "selling_price", "not_said"),
-        ("87 and 38", "87 and 38", PUMP, "selling_price", "not_one"),
-        ("80 to 90", "pump is 80 to 90", PUMP, "selling_price", "not_one"),
-        ("80", "pump is 80 to 90", PUMP, "selling_price", "not_one"),
-        ("$20", "knock $20 off the pump", PUMP, "selling_price", "change"),
-        ("5 hours", "5 hours", PUMP, "selling_price", "hours"),
-        ("$87", "$87", PUMP_WORK, "hours", "money"),
-        ("87", "pump runs me 87", PUMP, "selling_price", "kind"),
-        ("300", "pump installed is 300", PUMP, "selling_price", "work"),
-        ("87", "pump is 87", GASKET, "selling_price", "line"),
-        ("125", "pump and gasket are 125", PUMP, "selling_price", "several"),
-        ("$148", "$148 for the rotors", ROTORS, "selling_price", "several"),
+        ("90", "pump is 87", PUMP, "selling_price", "unclear"),
+        ("87 and 38", "87 and 38", PUMP, "selling_price", "unclear"),
+        ("80 to 90", "pump is 80 to 90", PUMP, "selling_price", "unclear"),
+        ("80", "pump is 80 to 90", PUMP, "selling_price", "unclear"),
+        ("$20", "knock $20 off the pump", PUMP, "selling_price", "unclear"),
+        ("5 hours", "5 hours", PUMP, "selling_price", "unclear"),
+        ("$87", "$87", PUMP_WORK, "hours", "unclear"),
+        ("87", "pump runs me 87", PUMP, "selling_price", "unclear"),
+        ("300", "pump installed is 300", PUMP, "selling_price", "unclear"),
+        ("87", "pump is 87", GASKET, "selling_price", "unclear"),
+        ("125", "pump and gasket are 125", PUMP, "selling_price", "unclear"),
+        ("$148", "$148 for the rotors", ROTORS, "selling_price", "unclear"),
         ("2", "2 rotors at 74", ROTORS, "selling_price", "count"),
     ],
 )
 def test_a_refusal_has_a_code_and_a_sentence(
     quoted: str, said: str, name: str, kind: What, code: str
 ) -> None:
-    """The code tells `quote.py` what to do next. The sentence is for the AI."""
+    """Only a count and the vehicle hold no line. The sentence is for the AI."""
     target = next(entry for entry in QUOTE if entry.description == name)
     refused: RefusedError | Refusal | None
     try:
@@ -177,7 +180,7 @@ def test_a_refusal_has_a_code_and_a_sentence(
     else:
         refused = clash(number, kind, target, [o for o in QUOTE if o is not target])
     assert refused is not None
-    assert refused.code == code
+    assert (refused.code if isinstance(refused, Refusal) else "unclear") == code
     assert str(refused).endswith(".")
 
 

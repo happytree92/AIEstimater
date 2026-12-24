@@ -3,25 +3,28 @@
 `owner_words` reads one number from the owner's words. This decides which of their messages and
 numbers count for the current quote, and which lines have to wait for a clear one. No I/O.
 
-One rule keeps a price from getting lost: every price or time that the app couldn't use holds the
-lines that it was for, whatever they had before, until the owner gives a clear one.
+One rule keeps a price from getting lost: whatever the app refuses for a line holds that line,
+readable or not, until the owner settles it. The only exceptions are words that say how many, that
+are about the vehicle or the shop's rate, or that the owner never wrote.
 """
 
 from collections.abc import Sequence
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any
 
+from estimator.tools.agreed import doubt
 from estimator.tools.owner_words import (
-    Code,
     Number,
     RefusedError,
     Unused,
     What,
+    calls_it_cost,
     clash,
     number_at,
     numbers,
-    places,
+    quoted,
     read,
+    stays,
     unused,
     wants_markup,
 )
@@ -39,7 +42,6 @@ from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import numbers_written
 
 AND = " · "  # between the user's words for a price and for the cost of the same line
-PLUS_MARKUP = ", plus markup"
 
 
 class ToolError(Exception):
@@ -47,13 +49,13 @@ class ToolError(Exception):
 
 
 class RefusedNumberError(ToolError):
-    """The app could not use a number of the owner's for this line."""
+    """The app could not use the owner's words for this line."""
 
     def __init__(
-        self, message: str, code: Code | Literal["used"], line: Entry, kind: What, words: str
+        self, message: str, line: Entry, kind: What, words: str, *, holds: bool = True
     ) -> None:
         super().__init__(message)
-        self.code, self.line, self.kind, self.words = code, line, kind, words
+        self.line, self.kind, self.words, self.holds = line, kind, words, holds
 
 
 def clean(text: str) -> str:
@@ -66,34 +68,49 @@ def hold(line: Entry, held: Held) -> Entry:
 
     What it said before is kept aside, to show what the owner's words were about.
     """
+    if line.kind == "customer_supplied":
+        return line  # it has no price to wait for
+    fields = _kept_fields(line)
     if old := line.held:
         # What it waited for before is still open, also if this number finds its place elsewhere.
         again = old.message == held.message and old.numbers and held.numbers
         numbers = (*old.numbers, *held.numbers) if again else ()
-        both = {"kept": old.kept, "price": held.price or old.price, "numbers": numbers}
-        held = held.model_copy(update=both | {"words": old.words or held.words})
-    fields = set(Kept.model_fields) - (set() if line.kind == "labour" else {"quantity"})
-    if line.held is None:
+        both: dict[str, Any] = {
+            "kept": old.kept,
+            "price": held.price or old.price,
+            "numbers": numbers,
+        }
+        both |= {"message": max(old.message, held.message), "words": old.words or held.words}
+        held = held.model_copy(update=both)
+    else:
         kept = Kept.model_validate(line.model_dump(include=fields))
-        theirs = line.unit_price is not None and is_owners(line.source)
-        held = held.model_copy(update={"kept": kept, "price": held.price or theirs})
+        held = held.model_copy(update={"kept": kept})
     values: dict[str, Any] = dict.fromkeys(fields) | {"held": held, "source": ""}
     if line.kind == "labour":
         values["hours_confirmed"] = False
     else:
         # The versions before this one know only this mark.
-        values["source"] = WAITING if held.price else WAITING_FOR_COST
+        values["source"] = WAITING if needs_price(held) else WAITING_FOR_COST
         likely = line.suggested or Suggested()
         values["suggested"] = likely.model_copy(update={"unit_price": None})
     return line.model_copy(update=values)
+
+
+def _kept_fields(line: Entry) -> set[str]:
+    return set(Kept.model_fields) - (set() if line.kind == "labour" else {"quantity"})
+
+
+def needs_price(held: Held) -> bool:
+    """Whether the owner named or had a selling price, so that their cost alone settles nothing."""
+    kept = held.kept
+    return held.price or bool(kept and kept.unit_price is not None and is_owners(kept.source))
 
 
 def release(line: Entry) -> Entry:
     """The line as it was before it was held."""
     if line.held is None or line.held.kept is None:
         return line
-    fields = set(Kept.model_fields) - (set() if line.kind == "labour" else {"quantity"})
-    values = {field: getattr(line.held.kept, field) for field in fields}
+    values = {field: getattr(line.held.kept, field) for field in _kept_fields(line)}
     confirmed = line.kind == "labour" and values["quantity"] is not None
     return line.model_copy(update=values | {"held": None, "hours_confirmed": confirmed})
 
@@ -133,6 +150,9 @@ class Answers:
         self.latest = max(len(said) - 1, 0)
         # Where the words for a quote begin, if this reply started it after another one.
         self.begun: dict[int, int] = {}
+        # What this reply refused: the quote, the line, what holds it, and the prices in the words.
+        self._refused: list[tuple[int, Entry, Held, list[Unused]]] = []
+        self._not_said: set[str] = set()  # lines for which the AI quoted other words
         self.accepted: set[Decimal] = set()  # numbers in a yes, which are no new prices
         self.before: Document | None = None  # the quote as it was when this reply began
 
@@ -155,24 +175,68 @@ class Answers:
         self, quote: int, words: str, kind: What, line: Entry, others: Sequence[Entry]
     ) -> Number:
         """The number in the owner's words, if it can be what the model takes it for."""
+        if self.said and doubt(words, self.said[-1]) is None:
+            raise ToolError("That is a yes, and no number. Use accept, or ask.")
         try:
             number = read(words, self.said, line.description, since=self._since(quote))
         except RefusedError as exc:
-            raise RefusedNumberError(str(exc), exc.code, line, kind, words) from None
+            raise RefusedNumberError(str(exc), line, kind, words) from None
         question = hide_quotes(self._asked[number.at], by_user=False)
         if problem := clash(number, kind, line, others, question):
-            raise RefusedNumberError(clean(problem), problem.code, line, kind, words)
+            holds = problem.code == "unclear"
+            raise RefusedNumberError(clean(problem), line, kind, words, holds=holds)
         # "Clutch and brakes, 10 hours" is not 10 hours on both, and "go 450 on that" one price.
         used = {(each.at, each.place) for other in others for each in self._numbers(other)}
         if not number.each and (number.at, number.place) in used:
             ask = "how to split it" if kind == "hours" else "what each one costs"
             sentence = f"Another line already uses that number. Ask {ask}."
-            raise RefusedNumberError(sentence, "used", line, kind, words)
+            raise RefusedNumberError(sentence, line, kind, words)
         if line.held and number.at < line.held.message:
             raise ToolError(
                 "The user said something else about this line since then. Ask what it is now."
             )
         return number
+
+    def tried_again(self, line: Entry, number: Number) -> Entry:
+        """The line as it was before the AI's own first try with this number was refused."""
+        held = line.held
+        first = held and held.message == number.at and number.place in held.numbers
+        return release(line) if first else line
+
+    def old_cost(self, line: Entry, words: str) -> Number | None:
+        """The owner's cost from before the hold, for "just do my cost plus markup"."""
+        held = line.held
+        if held is None or held.kept is None or calls_it_cost(held.words):
+            return None
+        said = quoted(words, self.said, ())
+        newer = said and said.at >= held.message and any(one.value for one in said.prices)
+        wanted = any(wants_markup(message) for message in self.said[held.message + 1 :])
+        if newer or not wanted:
+            return None
+        return self.number(held.kept.cost_said, held.kept.unit_cost)
+
+    def taken_back(self, line: Entry, words: str, others: Sequence[Entry]) -> Entry | None:
+        """The line as it was before the hold, if the owner says that the old price stays."""
+        if not self.said or not self.said[-1]:
+            return None
+        question = hide_quotes(self._asked[self.latest], by_user=False)
+        yes = doubt(words, self.said[-1]) is None
+        if not stays(words, self.said[-1], question if yes else "", line, others):
+            return None
+        held = line.held
+        if held is None:
+            return line
+        old = {one.value for one in unused(self.said[held.message], set(), ())}
+        left = [one for one in self._left(self.latest, [line, *others]) if one.value not in old]
+        if held.message == self.latest or any(
+            not one.named or line.line_id in one.named for one in left
+        ):
+            return None  # "leave it, but take 20 off"
+        if held.kept is None:
+            raise ToolError("The old price was for another quantity. Ask what one costs.")
+        self._refused = [one for one in self._refused if one[1].line_id != line.line_id]
+        self.accepted |= {value for value in old if value is not None}
+        return release(line)
 
     def number(self, spot: Said | None, value: Decimal | None) -> Number | None:
         """The owner's number behind this value, unless the value or the message changed since."""
@@ -190,12 +254,9 @@ class Answers:
             found += [self.number(kept.said, value), self.number(kept.cost_said, kept.unit_cost)]
         return [number for number in found if number]
 
-    def _is_fresh(self, number: Number | None) -> bool:
-        return number is not None and number.at == self.latest
-
     # --- Whose price it is ------------------------------------------------------------
 
-    def joins(self, line: Entry, cost: Number) -> bool:
+    def joins(self, line: Entry, cost: Number, words: str) -> bool:
         """Whether a cost goes beside a price that the owner gave, instead of setting one.
 
         It does beside one typed in the workspace, a higher one, and "sell it at $450" in the same
@@ -203,12 +264,12 @@ class Answers:
         mean either, so the owner is asked.
         """
         if line.held:
-            if not line.held.price:
+            if not needs_price(line.held):
                 return False
             raise ToolError(
-                "The user named a selling price for this line that the app could not use, so its "
-                "cost alone can't price it. Leave the line open and ask what to charge: a price, "
-                "such as \u201c$450 each\u201d, or their cost plus markup."
+                "The user has not settled what to charge for this line, so its cost alone can't "
+                "price it. Leave the line open. Ask which to charge: a price, such as "
+                "\u201c$450 each\u201d, or their cost plus markup."
             )
         if line.unit_price is None or not is_owners(line.source):
             return False
@@ -220,15 +281,17 @@ class Answers:
             return True
         if cost.value == line.unit_price and not sold:
             return False
-        raise ToolError(
+        raise RefusedNumberError(
             "The user already gave a price for this line. Ask which to charge: that price, or "
-            "their cost plus markup. Then use cost_plus_markup with the same words as now, or "
-            "leave the price as it is."
+            "their cost plus markup. Then use cost_plus_markup with the same words as now.",
+            line,
+            "supplier_cost",
+            words,
         )
 
     def check_markup(self, line: Entry) -> None:
         """Only the owner replaces a price of theirs by the markup, or ends the wait for one."""
-        waits = line.held is not None and line.held.price
+        waits = line.held is not None and needs_price(line.held)
         if not waits and (line.unit_price is None or not is_owners(line.source)):
             return
         last = line.held or line.said
@@ -253,52 +316,66 @@ class Answers:
         question = hide_quotes(self._asked[at], by_user=False)
         return unused(self.said[at], used, lines, question)
 
-    def refused(
-        self, quote: int, lines: Sequence[Entry], no: RefusedNumberError
-    ) -> dict[str, Held]:
-        """The lines that a refused price or time was for, and what each has to wait for.
-
-        None if its words hold only numbers that have their place on the quote, as after a second
-        try by the model, or none that is a price or a time.
-        """
-        if not self.said:
-            return {}
-        found = places(no.words, self.said, since=self._since(quote))
-        at, inside = found or (self.latest, None)
-        left = [one for one in self._left(at, lines) if inside is None or one.places & inside]
-        selling = no.kind == "selling_price"
-        if not left and no.code == "kind" and selling and inside:
-            left = self._sold_at_cost(at, inside, no.line, lines)
-        if not left:
-            return {}
-        price = any(one.is_price for one in left) or (no.code == "change" and selling)
-        is_cost = not selling or all(one.kinds == {"supplier_cost"} for one in left)
-        theirs = no.line.unit_price is not None and is_owners(no.line.source)
-        if is_cost and theirs and not price:
-            return {}  # what the owner charges doesn't depend on it
+    def refused(self, quote: int, lines: Sequence[Entry], no: RefusedNumberError) -> Held | None:
+        """What the line has to wait for now, whatever was refused. None for the exceptions."""
+        said = quoted(no.words, self.said, lines, since=self._since(quote)) if no.holds else None
+        if said is None and no.holds:
+            self._not_said.add(no.line.line_id)
+        if said is None or (said.prices and all(one.is_rate for one in said.prices)):
+            return None
+        changes = no.kind == "selling_price" and any(one.changes for one in said.prices)
         held = Held(
-            words=" ".join(dict.fromkeys(left))[:160],
-            message=self.latest,
-            numbers=tuple(sorted(frozenset[int]().union(*(one.places for one in left))))
-            if at == self.latest
-            else (),
-            price=price and no.kind != "hours",
+            words=said.clause[:160],
+            message=said.at,
+            numbers=tuple(sorted({place for one in said.prices for place in one.places})),
+            price=no.kind != "hours" and (said.is_price or changes),
         )
-        named = frozenset[str]().union(*(one.named for one in left))
-        # "The flywheel costs me $300" is not for the kit, and $48 is no time.
-        other_unit = no.code in ("hours", "money") and no.line.line_id not in named
-        ids = named if no.code == "line" or other_unit else frozenset[str]()
-        if not other_unit and (not ids or (price and selling)):
-            ids |= {no.line.line_id}
-        return {line.line_id: held for line in lines if line.line_id in ids}
+        self._refused.append((quote, no.line, held, said.prices))
+        return held
 
-    def _sold_at_cost(
-        self, at: int, inside: set[int], line: Entry, lines: Sequence[Entry]
-    ) -> list[Unused]:
-        """ "It costs me $285, sell it at that": the number of the cost is the price too."""
-        words = unused(self.said[at], set(), lines)
-        fresh = self._is_fresh(self.number(line.said, line.unit_price))
-        return [one for one in words if one.places & inside and one.sells and not fresh]
+    def _freed(self, line: Entry, lines: Sequence[Entry]) -> Entry:
+        """The line without its hold, if every number that holds it has its place by now.
+
+        Also if the owner said it again for another line: "go 320 on that" was tried on the kit,
+        and then "the flywheel is 320".
+        """
+        held = line.held
+        if held is None or not held.numbers or held.message >= len(self.said):
+            return line
+        taken = [number for other in lines for number in self._numbers(other)]
+        if {n.place for n in taken if n.at == held.message}.issuperset(held.numbers):
+            return release(line)
+        words = unused(self.said[held.message], set(), lines)
+        later = {n.value for n in taken if n.at > held.message}
+        elsewhere = all(
+            one.value in later and not one.changes and line.line_id not in one.named
+            for one in words
+            if one.places & {*held.numbers}
+        )
+        return release(line) if elsewhere else line
+
+    def _still_refused(self, quote: int, line: Entry, lines: Sequence[Entry]) -> Entry:
+        """The line, held for what this reply refused if any of it is still open."""
+        refused = [
+            (held, prices)
+            for of_quote, one, held, prices in self._refused
+            if (of_quote, one.line_id, one.description) == (quote, line.line_id, line.description)
+        ]
+        if not refused or (line.held and not line.held.numbers):
+            return line
+        line = release(line)
+        price, cost = self._is_fresh(line), self._is_fresh(line, cost=True)
+        taken = [number for other in lines for number in self._numbers(other)]
+        for held, prices in refused:
+            used = {number.place for number in taken if number.at == held.message}
+            if held.price and cost and not price and line.cost_said:
+                used -= {line.cost_said.number}  # "it costs me $285, sell it at that"
+            left = [one for one in prices if not one.places <= used]
+            only_cost = price and all(one.kinds == {"supplier_cost"} for one in left)
+            if not prices or (left and not only_cost):
+                beside = held.price or (cost and not price)
+                line = hold(line, held.model_copy(update={"price": beside}))
+        return line
 
     def not_used(self, doc: Document) -> list[Unused]:
         """The prices and times in the latest message that are nowhere on the quote."""
@@ -306,14 +383,16 @@ class Answers:
             return []
         before = {line.line_id: line for line in (self.before or doc).lines}
         names = [doc.brief, *(f"{line.description} {line.code}" for line in doc.lines)]
-        # "Kit for a 350 small block". And a quantity that the quote has.
-        known = numbers_written([doc.vehicle]) | numbers(names)
-        known |= {n for line in doc.lines if (n := line.effective_quantity) is not None}
+        known = numbers_written([doc.vehicle]) | numbers(names)  # "kit for a 350 small block"
 
         def is_known(one: Unused) -> bool:
-            if one.value is None:
+            if one.value is None or one.value in self.accepted:
+                return one.value is not None
+            if one.changes:
                 return False
-            if one.value in self.accepted or (one.is_time is not False and one.value in known):
+            if one.is_time is None and one.value in known:
+                return True
+            if not one.named and one.value in {ln.effective_quantity for ln in doc.lines}:
                 return True
             # "10 is too much, do 8" repeats the old hours. "Is the kit still 450?"
             lines = [
@@ -327,67 +406,70 @@ class Answers:
 
         return [one for one in self._left(self.latest, doc.lines) if not is_known(one)]
 
-    def settled(self, doc: Document) -> Document:
+    def settled(self, quote: int, doc: Document) -> Document:
         """The quote at the end of a reply.
 
-        A line that was held for a number is free if the number found its place after all. A price
-        or time that the model left out holds the lines that it names.
+        A line is free if the number that held it found its place after all. A fresh price doesn't
+        excuse what was refused beside it, and what the AI left out holds the lines that it names.
         """
-        used = {n.place for line in doc.lines for n in self._numbers(line) if n.at == self.latest}
         lines = {
-            line.line_id: release(line)
-            if line.held
-            and line.held.message == self.latest
-            and line.held.numbers
-            and used.issuperset(line.held.numbers)
-            else line
+            line.line_id: self._freed(self._still_refused(quote, line, doc.lines), doc.lines)
             for line in doc.lines
         }
         doc = doc.model_copy(update={"lines": tuple(lines.values())})
         if self.begun:
             return doc  # the price may be for the quote before, in the same message
-        for left in self.not_used(doc):
-            named = [lines[line] for line in left.lines]
-            if left.corrects and not named:  # "sell the kit for 300, no, make it four fifty"
-                named = [line for line in lines.values() if self._is_after(left, line)]
+        for one in self.not_used(doc):
+            named = self._held_by(one, doc.lines)
             # A total for several can't be finished while one of them waits for it.
-            price = left.is_price and not any(self._waits_now(line) for line in named)
+            waits = any(
+                ln.held and ln.held.price and ln.held.message == self.latest for ln in named
+            )
             for line in named:
-                if self._is_outdated(line, left):
+                if self._is_outdated(line, one):
                     # "450 for the kit, my cost is 285": then the 450 is the price.
-                    beside = self._is_fresh(self.number(line.cost_said, line.unit_cost))
+                    price = one.is_price or one.changes or self._is_fresh(line, cost=True)
                     held = Held(
-                        words=str(left)[:160],
+                        words=str(one)[:160],
                         message=self.latest,
-                        numbers=tuple(sorted(left.places)),
-                        price=(price or beside) and line.kind != "labour",
+                        numbers=tuple(sorted(one.places)),
+                        price=price and not waits and line.kind != "labour",
                     )
                     lines[line.line_id] = hold(line, held)
         return doc.model_copy(update={"lines": tuple(lines.values())})
 
-    def _is_after(self, left: Unused, line: Entry) -> bool:
-        return any(
-            number.at == self.latest and number.place == min(left.places) - 1
-            for number in self._numbers(line)
-        )
+    def _held_by(self, left: Unused, lines: Sequence[Entry]) -> list[Entry]:
+        """The lines that wait for a price or time that nothing took."""
+        if left.lines:
+            return [line for line in lines if line.line_id in left.lines]
+        if left.corrects or left.changes:
+            # "Kit is 450 with a $50 discount", or "with a $50 discount the kit is 450".
+            for place in (min(left.places) - 1, max(left.places) + 1):
+                if beside := [ln for ln in lines if (self.latest, place) in self._places(ln)]:
+                    return beside
+        return [line for line in lines if line.line_id in self._not_said and not left.named]
 
-    def _waits_now(self, line: Entry) -> bool:
-        return line.held is not None and line.held.message == self.latest and line.held.price
+    def _places(self, line: Entry) -> set[tuple[int, int]]:
+        return {(number.at, number.place) for number in self._numbers(line)}
+
+    def _is_fresh(self, line: Entry, *, cost: bool = False) -> bool:
+        """Whether the owner gave the price or hours, or the cost, in the latest message."""
+        value = line.quantity if line.kind == "labour" else line.unit_price
+        spot, value = (line.cost_said, line.unit_cost) if cost else (line.said, value)
+        number = self.number(spot, value)
+        return number is not None and number.at == self.latest
 
     def _is_outdated(self, line: Entry, left: Unused) -> bool:
         """Whether the line has another price or time than the one the owner just wrote for it."""
-        if line.held and line.held.message == self.latest:
+        if line.kind == "customer_supplied" or (line.held and line.held.message == self.latest):
             return False
-        if line.kind == "customer_supplied":
-            return False
-        if left.corrects:
+        if left.corrects or left.changes:
             return True
-        value = line.quantity if line.kind == "labour" else line.unit_price
-        if self._is_fresh(self.number(line.said, value)):
+        if self._is_fresh(line):
             return False
         if left.kinds != {"supplier_cost"}:
             return True
         # A cost never replaces the owner's price, nor the cost that the message gave.
         theirs = line.unit_price is not None and is_owners(line.source)
-        waits = line.held is not None and line.held.price
-        return not (theirs or waits or self._is_fresh(self.number(line.cost_said, line.unit_cost)))
+        waits = line.held is not None and needs_price(line.held)
+        return not (theirs or waits or self._is_fresh(line, cost=True))

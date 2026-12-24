@@ -120,7 +120,7 @@ def test_the_app_asks_when_it_is_not_clear_which_number_is_which(
         noting(asked, "Which should I charge?"),
     )
     assert "Ask which to charge" in str(asked[0]["error"])
-    assert saved(shop) == {"unit_price": "285", "unit_cost": None, "markup_percent": None}
+    assert saved(shop) == OPEN, "whatever is refused holds the line"
     reply = shop.say(answer, [price(words, meaning)], "Done.")
     assert f"| {charged} | {charged} |" in reply
 
@@ -311,7 +311,8 @@ def test_a_cost_in_the_next_message_does_not_finish_the_line(shop: Shop) -> None
     # A card payment, another line or a new look at the quote changes nothing about it.
     more = [("set_card_payment", {"by_card": True}), add(new("part", "Flywheel"))]
     reply = shop.say("Add a flywheel, he pays by card", more, "Here it is.")
-    assert "| 1 | Clutch kit | 1 |  | **needs your price** |  |" in reply
+    because = "Because you wrote “sell the clutch kit for four fifty”"
+    assert f"| 1 | Clutch kit | 1 |  | **needs your price** | {because} |" in reply
     shop.say("The clutch kit costs me $285", [COST], "And what do you charge?")
     assert saved(shop) == OPEN
 

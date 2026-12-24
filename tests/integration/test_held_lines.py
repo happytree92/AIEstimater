@@ -209,13 +209,17 @@ def test_a_price_that_is_neither_settles_with_a_later_cost(shop: Shop, kind: obj
 
 
 def test_a_price_for_another_line_holds_that_line(shop: Shop) -> None:
-    """The AI picked the wrong one. The kit has nothing to do with it."""
+    """The AI picked the wrong one. The kit waits too, until the number finds its place."""
     start(shop, LISTED_KIT, new("part", "Flywheel", part_id="7001") | {"part_id": ""})
     refused, _ = told(shop, "The flywheel is 300 to 320", sell("300 to 320", "L2"))
     assert refused == [True]
     told(shop, "The flywheel costs me $300", cost("$300", "L1"))
-    assert "$680.00" in row(shop, 1)
+    assert waits(shop, 1)
     assert waits(shop, 2)
+    refused, _ = told(shop, "yes, the flywheel is 300", cost("flywheel is 300", "L2"))
+    assert refused == [False]
+    assert "$680.00" in row(shop, 1)
+    assert "$375.00" in row(shop, 2)
 
 
 def test_a_wrong_try_is_free_again_when_the_number_finds_its_line(shop: Shop) -> None:

@@ -5,6 +5,7 @@ the database, the pricing engine and the text the user sees.
 """
 
 import json
+import re
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -240,7 +241,8 @@ def test_replace_the_clutch(shop: Shop) -> None:
         "Both are in. Is the customer supplying anything?",
     )
     # 680 + 40 x 1.25 + 10 x 100 = 1730, plus 10 % tax.
-    source = "You wrote “the bearing costs me $40 and use 10 hours”, plus markup"
+    source = "You wrote “the bearing costs me $40 and use 10 hours”"
+    source += ", your cost $40.00, plus 25 % markup"
     assert f"| 2 | Throwout bearing | 1 | $50.00 | $50.00 | {source} |" in reply
     source = "You wrote “the bearing costs me $40 and use 10 hours”"
     assert f"| 3 | Replace clutch | 10 hr | $100.00/hr | $1,000.00 | {source} |" in reply
@@ -800,9 +802,9 @@ def test_the_model_cannot_supply_or_misread_numbers(
     assert START not in after, "a failed change shows no new quote"
     sent = shop.script.requests[-1].messages[-1]["content"][0]
     assert sent["is_error"] is True
-    assert (
-        shop.say("Show it", [("show_quote", {})], "Here.").split(START)[1] == before.split(START)[1]
-    )
+    # Nothing changed, except that a line without a price says which words it couldn't use.
+    now = shop.say("Show it", [("show_quote", {})], "Here.")
+    assert re.sub(r"Because you wrote “[^”]*”", "", now).split(START)[1] == before.split(START)[1]
 
 
 def test_past_jobs_give_prices_and_hours_to_confirm(shop: Shop) -> None:

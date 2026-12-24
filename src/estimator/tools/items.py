@@ -18,6 +18,7 @@ _PLAIN = word_set(
     "work service replace replacing replacement install installed installation remove removal "
     "repair change price cost part parts item shop hour hours not sold his her its are was"
 ) | {"labour"}
+WORD = re.compile(r"long tubes?\b|[a-z0-9]+(?:'[a-z]+)?")
 _HOLDERS = {"kit", "set", "assembly", "pack"}  # a clutch kit is a clutch, not a kind of kit
 _OTHER_NAMES = (("throwout", "release"), ("throw out", "release"), ("input shaft", "pilot"))
 _SIDES = (
@@ -42,7 +43,7 @@ def known_as(word: str) -> str:
 
 
 def _in_order(text: str) -> list[str]:
-    words = re.findall(r"[a-z0-9]+(?:'[a-z]+)?", text.casefold())
+    words = WORD.findall(text.casefold())
     named = (word for word in words if len(word) > 2 and not word[0].isdigit())
     return [known_as(word) for word in named if word not in _PLAIN]
 
