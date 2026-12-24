@@ -11,10 +11,12 @@ from typing import Literal
 import pytest
 
 from estimator.engine.preview import Kind
+from estimator.tools.held import stays
 from estimator.tools.owner_words import (
     Refusal,
     RefusedError,
     clash,
+    quoted,
     read,
     unused,
 )
@@ -294,5 +296,8 @@ def test_what_is_left_of_a_very_long_message_is_found_quickly(repeated: str) -> 
     text = (repeated * 60_000)[:60_000]
     started = perf_counter()
     unused(f"{text} pump 40", set(), QUOTE, text)
+    quoted("pump 40", [f"{text} pump 40"], QUOTE)
+    stays(text, "", QUOTE[0], QUOTE[1:])
+    stays("", f"{text}?", QUOTE[0], QUOTE[1:])
     # A quarter of a second on an idle machine. It once was four seconds and more.
     assert perf_counter() - started < 3

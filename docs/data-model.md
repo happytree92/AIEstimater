@@ -288,8 +288,8 @@ another quantity keeps only a price for each. If the value or the message is ano
 ignores them.
 
 `held` marks a line that waits because the app couldn't use a price or time of the owner's. It holds
-their words, where they are in the chat, whether only a price settles them (`price`), and what the line
-said before (`kept`). The real fields are empty meanwhile. A real price or hours, also typed in the
+their words, where they are in the chat, whether they speak of a selling price, so that a cost alone
+doesn't settle them (`price`), and what the line said before (`kept`). The real fields are empty meanwhile. A real price or hours, also typed in the
 workspace, ends it. `taken_off` on the draft lists lines that were removed while they waited, so that
 they wait again if they come back. All of these are left out when empty. 0.10.1 and 0.11.0 ignore them, and
 show a line that waits as missing.

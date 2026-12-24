@@ -149,6 +149,14 @@ def test_a_fresh_cost_doesnt_excuse_a_price_that_was_refused(shop: Shop, words: 
     assert waits(shop)
 
 
+def test_a_price_to_him_is_not_settled_by_a_later_cost(shop: Shop) -> None:
+    start(shop, KIT)
+    told(shop, "five hunnert to him", sell("five hunnert"))
+    refused, _ = told(shop, "it runs me 285", cost("runs me 285"))
+    assert refused == [True]
+    assert waits(shop)
+
+
 def test_a_clumsy_first_try_is_forgotten(shop: Shop) -> None:
     """The AI quoted too few or too many words, and then the right ones."""
     start(shop, KIT, WHEEL)

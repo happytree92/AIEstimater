@@ -23,10 +23,8 @@ _KEEP = re.compile(
     r"|\bold (?:price|hours) (?:stays?|stands?|(?:is|are) (?:fine|good|ok|okay|right))\b)"
     r"(?![^.,;!]*\?)"
 )
-_OLD = re.compile(
-    r"(?=.*\b(?:keep|leave|stays?|stick|back|use)\b)"
-    r".*\b(?:old|previous|original|earlier|before|as (?:it|they) (?:was|were))\b"
-)
+_STAY = re.compile(r"\b(?:keep|leave|stays?|stick|back|use)\b")
+_OLD = re.compile(r"\b(?:old|previous|original|earlier|before|as (?:it|they) (?:was|were))\b")
 _OR_NEW = re.compile(r"\b(?:or|not|new|change|instead|discount)\b")
 
 
@@ -111,7 +109,8 @@ def stays(said: str, question: str, line: Entry, others: Sequence[Entry]) -> boo
     spoken = re.split(r"(?<=[.!?;])", plain(question or said))
     if question:  # only the last one counts, and only if it leaves no choice
         asked = next((text for text in reversed(spoken) if text.endswith("?")), "")
-        found = [asked] if _OLD.search(asked) and not _OR_NEW.search(asked) else []
+        old = _STAY.search(asked) and _OLD.search(asked) and not _OR_NEW.search(asked)
+        found = [asked] if old else []
     else:
         found = [text for text in spoken if _KEEP.search(text)]
     return any(not names_another(text, line, others) for text in found)

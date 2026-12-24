@@ -103,7 +103,8 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
 - The labor rate, tax and markup are set in Administration. “Labor rate should be 130” changes nothing here.
 - What you said for another car earlier in the chat doesn't count for the current quote.
 - **Known limits.** Labor can't have a fixed price. It is hours times the shop rate, and with a price
-  for it the line asks for the hours. If you mention a price in passing, such as last year's, the part may wait
+  for it the line asks for the hours. If the AI doesn't react to a price without “$” that looks like a
+  year, such as “kit 1999”, or to words without a number, such as “kit is free”, nothing is held. If you mention a price in passing, such as last year's, the part may wait
   for your answer.
 
 ### Accept a quote

@@ -73,7 +73,7 @@ _SELLS = re.compile(
 )
 # These speak of a selling price too, but not so clearly that they could contradict the AI.
 _PRICE = re.compile(
-    r"\bpric(?:e|es|ed|ing)\b|% ?off\b|\bdiscount"
+    r"\bpric(?:e|es|ed|ing)\b|% ?off\b|\bdiscount|\bto (?:him|her|them)\b"
     r"|\b(?:he|she|customer|client)(?:'ll| can| could| will) (?:do|go)\b"
 )
 _PAYS = re.compile(r"\b(?:pay|pays|paying|paid)\b")
