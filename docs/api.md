@@ -313,6 +313,11 @@ from the one that began the current quote on. It finds that one by the quote num
 assistant messages. A refusal tells the model what to ask. A refused price or time leaves its line open.
 Below the quote the app lists the prices and times in the latest message that no line took.
 
+`set_rate` takes which rate (`tax`, `labor` or `markup`) and the user's exact words, and the app reads
+the number. It changes this quote only, never the settings. A tool result has `ask_for` while a rate is
+missing. `past_job_also_had` names the parts and materials that the similar past job had and the quote
+lacks, never with a price. `leave_out` takes those names and the user's exact words, and works only for a plain no.
+
 The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It
 works only if the last assistant message in the request holds the quote as the app drew it. So the
 client must send that message back unchanged, as Open WebUI does. The spacing may differ

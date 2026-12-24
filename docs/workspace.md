@@ -100,12 +100,25 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
 - A price that you typed here is yours. A cost in the chat only goes beside it.
 - One price goes on one line, unless you say “each”. For several of a part, say what one costs: “4 plugs at
   12 each”. The app asks about “4 plugs at 12”.
-- The labor rate, tax and markup are set in Administration. “Labor rate should be 130” changes nothing here.
+- **If the tax rate, labor rate or markup isn't set, the chat asks for it.** Answer there: “tax is 8.25%”,
+  “labor rate 130”, “30% markup”. It counts for this quote only, and the reply shows your words. Your
+  settings don't change. You can also change a rate for one quote this way. If it isn't clear which rate
+  you mean, the chat asks again.
 - What you said for another car earlier in the chat doesn't count for the current quote.
 - **Known limits.** Labor can't have a fixed price. It is hours times the shop rate, and with a price
   for it the line asks for the hours. If the AI doesn't react to a price without “$” that looks like a
-  year, such as “kit 1999”, or to words without a number, such as “kit is free”, nothing is held. If you mention a price in passing, such as last year's, the part may wait
+  year, such as “kit 1999”, or to words without a number, such as “kit is free”, nothing is held. “No tax”
+  needs a number: say “tax is 0%”. If you mention a price in passing, such as last year's, the part may wait
   for your answer.
+
+### What the last job had
+
+- **“Not on this quote: … also had …”** below the quote names the parts and materials that the similar past
+  job was billed for and this quote lacks. It is the same job that the hours can come from, the newest if
+  there are several. Nothing is added by itself. Say which to add, or “no belt”. A part that you say no
+  to, or take off the quote, isn't named again. Saying yes to the whole quote also ends it.
+- **“Nothing similar on record”** stands above a new quote when no approved job did the same work on the
+  same make and model.
 
 ### Accept a quote
 
