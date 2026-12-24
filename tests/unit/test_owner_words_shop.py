@@ -64,6 +64,7 @@ def price(name: str) -> set[tuple[str, What]]:
         ("7 hrs", "7 hrs all together", set()),
         ("87", "pump is 87 list minus 20 percent", set()),
         # Numbers said in a way that is easy to cut in two.
+        ("300", "300 for the pump and labor", set()),
         ("a buck twenty", "pump's a buck twenty", set()),
         ("one point six", "pump: one point six", set()),
         # Names and labels.
@@ -101,6 +102,8 @@ def test_only_these_lines_take_the_number(
         ("50", "charge him cost + 50", None),
         ("50", "50 over my cost", None),
         ("$50", "$50 on top of cost", None),
+        ("50", "put 50 on top of what the kit costs", None),
+        ("11 ea", "4 bolts 11 ea and 3 hrs", "11 each"),
         # Half of what? 1,500 and 1,000.50 are both possible.
         ("a grand and a half", "a grand and a half", None),
         ("2k and a half", "2k and a half", None),

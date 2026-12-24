@@ -103,7 +103,7 @@ _CHANGED_MONEY = re.compile(
 )
 _CHANGED_AFTER = re.compile(
     r" (?:more(?! or less)|less|extra|additional|minus|off|ago)\b"
-    r"| (?:over|above|on top of)\b(?: \w+)? cost\b"
+    r"| (?:over|above|on top of)\b(?: \w+){0,4} costs?\b"
 )
 _OFF = re.compile(r" ?(?:%|percent)? ?off\b")
 
@@ -409,7 +409,7 @@ def _run_together(text: str, first: _Amount, second: _Amount) -> bool:
         return False
     if first.kind == second.kind == "hours" and gap == "and":  # "2 hours and 15 min"
         return True
-    unit = first.kind == "bare" != second.kind  # "8 and 10 hours"
+    unit = first.kind == "bare" != second.kind and not first.each  # "8 and 10 hours"
     between_two = unit or text[: first.start].endswith("between ")
     return (gap == "and" and between_two) or (not gap and text[second.start] not in "$€£")
 
@@ -620,7 +620,7 @@ def clash(
     if hours:
         if amount.kind == "money" or each or (bare and _kinds(own)):
             return Refusal("money", "That is a price, and no number of hours.")
-        timed = not bare or "hour" in question.casefold() or _LABOR.search(own)
+        timed = not bare or "hour" in question.casefold()
         if number.value > (_LONGEST_JOB if timed else _MANY):
             return Refusal("hours", "That is too long for one job. Ask what the number is.")
     else:
