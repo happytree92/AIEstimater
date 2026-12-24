@@ -151,7 +151,10 @@ def _by_invoice(content: str) -> dict[str, list[Cells]]:
         raise ValueError("This file is larger than 20 MB. Split it into smaller ones.")
     # What a wrong encoding leaves behind. The database can't store most of it either.
     if re.search("[\x00\ufffd\ud800-\udfff]", content):
-        raise ValueError("Some characters in this file can't be read. Save it as CSV UTF-8.")
+        raise ValueError(
+            "Some characters in this file can't be read. Make it again as CSV in UTF-8, without"
+            " Excel."
+        )
     # One kind of line ending, so that another program's doesn't make a cell look changed.
     content = content.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     # Before the table is read, because quotes with another separator behind them can't be.

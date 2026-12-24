@@ -18,6 +18,25 @@ def test_the_page_says_what_is_read_before_a_file_is_chosen() -> None:
     assert promise in pages()
 
 
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "The file needs the layout of the example file, with dates like 2026-03-31.",
+        "An ordinary QuickBooks export has another layout.",
+        "Don't open and save the file in Excel, because it changes the dates.",
+        "Quotes don't use these invoices yet.",
+    ],
+)
+def test_the_page_says_what_the_file_needs(sentence: str) -> None:
+    assert sentence in " ".join(pages().split())
+
+
+def test_no_sentence_about_a_file_leads_to_excel() -> None:
+    """ "CSV UTF-8" is a name in the menu of Excel, which changes the dates."""
+    with pytest.raises(ValueError, match="without Excel"):
+        read_invoices("invoice_number\ufffd\r\n")
+
+
 def test_the_example_on_the_page_is_the_documented_one_and_can_be_read() -> None:
     """It is text in the page, because the repository refuses every CSV file."""
     layout = (REPO_ROOT / "docs" / "workspace.md").read_text()

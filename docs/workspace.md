@@ -241,6 +241,9 @@ Keep them and all backups outside Git. Customer share links are unavailable.
 
 ## Compare a quote with an invoice
 
+This is about one job at a time, for **Job history**. Hundreds of past invoices without their quotes
+[load from one file](#load-past-invoices-from-quickbooks). Job history doesn't show those.
+
 1. Sign in as admin. In **Job history**, choose **Import a QuickBooks pair**.
    To record actuals for a workspace estimate, open its **Revisions** and
    select the exact sent revision. Supply only the final invoice in this case.
@@ -491,10 +494,12 @@ and that reopening shows the sent question.
 
 ## Load past invoices from QuickBooks
 
-No quote uses these invoices yet. Sign in as admin.
+No quote uses these invoices yet. Sign in as admin and open **Administration**. Below the imports of
+parts and of PDF pairs is **Past invoices from QuickBooks**.
 
-1. Choose **Administration → Load past invoices** and your CSV file. Its
-   [layout](#layout-of-the-past-invoices-file) is below, and the page has an empty example file.
+1. Choose **Load past invoices** and your CSV file. It needs its own
+   [layout](#layout-of-the-past-invoices-file), which an ordinary QuickBooks export doesn't have.
+   The page has an empty example file.
 2. Choose **Check file**. The answer says what is new, already saved, different from what is saved,
    imported as PDFs, refused and why, or possibly there twice. Nothing is saved yet. Lists show the
    first 25, the counts are complete.
@@ -512,6 +517,7 @@ items with the highest amounts. On the same day numbers are sorted as text, so 1
   extra one. Then the others no longer name it, and the next check of a file doesn't either.
 - **Leave out** keeps an invoice but it no longer counts. **Use again** takes it back. An invoice
   with a total of zero or less starts as left out. Loading a file never changes your choice.
+  The buttons wait half a second after the list has changed, so a double click changes only one.
 
 ## Layout of the past invoices file
 
