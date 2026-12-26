@@ -1160,7 +1160,7 @@ See ADR-0037 and D-078. No server deployment.
   testing kit". The lead took that as: release 2.6 as it is, with these cases named in the upgrade
   notes and in the testing kit. The fix and change 2.7 follow in the next release.
 
-## 2026-12-26: release 0.12.0
+## 2026-12-26 — Release 0.12.0 (unattended run)
 
 - **The account's weekly usage limit** stopped the work from 2026-12-24, 23:03 UTC, to 2026-12-26,
   11:00 UTC. Nothing was lost.
