@@ -1,6 +1,7 @@
 """Keep past invoices from a QuickBooks file, and load the file again (docs/workspace.md).
 
-`quickbooks` reads the file. Answers name an invoice only by its number, and never a cell.
+`quickbooks` reads the file. Checking and saving name an invoice only
+by its number. The list shows its items and descriptions, to administrators only.
 """
 
 import re

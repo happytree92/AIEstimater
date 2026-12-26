@@ -169,7 +169,7 @@ class Reconciliation(Base):
 
 
 class ImportedInvoice(Base):
-    """A past invoice from a QuickBooks file. It holds nothing about the customer."""
+    """A past invoice from a QuickBooks file. Customer columns are never read."""
 
     __tablename__ = "past_invoices"
     # T-1 and t-1 are the same invoice.
