@@ -563,6 +563,9 @@ and that reopening shows the sent question.
 
 ## Load past invoices from QuickBooks
 
+**Use invented invoices only for now.** A saved invoice can be left out, but the app can't delete or
+replace it, so a name in its text stays in the database and in every backup.
+
 No quote uses these invoices yet. Sign in as admin and open **Administration**. Below the imports of
 parts and of PDF pairs is **Past invoices from QuickBooks**.
 

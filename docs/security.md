@@ -110,14 +110,14 @@ These checks reduce risk; they do not replace review. Names, company details and
 
 ## 4. Threat model
 
-Reviewed 2026-12-23, for 0.10.0. Repeat it when a new source, a new way in or real records are added. **What we protect:** customer details, the shop's prices and history, the AI key, and the trust that a quote is right.
+Reviewed 2026-12-23, for 0.10.0, and 2026-12-24, for 0.12.0. New then: past invoices from a CSV file (administrators only, invented invoices only until milestone 5, a saved one can't be deleted in the app yet, never sent to the AI) and the owner's yes before a PDF (ADR-0044). Repeat it when a new source, a new way in or real records are added. **What we protect:** customer details, the shop's prices and history, the AI key, and the trust that a quote is right.
 
 Boundaries: browser to gateway, gateway to the chat and the workspace, the app to the database, the app to the AI provider, and code from GitHub to the server.
 
 | Threat (STRIDE) | In place | Still to do, before real records (milestone 5) |
 |---|---|---|
 | **Someone else signs in** (spoofing) | Two separate workspace passwords. The chat has its own accounts, and new ones wait for approval. Ports are local only. | Set and test access limits at the gateway and in the app |
-| **A quote or record is changed** (tampering) | Code sets every price. Exports are frozen. The app's database role can't change tables. | – |
+| **A quote or record is changed** (tampering) | Code sets every price. Exports are frozen, and need the owner's yes. The app's database role can't change tables. | – |
 | **Text in an invoice, page or cart steers the AI** (tampering) | Tool results count as data. The AI can't set a price. | Test with hostile text for each new source (6, 7 and 8) |
 | **Nobody can say how a price came about** (repudiation) | Each line shows its source, and every AI call is recorded | Tie each quote to the signed-in user |
 | **Customer details leak** (disclosure) | Invented data only. Logs hold no chat text. Privacy checks run on every commit. | Decide what may go to the AI provider, how long it's kept, and how it's deleted |
