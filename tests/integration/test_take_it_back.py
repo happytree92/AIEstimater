@@ -700,6 +700,47 @@ def test_words_that_only_look_like_a_rejection_are_asked_about(shop: Shop, messa
     assert waits(shop)
 
 
+@pytest.mark.parametrize("words", ["all of it", "only keep", "keep twice", "only the number", ""])
+@pytest.mark.parametrize("last", [f"450, {KEEP}", f"{KEEP}, 450", "450, no discount"])
+@pytest.mark.parametrize(
+    "first",
+    [
+        *("kit is 450 less 25 for the core", "450 minus 20 for cash", "450 less a few bucks"),
+        *("450 minus 10%", "450 off the truck", "9 hours less 1 for the lift"),
+    ],
+)
+def test_a_number_that_was_changed_before_is_not_taken_back(
+    shop: Shop, first: str, last: str, words: str
+) -> None:
+    """In the first message it goes with a change. Now it stands alone, so it is no old one."""
+    start(shop, KIT, CLUTCH)
+    told(shop, "kit is 508, 6 hours", sell("kit is 508"), hours("6 hours", "L2"))
+    position, number, old = (
+        (2, "9 hours", "| 6 hr |") if "hours" in first else (1, "450", "| $508.00 |")
+    )
+    message = last.replace("450", number)
+
+    def call(quote: str) -> Call:
+        return hours(quote, "L2") if position == 2 else sell(quote)
+
+    told(shop, first, call(first))
+    assert "you wrote “" in row(shop, position)
+    keep = "no discount" if "discount" in last else KEEP
+    quotes = {"all of it": [message], "only keep": [keep], "keep twice": [keep, keep]}
+    calls = [call(quote) for quote in quotes.get(words, [number] if words else [])]
+    _, reply = told(shop, message, *(calls or [SHOW]))
+    assert old not in row(shop, position)
+    charged = "| 9 hr |" if position == 2 else "| $450.00 |"
+    assert "**Total" not in reply or charged in row(shop, position)
+
+
+@pytest.mark.parametrize("message", ["never mind the 40", "never mind the 40 off"])
+def test_the_change_itself_can_still_be_taken_back(shop: Shop, message: str) -> None:
+    changed(shop)
+    assert told(shop, message, sell(message))[0] == [False]
+    assert "| $508.00 |" in row(shop)
+
+
 def test_a_number_for_another_line_is_not_lost_with_it(shop: Shop) -> None:
     """The kit gets its price back, and the reply still says that nothing took the 450."""
     start(shop, LISTED_KIT, WHEEL)

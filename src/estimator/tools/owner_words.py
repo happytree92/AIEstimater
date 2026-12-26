@@ -126,10 +126,12 @@ _CORRECTED = re.compile(r"[\s.!?;,]*(?:no|nope|wait|actually|make that)\b")
 _DENIED = re.compile(r"(?<!why )\b(?:not|instead of) $")  # "8.5 hours, not 10"
 # "Never mind the 450, keep the old price". In "forget the 450 is for cash" it may still count.
 _REJECTS = re.compile(
-    r"(?<!n't )(?<!dont )(?<!not )(?<!never )(?<!cannot )\b(?:never ?mind|forget)(?: about)?"
+    r"(?<!n't )(?<!dont )(?<!not )(?<!never )(?<!cannot )\b(?:never ?mind|forget"
+    r"|leave out|skip|without)(?: about)?"
     r"(?: (?:the|that))? $"
 )
 _REJECTED = re.compile(
+    rf"(?:{PERCENT.pattern})?"
     r"(?: (?:bucks|dollars|price|cost|idea|i (?:said|wrote)|for (?:it|that|the \w+)))*"
     r" *(?:$|[.,;!]|(?:and |but )?(?:just )?(?:keep|leave)\b)"
 )
