@@ -12,6 +12,7 @@ from tests.integration.test_ordinary_answers import (
     KIT,
     LISTED_KIT,
     PLUGS,
+    REMOVE,
     WHEEL,
     cost,
     hours,
@@ -23,8 +24,8 @@ from tests.integration.test_ordinary_answers import (
     told,
     waits,
 )
-from tests.integration.test_prices_left_out import note
-from tests.integration.test_quote_chat import Call, Shop, new
+from tests.integration.test_prices_left_out import SUPPLIED, note
+from tests.integration.test_quote_chat import Call, Shop, add, new
 from tests.integration.test_refusals_hold import SHOW
 from tests.integration.test_workspace import API
 
@@ -389,6 +390,47 @@ def test_a_suggested_price_doesnt_come_back_for_another_vehicle(shop: Shop, wher
     refused, _ = told(shop, "keep the old price", sell("keep the old price"))
     assert refused == [where != "nowhere"]
     assert waits(shop) is (where != "nowhere")
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [REMOVE, add(new("part", "Spark plugs", "8"))],
+        [REMOVE, add(new("part", "Iridium spark plugs"))],
+        [REMOVE, add(new("part", "Spark plugs"))],
+        [SUPPLIED, REMOVE, add(new("part", "Spark plugs"))],
+        [SUPPLIED, REMOVE, add(new("part", "Spark plugs", "8"))],
+    ],
+    ids=["another quantity", "another part", "the same", "supplied", "supplied, quantity"],
+)
+@pytest.mark.parametrize("message", ["never mind", "keep the old price"])
+def test_a_line_that_was_taken_off_never_gets_its_old_price(
+    shop: Shop, steps: list[Call], message: str
+) -> None:
+    start(shop, new("part", "Spark plugs"))
+    told(shop, "96 for the plugs", sell("96 for the plugs"))
+    told(shop, "knock 10 off the plugs", sell("knock 10 off"))
+    told(shop, "8 of them, take it off and put it back", *steps)
+    assert waits(shop)
+    refused, reply = told(shop, message, sell(message), SHOW)
+    assert refused[0]
+    assert "**Total" not in reply
+    assert waits(shop)
+    assert told(shop, "it runs me 5", cost("it runs me 5"))[0] == [True], "they had a price"
+    assert told(shop, "12 each", sell("12 each"))[0] == [False]
+    assert "$12.00" in row(shop)
+
+
+@pytest.mark.parametrize("work", ["Replace flywheel", "Replace clutch"])
+def test_suggested_hours_dont_come_back_for_other_work(shop: Shop, work: str) -> None:
+    chat.past_clutch_job(shop)
+    start(shop, CLUTCH)
+    assert "| 11 hr |" in row(shop)
+    told(shop, "make it 10 to 12 hours", hours("10 to 12 hours", "L1"))
+    told(shop, f"the work is: {work}", chat.job(work=work))
+    refused, _ = told(shop, "keep the old hours", hours("keep the old hours", "L1"))
+    assert refused == [work != "Replace clutch"]
+    assert (NEEDS_HOURS in row(shop)) is refused[0]
 
 
 # --- A line that waits since an earlier version, or since a message that is gone ------------------

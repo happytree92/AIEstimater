@@ -309,14 +309,16 @@ class Document(Record):
         """
         old = {line.line_id: line for line in before.lines}
 
-        def about(line: Entry, vehicle: str) -> tuple[object, ...]:
+        def about(line: Entry, doc: Document) -> tuple[object, ...]:
             kept = line.held.kept if line.held else None
-            car = vehicle if kept and kept.suggested else ""  # a past job may be for another one
-            return kept, car, line.kind, line.description, line.code, line.effective_quantity
+            # A suggested value is for this vehicle, and suggested hours for this work.
+            work = doc.brief if line.kind == "labour" else ""
+            job = (doc.vehicle, work) if kept and kept.suggested else ()
+            return kept, job, line.kind, line.description, line.code, line.effective_quantity
 
         def is_same(line: Entry) -> bool:
             was = old.get(line.line_id)
-            return was is not None and about(line, self.vehicle) == about(was, before.vehicle)
+            return was is not None and about(line, self) == about(was, before)
 
         lines = tuple(line if is_same(line) else line.without_kept() for line in self.lines)
         return self.model_copy(update={"lines": lines})

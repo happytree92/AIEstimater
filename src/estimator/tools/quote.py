@@ -509,7 +509,8 @@ class Toolbox:
             left = [off for off in left if off not in again]
             if again:
                 waits = hold(added[index], again[-1].held)
-                added[index] = waits.model_copy(update={"held": again[-1].held})
+                waits = waits.model_copy(update={"held": again[-1].held})
+                added[index] = waits.without_kept()  # that was for the line that went
         for index, new in enumerate(body.lines):
             line = added[index]
             if line.kind == "labour" and new.hours_words:
