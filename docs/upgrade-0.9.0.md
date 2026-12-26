@@ -53,7 +53,8 @@ one new table and one empty column. Going back to 0.11.0 needs no restore.
   40 core” can become a price of $40. **Say the whole price instead:** “the kit is $420”. Your words
   stand beside the price, so check them before you say yes. The next release fixes this.
 - **A new value as large as the change is refused.** The labor is 2 hours and you say “knock an hour off”:
-  then “1 hour” doesn't work. Say “never mind” first, and the hours in your next message.
+  then “1 hour” doesn't work. Say “never mind” first, and the hours in your next message. If the app
+  still refuses, say the old hours, “2 hours”, and then “1 hour”.
 - **If you say yes to another part from the list,** give your own price for it again.
 - **Labor can't have a fixed price in the chat.** It is hours times the shop rate.
 - **A missing tax rate, labor rate or markup** still has to be set in Administration.
@@ -62,6 +63,8 @@ one new table and one empty column. Going back to 0.11.0 needs no restore.
 - **A quote from before the update** can be made into a PDF as before, until the chat changes it.
 - **A quantity that the AI picked isn't always marked.** If the same number stands anywhere in your
   messages, such as the 5 in “5.0”, the app takes it for yours. Check the quantities.
+- **The note “Not used from your message” can be wrong about the vehicle.** If the vehicle is on the
+  quote, it was used.
 
 **Going back to 0.11.0**
 
