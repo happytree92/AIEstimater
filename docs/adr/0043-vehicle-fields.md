@@ -34,6 +34,6 @@ Option 2.
 ## Consequences
 
 - Easier: suggested hours and prices (2.5) can depend on the same make and model.
-- Harder: every past job needs its vehicle typed in once. Until then the chat finds it by the work, and says "vehicle not entered" beside the hours it starts from. With a vehicle, it names that vehicle there. The page lists those jobs.
+- Harder: every past job needs its vehicle typed in once. Until then the chat finds it by the work, but suggests no hours from it (ADR-0042). With a vehicle, it names that vehicle beside the hours. The page lists those jobs.
 - Known limits: a trim without an engine and an engine size count as different engines, which only adds a warning. "V8" and "5.0L" aren't matched, and neither are "3 Series" and "328i".
 - How we would know this was wrong: the owner stops filling in the boxes, or the live test uses a job from the wrong vehicle.
