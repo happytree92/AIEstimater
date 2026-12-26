@@ -50,7 +50,7 @@ one new table and one empty column. Going back to 0.11.0 needs no restore.
 
 - **Correcting a discount can set a wrong price.** After “knock 40 off the kit”, the answer “make it
   30” sets the price to $30, and not the discount. The same goes for a percentage and for hours, and “forget the
-  40 core” can become a price of $40. **Say the whole price instead:** “the kit is $420”. Your words
+  40 core” or “never mind the 450” can become a price of $40 or $450. **Say the whole price instead:** “the kit is $420”. Your words
   stand beside the price, so check them before you say yes. The next release fixes this.
 - **A new value as large as the change is refused.** The labor is 2 hours and you say “knock an hour off”:
   then “1 hour” doesn't work. Say “never mind” first, and the hours in your next message. If the app
