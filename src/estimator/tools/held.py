@@ -8,7 +8,7 @@ from typing import Any
 from estimator.tools.owner_words import names_another, plain
 from estimator.tools.price_words import CHANGE
 from estimator.tools.render import WAITING, WAITING_FOR_COST
-from estimator.workspace.documents import YOU_WROTE, Entry, Held, Kept, Suggested
+from estimator.workspace.documents import Entry, Held, Kept, Suggested, needs_price
 
 # The owner takes a new price back: "never mind", "leave it", "keep the old price".
 _ENDS = r"(?= *(?:$|[.,;!]|(?:then|please|thanks)\b))"
@@ -73,12 +73,6 @@ def _kept_fields(line: Entry) -> set[str]:
     return set(Kept.model_fields) - (set() if line.kind == "labour" else {"quantity"})
 
 
-def needs_price(held: Held) -> bool:
-    """Whether the owner named or had a selling price, so that their cost alone settles nothing."""
-    kept = held.kept
-    return held.price or bool(kept and kept.unit_price is not None and is_owners(kept.source))
-
-
 def release(line: Entry) -> Entry:
     """The line as it was before it was held."""
     if line.held is None or line.held.kept is None:
@@ -86,11 +80,6 @@ def release(line: Entry) -> Entry:
     values = {field: getattr(line.held.kept, field) for field in _kept_fields(line)}
     confirmed = line.kind == "labour" and values["quantity"] is not None
     return line.model_copy(update=values | {"held": None, "hours_confirmed": confirmed})
-
-
-def is_owners(source: str) -> bool:
-    """Whether a price with this source is the owner's own. One typed in the workspace has none."""
-    return not source or source.startswith(YOU_WROTE)
 
 
 def has_value(line: Entry) -> bool:

@@ -107,6 +107,17 @@ class Held(Record):
     kept: Kept | None = None
 
 
+def is_owners(source: str) -> bool:
+    """Whether a price with this source is the owner's own. One typed in the workspace has none."""
+    return not source or source.startswith(YOU_WROTE)
+
+
+def needs_price(held: Held) -> bool:
+    """Whether the owner named or had a selling price, so that their cost alone settles nothing."""
+    kept = held.kept
+    return held.price or bool(kept and kept.unit_price is not None and is_owners(kept.source))
+
+
 class Entry(Record):
     line_id: str = Field(min_length=1, max_length=64)
     kind: Kind
@@ -163,6 +174,13 @@ class Entry(Record):
         left = self.suggested.model_copy(update={"quantity": quantity, "unit_price": price})
         empty = quantity is None and price is None
         return self.model_copy(update={"suggested": None if empty else left})
+
+    def without_kept(self) -> Entry:
+        """While it waits: what it said before was for something else, and can't come back."""
+        if self.held is None or self.held.kept is None:
+            return self
+        held = self.held.model_copy(update={"kept": None, "price": needs_price(self.held)})
+        return self.model_copy(update={"held": held})
 
     def _without_set_price(self) -> Entry:
         """The price of a set is not the price of each piece, also after the owner said yes."""
@@ -283,6 +301,25 @@ class Document(Record):
     def tidied(self) -> Document:
         """Without suggested values that can no longer count. Done on every save."""
         return self.model_copy(update={"lines": tuple(line.tidied() for line in self.lines)})
+
+    def without_outdated(self, before: Document) -> Document:
+        """Without what a waiting line kept aside, if that was for another item or quantity.
+
+        The page sends its own copy at each save, so only what the saved line still has counts.
+        """
+        old = {line.line_id: line for line in before.lines}
+
+        def about(line: Entry, vehicle: str) -> tuple[object, ...]:
+            kept = line.held.kept if line.held else None
+            car = vehicle if kept and kept.suggested else ""  # a past job may be for another one
+            return kept, car, line.kind, line.description, line.code, line.effective_quantity
+
+        def is_same(line: Entry) -> bool:
+            was = old.get(line.line_id)
+            return was is not None and about(line, self.vehicle) == about(was, before.vehicle)
+
+        lines = tuple(line if is_same(line) else line.without_kept() for line in self.lines)
+        return self.model_copy(update={"lines": lines})
 
     def same_offer(self, other: Document) -> bool:
         """Whether the customer gets and pays the same. The name on the quote may differ."""

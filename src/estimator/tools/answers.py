@@ -16,8 +16,6 @@ from estimator.tools.held import (
     drops_change,
     had_value,
     hold,
-    is_owners,
-    needs_price,
     release,
     stays,
     values,
@@ -37,7 +35,15 @@ from estimator.tools.owner_words import (
 )
 from estimator.tools.price_words import What, kinds_in, wants_markup
 from estimator.tools.render import hide_quotes, number_shown
-from estimator.workspace.documents import Document, Entry, Held, Kept, Said
+from estimator.workspace.documents import (
+    Document,
+    Entry,
+    Held,
+    Kept,
+    Said,
+    is_owners,
+    needs_price,
+)
 from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import numbers_written
 
@@ -308,7 +314,10 @@ class Answers:
         if held is None:
             return line
         if held.kept is None:
-            raise ToolError("The old price was for another quantity. Ask what one costs.")
+            raise ToolError(
+                "The old price was for another quantity, item or vehicle. Ask for the price or "
+                "hours now."
+            )
         if not keeps and self._is_open_beside_change(line, held.kept, others):
             raise ToolError(
                 "The user takes the change back, but gave another number for this line with it. "

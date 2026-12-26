@@ -26,6 +26,7 @@ from tests.integration.test_ordinary_answers import (
 from tests.integration.test_prices_left_out import note
 from tests.integration.test_quote_chat import Call, Shop, new
 from tests.integration.test_refusals_hold import SHOW
+from tests.integration.test_workspace import API
 
 shop = chat.shop
 
@@ -116,6 +117,10 @@ def test_words_that_change_nothing_hold_nothing(shop: Shop) -> None:
 # --- "Keep it", with a new number in the same message, on a line that isn't held ----------------
 
 KEEP = "leave the rest the same"
+OTHER_CAR: Call = (
+    "set_job",
+    chat.job()[1] | {"year": 2012, "make": "Ram", "model": "1500", "engine": ""},
+)
 
 
 def priced(shop: Shop) -> None:
@@ -275,6 +280,115 @@ def test_the_price_for_another_quantity_doesnt_come_back(shop: Shop) -> None:
     refused, _ = told(shop, "keep the old price", sell("keep the old price"))
     assert refused == [True]
     assert waits(shop)
+
+
+# --- The line changed in the workspace while it waited --------------------------------------------
+
+
+def in_the_workspace(shop: Shop, line: dict[str, object], **document: object) -> None:
+    """The page saves the whole quote, with these changes. Twice, as it never reads it again."""
+    path = f"{API}/estimates/{shop.client.get(API + '/estimates').json()[0]['id']}"
+    opened = shop.client.get(path).json()
+    opened["document"]["lines"][0].update(line)
+    opened["document"].update(document)
+    for notes in ("", "call first"):
+        opened["document"]["notes"] = notes
+        body = {"generation": opened["generation"], "document": opened["document"]}
+        saved = shop.client.put(path, json=body)
+        saved.raise_for_status()
+        opened["generation"] = saved.json()["generation"]
+
+
+def one_set(shop: Shop) -> None:
+    """The plugs are $96 for the set, until the owner wants something off."""
+    start(shop, new("part", "Spark plugs"), CLUTCH)
+    told(shop, "96 for the plugs, 6 hours", sell("96 for the plugs"), hours("6 hours", "L2"))
+    told(shop, "knock 10 off the plugs", sell("knock 10 off"))
+    assert waits(shop)
+
+
+@pytest.mark.parametrize("message", ["never mind", "keep the old price", "never mind the 10"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        {"quantity": "8"},
+        {"description": "Ignition coils"},
+        {"code": "QVX-1"},
+        {"kind": "material"},
+    ],
+    ids=lambda line: next(iter(line)),
+)
+def test_a_line_that_changed_in_the_workspace_never_gets_its_old_price(
+    shop: Shop, line: dict[str, object], message: str
+) -> None:
+    one_set(shop)
+    in_the_workspace(shop, line)
+    refused, reply = told(shop, message, sell(message), SHOW)
+    assert refused[0]
+    assert "**Total" not in reply
+    assert "$96.00" not in row(shop)
+    assert waits(shop)
+    assert told(shop, "it runs me 5", cost("it runs me 5"))[0] == [True], "they had a price"
+    assert told(shop, "12 each", sell("12 each"))[0] == [False]
+    assert "$12.00" in row(shop)
+
+
+@pytest.mark.parametrize(
+    "change", [{"notes": "Call first"}, {"customer": "J. Example"}, {"vehicle": "2016 Mustang"}]
+)
+def test_the_old_price_comes_back_after_another_edit(shop: Shop, change: dict[str, str]) -> None:
+    """The owner's own price doesn't depend on the vehicle."""
+    one_set(shop)
+    in_the_workspace(shop, {"taxable": True, "quantity": "1.00"}, **change)
+    assert told(shop, "never mind", sell("never mind"))[0] == [False]
+    assert "| $96.00 | $96.00 |" in row(shop)
+
+
+def test_hours_dont_come_back_for_other_work(shop: Shop) -> None:
+    start(shop, CLUTCH)
+    told(shop, "6 hours", hours("6 hours", "L1"))
+    told(shop, "make it 8 or 9 hours", hours("8 or 9 hours", "L1"))
+    in_the_workspace(shop, {"description": "Replace flywheel"})
+    assert told(shop, "keep the old hours", hours("keep the old hours", "L1"))[0] == [True]
+    assert NEEDS_HOURS in row(shop)
+
+
+def test_the_first_quantity_again_brings_nothing_back(shop: Shop) -> None:
+    one_set(shop)
+    in_the_workspace(shop, {"quantity": "8"})
+    in_the_workspace(shop, {"quantity": "1"})
+    assert told(shop, "never mind", sell("never mind"))[0] == [True]
+    assert waits(shop)
+
+
+def test_a_price_typed_and_cleared_again_brings_nothing_back(shop: Shop) -> None:
+    """The page still has what the line said before it waited, but the saved quote doesn't."""
+    one_set(shop)
+    path = f"{API}/estimates/{shop.client.get(API + '/estimates').json()[0]['id']}"
+    opened = shop.client.get(path).json()
+    line = opened["document"]["lines"][0]
+    for change in ({"unit_price": "5"}, {"quantity": "8"}, {"unit_price": None}):
+        line.update(change)
+        body = {"generation": opened["generation"], "document": opened["document"]}
+        opened["generation"] = shop.client.put(path, json=body).json()["generation"]
+    assert told(shop, "never mind", sell("never mind"))[0] == [True]
+    assert waits(shop)
+
+
+@pytest.mark.parametrize("where", ["page", "chat", "nowhere"])
+def test_a_suggested_price_doesnt_come_back_for_another_vehicle(shop: Shop, where: str) -> None:
+    chat.past_clutch_job(shop)
+    start(shop, new("part", "Pilot bearing"))
+    assert "Suggested from" in row(shop)
+    told(shop, "knock 2 off the bearing", sell("knock 2 off"))
+    assert waits(shop)
+    if where == "page":
+        in_the_workspace(shop, {}, vehicle="2012 Ram 1500", car=None)
+    elif where == "chat":
+        told(shop, "it's a 2012 Ram 1500", OTHER_CAR)
+    refused, _ = told(shop, "keep the old price", sell("keep the old price"))
+    assert refused == [where != "nowhere"]
+    assert waits(shop) is (where != "nowhere")
 
 
 # --- An older number, in a later reply -----------------------------------------------------------

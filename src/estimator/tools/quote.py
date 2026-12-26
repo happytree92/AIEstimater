@@ -27,7 +27,7 @@ from estimator.tools.answers import (
     clean,
     own_price,
 )
-from estimator.tools.held import has_value, hold, needs_price
+from estimator.tools.held import has_value, hold
 from estimator.tools.items import names, same_item
 from estimator.tools.owner_words import numbers
 from estimator.tools.price_words import What
@@ -481,6 +481,7 @@ class Toolbox:
                     "customer": body.customer or old.customer,
                 }
             )
+            doc = doc.without_outdated(old)
             await build.identities(db, record, doc)
             if not same_fields(car, old.car) or not same_request(old.brief, doc.brief, car):
                 # Otherwise a value that the owner cleared would come back with a customer's name.
@@ -739,12 +740,7 @@ class Toolbox:
             # That price was for the old quantity. Ask again instead of multiplying it.
             since = spot.message if spot else self._answers.latest
             changed = hold(changed, Held(message=since, price=line.unit_price is not None))
-        if changed.held:
-            waits = changed.held.model_copy(
-                update={"kept": None, "price": needs_price(changed.held)}
-            )
-            changed = changed.model_copy(update={"held": waits})
-        return self._save(record, self._replace(doc, line, changed))
+        return self._save(record, self._replace(doc, line, changed.without_kept()))
 
     async def _set_price(self, db: AsyncSession, body: SetPrice) -> dict[str, Any]:
         record, doc = await self._open(db)
