@@ -48,6 +48,7 @@ class Preferences(Record):
 
 
 LAST_CHARGED = "Last charged on"  # the start of the source of an accepted past price
+YOU_WROTE = "You wrote "  # the same for a price or hours in the owner's words
 
 
 class FitmentDecision(Record):
@@ -74,6 +75,49 @@ class Suggested(Record):
     cars: tuple[Car, ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
+class Said(Record):
+    """Which number of the owner's in the chat a value was read from."""
+
+    message: int = Field(ge=0)
+    number: int = Field(ge=0)  # its place in that message
+    each: StrictBool = False  # the price of one, so another quantity keeps it
+
+
+class Kept(Record):
+    """What a line said before it had to wait. The real fields stay empty meanwhile."""
+
+    quantity: Quantity | None = None  # of labor
+    unit_price: Money | None = None
+    unit_cost: Money | None = None
+    markup_percent: Percent | None = None
+    source: Short = ""
+    said: Said | None = None
+    cost_said: Said | None = None
+    suggested: Suggested | None = None
+
+
+class Held(Record):
+    """A price or time of the owner's that the app couldn't use. The line waits for a clear one."""
+
+    words: Short = ""
+    message: int = Field(ge=0)
+    numbers: tuple[int, ...] = ()  # their places in that message
+    # Only a price or "cost plus markup" settles it. Otherwise their cost does too.
+    price: StrictBool = False
+    kept: Kept | None = None
+
+
+def is_owners(source: str) -> bool:
+    """Whether a price with this source is the owner's own. One typed in the workspace has none."""
+    return not source or source.startswith(YOU_WROTE)
+
+
+def needs_price(held: Held) -> bool:
+    """Whether the owner named or had a selling price, so that their cost alone settles nothing."""
+    kept = held.kept
+    return held.price or bool(kept and kept.unit_price is not None and is_owners(kept.source))
+
+
 class Entry(Record):
     line_id: str = Field(min_length=1, max_length=64)
     kind: Kind
@@ -92,6 +136,11 @@ class Entry(Record):
     concern: Notes = ""
     # Where a price set in the chat came from. Left out when unused, like `card_fee`.
     source: Short = Field(default="", exclude_if=lambda value: not value)
+    # What the price or the hours were read from, and the cost. An earlier version ignores both.
+    said: Said | None = Field(default=None, exclude_if=lambda value: value is None)
+    cost_said: Said | None = Field(default=None, exclude_if=lambda value: value is None)
+    # While it is there the line has no price, or no hours. An earlier version asks for them too.
+    held: Held | None = Field(default=None, exclude_if=lambda value: value is None)
     decision: FitmentDecision | None = None
     # Left out when there is none. An earlier version ignores it and asks for the value.
     suggested: Suggested | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -109,6 +158,13 @@ class Entry(Record):
         """Without a suggested value that can't count: the real one is there, or no price fits."""
         if self.one_set and self.effective_quantity not in (None, 1):
             return self._without_set_price().tidied()
+        if self.held and (
+            self.kind == "customer_supplied"
+            or self.unit_price is not None
+            or self.unit_cost is not None
+            or (self.kind == "labour" and self.quantity is not None)
+        ):
+            return self.model_copy(update={"held": None}).tidied()  # settled in the workspace
         if self.suggested is None:
             return self
         fixed = self.kind in ("labour", "customer_supplied")
@@ -118,6 +174,13 @@ class Entry(Record):
         left = self.suggested.model_copy(update={"quantity": quantity, "unit_price": price})
         empty = quantity is None and price is None
         return self.model_copy(update={"suggested": None if empty else left})
+
+    def without_kept(self) -> Entry:
+        """While it waits: what it said before was for something else, and can't come back."""
+        if self.held is None or self.held.kept is None:
+            return self
+        held = self.held.model_copy(update={"kept": None, "price": needs_price(self.held)})
+        return self.model_copy(update={"held": held})
 
     def _without_set_price(self) -> Entry:
         """The price of a set is not the price of each piece, also after the owner said yes."""
@@ -171,6 +234,12 @@ class Entry(Record):
         )
 
 
+class TakenOff(Record):
+    description: str = Field(max_length=500)
+    labor: StrictBool = False
+    held: Held
+
+
 class Document(Record):
     brief: Notes = ""
     customer: Short = ""
@@ -186,6 +255,8 @@ class Document(Record):
     # Left out when unused, so earlier versions can still open the draft.
     card_fee: CardFee | None = Field(default=None, exclude_if=lambda value: value is None)
     lines: tuple[Entry, ...] = Field(default=(), max_length=500)
+    # Lines that the chat took off while they waited. They wait again if they come back.
+    taken_off: tuple[TakenOff, ...] = Field(default=(), exclude_if=lambda value: not value)
     # Set when the chat changes the quote, until the owner accepts it. Left out when not set.
     needs_acceptance: StrictBool = Field(default=False, exclude_if=lambda value: not value)
 
@@ -230,6 +301,27 @@ class Document(Record):
     def tidied(self) -> Document:
         """Without suggested values that can no longer count. Done on every save."""
         return self.model_copy(update={"lines": tuple(line.tidied() for line in self.lines)})
+
+    def without_outdated(self, before: Document) -> Document:
+        """Without what a waiting line kept aside, if that was for another item or quantity.
+
+        The page sends its own copy at each save, so only what the saved line still has counts.
+        """
+        old = {line.line_id: line for line in before.lines}
+
+        def about(line: Entry, doc: Document) -> tuple[object, ...]:
+            kept = line.held.kept if line.held else None
+            # A suggested value is for this vehicle, and suggested hours for this work.
+            work = doc.brief if line.kind == "labour" else ""
+            job = (doc.vehicle, work) if kept and kept.suggested else ()
+            return kept, job, line.kind, line.description, line.code, line.effective_quantity
+
+        def is_same(line: Entry) -> bool:
+            was = old.get(line.line_id)
+            return was is not None and about(line, self) == about(was, before)
+
+        lines = tuple(line if is_same(line) else line.without_kept() for line in self.lines)
+        return self.model_copy(update={"lines": lines})
 
     def same_offer(self, other: Document) -> bool:
         """Whether the customer gets and pays the same. The name on the quote may differ."""

@@ -1136,3 +1136,43 @@ See ADR-0037 and D-078. No server deployment.
   to take customer details out before an export is given to anyone. It names no AI, because what
   may go to one isn't decided yet. A quick second click after "Leave out" could take the invoice
   back if the list wasn't read again.
+- **2.6, ordinary answers.** The AI says which line and which kind of number a reply is for, and
+  quotes the owner's words. Code reads the number from exactly those words, and refuses only a
+  clear contradiction. `stated.py` and `meant.py` are gone. The score went from 38 to 120 of 120,
+  with none misread, and to 56 of 60 on a second set. The people who wrote the reader had seen
+  some of the 120, so the independent test uses new messages.
+  - Every refused price or time holds its line until the owner settles it. A price in the message
+    that no line took is said below the quote.
+  - The first version of the reader had 746 lines and refused "it'll take 9 hours". A reviewer
+    then sorted the refusals into those that protect a price and those that only annoy.
+  - It took five rounds of fixes instead of two. The first two reviews blocked it, because lists of
+    exceptions always missed one. The later rounds were small: ways to take something back that
+    ended in a wrong total, such as "never mind the 40" after "40 off". The Owner had said "figure
+    it out", so the lead went on without asking again, and told them each time.
+  - The app now trusts the AI on whether a bare number is the shop's cost or the selling price. The
+    line says which one it took. This is the first thing to look at in the next live test.
+- **A mistake by the lead.** #61, #62 and #64 changed sentences in ADR-0042, ADR-0043 and
+  ADR-0044. Existing ADRs wait for the Owner, also in an unattended run. The Owner was told on
+  2026-12-24, and said on the same day to merge the further wording (#72).
+- **Known limits of 2.6, and the release (Owner, 2026-12-24).** The last test found that a corrected
+  discount becomes the price: "knock 40 off the kit", then "make it 30", gives a $30 kit, with the
+  words beside it. The lead asked whether to fix that first. The Owner answered: "push .12.0 and give a
+  testing kit". The lead took that as: release 2.6 as it is, with these cases named in the upgrade
+  notes and in the testing kit. The fix and change 2.7 follow in the next release.
+
+## 2026-12-26: release 0.12.0
+
+- **The account's weekly usage limit** stopped the work from 2026-12-24, 23:03 UTC, to 2026-12-26,
+  11:00 UTC. Nothing was lost.
+- **The release reviews found what the reviews of 2.6 had missed.** While a line waits, "never mind"
+  brings the old price back. It could belong to another quantity or part by then: 8 x $96. It took
+  four more small fixes: after a change in the workspace, after the line is taken off and added again,
+  after "450, leave the rest the same", and when the owner had just rejected that price. Each time the
+  app now asks instead. Two of them were silent, so they couldn't be shipped as known limits.
+- **The lesson:** a value that is kept aside needs its conditions kept with it. The next round on 2.6
+  starts there, instead of with one more list of wordings.
+- **Tested:** the update from 0.11.0 and the way back, the Owner's testing kit word for word with a
+  scripted assistant, and 200 messages that no builder saw. Not with a real AI.
+- **Coding stops here** (Owner: "stop coding after this .12.0 release is out"). Change 2.7, the rest of
+  the QuickBooks import and milestone 3 wait for a new word. #76, #78 and #79 are drafts, and their
+  open findings are in their texts.

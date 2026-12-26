@@ -1,11 +1,11 @@
 """Draw the quote for the chat. Every amount comes from the pricing engine."""
 
 import re
-from collections.abc import Iterator, Set
+from collections.abc import Iterator, Sequence, Set
 from decimal import Decimal
 
 from estimator.engine.preview import PricedLine, Totals
-from estimator.workspace.documents import Document, Entry
+from estimator.workspace.documents import YOU_WROTE, Document, Entry
 from estimator.workspace.vehicle import Car, compare, differs
 
 START = "### Quote #"
@@ -15,11 +15,13 @@ _WHOLE = re.compile(re.escape(START) + r"\d+.*?" + re.escape(END), re.S)
 _REST = re.compile(re.escape(START) + r"\d+.*\Z", re.S)
 _TABLE = re.compile(re.escape(START) + r"\d+[^\n]*(?:\n[ \t]*(?:\|[^\n]*)?(?=\n|\Z))*")
 SHOWN = "[The quote was shown here.]"
-# The source of a line that the user named a selling price for, and that needs it again. Their
-# cost alone can't finish such a line. The quote says "needs your price" and leaves this out.
+# The source of a line that waits for the owner's selling price. Their cost alone can't finish it.
+# The quote says "needs your price" and leaves this out. 0.10.1 and 0.11.0 know only these marks.
 WAITING = "Waiting for a selling price"
 # The same after their cost, which may settle the line. No past price takes its place.
 WAITING_FOR_COST = "Waiting for a price or cost"
+PLUS_MARKUP = ", plus markup"  # how the source of a cost ends
+_MOST_UNUSED = 5
 
 NEEDS = {
     "enter_price": "your price",
@@ -35,6 +37,12 @@ def hide_quotes(text: str, *, by_user: bool) -> str:
     """Take quotes out of an earlier message. A user's own words after one are kept."""
     text = _WHOLE.sub(SHOWN, text)
     return (_TABLE if by_user else _REST).sub(SHOWN, text)
+
+
+def number_shown(reply: str) -> int | None:
+    """The number of the quote that the app drew in a reply."""
+    found = re.findall(re.escape(START) + r"(\d{1,18})\b", reply)
+    return int(found[-1]) if found else None
 
 
 def no_imitations(text: str) -> str:
@@ -109,6 +117,20 @@ def _other_vehicles(doc: Document) -> Iterator[str]:
         yield f"**{which} suggested from a different vehicle:** {cell(note)}."
 
 
+def _was(line: Entry) -> str:
+    """The words that hold a line, and the owner's own price or hours before them."""
+    held = line.held
+    if held is None or not held.words:
+        return ""
+    old, kept = "", held.kept
+    if kept and line.kind == "labour":
+        old = "" if kept.quantity is None else f"{kept.quantity.normalize():f} hr"
+    elif kept and (not kept.source or kept.source.startswith(YOU_WROTE)):
+        old = money(kept.unit_price)  # not the shop's price, or one from a past job
+    words = f"you wrote \u201c{held.words}\u201d"
+    return f"Was {old}, until {words}" if old else f"Because {words}"
+
+
 def _source(line: Entry, *, rate: str) -> str:
     """Where the numbers on a line come from, with a mark on what nobody accepted yet."""
     likely = line.suggested
@@ -120,8 +142,14 @@ def _source(line: Entry, *, rate: str) -> str:
         agree = f"{likely.jobs} jobs agree" if likely.jobs > 1 else ""
         if notes := "; ".join(filter(None, [likely.differs, agree])):
             source += f" ({notes})"
+    elif line.held:
+        source = _was(line)
     elif line.source in (WAITING, WAITING_FOR_COST):
-        source = ""
+        source = ""  # saved by an earlier version
+    elif line.source.endswith(PLUS_MARKUP) and line.markup_percent is not None:
+        # So that a cost on the wrong line is easy to see.
+        cost, markup = money(line.unit_cost), f"{line.markup_percent.normalize():f} % markup"
+        source = f"{line.source.removesuffix(PLUS_MARKUP)}, your cost {cost}, plus {markup}"
     else:
         source = line.source or ("Shop labor rate" if rate and line.kind == "labour" else "")
     if picked:  # no past job says how many, the model does
@@ -179,14 +207,28 @@ def _drawn(number: int, doc: Document) -> list[str]:
     return rows
 
 
-def block(number: int, doc: Document, stated: Set[Decimal] = frozenset()) -> str:
-    """`stated` holds the numbers the user wrote. Another year or engine size is pointed out."""
+def block(
+    number: int,
+    doc: Document,
+    stated: Set[Decimal] = frozenset(),
+    unused: Sequence[str] = (),
+) -> str:
+    """`stated` holds the numbers the user wrote. Another year or engine size is pointed out.
+
+    `unused` are the prices and times in their latest message that no line took.
+    """
     rows, finished = _drawn(number, doc), price(doc)[1] is not None
     if any(line.suggested for line in doc.lines):
         amount = "total" if finished else "amount"
         rows += ["", f"This {amount} includes suggested values. Check the lines that say so."]
     for note in _other_vehicles(doc):
         rows += ["", note]
+    if left := list(dict.fromkeys(unused)):
+        more = f", and {len(left) - _MOST_UNUSED} more" if len(left) > _MOST_UNUSED else ""
+        rows += [
+            "",
+            f"**Not used from your message:** {'; '.join(map(cell, left[:_MOST_UNUSED]))}{more}.",
+        ]
     if finished and not doc.accepted():
         ask = "**Not accepted yet.** If it is right, say “looks good” to accept this quote."
         rows += ["", f"{ask} The PDF can only be made after that."]

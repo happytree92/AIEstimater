@@ -413,3 +413,13 @@ def test_a_number_that_nothing_explains_goes(amount: int, sentence: str, after: 
     for written in (f"{amount}", f"{amount:,}", f"{amount}.50", f"**{amount}**"):
         result = clean(sentence.format(written) + after).replace("V8", "")
         assert not any(c.isnumeric() for c in result), result
+
+
+def test_the_vehicle_shows_as_the_app_returned_it() -> None:
+    """The engine size in it is no price, also in a sentence about the price."""
+    car = "2010 Subaru Outback 2.5"
+    text = f"The price for the {car} is below, not 2.5."
+    assert checked(text, known([car], vehicles=[car]), price="(gone)") == (
+        f"The price for the {car} is below, not (gone).",
+        1,
+    )

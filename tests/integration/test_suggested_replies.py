@@ -132,7 +132,8 @@ def test_tool_errors_say_labor_and_the_stored_quote_is_unchanged(shop: Shop) -> 
         "All set.",
     )
     assert "Labour, rear brakes" in reply, "a line name stays as typed"
-    assert "**Total $220.00**" in reply
+    # The AI tried the $40 on the labor. Whatever is refused for a line holds it.
+    assert "Was 2 hr, until you wrote “worth $40”" in reply
     (saved,) = shop.client.get(API + "/estimates").json()
     lines = shop.client.get(f"{API}/estimates/{saved['id']}").json()["document"]["lines"]
     assert [line["kind"] for line in lines] == ["labour", "customer_supplied"]

@@ -1,12 +1,13 @@
 """Two vehicles are compared by their fields, never by a label (docs/ROADMAP.md, change 2.3)."""
 
 import re
+from decimal import Decimal
 from itertools import permutations
 
 import pytest
 from pydantic import ValidationError
 
-from estimator.workspace.vehicle import Car, Match, compare, differs
+from estimator.workspace.vehicle import Car, Match, compare, differs, numbers_written
 
 
 def car(year: int | None, make: str, model: str, engine: str = "") -> Car:
@@ -239,3 +240,14 @@ def test_a_year_must_be_a_real_model_year() -> None:
     for year in (0, 15, 2099, 20155):
         with pytest.raises(ValidationError):
             car(year, "Ford", "Coupe")
+
+
+@pytest.mark.parametrize(
+    ("said", "number"),
+    [
+        *(("the 5.0", "5.0"), ("the 5.0L V8", "5.0"), ("a 5.0 l", "5.0"), ("5L", "5.0")),
+        *(("2015 Mustang", "2015"), ("08 Silverado", "2008"), ("my '98 Camry", "1998")),
+    ],
+)
+def test_a_year_or_engine_is_given_however_it_is_written(said: str, number: str) -> None:
+    assert Decimal(number) in numbers_written([said])
