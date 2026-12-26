@@ -66,11 +66,16 @@ class _Read(NamedTuple):
     engine: set[str]  # every other word in the last box
 
 
-def short_years(messages: Iterable[str]) -> set[Decimal]:
-    """The years in "08 Silverado" and "'10 Mustang". A bare 10 could be hours."""
-    found = _SHORT_YEAR.findall("\n".join(messages))
-    years = [int(quoted or bare) for quoted, bare in found]
-    return {Decimal(year + (2000 if year < 50 else 1900)) for year in years}
+def numbers_written(messages: Iterable[str]) -> set[Decimal]:
+    """Every number that may be a year or an engine size, however it is written.
+
+    5.0, 5.0L and 5L are the same size. "08 Silverado" and "'10 Mustang" hold a year. A bare 10
+    could be hours.
+    """
+    text = "\n".join(messages)
+    years = [int(quoted or bare) for quoted, bare in _SHORT_YEAR.findall(text)]
+    found = {Decimal(year + (2000 if year < 50 else 1900)) for year in years}
+    return found | {Decimal(number) for number in re.findall(r"\d+(?:\.\d+)?", text)}
 
 
 def _words(text: str) -> list[str]:
@@ -101,14 +106,15 @@ def _read(car: Car) -> _Read:
     return _Read(make, model, trims, set(car.sizes()), {*rest} - trims)
 
 
-def without(text: str, car: Car) -> str:
+def without(text: str, car: Car, instead: str = " ") -> str:
     """The text in lower case, without the year, make, model, trim and engine size of this car.
 
-    Other words of the engine stay. In "Replace turbo" they are the work.
+    Other words of the engine stay. In "Replace turbo" they are the work. `instead` takes the place
+    of each word that goes.
     """
     text = text.casefold().replace("_", " ")
     said = _said(car)
-    return said.sub(" ", text) if said else text
+    return said.sub(instead, text) if said else text
 
 
 @lru_cache(maxsize=4096)

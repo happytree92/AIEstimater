@@ -215,6 +215,44 @@ Quantity may be zero. Lines saved earlier have no `item`.
 A preview can return blank quantities or amounts, and `check`, a list of notes
 for the review. `check` is ignored and never stored if you send it back.
 
+## Past invoices
+
+For administrators, under the workspace API. The file is described in
+[the layout](workspace.md#layout-of-the-past-invoices-file).
+
+`POST /past-invoices` takes `content`, the text of the file. Without `checked` it saves nothing and
+says what would happen. Send the same `content` again with the `checked` from the answer to save it.
+Both answer with:
+
+- `checked`: stands for exactly this file.
+- `new` and `unchanged`: how many. After a confirmation, `new` counts what it saved itself.
+- `changed`: numbers of invoices that say something else now. The saved ones stay as they are.
+- `paired`: numbers that a pair of PDFs already holds, also a rejected one. They are skipped.
+- `refused`: a list of `ref` and `reason`. `ref` is empty if the number doesn't look like one. An
+  invoice from the future is refused too.
+- `duplicates`: groups of numbers with the same day, rows and total, in the file or saved. A pair of
+  PDFs is in a group if its number has the same digits and its total is the same, such as 8100 and
+  INV 8100. The invoices are saved like the others. An invoice that is left out is in no group,
+  nor is a new one with nothing to pay, because it is saved as left out.
+
+It answers 400 with the reason if the whole file can't be used, and 409 if it isn't the file that was
+checked. An error while saving saves nothing.
+
+`GET /past-invoices` lists what is saved, newest day first, then by number, 25 at a time. `page`
+starts at 1. `show` is `all`, `off` (left out), `flagged` (not left out) or `duplicates`. Numbers are
+sorted as text, so 1000 comes before 999. It returns:
+
+- `count`: how many invoices there are on all pages.
+- `invoices`: each with `ref`, `day`, `total`, `off`, `rows` (how many, without notes), `items` (up to
+  three texts from the rows with the highest amounts), `flags` and `duplicates`. The flags are
+  `vehicle`, `estimate`, `amount` and `removed`. `duplicates` holds the other numbers that may be the
+  same invoice, also of a pair of PDFs. An invoice that is left out has none and is none.
+
+A `show` or `page` that isn't understood is refused with 422.
+
+`PUT /past-invoices` takes `ref` and `off`. True leaves a saved invoice out, false takes it back. It
+returns both, or 404 if there is no such invoice.
+
 ## Vehicle fields
 
 `car` is an object with `year` (1900 to 2049, or null), `make`, `model` and `engine` (up to 50
@@ -268,6 +306,12 @@ then the quote as a Markdown table drawn by the app. Quotes need the
 `ENABLE_FORWARD_USER_INFO_HEADERS` is on. A chat over the profile's
 `max_input_tokens` returns 400 with `context_length_exceeded`. Each model call
 writes its own `llm_calls` row with the same request ID.
+
+`set_price` and `set_hours` take the line and the user's exact words, never the number
+([ADR-0042](adr/0042-suggested-values.md)). The app reads it from the user messages in the request,
+from the one that began the current quote on. It finds that one by the quote numbers in the
+assistant messages. A refusal tells the model what to ask. A refused price or time leaves its line open.
+Below the quote the app lists the prices and times in the latest message that no line took.
 
 The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It
 works only if the last assistant message in the request holds the quote as the app drew it. So the

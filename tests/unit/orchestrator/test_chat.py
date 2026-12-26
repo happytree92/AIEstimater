@@ -7,6 +7,7 @@ from estimator.orchestrator.chat import (
     ChatMessage,
     NoUserMessageError,
     build_request,
+    replies_before,
     to_provider_messages,
 )
 from estimator.orchestrator.profiles import ProfileRegistry
@@ -115,3 +116,21 @@ def test_tasks_profile_has_no_fallback() -> None:
     params = build_request(profile, msgs(("user", "### Task: title"))).provider_params()
     assert "fallbacks" not in params
     assert "betas" not in params
+
+
+def test_each_message_goes_with_the_whole_reply_before_it() -> None:
+    """Two messages in a row are one, and a reply that failed was never on screen."""
+    turns = [
+        ("assistant", "Hello."),
+        ("user", "Clutch"),
+        ("assistant", "### Quote #4 \u00b7 Car\n| 1 | Kit |"),
+        ("user", "Kit is 450"),
+        ("assistant", ""),
+        ("user", "Kit is 450!"),
+        ("assistant", "Which engine?"),
+        ("user", "5.0"),
+    ]
+    messages = [ChatMessage(role=role, content=content) for role, content in turns]
+    said = [m["content"] for m in to_provider_messages(messages) if m["role"] == "user"]
+    assert said == ["Clutch", "Kit is 450\n\nKit is 450!", "5.0"]
+    assert replies_before(messages) == ["", turns[2][1], "Which engine?"]

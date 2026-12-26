@@ -10,7 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, SecretStr
@@ -35,7 +35,7 @@ from estimator.engine.comparison import delivered
 from estimator.engine.preview import Preview, Record
 from estimator.observability.logging import get_logger
 from estimator.settings import Environment, Settings
-from estimator.workspace import approvals, assistant, build, references
+from estimator.workspace import approvals, assistant, build, past_invoices, references
 from estimator.workspace import history as evidence
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize, read_catalogue
@@ -190,6 +190,25 @@ async def inventory(body: Inventory, db: DB) -> dict[str, int]:
         "unchanged": len(values) - len(changed),
         "omitted": len(previous.keys() - {v["external_id"] for v in values}),
     }
+
+
+@private.post("/past-invoices", dependencies=[Depends(admin)])
+async def import_invoices(body: past_invoices.Upload, db: DB) -> dict[str, Any]:
+    return await past_invoices.load(db, body)
+
+
+@private.get("/past-invoices", dependencies=[Depends(admin)])
+async def saved_invoices(
+    db: DB,
+    show: past_invoices.Show = "all",
+    page: Annotated[int, Query(ge=1, le=10_000_000)] = 1,
+) -> dict[str, Any]:
+    return await past_invoices.listed(db, show, page)
+
+
+@private.put("/past-invoices", dependencies=[Depends(admin)])
+async def leave_invoice_out(body: past_invoices.Choice, db: DB) -> dict[str, Any]:
+    return await past_invoices.leave_out(db, body)
 
 
 class Search(Record):
@@ -392,8 +411,9 @@ async def save(number: int, body: Save, db: DB) -> dict[str, Any]:
     record = await find(db, number, body.generation)
     await approvals.recheck(db, body)
     # Only the chat and an accept change whether the quote waits for the owner, never a page.
-    waits = saved(Document, record.document).needs_acceptance
-    doc = body.document.tidied().model_copy(update={"needs_acceptance": waits})
+    before = saved(Document, record.document)
+    doc = body.document.tidied().without_outdated(before)
+    doc = doc.model_copy(update={"needs_acceptance": before.needs_acceptance})
     await build.identities(db, record, doc)
     if body.decisions is not None:
         record.build = body.decisions.model_dump()

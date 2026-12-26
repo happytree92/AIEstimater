@@ -50,7 +50,8 @@ button {
   padding: 9px 13px;
   transition: background 0.15s;
 }
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.55;
   cursor: wait;
 }
@@ -1197,4 +1198,41 @@ dialog h2 {
   .working #bar [data-act="menu"] {
     display: flex;
   }
+}
+#pastAnswer {
+  display: grid;
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+#pastAnswer:empty,
+#savedProblem:empty {
+  display: none;
+}
+#pastAnswer ul {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 13px;
+}
+#savedInvoices .result {
+  gap: 12px;
+}
+#savedInvoices[aria-busy="true"] {
+  opacity: 0.55;
+}
+#savedInvoices[aria-busy="true"] button {
+  opacity: 1; /* or it would fade twice */
+}
+#savedInvoices .said {
+  color: var(--green);
+  font-weight: 600;
+}
+#savedInvoices .said.danger {
+  color: #a03c2c;
+}
+#savedTop {
+  scroll-margin-top: 80px; /* below the title of the window */
+}
+#savedInvoices .note {
+  color: #8a5a1c;
 }

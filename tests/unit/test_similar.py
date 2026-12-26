@@ -79,15 +79,15 @@ GETS = [
     ("Front brakes", F250, "F-250 brakes", "3.4"),
     ("Water pump replacement", CAMRY, "water pump", "4"),
     ("Front wheel bearing", OUTBACK, "wheel bearing", "2.1"),
+    # The titles say "alt" and "trans". The shared table knows both (`workspace/terms.py`).
+    ("Replace alternator and drive belt", CAMRY, "alternator", "1.8"),
+    ("Replace transmission", SILVERADO, "transmission", "8.5"),
 ]
 NOTHING = [
     # Billed on a job for something else.
     ("Replace drive belt", MUSTANG),
     ("Replace drive belt", CAMRY),  # one labor row names it, behind the alternator
     ("Replace alternator", CAMRY),  # and that row was for the belt as well
-    # The title says "alt" and "trans", and code can't know that those are the same.
-    ("Replace alternator and drive belt", CAMRY),
-    ("Replace transmission", SILVERADO),
     ("Front pads", F150),  # those 2.5 hours were for the rotors too
     ("Brakes", F150),
     ("Replace radiator", WRANGLER),  # only a part has this name, and no labor row or title

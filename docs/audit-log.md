@@ -1104,3 +1104,58 @@ See ADR-0037 and D-078. No server deployment.
 - **2.3b, a past job without a vehicle.** Saving or approving one without make and model asks once
   and never blocks. The lists count and mark such jobs, also those approved before 0.11.0. "Ford
   F-150" typed in the model box alone is marked too, though the app can match it.
+- **QuickBooks import, part 1: the reader.** It turns one CSV file into past invoices, or says why
+  not. Columns about the customer are never picked up. Nothing uses it yet: saving, the upload page
+  and quotes follow. Tried in private on the scrubbed export: every invoice was read, and every
+  total matched.
+- **QuickBooks import, part 2: saving.** One file is checked first, then confirmed. The same file
+  again changes nothing, and a changed invoice is listed, never overwritten. The invoices have a
+  table of their own, so that an older version runs beside it (ADR-0045). The test cut the
+  connection in the middle of saving, three times: nothing was saved halfway or twice. Quotes don't
+  use these invoices yet.
+- **The order, the import and the wording of the records (Owner, 2026-12-24):** the Owner said to
+  merge #67, the import's pull requests as they pass, and #72. The import is therefore covered by
+  the unattended run, though it belongs to milestone 5. Real customer records still wait.
+- **QuickBooks import, part 4: the page.** Administration has "Past invoices from QuickBooks": choose
+  a CSV file, check it, then save. The saved invoices are listed with filters, and each can be left
+  out and used again. One that is left out is no possible duplicate any more. Part 4 came before
+  part 3, because it was ready first.
+- **After 2.5: only a part's own number finds its price.** "Pilot bearing, replaces PB-76" got the
+  price of PB-76, from past jobs and from the parts list. A set that was billed with only a part
+  number was multiplied. Found while the import of past invoices was built. The search by number is
+  new since 0.11.0, but 0.11.0 has the fault when the AI picks a listed part for such a line, and
+  the line then shows that part's name. The lead first told the Owner that 0.11.0 is free of it,
+  and corrected that on the same day.
+  - A first fix with a list of words like "replaces" missed "Pad clips, fits BP-501". Now the record
+    has to have every other word of the line, and otherwise the app asks. That costs a question
+    for "OEM water pump WP-21". A part that the AI picks in doubt is added without a price.
+  - Oils of another grade, such as 0W-20 and 5W-30, no longer lend each other a price.
+- **QuickBooks import, small faults.** A description that reads like a heading refused the whole
+  file. Now only a row that looks like the headings does, and a second file behind the first is
+  still refused as a whole, so that no customer column can end up in a description. The page says
+  to take customer details out before an export is given to anyone. It names no AI, because what
+  may go to one isn't decided yet. A quick second click after "Leave out" could take the invoice
+  back if the list wasn't read again.
+- **2.6, ordinary answers.** The AI says which line and which kind of number a reply is for, and
+  quotes the owner's words. Code reads the number from exactly those words, and refuses only a
+  clear contradiction. `stated.py` and `meant.py` are gone. The score went from 38 to 120 of 120,
+  with none misread, and to 56 of 60 on a second set. The people who wrote the reader had seen
+  some of the 120, so the independent test uses new messages.
+  - Every refused price or time holds its line until the owner settles it. A price in the message
+    that no line took is said below the quote.
+  - The first version of the reader had 746 lines and refused "it'll take 9 hours". A reviewer
+    then sorted the refusals into those that protect a price and those that only annoy.
+  - It took five rounds of fixes instead of two. The first two reviews blocked it, because lists of
+    exceptions always missed one. The later rounds were small: ways to take something back that
+    ended in a wrong total, such as "never mind the 40" after "40 off". The Owner had said "figure
+    it out", so the lead went on without asking again, and told them each time.
+  - The app now trusts the AI on whether a bare number is the shop's cost or the selling price. The
+    line says which one it took. This is the first thing to look at in the next live test.
+- **A mistake by the lead.** #61, #62 and #64 changed sentences in ADR-0042, ADR-0043 and
+  ADR-0044. Existing ADRs wait for the Owner, also in an unattended run. The Owner was told on
+  2026-12-24, and said on the same day to merge the further wording (#72).
+- **Known limits of 2.6, and the release (Owner, 2026-12-24).** The last test found that a corrected
+  discount becomes the price: "knock 40 off the kit", then "make it 30", gives a $30 kit, with the
+  words beside it. The lead asked whether to fix that first. The Owner answered: "push .12.0 and give a
+  testing kit". The lead took that as: release 2.6 as it is, with these cases named in the upgrade
+  notes and in the testing kit. The fix and change 2.7 follow in the next release.

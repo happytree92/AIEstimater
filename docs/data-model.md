@@ -2,7 +2,7 @@
 
 The schema lives in `src/estimator/db/models.py` and changes only through Alembic migrations in `src/estimator/db/migrations/versions/` (ADR-0021). This page grows with every migration (DEVELOPER_PLAN §12.1).
 
-**Current revision:** `0012`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
+**Current revision:** `0013`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
 
 ```mermaid
 erDiagram
@@ -281,6 +281,19 @@ after the owner's yes, and a save clears that price if the quantity is not one.
   they came from. `Document.for_customer` is the gate before a PDF, so an export never holds a
   suggested value or a mark.
 
+A line may also have `said` and `cost_said`: which number in the chat its price or hours, and its
+cost, were read from. Each holds the place of the message among the user's messages, the place of the
+number in it, and whether the price is for each one. So one written price goes on one line, and
+another quantity keeps only a price for each. If the value or the message is another one by now, the app
+ignores them.
+
+`held` marks a line that waits because the app couldn't use a price or time of the owner's. It holds
+their words, where they are in the chat, whether they speak of a selling price, so that a cost alone
+doesn't settle them (`price`), and what the line said before (`kept`). The real fields are empty meanwhile. A real price or hours, also typed in the
+workspace, ends it. `taken_off` on the draft lists lines that were removed while they waited, so that
+they wait again if they come back. All of these are left out when empty. 0.10.1 and 0.11.0 ignore them, and
+show a line that waits as missing.
+
 `estimates.shown_generation` is the version of the quote that the chat drew last, written in the
 same transaction. It is null for a quote that the chat hasn't shown since the upgrade.
 
@@ -289,6 +302,31 @@ know that a quote waits for acceptance, so check such a quote before you export 
 that it saves loses the new fields, and then counts as the owner's own. A downgrade drops only the column. The suggested values stay in the drafts, because taking them out
 would let an unaccepted quote pass after the next upgrade. Versions before 0.10.1 can't open those
 drafts.
+
+## Past invoices (migration 0013)
+
+`past_invoices` holds one row per invoice from a QuickBooks file
+([ADR-0045](adr/0045-past-invoices-from-quickbooks.md)). Nothing reads it for a quote yet. The
+file itself and its customer columns are never stored.
+
+- `ref` is the number as the file writes it. It is unique without regard to capitals.
+- `day`, `subtotal`, `tax` and `total` are a date and `NUMERIC(14,2)`. A total of zero or less is
+  possible.
+- `lines` is a list of `line`, `item`, `description`, `quantity`, `rate`, `amount`, `kind` and
+  `flags` (`amount`, `negative`, `zero`, `removed`). The numbers are decimal strings, exactly as in
+  the file. `kind` is a guess, as for a pair.
+- `notes` are rows without numbers. `estimates` are the estimate numbers. `vehicle_text` is the
+  text in the file, and `car` holds its four vehicle fields, or null.
+- `flags` are `removed`, `vehicle` and `estimate`: something was replaced, the vehicle isn't clear,
+  or another invoice has the same estimate. A later file can add `estimate` to a saved invoice.
+- `off` means that the invoice doesn't count. It starts as true if there was nothing to pay. From
+  then on only the owner changes it.
+- `digest` tells whether a later file says something else. It can be compared only between rows with
+  the same `reader_version`. Otherwise the day and the sums are compared.
+
+An invoice can also be in `reconciliations`, if its pair came later. Whoever reads both must count it
+once. 0.11.0 runs on this schema and ignores the table. A downgrade below 0013 deletes the
+imported invoices and nothing else.
 
 ## Revision branches (migration 0008)
 

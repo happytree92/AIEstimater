@@ -93,9 +93,9 @@ async def test_readiness_checks(fresh_db: str) -> None:
     assert await database.check_migrations() is None, "a newer schema (rollback) is ready"
 
     async with database.engine.begin() as connection:  # back to a real revision
-        await connection.execute(text("UPDATE alembic_version SET version_num = '0012'"))
+        await connection.execute(text("UPDATE alembic_version SET version_num = '0013'"))
     migrate.downgrade(fresh_db, "base")
-    assert await database.check_migrations() == "not migrated (expected 0012)"
+    assert await database.check_migrations() == "not migrated (expected 0013)"
     await database.dispose()
 
     unreachable = Database("postgresql+psycopg://test@127.0.0.1:1/none")
