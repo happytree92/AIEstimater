@@ -391,6 +391,69 @@ def test_a_suggested_price_doesnt_come_back_for_another_vehicle(shop: Shop, wher
     assert waits(shop) is (where != "nowhere")
 
 
+# --- A line that waits since an earlier version, or since a message that is gone ------------------
+
+
+def saved_by_0_11_0(shop: Shop) -> None:
+    """That version kept only this mark on a line that waited for a selling price."""
+    start(shop, LISTED_KIT, CLUTCH)
+    told(shop, "6 hours", hours("6 hours", "L2"))
+    blank = {"unit_price": None, "unit_cost": None, "markup_percent": None}
+    in_the_workspace(shop, blank | {"source": "Waiting for a selling price"})
+    assert waits(shop)
+
+
+def test_a_cost_alone_doesnt_finish_a_line_of_0_11_0(shop: Shop) -> None:
+    saved_by_0_11_0(shop)
+    for message in ("my cost is 285", "it runs me 285"):
+        refused, reply = told(shop, message, cost(message))
+        assert refused == [True]
+        assert "**Total" not in reply
+        assert waits(shop)
+    assert told(shop, "never mind", sell("never mind"))[0] == [True], "nobody knows the old price"
+
+
+@pytest.mark.parametrize(
+    ("message", "call", "charged"),
+    [
+        ("sell it for 450", sell("sell it for 450"), "$450.00"),
+        ("it runs me 285, just do cost plus markup", markup("it runs me 285"), "$356.25"),
+    ],
+)
+def test_the_owner_settles_a_line_of_0_11_0(
+    shop: Shop, message: str, call: Call, charged: str
+) -> None:
+    saved_by_0_11_0(shop)
+    assert told(shop, message, call)[0] == [False]
+    assert f"| {charged} | {charged} |" in row(shop)
+
+
+@pytest.mark.parametrize(
+    ("message", "charged"), [("never mind", "$680.00"), ("keep the old price", "$680.00")]
+)
+def test_the_old_price_comes_back_in_a_chat_that_was_cut_short(
+    shop: Shop, message: str, charged: str
+) -> None:
+    """The owner edited an earlier message, so the one that holds the line is gone."""
+    start(shop, LISTED_KIT)
+    for filler in ("he pays by card", "ok thanks"):
+        shop.say(filler, "Noted.")
+    told(shop, "knock 40 off the kit", sell("40 off"))
+    del shop.history[2:]
+    assert told(shop, message, sell(message))[0] == [False]
+    assert f"| {charged} | {charged} |" in row(shop)
+
+
+def test_a_price_counts_in_a_chat_that_was_cut_short(shop: Shop) -> None:
+    start(shop, LISTED_KIT)
+    for filler in ("he pays by card", "ok thanks"):
+        shop.say(filler, "Noted.")
+    told(shop, "knock 40 off the kit", sell("40 off"))
+    del shop.history[2:]
+    assert told(shop, "so 640", sell("so 640"))[0] == [False]
+    assert "$640.00" in row(shop)
+
+
 # --- An older number, in a later reply -----------------------------------------------------------
 
 LOWER = "kit is 450 with a $50 discount"

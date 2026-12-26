@@ -34,7 +34,7 @@ from estimator.tools.owner_words import (
     without_sizes,
 )
 from estimator.tools.price_words import What, kinds_in, wants_markup
-from estimator.tools.render import hide_quotes, number_shown
+from estimator.tools.render import WAITING, hide_quotes, number_shown
 from estimator.workspace.documents import (
     Document,
     Entry,
@@ -96,6 +96,21 @@ class Answers:
         self._not_said: set[str] = set()  # lines for which the AI quoted other words
         self.accepted: set[Decimal] = set()  # numbers in a yes, which are no new prices
         self.before: Document | None = None  # the quote as it was when this reply began
+
+    def placed(self, line: Entry) -> Entry:
+        """The line, with a hold that has no message in this chat as one from before the latest.
+
+        0.11.0 left only a mark on a line that waits for a selling price. And the owner may have
+        edited an earlier message, which ends the chat there.
+        """
+        held, before = line.held, max(self.latest - 1, 0)
+        if held is None and line.source == WAITING and own_price(line):
+            if line.unit_price is None and line.unit_cost is None:
+                return line.model_copy(update={"held": Held(message=before, price=True)})
+        elif held and held.message > self.latest:
+            moved = held.model_copy(update={"message": before, "numbers": ()})
+            return line.model_copy(update={"held": moved})
+        return line
 
     # --- Reading ---------------------------------------------------------------------
 

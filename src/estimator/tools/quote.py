@@ -282,6 +282,7 @@ class Toolbox:
         if record is None:
             raise ToolError("There is no quote yet. Call set_job first.")
         doc = await self._filled(db, saved(Document, record.document))
+        doc = doc.model_copy(update={"lines": tuple(map(self._answers.placed, doc.lines))})
         if not self._opened:
             self._opened = True
             self._seen = (record.id, doc) if self._was_shown(record, doc) else None
