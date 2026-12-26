@@ -411,8 +411,9 @@ async def save(number: int, body: Save, db: DB) -> dict[str, Any]:
     record = await find(db, number, body.generation)
     await approvals.recheck(db, body)
     # Only the chat and an accept change whether the quote waits for the owner, never a page.
-    waits = saved(Document, record.document).needs_acceptance
-    doc = body.document.tidied().model_copy(update={"needs_acceptance": waits})
+    before = saved(Document, record.document)
+    doc = body.document.tidied().without_outdated(before)
+    doc = doc.model_copy(update={"needs_acceptance": before.needs_acceptance})
     await build.identities(db, record, doc)
     if body.decisions is not None:
         record.build = body.decisions.model_dump()

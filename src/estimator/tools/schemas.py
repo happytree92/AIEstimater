@@ -1,0 +1,201 @@
+"""The tools the chat's model may call: what each one takes, and what the model is told of it.
+
+None of them takes a price (ADR-0005). `quote.Toolbox` runs them.
+"""
+
+from typing import Annotated, Any, Literal
+
+from pydantic import Field
+
+from estimator.engine.preview import Kind, Record
+from estimator.workspace.documents import Short
+from estimator.workspace.vehicle import Car
+
+type Text = Annotated[str, Field(min_length=1, max_length=500)]
+type LineId = Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class FindParts(Record):
+    query: Annotated[str, Field(min_length=1, max_length=160)]
+
+
+class FindPastJobs(Car):
+    work: Text
+
+
+class SetJob(Car):
+    work: Annotated[str, Field(min_length=1, max_length=1200)]
+    customer: Short
+    new_quote: bool
+
+
+class NewLine(Record):
+    kind: Kind
+    description: Text
+    quantity: Annotated[str, Field(max_length=16)]
+    part_id: Short
+    hours_words: Annotated[str, Field(max_length=200)]
+
+
+class AddLines(Record):
+    lines: list[NewLine] = Field(min_length=1, max_length=40)
+
+
+class ChangeLine(Record):
+    line: LineId
+    action: Literal["remove", "customer_supplies", "set_quantity"]
+    quantity: Annotated[str, Field(max_length=16)]
+
+
+class SetPrice(Record):
+    line: LineId
+    words: Annotated[str, Field(min_length=1, max_length=4000)]
+    meaning: Literal["supplier_cost", "selling_price", "cost_plus_markup"]
+
+
+class SetHours(Record):
+    line: LineId
+    words: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class SetCardPayment(Record):
+    by_card: bool
+
+
+class ShowQuote(Record):
+    pass
+
+
+class Accept(Record):
+    lines: list[LineId] = Field(max_length=200)
+    words: Annotated[str, Field(max_length=4000)]
+
+
+def _text(description: str, **extra: Any) -> dict[str, Any]:
+    return {"type": "string", "description": description, **extra}
+
+
+def _tool(name: str, description: str, **properties: Any) -> dict[str, Any]:
+    return {
+        "name": name,
+        "description": description,
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": properties,
+            "required": list(properties),
+            "additionalProperties": False,
+        },
+    }
+
+
+_CAR = {
+    "year": _text("Model year, such as 2015. Empty if unknown."),
+    "make": _text("Make, such as Ford. Empty if unknown."),
+    "model": _text("Model without the trim, such as Mustang or F-150. Empty if unknown."),
+    "engine": _text("Engine and trim, such as GT 5.0L. Only what the user said, or empty."),
+}
+_LINE = _text("The line's ID, such as L2, from the latest quote result.")
+_KINDS = ["part", "labour", "service", "material", "fee", "customer_supplied"]
+_NEW_LINE = {
+    "type": "object",
+    "properties": {
+        "kind": _text(
+            "part, material (fluids and consumables), labour (hours at the shop rate), service "
+            "(fixed-price work such as an alignment), fee, or customer_supplied.",
+            enum=_KINDS,
+        ),
+        "description": _text("Short name of the part or work. No prices."),
+        "quantity": _text("How many, such as 1 or 2.5. Empty for labor or if unknown."),
+        "part_id": _text("The part_id from find_parts for exactly this part, else empty."),
+        "hours_words": _text("Labor only: the user's exact words giving the hours, else empty."),
+    },
+    "required": ["kind", "description", "quantity", "part_id", "hours_words"],
+    "additionalProperties": False,
+}
+SCHEMAS: dict[str, dict[str, Any]] = {
+    tool["name"]: tool
+    for tool in (
+        _tool(
+            "find_parts",
+            "Search the shop's parts list by part number or name. Use it before adding a part or "
+            "material. The first results match best, but a shared word is not proof of fit.",
+            query=_text("A part number, or one or two words such as clutch kit."),
+        ),
+        _tool(
+            "find_past_jobs",
+            "Find the shop's approved past jobs for similar work, with the items and hours that "
+            "were billed and what was added after quoting. Use it once at the start of a quote. "
+            "If same_vehicle is false, tell the user what differs.",
+            work=_text("The work, such as replace clutch."),
+            **_CAR,
+        ),
+        _tool(
+            "set_job",
+            "Start the quote for this chat, or correct its vehicle, work or customer. Call it "
+            "before adding lines. Give the whole vehicle each time.",
+            **_CAR,
+            work=_text("The work the user asked for, in a few words."),
+            customer=_text("The customer's name if the user gave it, else empty."),
+            new_quote={
+                "type": "boolean",
+                "description": "True only to start a separate quote for a different job.",
+            },
+        ),
+        _tool(
+            "add_lines",
+            "Add parts, materials, labor, services or fees. The app prices each line, and fills in "
+            "likely hours and prices from past jobs for the same work.",
+            lines={"type": "array", "items": _NEW_LINE, "description": "The lines to add."},
+        ),
+        _tool(
+            "change_line",
+            "Remove a line, mark that the customer supplies the part, or set a quantity.",
+            line=_LINE,
+            action=_text("What to do.", enum=["remove", "customer_supplies", "set_quantity"]),
+            quantity=_text("The new quantity for set_quantity, else empty."),
+        ),
+        _tool(
+            "set_price",
+            "Use a price the user gave. You never pass the number: quote the user's exact words "
+            "and the app reads it. Pass on every price, also a total for several, a discount or a "
+            "change. If the app can't use one, it says what to ask and keeps the line open. If the "
+            "user then keeps the old price, quote that, such as never mind or leave it.",
+            line=_LINE,
+            words=_text("The few exact words the user wrote around the one number."),
+            meaning=_text(
+                "supplier_cost if it is what the shop pays (the app adds the markup), or "
+                "selling_price if it is what the customer pays. Ask if unclear. A price the user "
+                "wants to charge stays when they also give their cost. Use cost_plus_markup only "
+                "when they said to charge their cost plus markup instead of a price they gave.",
+                enum=["supplier_cost", "selling_price", "cost_plus_markup"],
+            ),
+        ),
+        _tool(
+            "set_hours",
+            "Set the total labor hours the user gave for this line. Quote the user's exact words "
+            "and the app reads the number. If it can't use them, it says what to ask. If the user "
+            "then keeps the old hours, quote that.",
+            line=_LINE,
+            words=_text("The few exact words the user wrote around the one number."),
+        ),
+        _tool(
+            "set_card_payment",
+            "Add or remove the shop's card fee.",
+            by_card={"type": "boolean", "description": "True if the customer pays by card."},
+        ),
+        _tool("show_quote", "Show the current quote again without changing it."),
+        _tool(
+            "accept",
+            "Call this when the user says yes to the quote that your last reply showed, or to "
+            "suggested values on it. A yes to another question of yours is not a yes to the quote. "
+            "Without it there is no PDF.",
+            lines={
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Empty for the whole quote. Line IDs if they only accept those.",
+            },
+            words=_text("The exact words in the user's latest message that say yes."),
+        ),
+    )
+}
