@@ -6,7 +6,7 @@ Last updated: 2026-12-26, with release 0.12.0.
 
 ## 1. Where things stand
 
-**Current milestone: 2, small jobs finish easily.** Milestone 1 is released as 0.10.1, waiting for the live test. The Owner accepted two known cases in it (D-099). 2.1 to 2.4 are released as 0.11.0 (D-100). In the Owner's test with a real AI, four of five small jobs reached the exact total. 2.5, 2.6 and the first parts of the QuickBooks import go out as 0.12.0 (D-105), waiting for the live test. 2.7 follows in the next release. Milestone 0 waits for the Owner (§3). The unattended run that started on 2026-12-23 ended with 0.12.0.
+**Current milestone: 2, small jobs finish easily.** Milestone 1 is released as 0.10.1, waiting for the live test. The Owner accepted two known cases in it (D-099). 2.1 to 2.4 are released as 0.11.0 (D-100). In the Owner's test with a real AI, four of five small jobs reached the exact total. 2.5, 2.6 and the first parts of the QuickBooks import go out as 0.12.0 (D-105), waiting for the live test. 2.7 follows in a later release. Milestone 0 waits for the Owner (§3). The unattended run that started on 2026-12-23 ended with 0.12.0.
 
 - **A real AI has run 0.10.0.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
 - **The AI is good. The app around it gets in the way.** In 0.10.0 it refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016. In the test of 0.11.0 the last two were fixed, except for one hidden number.
@@ -24,7 +24,7 @@ Last updated: 2026-12-26, with release 0.12.0.
 
 | # | Pull request | Size |
 |---|---|---|
-| 2.6, rest | A corrected discount must not become the price ("knock 40 off", then "make it 30"). The same for a price that the owner takes back ("skip the 450"). The cases are in the [upgrade notes](upgrade-0.9.0.md) and `workspace.md` (D-105). Start with what a waiting line keeps aside, not with more wordings. | S |
+| 2.6, rest | A corrected discount must not become the price ("knock 40 off", then "make it 30"). The same for a price that the owner takes back ("skip the 450"). The cases are in the [upgrade notes](upgrade-0.9.0.md) (D-105). Start with what a waiting line keeps aside, not with more wordings. | S |
 | 2.7 | Never lose an answer. Two drafts, both sent back by review: missing rates and what the past job had (#78), then the fit of parts (#79). | M |
 | 5, Load | **The QuickBooks import, before milestone 3.** The Owner decided it (D-102). Reading a file, saving it and the page are done. Next: quotes use the invoices (draft #76, needs its reviews and test), then more ways to look through them. Built and tested with invented files. | L |
 
