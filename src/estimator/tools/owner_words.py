@@ -509,6 +509,23 @@ def without_sizes(said: str, sizes: Set[Decimal]) -> str:
     return text
 
 
+def rejected(said: str) -> set[Decimal]:
+    """The numbers that the owner doesn't want: "skip the 450", "not 450"."""
+    message = _message(said)
+    return {
+        one.value
+        for one in message.amounts
+        if one.value is not None
+        and (
+            _DENIED.search(message.text[: one.start])
+            or (
+                _REJECTS.search(message.text[: one.start])
+                and _REJECTED.match(message.text, one.end)
+            )
+        )
+    }
+
+
 def names_another(words: str, line: Entry, others: Sequence[Entry]) -> bool:
     """Whether these words name other lines, and not this one."""
     named = _mentions(plain(words), _known([line, *others]))

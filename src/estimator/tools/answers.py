@@ -30,6 +30,7 @@ from estimator.tools.owner_words import (
     numbers,
     quoted,
     read,
+    rejected,
     unused,
     without_sizes,
 )
@@ -109,8 +110,18 @@ class Answers:
                 return line.model_copy(update={"held": Held(message=before, price=True)})
         elif held and held.message > self.latest:
             moved = held.model_copy(update={"message": before, "numbers": ()})
-            return line.model_copy(update={"held": moved})
-        return line
+            line = line.model_copy(update={"held": moved})
+        return line.without_kept() if self._is_rejected(line) else line
+
+    def _is_rejected(self, line: Entry) -> bool:
+        """Whether the owner took back what a waiting line kept: "skip the 450"."""
+        if line.held is None or (kept := line.held.kept) is None:
+            return False
+        spots = [spot.message for spot in (kept.said, kept.cost_said) if spot]
+        later = self.said[min(spots, default=-1) + 1 :]
+        return any(
+            rejected(said) & {kept.quantity, kept.unit_price, kept.unit_cost} for said in later
+        )
 
     # --- Reading ---------------------------------------------------------------------
 
@@ -332,8 +343,8 @@ class Answers:
             return line
         if held.kept is None:
             raise ToolError(
-                "The old price was for another quantity, item or vehicle. Ask for the price or "
-                "hours now."
+                "The old price or hours don't count any more: the user rejected that number, or "
+                "it was for another quantity, item or vehicle. Ask what it is now."
             )
         if not keeps and self._is_open_beside_change(line, held.kept, others):
             raise ToolError(

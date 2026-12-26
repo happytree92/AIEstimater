@@ -752,6 +752,47 @@ def test_a_number_for_another_line_is_not_lost_with_it(shop: Shop) -> None:
     assert waits(shop, 2)
 
 
+# --- A number that the owner rejects is not the old price either ----------------------------------
+
+
+@pytest.mark.parametrize("quoted", ["all of it", "only keep", "nothing"])
+@pytest.mark.parametrize("reject", ["skip", "leave out", "without", "never mind", "forget", "not"])
+@pytest.mark.parametrize(
+    ("steps", "number"),
+    [
+        ([("kit is 508", sell("508")), (LOWER, sell("450"))], "450"),
+        ([("it runs me 285", cost("285")), ("runs me 270 or 300", cost("270 or 300"))], "285"),
+        ([("9 hours", NINE), ("10 to 12 hours", hours("10 to 12 hours", "L2"))], "9 hours"),
+    ],
+    ids=["price", "cost", "hours"],
+)
+def test_a_rejected_number_never_comes_back(
+    shop: Shop, steps: list[tuple[str, Call]], number: str, reject: str, quoted: str
+) -> None:
+    start(shop, KIT, CLUTCH)
+    told(shop, "6 hours", hours("6 hours", "L2"))
+    position, line = (2, "L2") if "hours" in number else (1, "L1")
+
+    def call(words: str) -> Call:
+        return hours(words, line) if position == 2 else sell(words)
+
+    for step in steps:
+        told(shop, *step)
+    assert "you wrote “" in row(shop, position)
+    keep = "keep the old hours" if position == 2 else "keep the old price"
+    message = f"{reject} {'' if reject == 'not' else 'the '}{number}, {keep}"
+    words = {"all of it": message, "only keep": keep}.get(quoted)
+    told(shop, message, call(words) if words else SHOW)
+    for later in ("never mind", keep):
+        assert "you wrote “" in row(shop, position)
+        _, reply = told(shop, later, call(later), SHOW)
+        assert "**Total" not in reply
+    assert "you wrote “" in row(shop, position)
+    new_one = "7 hours" if position == 2 else "425"
+    assert told(shop, new_one, call(new_one))[0] == [False]
+    assert ("| 7 hr |" if position == 2 else "| $425.00 |") in row(shop, position)
+
+
 # --- The change itself is never the price --------------------------------------------------------
 
 
