@@ -60,6 +60,8 @@ one new table and one empty column. Going back to 0.11.0 needs no restore.
   and the PDF show just the number.
 - **For a part named by its type, check the part it took.** For “9006 bulb” the app may take an H11 bulb
   from your list. The line shows the name of the part.
+- **A price said with a discount needs the result.** After “kit is 450 less 25”, a plain “450” is refused.
+  Say “the kit is 425”.
 - **If you say yes to another part from the list,** give your own price for it again.
 - **Labor can't have a fixed price in the chat.** It is hours times the shop rate.
 - **A missing tax rate, labor rate or markup** still has to be set in Administration.
