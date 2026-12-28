@@ -312,6 +312,8 @@ def likely_hours(
 
 
 def _with_hours(vehicle: Car, jobs: Sequence[PastJob]) -> list[Lender]:
+    if isinstance(jobs, PastJobs):
+        return jobs.lenders(vehicle)
     return [(job, *labor) for job in _same_model(vehicle, jobs) if (labor := _labor(job))]
 
 
@@ -518,6 +520,16 @@ class PastJobs(tuple[PastJob, ...]):
         return {
             id(job): [_part(line["description"], job.car) for line in job.lines] for job in self
         }
+
+    @cached_property
+    def _lenders(self) -> dict[Car, list[Lender]]:
+        return {}
+
+    def lenders(self, vehicle: Car) -> list[Lender]:
+        """The jobs on this model that can lend hours. One reply asks for them several times."""
+        if vehicle not in self._lenders:
+            self._lenders[vehicle] = _with_hours(vehicle, tuple(self))
+        return self._lenders[vehicle]
 
 
 def _with_number(numbers: Collection[str], jobs: PastJobs) -> list[Row]:

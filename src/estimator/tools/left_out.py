@@ -74,9 +74,14 @@ def work_on_record(doc: Document, jobs: Sequence[PastJob]) -> SameWork:
     return same_work(labor, doc.brief, doc.car or Car(), jobs)
 
 
+def may_lack(doc: Document) -> bool:
+    """Whether to say what the past job had: from the first line until the owner's yes."""
+    return bool(doc.lines) and not doc.accepted()
+
+
 def also_had(doc: Document, jobs: Sequence[PastJob]) -> AlsoHad | None:
-    """What to say about the past job, until the owner has said yes to the quote."""
-    if not doc.lines or doc.accepted():
+    """What to say about the past job."""
+    if not may_lack(doc):
         return None
     here = [(ln.code, ln.description) for ln in doc.lines if ln.kind not in ("labour", "service")]
     here += [(part.code, part.description) for part in doc.declined]
