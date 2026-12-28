@@ -115,7 +115,7 @@ _SENTENCE = re.compile(r"\n|(?<=[.!?])[\"')\]]*\s+(?![a-z\s])")
 _CLAUSE = re.compile(r"[\n;]|[,.!?]\s")
 
 # What is known of a number: (9, "quart"), (4, "after dot"), ("f150", "code"), (408, "own"),
-# (5.0, "size"). And (5, "lines") if the quote has five.
+# (5.0, "size"), ("2010 Subaru Outback 2.5", "vehicle"). And (5, "lines") if the quote has five.
 type Fact = tuple[Decimal | str, str]
 type Known = frozenset[Fact]
 # "price" and "hours" show only if known. "spec" is marked if not known, and so is "vehicle",
@@ -277,6 +277,11 @@ def _blank_names(text: str, known: Known | None = None) -> tuple[str, list[re.Ma
             found.append(match)
         return "N" * len(code)
 
+    for vehicle in (str(value) for value, kind in known or () if kind == "vehicle"):
+        # "The price for the 2010 Subaru Outback 2.5 is below": the 2.5 is no price.
+        whole = re.compile(rf"(?i)(?<!\w){re.escape(vehicle)}(?![\w]|[.,]\d)")
+        text = whole.sub(lambda match: "N" * len(match[0]), text)
+
     def item(match: re.Match[str]) -> str:
         number = int(match[1])
         if not listed & {number - 1, number - 2}:  # "75. That is the price."
@@ -312,13 +317,15 @@ def known(
     hours: Iterable[str] = (),
     percentages: Iterable[tuple[str, Decimal]] = (),
     replies: Iterable[str] = (),
+    vehicles: Iterable[str] = (),
     lines: int = 0,
 ) -> Known:
     """Every number that somebody gave, with what it is.
 
     `texts` are the owner's messages and the names in the records, `counts` hold a quantity and a
     name, and `percentages` a word such as "tax" and its rate. The quote has so many `lines`. Of
-    the app's own `replies` only the hours count, because hours that nobody gave never showed.
+    the app's own `replies` only the hours count, because hours that nobody gave never showed. The
+    `vehicles` always show as they are written here.
     """
     facts = {fact for text in texts for fact in _facts(text)}
     facts |= {(_code(code), "code") for code in codes}
@@ -328,6 +335,7 @@ def known(
         }
     facts |= {(Decimal(value), "h") for value in hours}
     facts |= {(value, f"% {word}") for word, value in percentages}
+    facts |= {(text, "vehicle") for text in vehicles if text}
     facts |= {fact for text in replies for fact in _facts(text) if fact[1] == "h"}
     return frozenset(facts | ({(Decimal(lines), "lines")} if lines else set()))
 

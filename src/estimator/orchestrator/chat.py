@@ -57,28 +57,42 @@ def _text_of(content: str | list[dict[str, Any]] | None) -> str:
     return "\n".join(parts).strip()
 
 
-def to_provider_messages(messages: list[ChatMessage]) -> list[dict[str, str]]:
-    """Keep user/assistant text, merge same-role runs, start and end with the user."""
-    kept: list[dict[str, str]] = []
+def _turns(messages: list[ChatMessage]) -> list[tuple[str, str, str]]:
+    """The user's and assistant's turns: the role, the text without quotes, and the whole text."""
+    turns: list[tuple[str, str, str]] = []
     for message in messages:
         if message.role not in ("user", "assistant"):
             continue  # system, developer, tool, function: the server owns these
         # Quotes shown earlier hold the shop's prices, which the model must not see.
-        text = hide_quotes(_text_of(message.content), by_user=message.role == "user")
+        whole = _text_of(message.content)
+        text = hide_quotes(whole, by_user=message.role == "user")
         if not text:
             continue  # e.g. an assistant turn that only carried tool_calls
-        if kept and kept[-1]["role"] == message.role:
-            kept[-1]["content"] += "\n\n" + text
-        else:
-            kept.append({"role": message.role, "content": text})
+        if turns and turns[-1][0] == message.role:
+            _, before, all_before = turns.pop()
+            text, whole = f"{before}\n\n{text}", f"{all_before}\n\n{whole}"
+        turns.append((message.role, text, whole))
     # The first turn must be the user's, and these models reject an assistant prefill.
-    while kept and kept[0]["role"] != "user":
-        kept.pop(0)
-    while kept and kept[-1]["role"] != "user":
-        kept.pop()
+    while turns and turns[0][0] != "user":
+        turns.pop(0)
+    while turns and turns[-1][0] != "user":
+        turns.pop()
+    return turns
+
+
+def to_provider_messages(messages: list[ChatMessage]) -> list[dict[str, str]]:
+    """Keep user/assistant text, merge same-role runs, start and end with the user."""
+    kept = [{"role": role, "content": text} for role, text, _ in _turns(messages)]
     if not kept:
         raise NoUserMessageError("the request contains no user message with text")
     return kept
+
+
+def replies_before(messages: list[ChatMessage]) -> list[str]:
+    """For each user message to the provider, the reply before it, with the quote in it."""
+    turns = _turns(messages)
+    before = ["", *(whole for _, _, whole in turns)]
+    return [reply for (role, _, _), reply in zip(turns, before, strict=False) if role == "user"]
 
 
 def last_exchange(messages: list[ChatMessage]) -> tuple[str, str]:

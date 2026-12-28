@@ -14,8 +14,13 @@ def pages() -> str:
 
 
 def test_the_page_says_what_is_read_before_a_file_is_chosen() -> None:
-    promise = "Customer columns are not read. Descriptions are kept, so check them for names."
-    assert promise in pages()
+    page = " ".join(pages().split())
+    assert (
+        "Customer columns are not read. The items, descriptions and the vehicle are kept, so check"
+        " them for names."
+    ) in page
+    assert "<b>Use invented invoices only for now.</b>" in page
+    assert "A saved invoice can be left out, but it can't be deleted or replaced." in page
 
 
 @pytest.mark.parametrize(

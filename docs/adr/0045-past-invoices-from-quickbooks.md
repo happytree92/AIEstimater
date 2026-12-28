@@ -20,7 +20,7 @@ Past jobs come in as pairs of PDFs, one by one, with corrections by hand. The Ow
 
 Option 2: the table `past_invoices` (migration 0013).
 
-- **Customer columns are never read.** The file isn't stored. Phone numbers with an area code, e-mail addresses and VINs in descriptions are replaced first. Logs and errors show no cell, and answers only invoice numbers.
+- **Customer columns are never read.** The file isn't stored. Phone numbers with an area code, e-mail addresses and VINs in descriptions are replaced first. Logs and errors show no cell. Checking and saving answer only invoice numbers, and the list shows items and descriptions to administrators only.
 - **A check, then a confirmation.** Only the file that was checked can be confirmed. A confirmation saves everything or nothing.
 - **Again is safe.** An invoice is known by its number. A saved one is never overwritten: if the file says something else, it is listed. If another version of the reader saved it, only its day and sums are compared.
 - **A pair of PDFs wins.** Its invoice is skipped and listed, also if the pair was rejected.

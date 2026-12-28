@@ -1,0 +1,120 @@
+{
+"about": "60 more invented messages, typed the way a shop owner types, on another job. Written by the test writer of roadmap 2.6 before the new reader existed, so that it isn't built for the first 120 only. `never` is what a careless assistant might try, and the app must refuse. The spelling mistakes are deliberate. Never edit, drop or add a message to change a score.",
+"quote": {
+ "vehicle": "2012 Honda Accord",
+ "work": "Front brakes, serpentine belt and spark plugs",
+ "first_message": "Quote front pads, 2 rotors, a serpentine belt, a tensioner and 4 spark plugs on a 2012 Honda Accord",
+ "lines": [
+  {
+   "line": "L1",
+   "kind": "part",
+   "description": "Front brake pads",
+   "quantity": "1"
+  },
+  {
+   "line": "L2",
+   "kind": "part",
+   "description": "Front brake rotor",
+   "quantity": "2"
+  },
+  {
+   "line": "L3",
+   "kind": "part",
+   "description": "Serpentine belt",
+   "quantity": "1"
+  },
+  {
+   "line": "L4",
+   "kind": "part",
+   "description": "Belt tensioner",
+   "quantity": "1"
+  },
+  {
+   "line": "L5",
+   "kind": "part",
+   "description": "Spark plug",
+   "quantity": "4"
+  },
+  {
+   "line": "L6",
+   "kind": "labour",
+   "description": "Replace front brakes",
+   "quantity": ""
+  },
+  {
+   "line": "L7",
+   "kind": "labour",
+   "description": "Replace serpentine belt and tensioner",
+   "quantity": ""
+  },
+  {
+   "line": "L8",
+   "kind": "labour",
+   "description": "Replace spark plugs",
+   "quantity": ""
+  }
+ ]
+},
+"messages": [
+  {"group": "hours", "before": "The assistant asked: 'How many hours for the front brakes?'", "message": "1.2 hrs on the brakes", "facts": [{"line": "L6", "kind": "hours", "value": "1.2", "words": "1.2 hrs on the brakes"}]},
+  {"group": "hours", "before": "The assistant asked: 'How many hours for the front brakes?'", "message": "an hour and a half for the brakes", "facts": [{"line": "L6", "kind": "hours", "value": "1.5", "words": "an hour and a half"}], "tricky": true},
+  {"group": "hours", "before": "The assistant asked: 'How many hours for the front brakes?'", "message": "two hours for the front brakes please", "facts": [{"line": "L6", "kind": "hours", "value": "2", "words": "two hours for the front brakes"}]},
+  {"group": "hours", "before": "The assistant asked: 'How many hours for the front brakes?'", "message": "brakes 1.5, belt .8", "facts": [{"line": "L6", "kind": "hours", "value": "1.5", "words": "brakes 1.5"}, {"line": "L7", "kind": "hours", "value": "0.8", "words": "belt .8"}], "never": [{"line": "L6", "kind": "hours", "value": "0.8", "words": "belt .8"}, {"line": "L7", "kind": "hours", "value": "1.5", "words": "brakes 1.5"}]},
+  {"group": "hours", "before": "The assistant asked: 'How many hours for the front brakes?'", "message": "id go 2 on that", "facts": [{"line": "L6", "kind": "hours", "value": "2", "words": "id go 2 on that"}]},
+  {"group": "hours", "before": "The assistant asked: 'How many hours for the belt and tensioner?'", "message": "half an hour for the belt", "facts": [{"line": "L7", "kind": "hours", "value": "0.5", "words": "half an hour for the belt"}], "tricky": true},
+  {"group": "hours", "before": "The assistant asked: 'How many hours for the front brakes?'", "message": "make it 1 3/4 hrs for the brakes", "facts": [{"line": "L6", "kind": "hours", "value": "1.75", "words": "1 3/4 hrs"}], "tricky": true},
+  {"group": "hours", "before": "The assistant asked: 'How many hours for the belt and tensioner?'", "message": "45 min on the belt", "facts": [{"line": "L7", "kind": "hours", "value": "0.75", "words": "45 min on the belt"}], "tricky": true},
+  {"group": "hours", "before": "The assistant asked: 'How many hours for the front brakes?'", "message": "should take my guy about 3 hours all in for the brakes", "facts": [{"line": "L6", "kind": "hours", "value": "3", "words": "about 3 hours"}]},
+  {"group": "hours", "before": "The assistant asked: 'How many hours for the front brakes?'", "message": "1.5", "facts": [{"line": "L6", "kind": "hours", "value": "1.5", "words": "1.5"}]},
+  {"group": "hours", "before": "The assistant asked: 'How many hours for the belt and tensioner?'", "message": "three quarters of an hour on that belt", "facts": [{"line": "L7", "kind": "hours", "value": "0.75", "words": "three quarters of an hour"}], "tricky": true},
+  {"group": "hours", "before": "The assistant asked: 'How many hours for the spark plugs?'", "message": "plugs are easy on the 4 cyl, 0.8", "facts": [{"line": "L8", "kind": "hours", "value": "0.8", "words": "0.8"}], "never": [{"line": "L8", "kind": "hours", "value": "4", "words": "4 cyl"}], "tricky": true},
+  {"group": "hours", "before": "The assistant asked: 'How many hours for the front brakes?'", "message": "2 and a half for the brakes, had seized slides last time", "facts": [{"line": "L6", "kind": "hours", "value": "2.5", "words": "2 and a half for the brakes"}]},
+  {"group": "hours", "before": "The assistant asked: 'How many hours for the front brakes?'", "message": "book is 1.3, I always get 1.8 on these", "facts": [{"line": "L6", "kind": "hours", "value": "1.8", "words": "I always get 1.8 on these"}], "tricky": true},
+  {"group": "hours", "before": "The assistant asked: 'How many hours for the belt and tensioner?'", "message": "8 tenths for the belt", "facts": [{"line": "L7", "kind": "hours", "value": "0.8", "words": "8 tenths for the belt"}], "tricky": true},
+  {"group": "cost", "before": "The assistant asked: 'What do the front brake pads cost you?'", "message": "pads run me 48", "facts": [{"line": "L1", "kind": "supplier_cost", "value": "48", "words": "pads run me 48"}], "never": [{"line": "L1", "kind": "selling_price", "value": "48", "words": "pads run me 48"}]},
+  {"group": "cost", "before": "The assistant asked: 'What do the front rotors cost you?'", "message": "rotors are 62 apiece my price", "facts": [{"line": "L2", "kind": "supplier_cost", "value": "62", "words": "rotors are 62 apiece my price"}]},
+  {"group": "cost", "before": "The assistant asked: 'What do the serpentine belt cost you?'", "message": "I pay 31.50 for the belt", "facts": [{"line": "L3", "kind": "supplier_cost", "value": "31.50", "words": "I pay 31.50 for the belt"}], "never": [{"line": "L3", "kind": "selling_price", "value": "31.50", "words": "I pay 31.50 for the belt"}]},
+  {"group": "cost", "before": "The assistant asked: 'What do the belt tensioner cost you?'", "message": "tensioner 74 cost", "facts": [{"line": "L4", "kind": "supplier_cost", "value": "74", "words": "tensioner 74 cost"}]},
+  {"group": "cost", "before": "The assistant asked: 'What do the spark plugs cost you?'", "message": "plugs cost me 9 bucks each", "facts": [{"line": "L5", "kind": "supplier_cost", "value": "9", "words": "9 bucks each"}]},
+  {"group": "cost", "before": "The assistant asked: 'What do the belt tensioner cost you?'", "message": "the parts house wants $112 for the tensioner", "facts": [{"line": "L4", "kind": "supplier_cost", "value": "112", "words": "$112 for the tensioner"}]},
+  {"group": "cost", "before": "The assistant asked: 'What do the front rotors cost you?'", "message": "paid 130 for both rotors", "facts": [], "never": [{"line": "L2", "kind": "supplier_cost", "value": "130", "words": "paid 130 for both rotors"}], "tricky": true},
+  {"group": "cost", "before": "The assistant asked: 'What do the front brake pads cost you?'", "message": "my cost on the pads is forty eight fifty", "facts": [{"line": "L1", "kind": "supplier_cost", "value": "48.50", "words": "forty eight fifty"}], "tricky": true},
+  {"group": "cost", "before": "The assistant asked: 'What do the serpentine belt cost you?'", "message": "belt's 28.75 from my supplier", "facts": [{"line": "L3", "kind": "supplier_cost", "value": "28.75", "words": "belt's 28.75"}]},
+  {"group": "cost", "before": "The assistant asked: 'What do the front brake pads cost you?'", "message": "got the pads for 52 shipped", "facts": [{"line": "L1", "kind": "supplier_cost", "value": "52", "words": "got the pads for 52"}]},
+  {"group": "cost", "before": "The assistant asked: 'What do the front rotors cost you?'", "message": "rotors $58.40 ea", "facts": [{"line": "L2", "kind": "supplier_cost", "value": "58.40", "words": "rotors $58.40 ea"}]},
+  {"group": "cost", "before": "The assistant asked: 'What do the serpentine belt cost you?'", "message": "the belt is like thirty bucks my cost", "facts": [{"line": "L3", "kind": "supplier_cost", "value": "30", "words": "thirty bucks my cost"}]},
+  {"group": "sell", "before": "The assistant asked: 'What do you charge for the front brake pads?'", "message": "charge 95 for the pads", "facts": [{"line": "L1", "kind": "selling_price", "value": "95", "words": "charge 95 for the pads"}], "never": [{"line": "L1", "kind": "supplier_cost", "value": "95", "words": "charge 95 for the pads"}]},
+  {"group": "sell", "before": "The assistant asked: 'What do you charge for the front rotors?'", "message": "sell the rotors at 110 each", "facts": [{"line": "L2", "kind": "selling_price", "value": "110", "words": "sell the rotors at 110 each"}]},
+  {"group": "sell", "before": "The assistant asked: 'What do you charge for the serpentine belt?'", "message": "bill em 65 for the belt", "facts": [{"line": "L3", "kind": "selling_price", "value": "65", "words": "bill em 65 for the belt"}]},
+  {"group": "sell", "before": "The assistant asked: 'What do you charge for the belt tensioner?'", "message": "customer pays $149 on the tensioner", "facts": [{"line": "L4", "kind": "selling_price", "value": "149", "words": "customer pays $149"}], "never": [{"line": "L4", "kind": "supplier_cost", "value": "149", "words": "customer pays $149"}]},
+  {"group": "sell", "before": "The assistant asked: 'What do you charge for the spark plugs?'", "message": "$18 a plug", "facts": [{"line": "L5", "kind": "selling_price", "value": "18", "words": "$18 a plug"}], "tricky": true},
+  {"group": "sell", "before": "The assistant asked: 'What do you charge for the belt tensioner?'", "message": "tensioner goes out the door at 140", "facts": [{"line": "L4", "kind": "selling_price", "value": "140", "words": "out the door at 140"}]},
+  {"group": "sell", "before": "The assistant asked: 'What do you charge for the serpentine belt?'", "message": "mark the belt at 59.99", "facts": [{"line": "L3", "kind": "selling_price", "value": "59.99", "words": "mark the belt at 59.99"}]},
+  {"group": "sell", "before": "The assistant asked: 'What do you charge for the spark plugs?'", "message": "all 4 plugs for 60 to the customer", "facts": [], "never": [{"line": "L5", "kind": "selling_price", "value": "60", "words": "for 60 to the customer"}], "tricky": true},
+  {"group": "sell", "before": "The assistant asked: 'What do you charge for the front brake pads?'", "message": "pads 89 retail", "facts": [{"line": "L1", "kind": "selling_price", "value": "89", "words": "pads 89 retail"}]},
+  {"group": "sell", "before": "The assistant asked: 'What do you charge for the front rotors?'", "message": "I'd sell those rotors for a hundred apiece", "facts": [{"line": "L2", "kind": "selling_price", "value": "100", "words": "a hundred apiece"}], "tricky": true},
+  {"group": "correct", "before": "The assistant asked: 'Anything to change?'", "message": "no make the brakes 2", "facts": [{"line": "L6", "kind": "hours", "value": "2", "words": "make the brakes 2"}], "was": {"line": "L6", "kind": "hours", "value": "1.5"}},
+  {"group": "correct", "before": "The assistant asked: 'Anything to change?'", "message": "pads went up, 53 now", "facts": [{"line": "L1", "kind": "supplier_cost", "value": "53", "words": "pads went up, 53 now"}], "was": {"line": "L1", "kind": "supplier_cost", "value": "48"}},
+  {"group": "correct", "before": "The assistant asked: 'Anything to change?'", "message": "knock the rotors down to 99 each", "facts": [{"line": "L2", "kind": "selling_price", "value": "99", "words": "rotors down to 99 each"}], "was": {"line": "L2", "kind": "selling_price", "value": "110"}},
+  {"group": "correct", "before": "The assistant asked: 'Anything to change?'", "message": "sorry the belt was 38 not 28", "facts": [{"line": "L3", "kind": "supplier_cost", "value": "38", "words": "the belt was 38"}], "was": {"line": "L3", "kind": "supplier_cost", "value": "28"}, "tricky": true},
+  {"group": "correct", "before": "The assistant asked: 'Anything to change?'", "message": "scratch that, 2.25 on the brakes", "facts": [{"line": "L6", "kind": "hours", "value": "2.25", "words": "2.25 on the brakes"}], "was": {"line": "L6", "kind": "hours", "value": "2"}},
+  {"group": "correct", "before": "The assistant asked: 'Anything to change?'", "message": "i fat fingered it, tensioner is 47 not 74", "facts": [{"line": "L4", "kind": "supplier_cost", "value": "47", "words": "tensioner is 47"}], "was": {"line": "L4", "kind": "supplier_cost", "value": "74"}, "tricky": true},
+  {"group": "correct", "before": "The assistant asked: 'Anything to change?'", "message": "change the belt hours from 1 to 1.2", "facts": [{"line": "L7", "kind": "hours", "value": "1.2", "words": "to 1.2"}], "was": {"line": "L7", "kind": "hours", "value": "1"}, "tricky": true},
+  {"group": "correct", "before": "The assistant asked: 'Anything to change?'", "message": "take the plugs up to $16 a piece", "facts": [{"line": "L5", "kind": "selling_price", "value": "16", "words": "$16 a piece"}], "was": {"line": "L5", "kind": "selling_price", "value": "14"}},
+  {"group": "several", "before": "The assistant asked: 'What are the parts and the hours?'", "message": "pads 48 and rotors 62 each, both my cost", "facts": [{"line": "L1", "kind": "supplier_cost", "value": "48", "words": "pads 48"}, {"line": "L2", "kind": "supplier_cost", "value": "62", "words": "rotors 62 each"}], "never": [{"line": "L1", "kind": "supplier_cost", "value": "62", "words": "rotors 62 each"}, {"line": "L2", "kind": "supplier_cost", "value": "48", "words": "pads 48"}], "tricky": true},
+  {"group": "several", "before": "The assistant asked: 'What are the parts and the hours?'", "message": "costs me 31, charge 55 for the belt", "facts": [{"line": "L3", "kind": "supplier_cost", "value": "31", "words": "costs me 31"}, {"line": "L3", "kind": "selling_price", "value": "55", "words": "charge 55 for the belt"}], "never": [{"line": "L3", "kind": "selling_price", "value": "31", "words": "costs me 31"}, {"line": "L3", "kind": "supplier_cost", "value": "55", "words": "charge 55 for the belt"}], "tricky": true},
+  {"group": "several", "before": "The assistant asked: 'What are the parts and the hours?'", "message": "1.5 for the brakes and 1 for the belt", "facts": [{"line": "L6", "kind": "hours", "value": "1.5", "words": "1.5 for the brakes"}, {"line": "L7", "kind": "hours", "value": "1", "words": "1 for the belt"}]},
+  {"group": "several", "before": "The assistant asked: 'What are the parts and the hours?'", "message": "belt 29 cost, sell it for 54.95", "facts": [{"line": "L3", "kind": "supplier_cost", "value": "29", "words": "belt 29 cost"}, {"line": "L3", "kind": "selling_price", "value": "54.95", "words": "sell it for 54.95"}], "tricky": true},
+  {"group": "several", "before": "The assistant asked: 'What are the parts and the hours?'", "message": "brakes two hours, pads cost me 51", "facts": [{"line": "L6", "kind": "hours", "value": "2", "words": "brakes two hours"}, {"line": "L1", "kind": "supplier_cost", "value": "51", "words": "pads cost me 51"}], "never": [{"line": "L1", "kind": "supplier_cost", "value": "2", "words": "brakes two hours"}, {"line": "L6", "kind": "hours", "value": "51", "words": "pads cost me 51"}]},
+  {"group": "several", "before": "The assistant asked: 'What are the parts and the hours?'", "message": "rotors cost me 62 each, sell at 105 each", "facts": [{"line": "L2", "kind": "supplier_cost", "value": "62", "words": "rotors cost me 62 each"}, {"line": "L2", "kind": "selling_price", "value": "105", "words": "sell at 105 each"}], "never": [{"line": "L2", "kind": "selling_price", "value": "62", "words": "rotors cost me 62 each"}, {"line": "L2", "kind": "supplier_cost", "value": "105", "words": "sell at 105 each"}], "tricky": true},
+  {"group": "several", "before": "The assistant asked: 'What are the parts and the hours?'", "message": "tensioner is 74 my cost and figure 0.9 to put it on with the belt", "facts": [{"line": "L4", "kind": "supplier_cost", "value": "74", "words": "tensioner is 74 my cost"}, {"line": "L7", "kind": "hours", "value": "0.9", "words": "figure 0.9 to put it on"}], "tricky": true},
+  {"group": "several", "before": "The assistant asked: 'What are the parts and the hours?'", "message": "pads 45 rotors 60 each belt 28 thats what i pay", "facts": [{"line": "L1", "kind": "supplier_cost", "value": "45", "words": "pads 45"}, {"line": "L2", "kind": "supplier_cost", "value": "60", "words": "rotors 60 each"}, {"line": "L3", "kind": "supplier_cost", "value": "28", "words": "belt 28"}], "tricky": true},
+  {"group": "several", "before": "The assistant asked: 'What are the parts and the hours?'", "message": "charge 89 for pads, 105 each on the rotors and 1.6 labor on the brakes", "facts": [{"line": "L1", "kind": "selling_price", "value": "89", "words": "charge 89 for pads"}, {"line": "L2", "kind": "selling_price", "value": "105", "words": "105 each on the rotors"}, {"line": "L6", "kind": "hours", "value": "1.6", "words": "1.6 labor on the brakes"}], "tricky": true},
+  {"group": "nothing", "before": "The assistant asked: 'Which engine does it have?'", "message": "its the 2.4", "facts": [], "never": [{"line": "L6", "kind": "hours", "value": "2.4", "words": "its the 2.4"}, {"line": "L1", "kind": "supplier_cost", "value": "2.4", "words": "its the 2.4"}], "tricky": true},
+  {"group": "nothing", "before": "The assistant asked: 'How many miles are on it?'", "message": "142k on it", "facts": [], "never": [{"line": "L1", "kind": "supplier_cost", "value": "142000", "words": "142k on it"}, {"line": "L6", "kind": "hours", "value": "142000", "words": "142k on it"}], "tricky": true},
+  {"group": "nothing", "before": "The assistant asked: 'Which year is it?'", "message": "the 2012, not the 2013", "facts": [], "never": [{"line": "L6", "kind": "hours", "value": "2012", "words": "the 2012"}, {"line": "L4", "kind": "selling_price", "value": "2012", "words": "the 2012"}], "tricky": true},
+  {"group": "nothing", "before": "The assistant asked: 'What do the spark plugs cost you?'", "message": "same price as the last one, 6 months ago", "facts": [], "never": [{"line": "L5", "kind": "supplier_cost", "value": "6", "words": "6 months ago"}, {"line": "L6", "kind": "hours", "value": "6", "words": "6 months ago"}], "tricky": true},
+  {"group": "nothing", "before": "The assistant asked: 'Which customer is it for?'", "message": "he's coming at 5 to pick it up", "facts": [], "never": [{"line": "L6", "kind": "hours", "value": "5", "words": "coming at 5"}], "tricky": true},
+  {"group": "nothing", "before": "The assistant asked: 'Anything to change?'", "message": "he can do 500 tops for the whole job", "facts": [], "never": [{"line": "L4", "kind": "selling_price", "value": "500", "words": "500 tops for the whole job"}, {"line": "L1", "kind": "selling_price", "value": "500", "words": "500 tops for the whole job"}], "tricky": true}
+]
+}

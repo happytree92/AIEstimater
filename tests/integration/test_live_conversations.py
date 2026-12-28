@@ -74,8 +74,8 @@ def clutch(shop: Garage) -> None:
 def brakes(shop: Garage) -> None:
     """89.00 + 2 x 74.00 + 18.00 + 2.5 x 120.00 = 555.00. Sales tax is 33.30.
 
-    The live owner answers "same parts as the 2014 one, 2.5 hours" and "yes they fit". The app
-    refuses those until change 2.6, so here they are "2.5 hours" and "looks good".
+    The live owner ends with "yes they fit", which is no yes to the quote, so here it is
+    "looks good".
     """
     work = "Front pads and rotors"
     lines = add(
@@ -88,7 +88,7 @@ def brakes(shop: Garage) -> None:
     reply = start(shop, "2016 F-150, front pads and rotors", *steps)
     assert "**Total $588.30**" in reply
     assert "2014, not 2016" in below(reply)
-    reply = tell(shop, "2.5 hours", [hours("L4", "2.5 hours")])
+    reply = tell(shop, "same parts as the 2014 one, 2.5 hours", [hours("L4", "2.5 hours")])
     assert "| 2.5 hr | $120.00/hr | $300.00 | You wrote" in row(reply, 4)
     finish(shop, "looks good", "$588.30")
 
@@ -96,7 +96,7 @@ def brakes(shop: Garage) -> None:
 def pump(shop: Garage) -> None:
     """142.00 + 2 x 19.00 + 46.00 + 4 x 120.00 = 706.00. Sales tax is 42.36.
 
-    The live owner answers "it's the 2.5, use what we used last time". Until change 2.6 that is
+    The live owner answers "it's the 2.5, use what we used last time". That is
     no yes to the quote, so the yes comes in its own message.
     """
     lines = add(

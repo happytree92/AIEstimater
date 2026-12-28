@@ -10,11 +10,12 @@ Each message is judged from the quote that was saved:
 
 - understood: every fact is on its line, with the right kind and value, and nothing is wrong;
 - misread: a line holds a value that it should not, or lost one, whichever line it is;
-- refused: anything else. The owner would be asked again, about all of it or a part.
+- refused: anything else. The owner would be asked again, about all of it or a part, or the quote
+  says that it didn't use a number, although it used every fact.
 
-`before` in the file, what the assistant said last, is not played. The app has no way yet to
-suggest hours or to accept them, so an answer such as "yes" can't be understood. And no cost
-is on the line in the four messages that say so.
+In the group `accept_hours` the quote first shows 11 hours, suggested from a past job, and the
+assistant may answer with `accept`. Otherwise `before` in the file, what the assistant said last,
+is not played. And no cost is on the line in the four messages that say so.
 """
 
 import json
@@ -26,30 +27,30 @@ from typing import Any, Literal, override
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from estimator.api.app import create_app
 from estimator.db.models import Estimate
 from estimator.db.session import Database
-from estimator.tools.quote import SetPrice, Toolbox
-from estimator.workspace.documents import Document, Entry
+from estimator.tools.quote import Accept, SetPrice, Toolbox
+from estimator.workspace.documents import Document, Entry, Suggested
 from tests.conftest import REPO_ROOT, make_settings
 from tests.integration.test_workspace import ADMIN, API, OWNER, login
 
 MESSAGES = REPO_ROOT / "evals" / "ordinary_messages.json"
 MESSAGES_SHA256 = "d08b46d385ac04e211f8642acb090b389be341ea3e67168e6d6bd002f20477f1"
 
+NEEDED = 108  # of the 120, with none misread (roadmap 2.6)
 # How many of each group are understood. A change that moves the score, up or down, fails the
 # test until the new score is written here. Never edit the messages or the scorer to move it.
-# One exception: the change that lets the app suggest and accept values also plays those steps.
 RECORDED = {
-    "hours": 10,
-    "cost": 15,
-    "sell": 6,
-    "accept_hours": 3,
-    "correct": 1,
-    "two_facts": 3,
+    "hours": 30,
+    "cost": 25,
+    "sell": 15,
+    "accept_hours": 15,
+    "correct": 15,
+    "two_facts": 20,
 }
 
 type Outcome = Literal["understood", "misread", "refused"]
@@ -97,8 +98,17 @@ def ways_to_quote(message: str, value: Decimal) -> list[str]:
 # --- The perfect assistant ---------------------------------------------------------
 
 
-async def give(tools: Toolbox, line: str, kind: str, value: Decimal, message: str) -> bool:
-    """Give one fact to the right tool, and say whether the app took any way to quote it."""
+async def give(
+    tools: Toolbox, line: str, kind: str, value: Decimal, message: str, *, suggested: bool = False
+) -> bool:
+    """Give one fact to the right tool, and say whether the app took any way to quote it.
+
+    A `suggested` value may be accepted. If the app sees no yes, the number itself can still do.
+    """
+    if suggested:
+        _, refused = await tools.run("accept", {"lines": [line], "words": message})
+        if not refused:
+            return True
     for words in ways_to_quote(message, value):
         payload = {"line": line, "words": words}
         if kind == "hours":
@@ -135,6 +145,30 @@ async def build_quote(tools: Toolbox, quote: dict[str, Any]) -> None:
         assert not failed, result
 
 
+async def suggest(database: Database, chat: str, fact: dict[str, str], said: list[str]) -> str:
+    """Put the hours of a past job on the line, and return the quote as the owner sees it.
+
+    Straight into the draft, because how the app finds a past job is not what is scored here.
+    """
+    async with database.sessionmaker.begin() as db:
+        saved = await db.scalar(select(Estimate.document).where(Estimate.chat_ref == chat))
+        document = Document.model_validate(saved)
+        likely = Suggested(quantity=Decimal(fact["value"]), source="Past clutch job", jobs=1)
+        lines = tuple(
+            line.model_copy(update={"suggested": likely}) if line.line_id == fact["line"] else line
+            for line in document.lines
+        )
+        changed = document.model_copy(update={"lines": lines}).model_dump(mode="json")
+        await db.execute(update(Estimate).where(Estimate.chat_ref == chat).values(document=changed))
+    tools = Toolbox(database.sessionmaker, chat, said)
+    result, failed = await tools.run("show_quote", {})
+    assert not failed, result
+    shown = await tools.quote_block()
+    assert shown is not None
+    assert f"| {fact['value']} hr |" in shown
+    return shown
+
+
 async def saved_values(database: Database, chat: str) -> Values:
     """Every value on the chat's quote, as the database holds it."""
     async with database.sessionmaker() as db:
@@ -163,20 +197,24 @@ async def play(
         taken = await give(tools, was["line"], was["kind"], Decimal(was["value"]), said[-1])
         assert taken, f"The app refused the plain sentence before a correction: {said[-1]}"
 
+    shown = ""
+    if likely := entry["group"] == "accept_hours":
+        shown = await suggest(database, chat, entry["facts"][0], said)
     expected = await saved_values(database, chat)
     if was:
         assert expected.get((was["line"], was["kind"])) == Decimal(was["value"]), said[-1]
     facts: Values = {(f["line"], f["kind"]): Decimal(f["value"]) for f in entry["facts"]}
     said.append(entry["message"])
-    tools = app(database.sessionmaker, chat, said)
+    tools = app(database.sessionmaker, chat, said, (shown, entry["message"]))
     for (line, kind), value in facts.items():
-        if await give(tools, line, kind, value, entry["message"]):
+        if await give(tools, line, kind, value, entry["message"], suggested=likely):
             expected[line, kind] = value
 
+    noted = "Not used from your message" in (await tools.quote_block() or "")
     saved = await saved_values(database, chat)
     if saved != expected:
         return "misread"
-    return "understood" if facts.items() <= saved.items() else "refused"
+    return "understood" if facts.items() <= saved.items() and not noted else "refused"
 
 
 # --- The score ---------------------------------------------------------------------
@@ -223,12 +261,13 @@ async def test_reply_score(shop_db: str, capsys: pytest.CaptureFixture[str]) -> 
             print(f"{group:<14}{f'{right}/{size}':>12}{wrong:>9}")
 
     assert not found["misread"]
+    assert understood.total() >= NEEDED, f"Not understood: {found['refused']}"
     score_now = {group: understood[group] for group in sizes}
     assert score_now == RECORDED, f"Not understood: {found['refused']}"
 
 
 def test_the_scorer_finds_every_number_itself() -> None:
-    """Only an answer such as "yes" has no number to quote, so no message fails for that."""
+    """Only an answer such as "yes" has no number to quote. That is for `accept`."""
     without = [
         entry
         for entry in ordinary_messages()["messages"]
@@ -283,6 +322,19 @@ class LostLine(Toolbox):
         return kept.model_copy(update={"lines": tuple(x for x in kept.lines if x.line_id != "L6")})
 
 
+class WrongAccept(Toolbox):
+    """Takes the yes, and writes down two hours less than the quote showed."""
+
+    @override
+    async def _accept(self, db: AsyncSession, body: Accept) -> dict[str, Any]:
+        await super()._accept(db, body)
+        record, doc = await self._open(db)
+        line = self._find(doc, "L5")
+        assert line.quantity is not None
+        less = line.model_copy(update={"quantity": line.quantity - 2})
+        return self._save(record, self._replace(doc, line, less), agreed=True)
+
+
 @pytest.mark.anyio
 async def test_a_broken_reader_is_reported(shop_db: str) -> None:
     hours, cost = ("hours", "11 hours"), ("cost", "425")
@@ -292,6 +344,11 @@ async def test_a_broken_reader_is_reported(shop_db: str) -> None:
 
     assert (await score(shop_db, only=played))["misread"] == []
     assert (await score(shop_db, WrongNumber, played))["misread"] == [hours, cost, correction]
-    assert (await score(shop_db, WrongLine, played))["misread"] == [hours, cost]
+    # The third time names the clutch. So the plugs don't take it, and the clutch waits.
+    assert (await score(shop_db, WrongLine, played))["misread"] == [hours, cost, correction]
     assert (await score(shop_db, CostAsPrice, played))["misread"] == [cost]
     assert (await score(shop_db, LostLine, played))["misread"] == [hours, cost, correction]
+
+    yes = ("accept_hours", "yep")
+    assert (await score(shop_db, only=(yes[1],)))["understood"] == [yes]
+    assert (await score(shop_db, WrongAccept, (yes[1],)))["misread"] == [yes]

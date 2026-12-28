@@ -5,6 +5,7 @@ the database, the pricing engine and the text the user sees.
 """
 
 import json
+import re
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -240,9 +241,10 @@ def test_replace_the_clutch(shop: Shop) -> None:
         "Both are in. Is the customer supplying anything?",
     )
     # 680 + 40 x 1.25 + 10 x 100 = 1730, plus 10 % tax.
-    source = "You wrote “the bearing costs me $40”, plus markup"
+    source = "You wrote “the bearing costs me $40 and use 10 hours”"
+    source += ", your cost $40.00, plus 25 % markup"
     assert f"| 2 | Throwout bearing | 1 | $50.00 | $50.00 | {source} |" in reply
-    source = "You wrote “$40 and use 10 hours”"
+    source = "You wrote “the bearing costs me $40 and use 10 hours”"
     assert f"| 3 | Replace clutch | 10 hr | $100.00/hr | $1,000.00 | {source} |" in reply
     assert "**Total $1,903.00**" in reply
 
@@ -552,12 +554,11 @@ def four_lines(shop: Shop) -> None:
 @pytest.mark.parametrize(
     ("said", "call", "problem"),
     [
-        ("The flywheel costs me $300", ("L1", "$300", "supplier_cost"), "about Flywheel"),
-        ("The clips cost me $3 each", ("L1", "$3 each", "supplier_cost"), "talking about “clip”"),
+        ("The flywheel costs me $300", ("L1", "$300", "supplier_cost"), "another item"),
         ("It costs me $40", ("L2", "$40", "selling_price"), "what the shop pays or"),
         ("We sell it at $40", ("L2", "$40", "supplier_cost"), "what the shop pays or"),
         ("Flywheel and clutch kit cost me $900", ("L1", "$900", "supplier_cost"), "more than one"),
-        ("Use 10 hours for the clutch", ("L4", "10 hours"), "about Replace clutch"),
+        ("Use 10 hours for the clutch", ("L4", "10 hours"), "another item"),
         ("Brakes and clutch, 10 hours", ("L4", "10 hours"), "how to split"),
     ],
 )
@@ -606,7 +607,8 @@ def test_a_refusal_never_repeats_private_details(shop: Shop) -> None:
     wrong = {"line": "L1", "words": "$300", "meaning": "supplier_cost"}
     seen: list[dict[str, Any]] = []
     shop.say("The flywheel costs me $300", [("set_price", wrong)], noting(seen, "Which one?"))
-    assert "about Flywheel" in seen[0]["error"]
+    assert "another item" in seen[0]["error"]
+    assert "Flywheel" not in seen[0]["error"], "the model would put it there without asking"
     assert phone not in seen[0]["error"]
 
 
@@ -802,9 +804,9 @@ def test_the_model_cannot_supply_or_misread_numbers(
     assert START not in after, "a failed change shows no new quote"
     sent = shop.script.requests[-1].messages[-1]["content"][0]
     assert sent["is_error"] is True
-    assert (
-        shop.say("Show it", [("show_quote", {})], "Here.").split(START)[1] == before.split(START)[1]
-    )
+    # Nothing changed, except that a line without a price says which words it couldn't use.
+    now = shop.say("Show it", [("show_quote", {})], "Here.")
+    assert re.sub(r"Because you wrote “[^”]*”", "", now).split(START)[1] == before.split(START)[1]
 
 
 def test_past_jobs_give_prices_and_hours_to_confirm(shop: Shop) -> None:

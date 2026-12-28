@@ -17,7 +17,7 @@ from estimator.api.chat_completions import ChatRun
 from estimator.api.errors import OpenAIError
 from estimator.observability.llm_calls import CallStatus
 from estimator.observability.logging import get_logger
-from estimator.orchestrator.chat import last_exchange
+from estimator.orchestrator.chat import last_exchange, replies_before
 from estimator.orchestrator.llm import ProviderError, ProviderErrorKind, Usage
 from estimator.orchestrator.openai_llm import without_reasoning
 from estimator.tools import prose
@@ -38,6 +38,7 @@ class QuoteRun(ChatRun):
             self.conversation_ref,
             self._said,
             last_exchange(self.body.messages),
+            replies_before(self.body.messages),
         )
         self._usage = Usage(0, 0, 0, 0)
         self.steps = 0
@@ -95,6 +96,7 @@ class QuoteRun(ChatRun):
                 if row.get("quantity")
             ],
             hours=self._tools.hours,
+            vehicles=[result.get("vehicle", "") for result in results],
             lines=max(
                 (len(result["lines"]) for result in results if "lines" in result), default=12
             ),

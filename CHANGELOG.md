@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.12.0](https://github.com/happytree92/AIEstimater/compare/v0.11.0...v0.12.0) (2026-12-26)
+
+
+### Features
+
+* ask when a past job has no make and model ([#69](https://github.com/happytree92/AIEstimater/issues/69)) ([7dc324e](https://github.com/happytree92/AIEstimater/commit/7dc324e5346bb49bd495a163d4d0833a47f83ddd))
+* keep past invoices from a QuickBooks export ([#73](https://github.com/happytree92/AIEstimater/issues/73)) ([8aaaae5](https://github.com/happytree92/AIEstimater/commit/8aaaae5ce13013ae084fc530fd90068d70cc5699))
+* load past invoices from a page in Administration ([#75](https://github.com/happytree92/AIEstimater/issues/75)) ([8b4ccd6](https://github.com/happytree92/AIEstimater/commit/8b4ccd6cd1cd74319556d0103087709a8a98e705))
+* read past invoices from a QuickBooks export ([#70](https://github.com/happytree92/AIEstimater/issues/70)) ([de0b58a](https://github.com/happytree92/AIEstimater/commit/de0b58a19f4f45ee63c4ba458f880ac3e939f58e))
+* suggest values from past jobs, and make a PDF only after the owner's yes ([#62](https://github.com/happytree92/AIEstimater/issues/62)) ([a7967c9](https://github.com/happytree92/AIEstimater/commit/a7967c9b89240c89f5e08edfd36159970013827b))
+* suggest values only from past jobs with the same work ([#64](https://github.com/happytree92/AIEstimater/issues/64)) ([8c4ee2f](https://github.com/happytree92/AIEstimater/commit/8c4ee2fdbd0538a32cbd475cb22427d79c895e5b))
+* take the shop owner's ordinary answers ([#71](https://github.com/happytree92/AIEstimater/issues/71)) ([a61cad5](https://github.com/happytree92/AIEstimater/commit/a61cad5c2acd9cd21f654ebb4607964beefd15cd))
+
+
+### Bug Fixes
+
+* know more ordinary names for labor, fees and services on an invoice ([#68](https://github.com/happytree92/AIEstimater/issues/68)) ([9db83c9](https://github.com/happytree92/AIEstimater/commit/9db83c96d2b1974b4d0a71b9b5bd71637ba223bb))
+* only a part's own number finds its price ([#74](https://github.com/happytree92/AIEstimater/issues/74)) ([fe4bffb](https://github.com/happytree92/AIEstimater/commit/fe4bffbc55cb7ef6bdc812b06de39d123a7b7a14))
+* small faults of the QuickBooks import ([#77](https://github.com/happytree92/AIEstimater/issues/77)) ([6982cd0](https://github.com/happytree92/AIEstimater/commit/6982cd09f5e575178d7460e46192ca3dff814e1a))
+
+
+### Documentation
+
+* bring ADR-0042 and ADR-0043 up to date with the code ([#72](https://github.com/happytree92/AIEstimater/issues/72)) ([894d87f](https://github.com/happytree92/AIEstimater/commit/894d87f8ff0b48fee77da3f435a248952a8ea654))
+* record the live test of 0.11.0 and the Owner's new order ([#66](https://github.com/happytree92/AIEstimater/issues/66)) ([2de05ce](https://github.com/happytree92/AIEstimater/commit/2de05ce763c57bdde9607c123b3870158a73771d))
+* the QuickBooks import follows milestone 2 ([#67](https://github.com/happytree92/AIEstimater/issues/67)) ([42c10c3](https://github.com/happytree92/AIEstimater/commit/42c10c393c405d66eb99e14978790618b390c8dd))
+* upgrade notes for 0.12.0, and what the import page keeps ([#80](https://github.com/happytree92/AIEstimater/issues/80)) ([3e00a21](https://github.com/happytree92/AIEstimater/commit/3e00a21cb3cfad31f46c8e5a77c3110545039dd1))
+
 ## [0.11.0](https://github.com/happytree92/AIEstimater/compare/v0.10.1...v0.11.0) (2026-12-23)
 
 
