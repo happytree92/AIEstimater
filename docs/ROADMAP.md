@@ -122,7 +122,7 @@ Tests of `stated.py`, `meant.py` and the old number filter go or change with the
 
 | | Change | Closes |
 |---|---|---|
-| 3.0a | **Look it up.** On a big or unfamiliar job the chat searches the web for the parts it needs, what fits that engine and what is often forgotten. Each finding shows its link. No price or hours come from the web, and no customer detail goes out (ADR-0047). | L12 |
+| 3.0a | **Look it up.** If neither a past job nor a saved job list covers the work, or the owner asks, the chat searches the web for the parts it needs, what fits that engine and what is often forgotten. Each finding shows its link. No price or hours come from the web, and only the vehicle and the work go out (ADR-0047). | L12 |
 | 3.0b | **Own job lists.** The owner corrects the parts list of a cam swap, a rebuild or a stroker once and saves it. The next one starts from it. No price is kept in it. | L9 |
 | 3.1 | Sections, such as short block, heads, machine shop and tuning, in the chat and on the PDF | L10 |
 | 3.2 | Several labor lines, and outside work with its own markup | L10 |
@@ -132,7 +132,7 @@ Tests of `stated.py`, `meant.py` and the old number filter go or change with the
 
 **Done when** the cam, rebuild and stroker tests each reach a total with prices typed by hand, and the shop owner finds no major part missing. Their marked-up parts lists become the expected result.
 
-### Milestone 4: the PDF in the chat (release 0.13.0)
+### Milestone 4: the PDF in the chat
 
 - Accepting a quote gives the PDF there, with no second sign-in. This needs an ADR on access, decided by the Owner.
 - Logo, terms, expiry date, and whether customers see part numbers: the Owner decides, then approves an invented sample.
