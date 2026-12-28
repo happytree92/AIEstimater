@@ -1176,3 +1176,13 @@ See ADR-0037 and D-078. No server deployment.
 - **Coding stops here** (Owner: "stop coding after this .12.0 release is out"). Change 2.7, the rest of
   the QuickBooks import and milestone 3 wait for a new word. #76, #78 and #79 are drafts, and their
   open findings are in their texts.
+
+## 2026-12-28 — Release 0.13.0: imported invoices in quotes (agent)
+
+- **The Owner turned coding back on:** they want the QuickBooks import ready for their own test, and the
+  known faults of 0.12.0 fixed, in a release 0.13.0.
+- **QuickBooks import, part 3: imported invoices in quotes.** They lend prices and hours like pairs of
+  PDFs, by the same rules, and the newest day counts. One job counts once, also if a pair holds it.
+  An unclear kind lends nothing, and for a part whose newest amount doesn't add up the app asks.
+  Hours and prices by name need the make and model,
+  which most exports don't have, so for now it is mostly prices by part number.
