@@ -48,7 +48,7 @@ Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).
 | May past invoices without customer details be loaded before the rest of milestone 5 is done? | 5 | No, invented records only |
 | Backups (ADR-0031), and Open WebUI letting users add models (`security.md` §3) | 5 | As written |
 | A changed hour row doesn't change an approved pair's edition | 5 | Unchanged |
-| How shipping and core charges are billed, and how the chat window's own copy of a pasted cart is removed. The sample page is here (D-108). | 6 | The app asks for shipping. A core charge is its own line without markup. The copy: not started |
+| How shipping and core charges are billed, and how the chat window's own copy of a pasted cart is removed. The Owner has shown a sample page, which isn't in this repository. | 6 | The app asks for shipping. A core charge is its own line without markup. The copy: not started |
 | Written permission to send a repair-information page to an AI | 7 | Not started |
 | Confirm the ADRs still marked Proposed: 0006, 0013, 0015, 0016, 0029 to 0034 | Any time | Followed as written |
 
@@ -82,7 +82,7 @@ Then read `GOAL.md`, this page and `CLAUDE.md`. Open the plan or an ADR only whe
 
 ## 5. Rules that are easy to miss
 
-- **The Owner merges.** An agent merges only a PR the Owner names in writing (D-047), or during an unattended run that the Owner turned on ([`team.md`](project/team.md), D-096). For the build of milestones 3 and 6 the Owner gave the lead leave to merge and release (D-107, D-109), under the same conditions.
+- **The Owner merges.** An agent merges only a PR the Owner names in writing (D-047), or during an unattended run that the Owner turned on ([`team.md`](project/team.md), D-096). For the build of milestone 3 the Owner gave the lead leave to merge and release (D-107). The lead reads that as covering 6 too (D-109), under the same conditions.
 - **The Owner has only an OpenAI key and deploys with Portainer.** Test any stack change with that key alone (D-088). Agents never use a live key or ask for one (D-086).
 - **Real records stay out** of this repository, its issues and coding sessions ([`privacy.md`](privacy.md)).
 - **`AIEstimater-archive` must never be made public** (ADR-0028). PR numbers and SHAs in records before audit log part 24 refer to it.
