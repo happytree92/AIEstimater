@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from estimator.db.models import Estimate, Part
 from estimator.engine.preview import Record
 from estimator.observability.logging import get_logger
-from estimator.tools.agreed import doubt, no_doubt
+from estimator.tools.agreed import doubt
 from estimator.tools.answers import (
     AND,
     Answers,
@@ -30,7 +30,17 @@ from estimator.tools.answers import (
 )
 from estimator.tools.held import has_value, hold
 from estimator.tools.items import names, same_item
-from estimator.tools.left_out import AlsoHad, also_had, declined, may_lack, work_on_record
+from estimator.tools.left_out import (
+    AlsoHad,
+    NotNamedError,
+    also_had,
+    declined,
+    is_turned_down,
+    may_lack,
+    shown,
+    turned_down,
+    work_on_record,
+)
 from estimator.tools.owner_words import numbers
 from estimator.tools.price_words import What
 from estimator.tools.render import (
@@ -39,7 +49,6 @@ from estimator.tools.render import (
     PLUS_MARKUP,
     block,
     from_a_job,
-    hide_quotes,
     missing,
     price,
     shows,
@@ -794,7 +803,8 @@ class Toolbox:
         line = self._find(doc, body.line)
         if body.action == "remove":
             left = self._still_held(self._replace(doc, line, None), line)
-            if line.kind != "labour":  # taking it off is a no, so the app doesn't name it again
+            # "Take the belt off" is a no, so the app doesn't name it again. The AI alone says none.
+            if line.kind != "labour" and is_turned_down(line.description, self._answer):
                 off = Declined(code=line.code, description=line.description)
                 left = left.model_copy(update={"declined": (*left.declined, off)})
             return await self._save(db, record, left)
@@ -990,25 +1000,15 @@ class Toolbox:
         if had is None:  # such as a second "no belt"
             self._show = True
             return await self._state(db, record, doc)
-        parts = had.parts
-        chosen = [part for part in parts if part.is_on(("", item) for item in body.items)]
-        unknown = [item for item in body.items if not any(p.is_on([("", item)]) for p in parts)]
-        if unknown:
+        if any(not any(p.is_on([("", item)]) for p in had.parts) for item in body.items):
             raise ToolError("Use names from past_job_also_had in the latest quote result.")
-        chosen = chosen or parts
-        about = {word for part in chosen for word in names(part.description)}
-        every = {word for part in parts for word in names(part.description)}
-        # A "no" alone answers the last question. It counts if that was about these parts.
-        asked = re.findall(r"[^.!?\n]*\?", hide_quotes(self._reply, by_user=False))
-        is_asked = ALSO_HAD in self._reply and (not asked or bool(names(asked[-1]) & about))
-        if problem := no_doubt(
-            body.words,
-            self._answer,
-            items=about if body.items else set(),
-            lines={word for ln in doc.lines for word in names(ln.description)} - every,
-            asked=is_asked,
-        ):
-            raise ToolError(f"{problem} Ask whether these parts belong on the quote.")
+        lines = {word for line in doc.lines for word in names(line.description)}
+        try:
+            chosen = turned_down(
+                had, body.items, body.words, self._answer, self._reply, on_quote=lines
+            )
+        except NotNamedError as exc:
+            raise ToolError(f"{exc} Ask whether these parts belong on the quote.") from None
         off = (*doc.declined, *declined(chosen))
         return await self._save(db, record, doc.model_copy(update={"declined": off}))
 
@@ -1037,8 +1037,8 @@ class Toolbox:
                 "Then ask them to check the quote and to say “looks good”."
             )
         stored = saved(Document, record.document)
-        shown = self._was_shown(record, doc) or self._were_shown(record, doc, body.lines)
-        if doc != stored or not (doc.accepted() or shown):
+        was_shown = self._was_shown(record, doc) or self._were_shown(record, doc, body.lines)
+        if doc != stored or not (doc.accepted() or was_shown):
             raise ToolError(
                 "The user has not seen the quote as it is now. Call show_quote, and ask them "
                 "to check it and accept it."
@@ -1049,7 +1049,9 @@ class Toolbox:
             raise ToolError(clean(str(exc))) from None
         if not body.lines and (had := await self._also_had(db, record, doc)):
             # They said yes to the quote without these.
-            after = after.model_copy(update={"declined": (*doc.declined, *declined(had.parts))})
+            after = after.model_copy(
+                update={"declined": (*doc.declined, *declined(shown(had, self._reply)))}
+            )
         state = (
             await self._state(db, record, doc)
             if after == stored

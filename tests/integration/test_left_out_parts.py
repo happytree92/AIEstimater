@@ -274,6 +274,45 @@ def test_a_line_that_the_owner_took_off_is_not_named_again(shop: Garage) -> None
     assert "belt" not in named(reply)
 
 
+def remove(line: str) -> Call:
+    return "change_line", {"line": line, "action": "remove", "quantity": ""}
+
+
+@pytest.mark.parametrize("said", ["Show it", "That is wrong", "Take 10% off the belt"])
+def test_a_line_that_only_the_ai_took_off_is_named_again(shop: Garage, said: str) -> None:
+    """F4. Nobody said no to the belt."""
+    pump(shop, PUMP, COOLANT, BELT, LABOR)
+    reply = tell(shop, said, [remove("L3")])
+    assert "| Drive belt" not in reply
+    assert "drive belt" in named(reply)
+
+
+def test_a_no_leaves_the_parts_that_were_only_counted(shop: Garage) -> None:
+    """F4. Seven parts, five names. After the no the other two are named, and then a yes ends it
+    for these two alone."""
+    names = [f"{name} hose" for name in ("Red", "Blue", "Green", "Black", "White", "Pink", "Gold")]
+    rows = [part(f"HOS-{at}", name) for at, name in enumerate(names)]
+    bill(shop, "MANY", "Camry water pump B", JOBS["water pump"]["car"], [*rows, hours(WORK)])
+    reply = pump(shop, PUMP, LABOR)
+    assert "and 2 more" in named(reply)
+    reply = tell(shop, "no", [leave_out("no")])
+    assert "pink hose, gold hose" in named(reply)
+    assert "red" not in named(reply)
+    tell(shop, "looks good", [accept("looks good")])
+    off = newest(shop).saved()["document"]["declined"]
+    assert [one["description"] for one in off] == names
+
+
+def test_a_yes_is_only_about_the_parts_that_were_shown(shop: Garage) -> None:
+    names = [f"{name} hose" for name in ("Red", "Blue", "Green", "Black", "White", "Pink", "Gold")]
+    rows = [part(f"HOS-{at}", name) for at, name in enumerate(names)]
+    bill(shop, "MANY", "Camry water pump B", JOBS["water pump"]["car"], [*rows, hours(WORK)])
+    pump(shop, PUMP, LABOR)
+    tell(shop, "looks good", [accept("looks good")])
+    off = newest(shop).saved()["document"]["declined"]
+    assert [one["description"] for one in off] == names[:5]
+
+
 def test_a_yes_to_the_quote_ends_it_and_the_customer_never_sees_it(shop: Garage) -> None:
     """The owner read the sentence, and said yes to the quote without the belt."""
     known = job(CAMRY, WORK, customer="Demo Customer")

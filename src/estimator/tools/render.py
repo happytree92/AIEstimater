@@ -22,7 +22,7 @@ WAITING = "Waiting for a selling price"
 WAITING_FOR_COST = "Waiting for a price or cost"
 PLUS_MARKUP = ", plus markup"  # how the source of a cost ends
 _MOST_UNUSED = 5
-_MOST_PARTS = 5
+MOST_PARTS = 5
 ALSO_HAD = "also had"
 NOTHING_SIMILAR = "**Nothing similar on record** to take the hours from."
 
@@ -267,8 +267,8 @@ def block(
         ]
     if past:
         job, parts = past
-        more = f" and {len(parts) - _MOST_PARTS} more" if len(parts) > _MOST_PARTS else ""
-        had = f"{cell(job)} {ALSO_HAD} {', '.join(map(cell, parts[:_MOST_PARTS]))}{more}"
+        more = f" and {len(parts) - MOST_PARTS} more" if len(parts) > MOST_PARTS else ""
+        had = f"{cell(job)} {ALSO_HAD} {', '.join(map(cell, parts[:MOST_PARTS]))}{more}"
         rows += ["", f"**Not on this quote:** {had}. Say which to add, or \u201cno\u201d."]
     if finished and not doc.accepted():
         ask = "**Not accepted yet.** If it is right, say “looks good” to accept this quote."

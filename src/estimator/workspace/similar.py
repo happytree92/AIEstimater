@@ -46,7 +46,7 @@ class Charge(NamedTuple):
 class SameWork(NamedTuple):
     """The past jobs that did the work of a quote."""
 
-    is_known: bool  # whether there is any
+    is_known: bool  # whether there is any, also one that is not clear enough to lend its hours
     newest: list[PastJob]  # one for each labor line that has a clear one
 
 
@@ -334,15 +334,33 @@ def same_work(lines: Sequence[str], work: str, vehicle: Car, jobs: Sequence[Past
     `lines` are the labor lines of the quote. Without one, the work of the quote counts.
     """
     lenders, whole = _with_hours(vehicle, jobs), _works(work, vehicle)
+    near = [_named_works(job) for job in _same_model(vehicle, jobs)]
     is_known, newest = False, list[PastJob]()
     for line in lines or [""]:
         ours = _named(line, whole, vehicle)
         same = _closest(ours, vehicle, [row for row in lenders if _same_work(ours, row[1])])
         taken = [job for job, _, _ in same]
-        is_known = is_known or bool(taken)
+        is_known = is_known or bool(taken) or any(_overlap(ours, theirs) for theirs in near)
         if not _torn(vehicle, taken):
             newest += [job for job in jobs if any(job is one for one in taken)][:1]
     return SameWork(is_known, newest)
+
+
+def _named_works(job: PastJob) -> list[Work]:
+    """Each work that the title or a labor row of a job names, alone."""
+    title = _NUMBER_OF_JOB.sub(" ", _title(job).casefold().replace("_", " "))
+    rows = zip(job.lines, job.kinds, strict=True)
+    texts = [title, *(line["description"] for line, kind in rows if kind == "hours")]
+    return [work for text in texts for work in _works(text, job.car)]
+
+
+def _overlap(ours: Sequence[Work], theirs: Sequence[Work]) -> bool:
+    """Whether both name one work, however much either says about it."""
+    return any(
+        one.words and other.words and (one.words <= other.words or other.words <= one.words)
+        for one in ours
+        for other in theirs
+    )
 
 
 def _middle(taken: Sequence[tuple[PastJob, Decimal]]) -> Likely | None:

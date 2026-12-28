@@ -145,7 +145,22 @@ def doubt(
 
 _BESIDE_NO = r"please|thanks|thank you|ok|okay|yes|yeah|for now|today"
 _NOT = re.compile(r"\b(do|does|did)n'?t\b")
-_TURNS = re.compile(r"\b(?:wait|actually|add|it|one|them)\b")  # "no belt. Actually, add it"
+# "No belt. Actually, add it". So does the name of the part, when it comes again.
+_TURNS = re.compile(
+    r"\b(?:wait|actually|again|back|never ?mind|it|that|this|them|those|these|both)\b"
+)
+_FROM = r"(?: (?:from|of) (?:the|this) (?:quote|estimate))?"
+
+
+def clause_with(quoted: str, message: str) -> str:
+    """The clause of the message that holds these words, or nothing."""
+    said, words = _plain(message), _plain(quoted).strip(" .,;:!?\"'\n")
+    found = re.search(rf"(?<!\w){re.escape(words)}(?!\w)", said) if words else None
+    return _clause_of(said, found)[0] if found else ""
+
+
+def clauses(message: str) -> list[str]:
+    return [one for part in _CLAUSE.split(_plain(message)) if (one := part.strip())]
 
 
 def no_doubt(
@@ -173,6 +188,8 @@ def no_doubt(
             (
                 rf"(?:no|not|skip|without|leave (?:out|off)) (?:{what})",
                 rf"leave (?:{what}) (?:out|off)|(?:{what}) (?:is|are) not needed",
+                rf"take (?:{what}) (?:off|out){_FROM}|take (?:off|out) (?:{what})",
+                rf"(?:remove|drop|delete) (?:{what}){_FROM}",
                 rf"(?:(?:i|we|he|she|they|you) )?(?:do|does|did) not (?:need|want) (?:{what})",
                 r"no thanks|no thank you|not needed|not this time|no|nope|nah|none",
             )
@@ -183,8 +200,9 @@ def no_doubt(
 
     if len(said) <= _LONGEST:
         clause, after = _clause_of(said, found)
-        if re.search(rf"(?<!\w){named(items)}(?!\w)", clause):
-            if is_no(clause, named(items)) and not _TURNS.search(after):
+        if about := re.compile(rf"(?<!\w){named(items)}(?!\w)").search(clause):
+            is_turned = _TURNS.search(after) or about.re.search(after)
+            if is_no(clause, named(items)) and not is_turned:
                 return None
         elif asked and is_no(said, r"it|that|them|those|these|any|either"):
             return None
