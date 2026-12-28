@@ -378,6 +378,11 @@ def _text(row: Cells, heading: str) -> str:
     return text
 
 
+def has_phone(text: str) -> bool:
+    """Whether it holds a phone number, however it is written. A long part number is one too."""
+    return _PHONE.search(text) is not None
+
+
 def _day(row: Cells, heading: str) -> date:
     if re.fullmatch("[0-9]{4}-[0-9]{2}-[0-9]{2}", row[heading]):
         with suppress(ValueError):  # it can repeat the cell, so nothing is raised from it
