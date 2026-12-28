@@ -58,6 +58,9 @@ def test_a_percentage_off_a_part_before_tax_still_holds_the_part(shop: Garage) -
         ("tax", TAX, "8 and an eighth"),
         ("markup", MARKUP, "30%, except the alternator"),
         ("markup", MARKUP, "mark it up 30%"),
+        # A question about one line, or one that stands below its name.
+        ("markup", "What markup on the machine shop?", "10 percent"),
+        ("markup", "Next is the machine shop. What markup should I use?", "10 percent"),
     ],
 )
 def test_a_refused_rate_changes_nothing(shop: Garage, which: str, question: str, said: str) -> None:
@@ -76,7 +79,8 @@ def test_a_refused_rate_changes_nothing(shop: Garage, which: str, question: str,
         key: before.get(key) for key in ("tax_percent", "hourly_rate", "markup_percent")
     }
     assert is_kept(shop)
-    assert TOTAL in tell(shop, SAID[which], rates([which]))
+    clear = "25% markup on all parts" if which == "markup" else SAID[which]
+    assert TOTAL in tell(shop, clear, [rate(which, clear)])
 
 
 def test_a_sum_for_the_labor_is_no_rate_and_the_hours_come_back(shop: Garage) -> None:

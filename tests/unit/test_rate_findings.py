@@ -190,6 +190,52 @@ def test_one_word_that_the_app_does_not_know_is_enough_to_ask(which: Which) -> N
                     rate(which, number, message, reply=question)
 
 
+ONE_LINE = [
+    "What markup on the machine shop?",
+    "What markup on the shop?",
+    "What markup on the labor?",
+    "What markup should I add to the labor?",
+    "What markup should I put on it?",
+    "What markup here?",
+    "The machine shop bill has no markup yet. What markup should I use?",
+    "Machine shop:\nWhat markup should I use?",
+    "**Machine shop**\n\nWhat markup should I use?",
+    "Next is the machine shop. What markup should I use?",
+    "What is your labor rate? What markup on the shop?",
+]
+
+
+@pytest.mark.parametrize("reply", ONE_LINE)
+@pytest.mark.parametrize("said", ["10 percent", "10", "markup is 10 percent", "10% markup"])
+def test_an_answer_about_one_line_is_no_markup_for_the_quote(reply: str, said: str) -> None:
+    """S1, found after the first test. The markup of one line comes with a later change."""
+    with pytest.raises(RefusedError):
+        rate("markup", said, said, reply=reply)
+    whole = "10% markup on all parts"  # the owner can always name the whole quote
+    assert rate("markup", whole, reply=reply) == 10
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "What markup should I use?",
+        "Done. What markup should I use?",
+        "The machine shop is on it. What markup should I use for this quote?",
+        "Added the alternator.\n\nWhat markup should I use on parts?",
+        "I added the welding. What is your usual markup?",
+    ],
+)
+def test_a_question_about_the_whole_quote_is_answered_by_a_number(reply: str) -> None:
+    assert rate("markup", "10 percent", reply=reply) == 10
+
+
+@pytest.mark.parametrize("reply", ["Welding:\nWhat hourly rate should I use?"])
+def test_an_answer_about_one_job_is_no_labor_rate(reply: str) -> None:
+    with pytest.raises(RefusedError):
+        rate("labor", "95 an hour", reply=reply)
+    assert rate("labor", "95", reply="Added the welding. What is your labor rate?") == 95
+
+
 OUTBACK = Car(year=2010, make="Subaru", model="Outback")
 QUOTE = Known(
     items=frozenset({"alternator", "tensioner"}), work=frozenset({"alternator"}), car=OUTBACK

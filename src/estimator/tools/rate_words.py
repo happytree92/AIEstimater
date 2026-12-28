@@ -189,11 +189,42 @@ _ASKS_COST = re.compile(
 )
 
 
+_WORD = re.compile(r"[^\s,.:!?*\"]+")
+
+
 class _Asked(NamedTuple):
     rates: frozenset[Which]  # the rates that the reply clearly asks for
     is_question: bool  # whether it asks anything in words
     is_only: bool  # whether it surely asks for nothing else
     is_only_percent: bool  # the same, or else only what a part costs. That is no percentage.
+
+
+# A markup or an hourly rate can be asked for one line: "What markup on the machine shop?" These
+# words say that the question is about the whole quote.
+_FOR_QUOTE = re.compile(
+    r"\b(?:for|on) (?:this|the) (?:quote|estimate|job)\b|\bon (?:the |all )?parts\b"
+)
+_YOURS: dict[Which, re.Pattern[str]] = {
+    "tax": re.compile(r"\btax\b"),  # always for the whole quote
+    "labor": re.compile(r"\b(?:labor|shop) rate\b"),
+    "markup": re.compile(r"\byour (?:usual |normal |regular |standard )?mark[ -]?up\b"),
+}
+_OTHER_RATES = re.compile(r"\b(?:sales )?tax(?: rate)?\b|\b(?:shop )?(?:labor|shop|hourly) rate\b")
+_ONE_LINE = re.compile(r"\b(?:shop|labor|hourly|sales|here)\b")
+
+
+def _for_quote(question: str, beside: Sequence[str]) -> frozenset[Which]:
+    """The rates that a question wants for the whole quote. `beside` is what else was said.
+
+    Without words for the whole quote, nothing beside the question may name anything: "Next is
+    the machine shop. What markup should I use?"
+    """
+    rates = _rates_named(question)
+    is_plain = all({*_WORD.findall(text)} <= _SAYS for text in beside)
+    is_whole = is_plain and not _ONE_LINE.search(_OTHER_RATES.sub(" ", question))
+    if is_whole or _FOR_QUOTE.search(question):
+        return rates
+    return frozenset(which for which in rates if _YOURS[which].search(question))
 
 
 def _rates_named(words: str) -> frozenset[Which]:
@@ -208,14 +239,16 @@ def _asked(reply: str) -> _Asked:
     questions = [one for one in sentences if one.endswith("?")]
 
     def is_from(text: str, words: Set[str]) -> bool:
-        return {*re.findall(r"[^\s,.:!?*\"]+", text)} <= words
+        return {*_WORD.findall(text)} <= words
 
     if questions:
         others = [one for one in questions if not is_from(one, {*_ASKS, "and"})]
-        clear = " ".join(one for one in questions if one not in others)
+        clear = [one for one in questions if one not in others]
         only = len(questions) == 1 and not others and sentences[-1] == questions[0]
         percent = only or (len(questions) > 1 and all(map(_ASKS_COST.fullmatch, others)))
-        return _Asked(_rates_named(clear), True, only, percent)
+        beside = [one for one in sentences if one not in questions]
+        rates = frozenset[Which]().union(*(_for_quote(one, beside) for one in clear))
+        return _Asked(rates, True, only, percent)
     needs = set(re.findall(r"\bneeds ([^*.|]+)", quote))
     rates = _rates_named(" ; ".join(needs))
     only = len(needs) == len(rates) and is_from(prose, _SAYS)
