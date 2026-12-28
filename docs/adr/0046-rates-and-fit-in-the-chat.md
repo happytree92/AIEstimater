@@ -20,8 +20,9 @@ In the live tests a quote stopped at a missing tax rate or markup, and the chat 
 
 Option 3.
 
-- **A rate for this quote.** `set_rate` takes which rate, and the owner's exact words. Code reads the number with a closed grammar. A number without the name of a rate counts only if the chat asked for exactly that rate. The settings never change from the chat. "No tax" is asked again, because it is no number.
-- **What the past job had.** Code compares the parts and materials of the job that lends the hours with the quote, and names what is missing, without a price. Nothing is added by itself. `leave_out` works only for a plain no.
+- **A rate for this quote.** `set_rate` takes which rate, and the owner's exact words. Code reads the number with a closed grammar, and only from the latest message. The whole message has to be understood, not only the words that the AI picked: rates, prices and hours that the quote has already, or the job itself. One unknown word is enough to ask again. A list of exceptions was tried first, and each test found more of them. A number without the name of a rate counts only if the last reply asked for exactly that rate, and for the whole quote. A sum such as "400 for labor" is no rate per hour. The settings never change from the chat. "No tax" is asked again, because it is no number.
+- **A markup is for the whole quote.** "30% on that one", or an answer to a question about one line, is refused. A markup for one line is a later change. Lines that have their own keep it, and the reply names them.
+- **What the past job had.** Code compares the parts and materials of the job that lends the hours with the quote, and names what is missing, without a price. Nothing is added by itself. `leave_out` works only for a plain no, and only for parts that the owner named, was asked about or was shown. Two names are the same part only if one has every word of the other.
 - **A part that may not fit waits** (second pull request). A part from a past job on another vehicle, or one that stays when the vehicle changes in the chat, holds the PDF back until the owner says that it fits. So does one that the AI has a doubt about. "It fits" settles only the fit. A yes to the whole quote counts for the fit too, if that quote named the doubt (ADR-0044).
 - **Tax on labor is a setting** (second pull request). It is on unless the shop turns it off (D-103).
 
@@ -29,6 +30,7 @@ Option 3.
 
 - Easier: a first quote can be finished in the chat, also in a shop that has set nothing.
 - Harder: three questions can now be answered with a yes: a part, its fit, and the quote. Each has its own check, and while a line is still open, a bare "yes" doesn't settle a fit.
-- No migration. The new fields on a draft are left out when unused. 0.10.1 and 0.11.0 ignore them, and drop them when they save.
+- No migration. The new fields on a draft are left out when unused. 0.10.1 to 0.13.0 ignore them, and drop them when they save.
+- Harder: a clear rate beside a word that the app doesn't know is asked again. That costs a question. A wrong rate would cost the shop money.
 - Known limits: the AI has to notice a plain no, or the sentence about the past job stays. "PB-77 was the wrong one" still counts as naming that part.
 - How we would know this was wrong: the owner gives a rate in the chat and the quote uses another one, or says "it fits" so often that nobody reads the question.
