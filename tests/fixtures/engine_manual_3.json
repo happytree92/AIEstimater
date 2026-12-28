@@ -1,0 +1,541 @@
+[
+ {
+  "name": "every kind of line",
+  "draft": {
+   "tax_percent": "5",
+   "hourly_rate": "80",
+   "lines": [
+    {
+     "line_id": "a",
+     "description": "Demo",
+     "kind": "part",
+     "quantity": "3",
+     "taxable": true,
+     "unit_cost": "2.01",
+     "markup_percent": "50"
+    },
+    {
+     "line_id": "b",
+     "description": "Demo",
+     "kind": "material",
+     "quantity": "0.5",
+     "taxable": true,
+     "unit_price": "0.05"
+    },
+    {
+     "line_id": "c",
+     "description": "Demo",
+     "kind": "labour",
+     "quantity": "1.25",
+     "taxable": true,
+     "hours_confirmed": true
+    },
+    {
+     "line_id": "d",
+     "description": "Demo",
+     "kind": "customer_supplied",
+     "quantity": "1",
+     "taxable": true
+    },
+    {
+     "line_id": "e",
+     "description": "Demo",
+     "kind": "service",
+     "quantity": "1",
+     "taxable": false,
+     "unit_price": "40"
+    },
+    {
+     "line_id": "f",
+     "description": "Demo",
+     "kind": "fee",
+     "quantity": "1",
+     "taxable": true,
+     "unit_cost": "5",
+     "unit_price": "0"
+    }
+   ]
+  },
+  "result": {
+   "engine_version": "manual-3",
+   "lines": [
+    {
+     "line_id": "a",
+     "unit_price": "3.02",
+     "amount": "9.06",
+     "basis": "cost_plus",
+     "issues": []
+    },
+    {
+     "line_id": "b",
+     "unit_price": "0.05",
+     "amount": "0.03",
+     "basis": "owner",
+     "issues": []
+    },
+    {
+     "line_id": "c",
+     "unit_price": "80.00",
+     "amount": "100.00",
+     "basis": "hourly_rate",
+     "issues": []
+    },
+    {
+     "line_id": "d",
+     "unit_price": "0.00",
+     "amount": "0.00",
+     "basis": "customer_supplied",
+     "issues": []
+    },
+    {
+     "line_id": "e",
+     "unit_price": "40.00",
+     "amount": "40.00",
+     "basis": "owner",
+     "issues": []
+    },
+    {
+     "line_id": "f",
+     "unit_price": "0.00",
+     "amount": "0.00",
+     "basis": "owner",
+     "issues": []
+    }
+   ],
+   "totals": {
+    "subtotal": "149.09",
+    "taxable_subtotal": "109.09",
+    "tax": "5.45",
+    "total": "154.54"
+   }
+  }
+ },
+ {
+  "name": "a taxed card fee on the total",
+  "draft": {
+   "tax_percent": "5",
+   "hourly_rate": "80",
+   "card_fee": {
+    "percent": "2"
+   },
+   "lines": [
+    {
+     "line_id": "a",
+     "description": "Demo",
+     "kind": "part",
+     "quantity": "3",
+     "taxable": true,
+     "unit_cost": "2.01",
+     "markup_percent": "50"
+    },
+    {
+     "line_id": "b",
+     "description": "Demo",
+     "kind": "material",
+     "quantity": "0.5",
+     "taxable": true,
+     "unit_price": "0.05"
+    },
+    {
+     "line_id": "c",
+     "description": "Demo",
+     "kind": "labour",
+     "quantity": "1.25",
+     "taxable": true,
+     "hours_confirmed": true
+    },
+    {
+     "line_id": "d",
+     "description": "Demo",
+     "kind": "customer_supplied",
+     "quantity": "1",
+     "taxable": true
+    },
+    {
+     "line_id": "e",
+     "description": "Demo",
+     "kind": "service",
+     "quantity": "1",
+     "taxable": false,
+     "unit_price": "40"
+    },
+    {
+     "line_id": "f",
+     "description": "Demo",
+     "kind": "fee",
+     "quantity": "1",
+     "taxable": true,
+     "unit_cost": "5",
+     "unit_price": "0"
+    }
+   ]
+  },
+  "result": {
+   "engine_version": "manual-3",
+   "lines": [
+    {
+     "line_id": "a",
+     "unit_price": "3.02",
+     "amount": "9.06",
+     "basis": "cost_plus",
+     "issues": []
+    },
+    {
+     "line_id": "b",
+     "unit_price": "0.05",
+     "amount": "0.03",
+     "basis": "owner",
+     "issues": []
+    },
+    {
+     "line_id": "c",
+     "unit_price": "80.00",
+     "amount": "100.00",
+     "basis": "hourly_rate",
+     "issues": []
+    },
+    {
+     "line_id": "d",
+     "unit_price": "0.00",
+     "amount": "0.00",
+     "basis": "customer_supplied",
+     "issues": []
+    },
+    {
+     "line_id": "e",
+     "unit_price": "40.00",
+     "amount": "40.00",
+     "basis": "owner",
+     "issues": []
+    },
+    {
+     "line_id": "f",
+     "unit_price": "0.00",
+     "amount": "0.00",
+     "basis": "owner",
+     "issues": []
+    }
+   ],
+   "totals": {
+    "subtotal": "149.09",
+    "taxable_subtotal": "112.18",
+    "card_fee": "3.09",
+    "tax": "5.61",
+    "total": "157.79"
+   }
+  }
+ },
+ {
+  "name": "an untaxed card fee on the subtotal",
+  "draft": {
+   "tax_percent": "8.25",
+   "hourly_rate": "80",
+   "card_fee": {
+    "percent": "3.5",
+    "base": "subtotal",
+    "taxable": false
+   },
+   "lines": [
+    {
+     "line_id": "a",
+     "description": "Demo",
+     "kind": "part",
+     "quantity": "3",
+     "taxable": true,
+     "unit_cost": "2.01",
+     "markup_percent": "50"
+    },
+    {
+     "line_id": "b",
+     "description": "Demo",
+     "kind": "material",
+     "quantity": "0.5",
+     "taxable": true,
+     "unit_price": "0.05"
+    },
+    {
+     "line_id": "c",
+     "description": "Demo",
+     "kind": "labour",
+     "quantity": "1.25",
+     "taxable": true,
+     "hours_confirmed": true
+    },
+    {
+     "line_id": "d",
+     "description": "Demo",
+     "kind": "customer_supplied",
+     "quantity": "1",
+     "taxable": true
+    },
+    {
+     "line_id": "e",
+     "description": "Demo",
+     "kind": "service",
+     "quantity": "1",
+     "taxable": false,
+     "unit_price": "40"
+    },
+    {
+     "line_id": "f",
+     "description": "Demo",
+     "kind": "fee",
+     "quantity": "1",
+     "taxable": true,
+     "unit_cost": "5",
+     "unit_price": "0"
+    }
+   ]
+  },
+  "result": {
+   "engine_version": "manual-3",
+   "lines": [
+    {
+     "line_id": "a",
+     "unit_price": "3.02",
+     "amount": "9.06",
+     "basis": "cost_plus",
+     "issues": []
+    },
+    {
+     "line_id": "b",
+     "unit_price": "0.05",
+     "amount": "0.03",
+     "basis": "owner",
+     "issues": []
+    },
+    {
+     "line_id": "c",
+     "unit_price": "80.00",
+     "amount": "100.00",
+     "basis": "hourly_rate",
+     "issues": []
+    },
+    {
+     "line_id": "d",
+     "unit_price": "0.00",
+     "amount": "0.00",
+     "basis": "customer_supplied",
+     "issues": []
+    },
+    {
+     "line_id": "e",
+     "unit_price": "40.00",
+     "amount": "40.00",
+     "basis": "owner",
+     "issues": []
+    },
+    {
+     "line_id": "f",
+     "unit_price": "0.00",
+     "amount": "0.00",
+     "basis": "owner",
+     "issues": []
+    }
+   ],
+   "totals": {
+    "subtotal": "149.09",
+    "taxable_subtotal": "109.09",
+    "card_fee": "5.22",
+    "tax": "9.00",
+    "total": "163.31"
+   }
+  }
+ },
+ {
+  "name": "suggested hours and price",
+  "draft": {
+   "tax_percent": "6",
+   "hourly_rate": "120",
+   "lines": [
+    {
+     "line_id": "kit",
+     "description": "Demo",
+     "kind": "part",
+     "quantity": "1",
+     "taxable": true,
+     "unit_price": "680"
+    },
+    {
+     "line_id": "bearing",
+     "description": "Demo",
+     "kind": "part",
+     "quantity": "1",
+     "taxable": true,
+     "suggested_unit_price": "23.00"
+    },
+    {
+     "line_id": "work",
+     "description": "Demo",
+     "kind": "labour",
+     "quantity": null,
+     "taxable": true,
+     "suggested_quantity": "11"
+    }
+   ]
+  },
+  "result": {
+   "engine_version": "manual-3",
+   "lines": [
+    {
+     "line_id": "kit",
+     "unit_price": "680.00",
+     "amount": "680.00",
+     "basis": "owner",
+     "issues": []
+    },
+    {
+     "line_id": "bearing",
+     "unit_price": "23.00",
+     "amount": "23.00",
+     "basis": "owner",
+     "issues": [],
+     "suggested": true
+    },
+    {
+     "line_id": "work",
+     "unit_price": "120.00",
+     "amount": "1320.00",
+     "basis": "hourly_rate",
+     "issues": [],
+     "suggested": true
+    }
+   ],
+   "totals": {
+    "subtotal": "2023.00",
+    "taxable_subtotal": "2023.00",
+    "tax": "121.38",
+    "total": "2144.38",
+    "suggested": true
+   }
+  }
+ },
+ {
+  "name": "everything still to ask",
+  "draft": {
+   "tax_percent": "0",
+   "lines": [
+    {
+     "line_id": "a",
+     "description": "Demo",
+     "kind": "part",
+     "quantity": "1",
+     "taxable": true
+    },
+    {
+     "line_id": "b",
+     "description": "Demo",
+     "kind": "labour",
+     "quantity": "1",
+     "taxable": true
+    },
+    {
+     "line_id": "c",
+     "description": "Demo",
+     "kind": "part",
+     "quantity": "1",
+     "taxable": true,
+     "unit_cost": "0"
+    },
+    {
+     "line_id": "d",
+     "description": "Demo",
+     "kind": "part",
+     "quantity": "1",
+     "taxable": true,
+     "unit_price": "9"
+    }
+   ]
+  },
+  "result": {
+   "engine_version": "manual-3",
+   "lines": [
+    {
+     "line_id": "a",
+     "unit_price": null,
+     "amount": null,
+     "basis": null,
+     "issues": [
+      "enter_price"
+     ]
+    },
+    {
+     "line_id": "b",
+     "unit_price": null,
+     "amount": null,
+     "basis": "hourly_rate",
+     "issues": [
+      "confirm_hours",
+      "enter_hourly_rate"
+     ]
+    },
+    {
+     "line_id": "c",
+     "unit_price": null,
+     "amount": null,
+     "basis": null,
+     "issues": [
+      "enter_markup"
+     ]
+    },
+    {
+     "line_id": "d",
+     "unit_price": "9.00",
+     "amount": "9.00",
+     "basis": "owner",
+     "issues": []
+    }
+   ],
+   "totals": null
+  }
+ },
+ {
+  "name": "no tax and a free part",
+  "draft": {
+   "tax_percent": "0",
+   "lines": [
+    {
+     "line_id": "a",
+     "description": "Demo",
+     "kind": "part",
+     "quantity": "1",
+     "taxable": true,
+     "unit_price": "0"
+    },
+    {
+     "line_id": "b",
+     "description": "Demo",
+     "kind": "part",
+     "quantity": "2.5",
+     "taxable": true,
+     "unit_price": "19.99"
+    }
+   ]
+  },
+  "result": {
+   "engine_version": "manual-3",
+   "lines": [
+    {
+     "line_id": "a",
+     "unit_price": "0.00",
+     "amount": "0.00",
+     "basis": "owner",
+     "issues": []
+    },
+    {
+     "line_id": "b",
+     "unit_price": "19.99",
+     "amount": "49.98",
+     "basis": "owner",
+     "issues": []
+    }
+   ],
+   "totals": {
+    "subtotal": "49.98",
+    "taxable_subtotal": "49.98",
+    "tax": "0.00",
+    "total": "49.98"
+   }
+  }
+ }
+]
