@@ -474,8 +474,7 @@ def _job(
     kinds = [_kind(row["item"], row["description"]) for row in rows]
     # "R&R transmission, 6 x 100" may be more labor. Then the hours of the labor row aren't all.
     more_labor = any(
-        kind == "unknown" and not part_number(row) and _by_the_hour(row, rate)
-        for row, kind in zip(rows, kinds, strict=True)
+        kind == "unknown" and _by_the_hour(row, rate) for row, kind in zip(rows, kinds, strict=True)
     )
     for row, kind in zip(rows, kinds, strict=True):
         flags = {*row.pop("flags")}

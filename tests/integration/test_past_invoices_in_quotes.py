@@ -519,6 +519,9 @@ MISTYPED: Line = ("Mechanic rate", "Fit flywheel", "2", "100.00", "20.00")
         pytest.param([labor("11"), MISTYPED], id="a second row with another amount"),
         pytest.param([("Mechanic rate", "Replace clutch", "11", "100", "110")], id="amount"),
         pytest.param([labor("5"), ("R&R transmission", "", "6", "100", "600")], id="maybe labor"),
+        pytest.param(
+            [labor("5"), ("TR-600", "R&R transmission", "6", "100", "600")], id="maybe, with a code"
+        ),
     ],
 )
 def test_unclear_labor_lends_no_hours(shop: Shop, lines: list[Line]) -> None:
