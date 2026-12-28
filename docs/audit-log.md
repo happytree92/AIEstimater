@@ -1186,3 +1186,7 @@ See ADR-0037 and D-078. No server deployment.
   An unclear kind lends nothing, and for a part whose newest amount doesn't add up the app asks.
   Hours and prices by name need the make and model,
   which most exports don't have, so for now it is mostly prices by part number.
+- **Three ways to a wrong or lost price closed:** a bare number after a discount, a number that the owner
+  rejects, and the number in the name of a vehicle. The app asks instead, or keeps the listed price.
+- **The reviews found two wrong suggestions** in the import before it was merged: an old price from a pair of PDFs
+  beat a newer imported one, and hours counted beside another row that may be labor. Both are fixed.

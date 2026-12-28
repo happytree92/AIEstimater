@@ -8,9 +8,49 @@ For the person or agent running the installation. Never paste keys, passwords,
 the contents of `.env.pilot` or shop records into a chat, issue or log.
 
 **Tested so far:** a real AI model ran 0.11.0 with invented records on 2026-12-23, and four of
-five small jobs reached the exact total. No real AI has run 0.12.0 yet: it was tested with a
-script in the AI's place. Don't use it for real quotes or real customer records yet. See the
+five small jobs reached the exact total. No real AI has run 0.12.0 or 0.13.0 yet: they were tested
+with a script in the AI's place. Don't use it for real quotes or real customer records yet. See the
 [roadmap](ROADMAP.md).
+
+## From 0.12.0 to 0.13.0
+
+Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md). The database
+doesn't change. Saved invoices, totals and PDFs stay as they are. **Reload every open workspace page.**
+Your own profile files need no change.
+
+**What is new**
+
+- **Quotes use the loaded past invoices.** Hours and prices from them are filled in and marked
+  **Suggested**, with their source, such as “Invoice 1042 (QuickBooks)”. As with past jobs, there is no
+  PDF until you accept.
+  - **A price by part number** works for every vehicle. The newest day counts.
+  - **Hours, and prices by name,** need the make and model in the vehicle columns of the file, the same work,
+    and one labor row.
+  - **One job counts once,** also if you imported it as a pair of PDFs too. An invoice that you left out
+    gives nothing. If the newest amount of a part doesn't add up, the app asks for the price.
+- **A number after a discount is no longer taken for the price without asking.** After “knock 40 off the kit”,
+  “make it 30” makes the app ask which one you mean. A number close to the old price still counts.
+- **A number that you reject is no price.** “Skip the 450” no longer sets $450.
+- **“Silverado 1500” is no longer read as a price,** and neither are other vehicle names with a number.
+
+**What to know**
+
+- **Invoices saved in 0.12.0 count from the first message on.** Before you update, read their descriptions
+  for names, and leave out those that shouldn't count.
+- **An ordinary QuickBooks export still doesn't load.** The file needs
+  [its own layout](workspace.md#layout-of-the-past-invoices-file). Use invented invoices only: a saved
+  one can't be deleted.
+- **Descriptions and part numbers** can reach the AI and another customer's
+  quote. Check them for names.
+- **The search and Job history** don't show these invoices yet. The list under **Administration** does.
+- **An invoice counts only for the same model name.** “Silverado” alone finds no job on a “Silverado 1500”.
+- **The vehicle in brackets behind an invoice can be another one's.** It shows where the name of the part was found,
+  and the price can come from a newer invoice with the same part number.
+- **The app doesn't work out a discount.** Say the new price, such as “the kit is $420”.
+
+**Going back to 0.12.0** needs no restore. Quotes keep the values they already have, and new ones no
+longer use the invoices. 0.12.0 doesn't renew a value from an invoice when the vehicle or the work
+changes, so check those yourself.
 
 ## From 0.11.0 to 0.12.0
 
