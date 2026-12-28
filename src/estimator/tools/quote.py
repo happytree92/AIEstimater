@@ -608,7 +608,7 @@ class Toolbox:
             await self._line(db, f"L{first + offset}", new, doc, jobs)
             for offset, new in enumerate(body.lines)
         ]
-        added = await self.searches.marked(db, record.id, added)
+        added = await self.searches.marked(db, self._chat, added)
         # What waited for the owner waits again, whatever the parts list or a past job says.
         left = list(doc.taken_off)
         for index, new in enumerate(body.lines):

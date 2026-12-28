@@ -80,7 +80,9 @@ def money(value: Decimal | None) -> str:
 
 def cell(text: str) -> str:
     """Plain text for one table cell. Records can hold characters that Markdown acts on."""
-    return re.sub(r"([\\`*_\[\]<>|#~!])", r"\\\1", " ".join(text.split()))
+    shown = re.sub(r"([\\`*_\[\]<>|#~!@])", r"\\\1", " ".join(text.split()))
+    # The chat window would make a link of an address.
+    return re.sub(r"(?i)((?<=\bwww)\.|:(?=//))", r"\\\1", shown)
 
 
 def _unsaid(car: Car | None, stated: Set[Decimal]) -> list[str]:

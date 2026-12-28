@@ -9,6 +9,7 @@ import pytest
 from estimator.tools.look_up import (
     END,
     FORMAT,
+    FOUND,
     LOOKING,
     MOST_FINDINGS,
     NOTHING,
@@ -40,7 +41,9 @@ PHONE = "-".join(["555", "010", "4477"])
 
 
 def written(work: str, customer: str = NAME, car: Car = CAR, topic: Topic = "parts") -> str:
-    return search_text(car.text(), work, topic, customer=customer, car=car)
+    """The owner said it all themselves."""
+    told = [car.text(), work]
+    return search_text(car.text(), work, topic, customer=customer, car=car, said=told)
 
 
 def found(*findings: tuple[str, str], cited: tuple[str, ...] = (PAGE,)) -> tuple[Finding, ...]:
@@ -90,7 +93,7 @@ def test_private_details_stop_it(detail: str) -> None:
     [
         "Replace clutch, 24x reluctor, 4.030 in bore, 918 springs and 243 heads",
         "Swap a 6.0L LQ9 from a 2007 Silverado 1500, 0.040 head gasket",
-        "Fit kit QVX-30110 and torque to 90 degrees",
+        "Fit clutch kit, T-56 gearbox, 5W-30 oil, 10.5:1 pistons and 5-speed parts",
         "Replace feathered tires, zebra trim",
     ],
 )
@@ -112,6 +115,10 @@ def test_ordinary_work_goes_out(work: str) -> None:
         pytest.param("Pat K", "Replace K member", True, id="one letter"),
         pytest.param("Unit 24", "Replace 24 bolts", True, id="a number"),
         pytest.param("Pat", "Clutch for Pat", False, id="one name"),
+        pytest.param(NAME, "Replace Zeb's clutch", False, id="first name"),
+        pytest.param("Zeb M. Quillfeather", "Zeb clutch", False, id="with an initial"),
+        pytest.param("Zeb Quill-Feather", "Quill clutch", False, id="half a last name"),
+        pytest.param("Ford and the Example", "Replace clutch and the seal", True, id="and"),
         pytest.param("", "Replace clutch", True, id="nobody"),
         pytest.param(" , ", "Replace clutch", True, id="no letters"),
     ],
@@ -291,13 +298,13 @@ def shown(*findings: tuple[str, str], cited: tuple[str, ...] = (PAGE,)) -> str:
 
 def test_the_block_shows_the_search_and_each_finding_on_its_line() -> None:
     assert shown(("Pilot bearing", PAGE), ("Bolts #8", "")).splitlines() == [
-        *(START, "", f"{SEARCHED} 2015 Ford: Replace clutch.", ""),
+        *(START, "", f"{SEARCHED} 2015 Ford: Replace clutch.", "", FOUND, ""),
         f"- Pilot bearing ([example.com]({PAGE}))",
         *("- Bolts \\#8 (not checked)", "", END),
     ]
     assert for_ai(found(("Pilot bearing", PAGE), ("Bolts #8", ""))) == [
-        {"text": "Pilot bearing", "source": "example.com"},
-        {"text": "Bolts #8", "source": "not checked"},
+        {"text": "Pilot bearing", "found_with": "example.com"},
+        {"text": "Bolts #8", "found_with": "not checked"},
     ]
 
 

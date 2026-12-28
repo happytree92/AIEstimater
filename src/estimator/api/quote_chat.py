@@ -22,6 +22,7 @@ from estimator.orchestrator.chat import last_exchange, replies_before
 from estimator.orchestrator.llm import ProviderError, ProviderErrorKind, Usage
 from estimator.orchestrator.openai_llm import without_reasoning
 from estimator.tools import look_up, prose
+from estimator.tools.addresses import without_addresses
 from estimator.tools.quote import LOOK_UP, Toolbox
 from estimator.tools.render import no_imitations
 from estimator.tools.searches import Searches
@@ -131,9 +132,10 @@ class QuoteRun(ChatRun):
         if not text:
             return text
         price = "(see the quote)" if self._tools.has_quote else "(price left out)"
-        text, removed = prose.checked(
-            look_up.no_imitations(no_imitations(text)), self._known(), price=price
-        )
+        # First so that no address hides an imitation, and last because lines and prices went out.
+        text = look_up.no_imitations(no_imitations(without_addresses(text)))
+        text, removed = prose.checked(text, self._known(), price=price)
+        text = without_addresses(text)
         self.numbers_removed += removed
         return text
 

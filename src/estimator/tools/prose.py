@@ -15,6 +15,8 @@ from collections.abc import Iterable, Iterator
 from decimal import Decimal
 from typing import Any, Literal
 
+from estimator.tools.addresses import without_addresses
+
 _words = str.split
 
 # --- The words that decide -----------------------------------------------------------------
@@ -112,6 +114,7 @@ _PLACE = re.compile(
 )
 _ITEM = re.compile(r"(?m)^[ \t#>-]*(\d{1,2})[.)](?=\s)")
 _SENTENCE = re.compile(r"\n|(?<=[.!?])[\"')\]]*\s+(?![a-z\s])")
+_ESCAPE = re.compile(r"(?<!\\)\\++(?:u([0-9a-fA-F]{4})|/)")
 _CLAUSE = re.compile(r"[\n;]|[,.!?]\s")
 
 # What is known of a number: (9, "quart"), (4, "after dot"), ("f150", "code"), (408, "own"),
@@ -384,7 +387,7 @@ def checked(
 
 
 def without_prices(text: str, known: Known) -> tuple[str, int]:
-    """A title, tags or suggested replies with every amount cut out, and how many there were.
+    """A title, tags or suggested replies without amounts and addresses, and how many amounts went.
 
     Open WebUI asks for these as JSON, so only the texts inside it change. Suggested replies come
     from a fixed list by now. If one still held an amount, it goes as a whole.
@@ -397,16 +400,25 @@ def without_prices(text: str, known: Known) -> tuple[str, int]:
             return {key: cut(item, whole=key == "follow_ups") for key, item in value.items()}
         if isinstance(value, list):
             return [kept for item in value if (kept := cut(item, whole=whole)) != ""]
-        text, count = checked(str(value), known, price="", hours="", mark="")
+        clean = without_addresses(str(value), instead="")
+        text, count = checked(clean, known, price="", hours="", mark="")
         removed += count
-        return value if not count else "" if whole else _tidy(text)
+        if clean == value and not count:
+            return value
+        return "" if whole else _tidy(without_addresses(text, instead=""))
 
     whole = re.fullmatch(r"\s*(?:```\w*\s*)?(\{.*\})\s*(?:```)?\s*", text, re.S)
     try:
         shown = cut(json.loads(whole[1]) if whole else text)
     except ValueError:
-        shown = cut(text)
+        # JSON with something around it. An address could be written in its escapes.
+        shown = cut(_ESCAPE.sub(_letter, text) if "{" in text else text)
     return shown if isinstance(shown, str) else json.dumps(shown, ensure_ascii=False), removed
+
+
+def _letter(escape: re.Match[str]) -> str:
+    letter = chr(int(escape[1], 16)) if escape[1] else "/"
+    return escape[0] if letter in '"\\' or not letter.isprintable() else letter
 
 
 def _tidy(text: str) -> str:

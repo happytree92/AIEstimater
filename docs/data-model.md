@@ -288,10 +288,11 @@ another quantity keeps only a price for each. If the value or the message is ano
 ignores them.
 
 `web_number` on a line is a part number that only a web page named, without its dashes
-([ADR-0047](adr/0047-research-in-the-chat.md)). The quote says so while the line still holds that number. It is
-left out when there is none. The numbers come from the search's row in `assistant_events`: `kind` is
-`attempt`, and `data` has `look_up: true` and the `part_numbers` of its findings. That row also counts for the
-two searches of a quote and for the monthly limit.
+([ADR-0047](adr/0047-research-in-the-chat.md)). The quote says so while the line still holds that
+number. It is left out when there is none. The numbers come from the search's row in `assistant_events`:
+`kind` is `attempt`, and `data` has `look_up: true`, the words of the job and how many messages the
+owner had written (for a second search), and the `findings` in plain letters and digits. That row also
+counts for the two searches of a quote and for the monthly limit.
 
 `held` marks a line that waits because the app couldn't use a price or time of the owner's. It holds
 their words, where they are in the chat, whether they speak of a selling price, so that a cost alone
