@@ -48,8 +48,8 @@ from estimator.tools.price_words import (
     takes_off,
     wants_markup,
 )
-from estimator.tools.rate_words import Known, Rate, Which, rate_places, read_rate
-from estimator.tools.render import WAITING, hide_quotes, number_shown
+from estimator.tools.rate_words import Known, Rate, Which, is_said_as_rate, rate_places, read_rate
+from estimator.tools.render import ALSO_HAD, WAITING, hide_quotes, number_shown
 from estimator.workspace.documents import (
     Document,
     Entry,
@@ -123,12 +123,14 @@ class Answers:
         # What this reply refused: the quote, the line, what holds it, and the prices in the words.
         self._refused: list[tuple[int, Entry, Held, list[Unused]]] = []
         self._not_said: set[str] = set()  # lines for which the AI quoted other words
+        self._work: frozenset[str] = frozenset()  # the words that name the work of the quote
         self._rates: set[int] = set()  # the numbers in the latest message that are now a rate
         self.accepted: set[Decimal] = set()  # numbers in a yes, which are no new prices
         self.before: Document | None = None  # the quote as it was when this reply began
 
-    def about(self, car: Car | None) -> None:
-        """Read the messages for this vehicle. The numbers in its name are no prices."""
+    def about(self, car: Car | None, work: str = "") -> None:
+        """Read the messages for this vehicle and work. Numbers in the car's name are no prices."""
+        self._work = frozenset(names(work))
         told = [Told(said) for said in self.said]
         for said in told:
             said.car = car
@@ -191,6 +193,19 @@ class Answers:
             raise ToolError(str(exc)) from None  # nothing was said about this line
         except RefusedError as exc:
             raise RefusedNumberError(str(exc), line, kind, words) from None
+        if self._use((number.at, number.place), [line, *others]) == "rate":
+            raise ToolError(
+                "That number is a rate for the whole quote, and no price or hours of a line."
+            )
+        # An answer to "What sales tax rate should I use?" is no price, unless its words say so.
+        # "130 is what we charge" can be the rate, so that word says nothing here.
+        own = names(number.clause) & names(line.description) or kinds_in(
+            number.clause.replace("charge", " ")
+        )
+        is_time = kind == "hours" and number.message.amounts[number.place].kind == "hours"
+        asked = self._asked[number.at]
+        if not (own or is_time) and is_said_as_rate(self.said[number.at], asked, number.place):
+            raise ToolError("That answers a question about a rate. Ask what this line costs.")
         if number.value in rejected(self.said[number.at]):
             raise RefusedNumberError(
                 "The user rejects that number in the same message. Ask what it is now.",
@@ -237,19 +252,45 @@ class Answers:
 
     def rate(self, doc: Document, which: Which, words: str, *, is_set: bool) -> Rate:
         """The tax rate, labor rate or markup in the owner's latest message."""
-        spots = {spot for line in doc.lines for spot in self._places(line)}
-        known = Known(
-            places=frozenset(place for at, place in spots if at == self.latest),
-            items=frozenset().union(*(names(line.description) for line in doc.lines)),
-            work=frozenset(names(doc.brief)),
-            car=doc.car,
-        )
+        known = self._known(self.latest, doc.lines)
         try:
             rate = read_rate(words, self.said, which, self._asked, is_set=is_set, known=known)
         except RefusedError as exc:
             raise ToolError(str(exc)) from None
+        if any(self._use((self.latest, place), doc.lines) == "line" for place in rate.places):
+            raise ToolError("That number is a price or the hours of a line. Ask for the rate.")
         self._rates |= rate.places
         return rate
+
+    # --- One use for each number ------------------------------------------------------
+
+    def _use(self, spot: tuple[int, int], lines: Sequence[Entry]) -> str:
+        """What a number of the owner's is used for: "rate", "line" or nothing.
+
+        The one place that decides it. A number has one use in all messages of the chat, whichever
+        tool comes first. Whatever takes a number asks here before, and a new use is added here.
+        """
+        at, place = spot
+        if any(spot in self._places(line) for line in lines):
+            return "line"
+        return "rate" if place in self._rate_places(at, lines) else ""
+
+    def _rate_places(self, at: int, lines: Sequence[Entry]) -> frozenset[int]:
+        """The numbers of message `at` that are a rate, also before the AI has set it."""
+        now = frozenset(self._rates) if at == self.latest else frozenset()
+        return now | rate_places(self.said[at], self._asked[at], self._known(at, lines))
+
+    def _known(self, at: int, lines: Sequence[Entry]) -> Known:
+        """What the app has understood of message `at`."""
+        said, reply = self.said[at], self._asked[at]
+        offered = reply.rpartition(ALSO_HAD)[2].partition("\n")[0] if ALSO_HAD in reply else ""
+        return Known(
+            places=frozenset(n.place for ln in lines for n in self._numbers(ln) if n.at == at),
+            items=frozenset().union(*(names(line.description) for line in lines)),
+            work=self._work,
+            offered=frozenset(names(offered.partition(". Say")[0])),
+            car=said.car if isinstance(said, Told) else None,
+        )
 
     def _is_unsettled(
         self, line: Entry, number: Number, kind: What, others: Sequence[Entry]
@@ -610,7 +651,7 @@ class Answers:
         """The prices and times in a message that no line has."""
         used = {n.place for line in lines for n in self._numbers(line) if n.at == at}
         # An earlier answer to "What markup should I use?" is no newer price for a line.
-        used |= self._rates if at == self.latest else rate_places(self.said[at], self._asked[at])
+        used |= self._rates if at == self.latest else self._rate_places(at, lines)
         question = hide_quotes(self._asked[at], by_user=False)
         return unused(self.said[at], used, lines, question)
 
@@ -622,7 +663,10 @@ class Answers:
             said = Quoted(self.latest, no.beside[0], list(no.beside), is_price)
         if said is None and no.holds:
             self._not_said.add(no.line.line_id)
-        if said is None or (said.prices and all(one.is_rate for one in said.prices)):
+        if said is None:
+            return None
+        rates = self._rate_places(said.at, lines)
+        if said.prices and all(one.is_rate or one.places <= rates for one in said.prices):
             return None
         changes = no.kind == "selling_price" and any(one.changes for one in said.prices)
         held = Held(

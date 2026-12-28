@@ -154,6 +154,101 @@ def doubt(
     return "That is not a plain yes: it asks, changes or leaves out something."
 
 
+# A yes that says itself what it is about. "Sounds good" can answer anything.
+_NAMES_QUOTE = re.compile(
+    r"\b(?:quote|total|pdf|everything|accept(?:ed)?|approved?)\b|\bN\b|\blooks? (?!like)"
+)
+# A question about the quote has only these words, and the names of the lines that wait for a yes.
+_OF_QUOTE = frozenset(
+    [
+        "do",
+        "does",
+        "is",
+        "are",
+        "would",
+        "you",
+        "we",
+        "i",
+        "it",
+        "that",
+        "this",
+        "these",
+        "those",
+        "they",
+        "all",
+        "both",
+        "everything",
+        "the",
+        "your",
+        "of",
+        "for",
+        "on",
+        "in",
+        "with",
+        "and",
+        "now",
+        "so",
+        "then",
+        "ok",
+        "okay",
+        "please",
+        "check",
+        "look",
+        "looks",
+        "sound",
+        "sounds",
+        "seem",
+        "seems",
+        "good",
+        "great",
+        "right",
+        "correct",
+        "fine",
+        "work",
+        "works",
+        "happy",
+        "agree",
+        "accept",
+        "approve",
+        "quote",
+        "estimate",
+        "total",
+        "totals",
+        "suggested",
+        "line",
+        "lines",
+        "hour",
+        "hours",
+        "time",
+        "price",
+        "prices",
+        "quantity",
+        "quantities",
+        "labor",
+    ]
+)
+_JUDGES = re.compile(
+    r"\b(?:good|great|right|correct|fine|ok|okay|works?|happy|agree|accept|approve)\b"
+)
+
+
+def is_for_something_else(message: str, prose: str, *, names: Set[str]) -> bool:
+    """Whether a plain yes may answer another question of the last reply than one about the quote.
+
+    `prose` is that reply without the quote, and `names` are the words for the lines that the yes
+    may be about. A yes to "Do you want me to add the drive belt?" accepts nothing. Closed by
+    default: every question of the reply must be one about the quote.
+    """
+    said = _written_out(_plain(message), frozenset())
+    if _NAMES_QUOTE.search(said):
+        return False
+    questions = re.findall(r"[^.!?\n]*\?", _plain(prose))
+    return not all(
+        _JUDGES.search(one) and {*re.findall(r"[^\s,;:?*\"()]+", one)} <= _OF_QUOTE | names
+        for one in questions
+    )
+
+
 # --- A no to a part ------------------------------------------------------------------------
 
 _BESIDE_NO = r"please|thanks|thank you|ok|okay|yes|yeah|for now|today"
@@ -199,7 +294,7 @@ def no_doubt(
     def is_no(text: str, what: str) -> bool:
         no = "|".join(
             (
-                rf"(?:no|not|skip|without|leave (?:out|off)) (?:{what})",
+                rf"(?:no|not|skip|without|leave (?:out|off)) (?:{what})|no (?:{what}) needed",
                 rf"leave (?:{what}) (?:out|off)|(?:{what}) (?:is|are) not needed",
                 rf"take (?:{what}) (?:off|out){_FROM}|take (?:off|out) (?:{what})",
                 rf"(?:remove|drop|delete) (?:{what}){_FROM}",

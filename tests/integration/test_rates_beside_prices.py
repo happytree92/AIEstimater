@@ -151,3 +151,118 @@ def test_the_reply_says_how_each_rate_was_read(shop: Garage) -> None:
     assert said in reply
     assert f"You wrote \u201c{', '.join(SAID.values())}\u201d" in reply
     assert Decimal(newest(shop).saved()["document"]["hourly_rate"]) == 120
+
+
+# --- Second review of 2.7, first half ----------------------------------------------------------
+
+
+def typed_on_the_page(shop: Garage, **values: Any) -> None:
+    quote = newest(shop)
+    body = editable(quote.send("GET", quote.path))
+    part = body["document"]["lines"][0]
+    part.pop("cost_said", None)
+    part.pop("held", None)
+    body["document"]["lines"][0] = part | {"source": "", "unit_price": None} | values
+    quote.send("PUT", quote.path, body)
+
+
+def test_a_correction_of_the_markup_reaches_a_cost_typed_on_the_page(shop: Garage) -> None:
+    """The line had no markup of its own. 100.00 x 1.52, and then 100.00 x 1.25."""
+    leave_unset(shop, ["markup"])
+    start(shop, ASK, everything())
+    typed_on_the_page(shop, unit_cost="100", markup_percent=None)
+    assert "| $152.00 |" in tell(shop, "Markup is 52%", [rate("markup", "Markup is 52%")])
+    reply = tell(shop, "Markup is 25%", [rate("markup", "Markup is 25%")])
+    assert "| $125.00 |" in reply
+    assert "its own markup" not in reply
+
+
+def test_a_markup_that_the_owner_typed_stays_also_if_it_is_the_same_number(shop: Garage) -> None:
+    leave_unset(shop, ["markup"])
+    start(shop, ASK, everything())
+    typed_on_the_page(shop, unit_cost="100", markup_percent="52")
+    for number in (52, 25):
+        said = f"Markup is {number}%"
+        assert "| $152.00 |" in (reply := tell(shop, said, [rate("markup", said)]))
+    assert "Line 1 keeps its own markup of 52%" in reply
+
+
+def test_a_correction_reaches_a_cost_that_waits(shop: Garage) -> None:
+    """Held while the owner's words are unclear. "Never mind" brings it back with the new markup."""
+    leave_unset(shop, ["markup"])
+    start(shop, ASK, everything())
+    typed_on_the_page(shop, unit_cost="100", markup_percent=None)
+    tell(shop, "Markup is 52%", [rate("markup", "Markup is 52%")])
+    unclear = "Knock 10 off the alternator"
+    assert "$152.00 |" not in row(tell(shop, unclear, [price("L1", unclear)]), 1)
+    tell(shop, "Markup is 25%", [rate("markup", "Markup is 25%")])
+    assert "| $125.00 |" in row(tell(shop, "never mind", [price("L1", "never mind")]), 1)
+
+
+# --- The tester's findings on 07f8fdd ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("which", "said"),
+    [("labor", "plus 10 an hour"), ("tax", "plus 2% tax"), ("markup", "& 5% markup")],
+)
+def test_an_addition_never_replaces_a_rate(shop: Garage, which: str, said: str) -> None:
+    assert TOTAL in start(shop, ASK, everything())
+    seen: list[dict[str, Any]] = []
+    shop.say(said, [rate(which, said)], noting(seen, "How much in all?"), chat=shop.name)
+    assert "error" in seen[0]
+    assert TOTAL in tell(shop, "Show it", [("show_quote", {})])
+
+
+def test_the_reply_shows_all_that_the_owner_wrote_for_a_rate(shop: Garage) -> None:
+    leave_unset(shop, ["tax", "labor"])
+    start(shop, ASK, everything())
+    said = "The tax is 6% and the labor rate is 120"
+    reply = tell(shop, said, [rate("tax", "6%"), rate("labor", "120")])
+    assert "You wrote “the tax is 6% and the labor rate is 120”." in reply
+
+
+ONE_NUMBER = [
+    ("tax", TAX, "8.25", "8.25"),
+    ("tax", TAX, "it's 7", "7"),
+    ("tax", TAX, "tax is 9.5", "9.5"),
+    ("tax", TAX, "tax is 60", "60"),  # the app takes it for no rate either
+    ("tax", TAX, "around 8", "8"),
+    ("labor", LABOR, "130", "130"),
+    ("labor", LABOR, "130 hourly", "130"),
+    ("labor", LABOR, "130 is what we charge", "130"),
+    ("markup", MARKUP, "30", "30"),
+]
+
+
+@pytest.mark.parametrize("order", ["rate first", "price first", "one message later"])
+@pytest.mark.parametrize(("which", "question", "said", "number"), ONE_NUMBER)
+def test_a_number_that_is_a_rate_is_no_price_and_no_hours(
+    shop: Garage, which: str, question: str, said: str, number: str, order: str
+) -> None:
+    leave_unset(shop, [which])
+    shop.history.clear()
+    shop.name = "one-use"
+    shop.say(ASK, everything(), question, chat=shop.name)
+    is_rate = [rate(which, said)]
+    for words in {said, number}:
+        steal = [price("L1", words), hours("L2", words)]
+        steal.append(("set_price", {"line": "L1", "words": words, "meaning": "selling_price"}))
+        if order == "one message later":
+            tell(shop, said, is_rate)
+            tell(shop, "hang on", steal)
+        else:
+            tell(shop, said, *([is_rate, steal] if order == "rate first" else [steal, is_rate]))
+        assert is_kept(shop), words
+        shop.history = shop.history[:2]
+
+
+def test_a_number_that_is_a_price_is_no_rate(shop: Garage) -> None:
+    leave_unset(shop, ["labor"])
+    start(shop, ASK, everything())
+    said = "the alternator costs me 90 an hour"
+    seen: list[dict[str, Any]] = []
+    steps = [price("L1", said)], [rate("labor", "90 an hour")], noting(seen, "What is the rate?")
+    shop.say(said, *steps, chat=shop.name)
+    assert "error" in seen[0]
+    assert newest(shop).saved()["document"]["hourly_rate"] is None

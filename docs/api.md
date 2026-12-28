@@ -321,7 +321,11 @@ Below the quote the app lists the prices and times in the latest message that no
 `set_rate` takes which rate (`tax`, `labor` or `markup`) and the user's exact words, and the app reads
 the number. It changes this quote only, never the settings. The app takes a rate only if it understands
 the whole latest message: rates, prices and hours that the quote has already, or the job itself. A bare
-number counts only if the last reply asked for that one rate, and for the whole quote. Anything else is
+number counts only if the last reply asked for that one rate, and for the whole quote. After a reply
+about one line, a markup or labor rate counts only if the answer itself says "for this quote", "on all
+parts" or "for everything". Words for more or less, such as "plus 10 an hour", are always refused: they
+may not be the whole rate. Each number has one use, so a rate is never also a price or hours, in either
+order and in later messages. Anything else is
 refused, and nothing changes. The reply shows each rate as the app read it, and the lines that keep a
 markup of their own. A tool result has `ask_for` while a rate is missing. `past_job_also_had` names the parts and materials that the similar past job had and the quote
 lacks, never with a price. `check_fit` names the lines with a part that may not fit, and why. `leave_out` takes those names and the user's exact words, and works only for a plain no. It leaves out
@@ -331,8 +335,12 @@ counts as such a no only if the user's message says so.
 A line in `add_lines` may have a `concern`: what the AI wants the user to check about the fit. It can't
 hold a number that nobody gave.
 
+A profile that lists `set_rate`, `leave_out` or `check_fit` works only with a version that has these
+tools. 0.13.0 refuses to load it. So going back to 0.13.0 needs the version 4 profile and prompt as well.
+
 The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It
 works only if the last assistant message in the request holds the quote as the app drew it. So the
 client must send that message back unchanged, as Open WebUI does. A yes also confirms the fit of those
 lines, if the message named the doubt. The spacing may differ
-([ADR-0044](adr/0044-accepting-a-quote.md)).
+([ADR-0044](adr/0044-accepting-a-quote.md)). A bare "yes" also needs a reply that asked nothing else.
+After "Do you want me to add the drive belt?" it accepts nothing, but "looks good" does.
