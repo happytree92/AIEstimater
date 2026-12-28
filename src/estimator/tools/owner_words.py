@@ -128,7 +128,8 @@ _DENIED = re.compile(r"(?<!why )\b(?:not|instead of) $")  # "8.5 hours, not 10"
 # "Never mind the 450, keep the old price". In "forget the 450 is for cash" it may still count.
 _REJECTS = re.compile(
     r"(?<!n't )(?<!dont )(?<!not )(?<!never )(?<!cannot )\b(?:never ?mind|forget"
-    r"|leave out|skip|without|scratch|drop|no)(?: about)?"
+    r"|leave out|skip|without|scratch|drop|nix|scrap|cancel|ignore|no(?: way)?|not doing"
+    r"|(?:don'?t|do not|can'?t|cannot|won'?t) (?:do|charge))(?: about)?"
     r"(?: (?:the|that))? $"
 )
 _REJECTED = re.compile(
@@ -136,10 +137,16 @@ _REJECTED = re.compile(
     r"(?: (?:bucks|dollars|price|cost|idea|i (?:said|wrote)|for (?:it|that|the \w+)))*"
     r" *(?:$|[.,;!]|(?:and |but )?(?:just )?(?:keep|leave)\b)"
 )
+# "450 for the kit seems too high", "450 won't work". What is asked is not said.
 _NOT_THAT = re.compile(
-    r"(?: (?:bucks|dollars))?(?: (?:is|was|are|sounds|seems)|'s)(?: (?:way|just|a bit))?"
-    r" (?:too (?:much|high|low)|out|wrong)\b(?![^.,;!]*\?)"
+    r"(?: (?:bucks|dollars))?(?: for (?:it|that|the \w+(?: kit)?))?"
+    r"(?:,? no way|(?: won'?t work|(?: (?:is|was|are|sounds|seems|looks|would be)|'s)(?: like)?"
+    r"(?: (?:way|just|a bit|pretty|really))? (?:(?:too )?(?:high|low|steep|expensive)|too much"
+    r"|a lot(?! (?:better|less|cheaper))|out(?! the door)|wrong|crazy|not right|a mistake"
+    r"|a rip ?-?off)))\b(?![^.,;!]*\?)"
 )
+_NO_COMMA = re.compile(r"\bno $")
+_THE_REST = re.compile(r"[ .,;!]*(?:and |but )?(?:just )?(?:keep|leave) (?:the rest|everything)\b")
 _LABOR = re.compile(r"\blabou?r\b")
 _WORK = re.compile(r"\b(?:labou?r|jobs?|install(?:ed|ation|ing)?|replacement|fitted)\b")
 _AND_WORK = re.compile(
@@ -319,6 +326,13 @@ class _Message:
             for at, one in enumerate(self.amounts)
             if one.kind == "bare" and not one.each
             if any(start <= one.start and one.end <= end for start, end in spans)
+        }
+        # A price too, if it stands right beside a part: "water pump 1500 Silverado". An engine
+        # size and a year are not.
+        self.maybe_price = {
+            one.start
+            for at, one in enumerate(self.amounts)
+            if at in self.of_car and one.value is not None and one.value % 1 == 0
         }
         for at in self.of_car:
             self.amounts[at] = self.amounts[at]._replace(value=None, written=None, other=True)
@@ -541,6 +555,8 @@ def without_sizes(said: str, sizes: Set[Decimal]) -> str:
 def _is_rejected(text: str, start: int, end: int) -> bool:
     if _NOT_THAT.match(text, end):
         return True
+    if _NO_COMMA.search(text[:start]) and _THE_REST.match(text, end):
+        return False  # "no 450, leave the rest the same" answers "450 or 460?"
     return bool(_REJECTS.search(text[:start]) and _REJECTED.match(text, end))
 
 
@@ -741,7 +757,9 @@ def _sorted(message: _Message, lines: _Known) -> _Sorted:
                 counts.add(amount)
                 continue
             either.add(amount)
-        if not amount.other:
+        item = _FOR_ITEM.match(text, amount.end)
+        beside = amount.start - 1 in ends or (item and item.end() in starts)
+        if not amount.other or (beside and amount.start in message.maybe_price):
             prices.append(amount)
     return _Sorted(prices, counts, either)
 

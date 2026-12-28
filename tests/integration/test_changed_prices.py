@@ -3,11 +3,14 @@
 A scripted model plays the AI, and quotes what it likes. Invented data only.
 """
 
+import re
+from typing import Any
+
 import pytest
 
 from tests.integration import test_quote_chat as chat
 from tests.integration.test_ordinary_answers import CLUTCH, KIT, hours, row, sell, start, told
-from tests.integration.test_quote_chat import Call, Shop
+from tests.integration.test_quote_chat import Call, Shop, noting
 
 shop = chat.shop
 OFF, TIME = ("knock 40 off the kit", "40 off"), ("knock an hour off", "knock an hour off")
@@ -86,7 +89,14 @@ def test_words_for_the_whole_price_count(shop: Shop, message: str, charged: str)
 @pytest.mark.parametrize(
     ("question", "message", "works"),
     [
-        ("What is the whole price of the kit now?", "30", True),
+        ("What is the whole price of the kit now?", "30", False),
+        ("What is the whole price of the kit now?", "460", True),
+        ("What is the whole price of the kit now?", "the kit is 30", True),
+        ("Is that the new price?", "yes", True),
+        ("Is that the new price?", "no", False),
+        ("Is that the new price or the amount off?", "the new price", True),
+        ("Is that the new price or the amount off?", "yes", False),
+        ("What is the new price?", "yes", False),
         ("Is 30 the new price or the amount off?", "30", False),
         ("Is 30 the new price or the amount off?", "the new price", True),
         ("Is 30 the new price or the amount off?", "the amount off", False),
@@ -99,7 +109,8 @@ def test_the_answer_to_the_question_counts(
 ) -> None:
     begin(shop, (OFF[0], sell(OFF[1])))
     shop.say("make it 30", [sell("make it 30")], question)
-    assert told(shop, message, sell("30"))[0] == [not works]
+    quote = message if re.search(r"\d", message) else "30"
+    assert told(shop, message, sell(quote))[0] == [not works]
     assert is_open(shop) is not works
 
 
@@ -133,3 +144,142 @@ def test_a_number_that_its_message_rejects_is_no_price(
         refused, _ = told(shop, later, sell(message if whole else "450"))
         assert refused == [True] or "$508.00" in row(shop)
         assert "| $450.00 |" not in row(shop)
+
+
+@pytest.mark.parametrize("chatter", ["call me at 5", "he paid 70 already", "it has 90 on it"])
+@pytest.mark.parametrize("first", [True, False])
+def test_a_number_for_something_else_is_not_the_old_price(
+    shop: Shop, chatter: str, first: bool
+) -> None:
+    begin(shop)
+    steps: list[tuple[str, list[Call]]] = [(chatter, []), (OFF[0], [sell(OFF[1])])]
+    for message, calls in steps if first else reversed(steps):
+        shop.say(message, calls or "All right.", *(["All right."] if calls else []))
+    for message in ("actually 100", "make it 30"):
+        assert told(shop, message, sell(message))[0] == [True], message
+        assert is_open(shop)
+
+
+@pytest.mark.parametrize("message", ["actually 100", "make it 30", "so 450"])
+def test_an_unknown_old_price_is_asked_about(shop: Shop, message: str) -> None:
+    start(shop, KIT, CLUTCH)
+    for before in ("he paid 70 already", "knock 40 off the kit, call me at 60"):
+        shop.say(before, "All right.")
+    assert told(shop, message, sell(message))[0] == [True]
+    assert "$" not in row(shop)
+
+
+@pytest.mark.parametrize("change", [OFF, ("10% off the kit", "10% off")])
+@pytest.mark.parametrize(
+    "message",
+    [
+        *("30 bucks on the kit", "thirty on the kit", "30 dollars on the kit", "$30 on the kit"),
+        *("make it 30 bucks even on the kit", "45 on the kit", "30 from the kit"),
+    ],
+)
+def test_an_amount_on_the_kit_is_asked_about(
+    shop: Shop, change: tuple[str, str], message: str
+) -> None:
+    begin(shop, (change[0], sell(change[1])))
+    assert told(shop, message, sell(message))[0] == [True]
+    assert is_open(shop)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        *("450 is high", "450 is too steep", "450 is a lot for a kit", "450 seems high"),
+        *("450 would be too much", "450 for the kit is too high", "kit at 450 is too much"),
+        *("450 is crazy", "450 is a rip off", "450 is not right", "450 was a mistake"),
+        *("450 wont work", "450 no way", "no way 450", "not doing 450", "dont do 450"),
+        *("can't charge 450", "nix the 450", "scrap the 450", "cancel the 450", "ignore the 450"),
+    ],
+)
+def test_more_ways_to_reject_a_price(shop: Shop, message: str) -> None:
+    begin(shop)
+    assert told(shop, message, sell("450"))[0] == [True]
+    assert "| $450.00 |" not in row(shop)
+
+
+@pytest.mark.parametrize(
+    ("message", "words"),
+    [
+        ("450 is out the door", "450 is out the door"),
+        ("450 is out the door", "450"),
+        ("no 450, leave the rest the same", "no 450"),
+        *((m, m) for m in ("450 isn't too much", "450 would be good")),
+        *(
+            (m, "450")
+            for m in (
+                "508 is too much, 450",
+                "kit is 450, 480 is too much",
+                "cant do 508, do 450",
+                "drop it to 450",
+            )
+        ),
+        ("no 450, leave the rest the same", "450"),
+    ],
+)
+def test_no_rejection(shop: Shop, message: str, words: str) -> None:
+    begin(shop)
+    shop.say("450 or 460 for the kit", "Which one?")
+    assert told(shop, message, sell(words))[0] == [False]
+    assert "| $450.00 |" in row(shop)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        *("What is the new price for the clutch kit?", "What is the full price of the kit now?"),
+        *("What final price do you want for the clutch kit?", "What is the new price?"),
+    ],
+)
+def test_a_question_for_the_price_does_not_make_a_small_number_one(
+    shop: Shop, question: str
+) -> None:
+    begin(shop)
+    shop.say(OFF[0], [sell(OFF[1])], question)
+    either = "Is that the new price or the amount off?"
+    seen: list[dict[str, Any]] = []
+    calls = [sell("make it 30")]
+    reply = shop.say("make it 30", calls, noting(seen, either))
+    assert either in str(seen[0]), "the AI is told what to ask"
+    assert either in reply, "nothing is taken out of the question"
+    assert told(shop, "the new price", sell("30"))[0] == [False]
+    assert "| $30.00 |" in row(shop)
+
+
+@pytest.mark.parametrize(
+    ("answer", "works"),
+    [
+        *((a, True) for a in ("The new price.", "yes the new price", "new price", "price")),
+        *((a, True) for a in ("the whole price", "it's the full price", "that's the new price")),
+        *((a, False) for a in ("less than the price", "take it from the price", "the old price")),
+        *((a, False) for a in ("whats the price now", "is that the price", "the price is wrong")),
+    ],
+)
+def test_only_a_clear_answer_makes_it_the_price(shop: Shop, answer: str, works: bool) -> None:
+    begin(shop, (OFF[0], sell(OFF[1])))
+    shop.say("make it 30", [sell("make it 30")], "Is that the new price or the amount off?")
+    assert told(shop, answer, sell("30"))[0] == [not works]
+    assert is_open(shop) is not works
+
+
+@pytest.mark.parametrize("message", ["labor is 4 hours", "labor 2 hours", "5 hours on the clutch"])
+def test_hours_for_the_labor_count(shop: Shop, message: str) -> None:
+    begin(shop, ("knock an hour off the labor", hours("knock an hour off the labor", "L2")))
+    assert told(shop, message, hours(message, "L2"))[0] == [False]
+    assert "Was 6 hr" not in row(shop, 2)
+
+
+@pytest.mark.parametrize("message", ["9 hours seems like a lot", "9 hours is too much"])
+def test_rejected_hours_do_not_count(shop: Shop, message: str) -> None:
+    begin(shop)
+    assert told(shop, message, hours(message, "L2"))[0] == [True]
+    assert "| 9 hr |" not in row(shop, 2)
+
+
+@pytest.mark.parametrize("message", ["30 below the price", "30 under the old price"])
+def test_an_amount_below_the_price_is_none(shop: Shop, message: str) -> None:
+    begin(shop, (OFF[0], sell(OFF[1])))
+    assert told(shop, message, sell(message))[0] == [True]

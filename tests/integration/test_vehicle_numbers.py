@@ -31,6 +31,8 @@ def begin(
         (TRUCK, "clutch kit, Silverado 1500"),
         (TRUCK | {"model": "1500"}, "clutch kit for a chevy 1500"),
         (RAM, "Clutch kit on a Ram 2500"),
+        (RAM, "16 dodge ram 2500 cummins clutch kit"),
+        (RAM, "'16 ram 2500 clutch kit"),
         (RAM, "2016 ram 2500 6.7 clutch kit"),
         *((FORD, f"clutch kit on a 2012 {name}") for name in ("F-250", "F250", "Ford F 250 6.2")),
     ],
@@ -81,3 +83,54 @@ def test_the_size_of_the_engine_is_no_time(shop: Shop) -> None:
     assert "5.3 hr" not in row(shop)
     assert told(shop, "5.3 hours", hours("5.3 hours"))[0] == [False]
     assert "| 5.3 hr |" in row(shop)
+
+
+@pytest.mark.parametrize("quoted", [False, True])
+@pytest.mark.parametrize(
+    "message",
+    [
+        *("Silverado 1500 for the clutch kit", "clutch kit 1500 Silverado"),
+        *("2018 Chevy Silverado 1500 for the kit", "2018 silverado, clutch kit 1500 silverado"),
+    ],
+)
+def test_a_number_that_may_be_both_is_asked_about(shop: Shop, message: str, quoted: bool) -> None:
+    reply = begin(shop, TRUCK, message, *([sell("1500")] if quoted else []))
+    assert waits(shop)
+    assert "you wrote" in row(shop)
+    assert "**Total" not in reply
+    assert told(shop, "the kit is 1500", sell("the kit is 1500"))[0] == [False]
+    assert "$1,500.00" in row(shop)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        *("clutch kit 2018 Silverado 1500", "clutch kit 5.3 Silverado 1500", "clutch kit F-250"),
+        *("the clutch kit on his silverado 1500", "2018 Silverado 1500 clutch kit"),
+    ],
+)
+def test_the_vehicle_beside_a_part_costs_no_price(shop: Shop, message: str) -> None:
+    begin(shop, FORD if "F-250" in message else TRUCK, message)
+    assert not waits(shop)
+    assert "$680.00" in row(shop)
+
+
+def test_a_chrysler_300_beside_a_part(shop: Shop) -> None:
+    car = {"year": "2014", "make": "Chrysler", "model": "300", "engine": ""}
+    begin(shop, car, "clutch kit 300 chrysler")
+    assert waits(shop)
+    begin(shop, car, "clutch kit on a chrysler 300")
+    assert not waits(shop)
+
+
+@pytest.mark.parametrize("message", ["16 dodge ram 2500 cummins clutch kit", "16 ram clutch kit"])
+@pytest.mark.parametrize("words", ["16", "all"])
+def test_a_short_year_is_no_price(shop: Shop, message: str, words: str) -> None:
+    begin(shop, RAM, message, sell(message if words == "all" else words), part=KIT)
+    assert "$" not in row(shop)
+
+
+@pytest.mark.parametrize("message", ["clutch kit is 16", "16 for the kit on the ram"])
+def test_the_number_of_a_short_year_elsewhere_is_a_price(shop: Shop, message: str) -> None:
+    begin(shop, RAM, message, sell(message), part=KIT)
+    assert "$16.00" in row(shop)

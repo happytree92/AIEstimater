@@ -140,6 +140,12 @@ def _said(car: Car) -> re.Pattern[str] | None:
     return re.compile(rf"(?<![^\W_])(?:{pattern})(?![^\W_])") if found else None
 
 
+_NO_MAKE = (
+    r"(?:for|on|in|at|to|of|off|an?|the|this|that|his|her|my|is|and|or|each|ea|per|less|more"
+    r"|bucks|dollars|percent|hours?|hrs?)\b"
+)
+
+
 def places_named(text: str, car: Car) -> list[tuple[int, int]]:
     """Where a text in lower case names this vehicle with two words or more: "silverado 1500".
 
@@ -154,6 +160,10 @@ def places_named(text: str, car: Car) -> list[tuple[int, int]]:
         else:
             runs.append([word])
     spans = [(run[0].start(), run[-1].end()) for run in runs]
+    if car.year:  # "16 dodge ram 2500": they may write another make than the quote
+        starts = {start for start, _ in spans}
+        short = re.compile(rf"(?<![\w.,$/-])'?{car.year % 100:02} (?!{_NO_MAKE})[a-z]+ ")
+        spans += [one.span() for one in short.finditer(text) if one.end() in starts]
     names = [re.sub(r"[\d.]+ ?l(?:it(?:er|re)s?)?\b", "", text[slice(*span)]) for span in spans]
     return [span for span, name in zip(spans, names, strict=True) if re.search("[a-z]", name)]
 

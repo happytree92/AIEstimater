@@ -6,7 +6,7 @@ Last updated: 2026-12-28, with release 0.13.0.
 
 ## 1. Where things stand
 
-**Current milestone: 2, small jobs finish easily.** Milestone 1 is released as 0.10.1, waiting for the live test. The Owner accepted two known cases in it (D-099). 2.1 to 2.4 are released as 0.11.0 (D-100). In the Owner's test with a real AI, four of five small jobs reached the exact total. 2.5, 2.6 and the first parts of the QuickBooks import are released as 0.12.0 (D-105). 0.13.0 lets quotes use imported invoices and fixes two ways to a wrong price (D-106). Both wait for the live test. 2.7 follows in a later release. Milestone 0 waits for the Owner (§3). The unattended run that started on 2026-12-23 ended with 0.12.0.
+**Current milestone: 2, small jobs finish easily.** Milestone 1 is released as 0.10.1, waiting for the live test. The Owner accepted two known cases in it (D-099). 2.1 to 2.4 are released as 0.11.0 (D-100). In the Owner's test with a real AI, four of five small jobs reached the exact total. 2.5, 2.6 and the first parts of the QuickBooks import are released as 0.12.0 (D-105). 0.13.0 lets quotes use imported invoices and fixes two ways to a wrong price and one to a lost one (D-106). Both wait for the live test. 2.7 follows in a later release. Milestone 0 waits for the Owner (§3). The unattended run that started on 2026-12-23 ended with 0.12.0.
 
 - **A real AI has run 0.10.0.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
 - **The AI is good. The app around it gets in the way.** In 0.10.0 it refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016. In the test of 0.11.0 the last two were fixed, except for one hidden number.

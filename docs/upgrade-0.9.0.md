@@ -24,14 +24,17 @@ Your own profile files need no change.
   **Suggested**, with their source, such as “Invoice 1042 (QuickBooks)”. As with past jobs, there is no
   PDF until you accept.
   - **A price by part number** works for every vehicle. The newest day counts.
-  - **Hours, and prices by name,** need the make and model in the vehicle columns of the file, the same work,
-    and one labor row.
+  - **Hours, and prices by name,** need the make and model in the vehicle columns of the file. Hours also need the same
+    work, one labor row, and your labor rate in **Administration**: the rate on the invoice has to be from half to one
+    and a half times it.
   - **One job counts once,** also if you imported it as a pair of PDFs too. An invoice that you left out
     gives nothing. If the newest amount of a part doesn't add up, the app asks for the price.
 - **A number after a discount is no longer taken for the price without asking.** After “knock 40 off the kit”,
   “make it 30” makes the app ask which one you mean. A number close to the old price still counts.
-- **A number that you reject is no price.** “Skip the 450” no longer sets $450.
+- **A number that you reject is no price.** In most wordings, such as “skip the 450” or “450 is too
+  much”, the app no longer takes it.
 - **“Silverado 1500” is no longer read as a price,** and neither are other vehicle names with a number.
+  Right beside a part, as in “water pump 1500 Silverado”, it can be both, so the app asks.
 
 **What to know**
 
@@ -49,8 +52,8 @@ Your own profile files need no change.
 - **The app doesn't work out a discount.** Say the new price, such as “the kit is $420”.
 
 **Going back to 0.12.0** needs no restore. Quotes keep the values they already have, and new ones no
-longer use the invoices. 0.12.0 doesn't renew a value from an invoice when the vehicle or the work
-changes, so check those yourself.
+longer use the invoices. If you change the vehicle or the work there, a suggestion
+from an invoice goes away and the line asks again. A value that you accepted stays, so check it.
 
 ## From 0.11.0 to 0.12.0
 

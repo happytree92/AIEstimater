@@ -179,9 +179,9 @@ class Answers:
         whole = self._is_whole(line, number, kind, others)
         if whole is False:
             raise RefusedNumberError(
-                f"The user wanted a change on this line before, so {number.value:f} may be the "
+                f"The user wanted a change on this line before, so that number may be the "
                 f"new {'time' if kind == 'hours' else 'price'} or the size of the change. Ask "
-                f"one question: \u201cIs {number.value:f} the new "
+                f"one question, without the number: \u201cIs that the new "
                 f"{'time' if kind == 'hours' else 'price'} or the amount off?\u201d",
                 line,
                 kind,
@@ -308,7 +308,9 @@ class Answers:
         if not changes:
             return None
         last, change = changes[-1]
-        old += [one.value for at, one in before if at <= last and not one.changes and one.value]
+        # "Kit is 450 with a $50 discount". Any other number may be for something else.
+        beside = [one for at, one in before if at == last and line.line_id in one.lines]
+        old += [one.value for one in beside if one.value and not one.changes]
         cut = change.value if takes_off(change) else None
         if cut is not None and any(number.value == value - cut for value in old):
             return True
@@ -341,17 +343,19 @@ class Answers:
     ) -> bool:
         """Whether the owner's words, or the question before them, say that it is the whole."""
         asked = hide_quotes(self._asked[self.latest], by_user=False)
-        if number.at == self.latest and asks_whole(asked):
+        # "What is the new price?" leaves "make it 30" open, but "is the new price 30?" doesn't.
+        if number.at == self.latest and number.value in numbers([asks_whole(asked)]):
             return True
         if self._is_picked(number):
             return True
         sizes = {size for _, one in changes for size in one.sizes}
-        if is_on_it(own) and number.value < 4 * max(sizes, default=Decimal(50)):
+        least = Decimal(1 if kind == "hours" else 50)
+        if is_on_it(own) and number.value < 4 * max(sizes | {least}):
             return False  # "30 on the kit"
         if rejected(self.said[number.at]) & sizes:
             return False  # "make it 30, not 40"
         each = number.each and not any("each" in one for _, one in changes)
-        named = line.line_id in own.named
+        named = line.line_id in own.named or (kind == "hours" and "labor" in own)
         return each or says_whole(own, named=named) or kind in own.kinds
 
     @staticmethod
