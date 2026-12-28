@@ -318,6 +318,12 @@ the number. It changes this quote only, never the settings. A tool result has `a
 missing. `past_job_also_had` names the parts and materials that the similar past job had and the quote
 lacks, never with a price. `leave_out` takes those names and the user's exact words, and works only for a plain no.
 
+`look_up` takes only a topic (`parts`, `fit` or `forgotten`) and is offered only if the chat may search the
+web ([ADR-0047](adr/0047-research-in-the-chat.md)). The app writes the search from the quote's vehicle and
+work and sends it to OpenAI in a request of its own, with its own `llm_calls` row. The reply shows "Looking
+this up..." first, and the findings between two fixed markers above the quote. The app takes that block out
+of later requests. A search that fails or isn't allowed is a normal tool result with the reason.
+
 The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It
 works only if the last assistant message in the request holds the quote as the app drew it. So the
 client must send that message back unchanged, as Open WebUI does. The spacing may differ

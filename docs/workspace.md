@@ -137,6 +137,23 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
 - **“Nothing similar on record”** stands above a new quote when no approved job did the same work on the
   same make and model.
 
+### Look something up on the web
+
+This needs an OpenAI key. If no past job covers the work, or if you say “look it up”, the chat can
+search the web for the parts that the job needs, what fits, or what is often forgotten.
+
+- **You see what it searched for,** word for word, and up to twelve findings with their links, below the
+  reply. They are leads, not facts: check them. They are not on the PDF.
+- **Only the vehicle and the work go out.** If one of them holds the customer's name, a phone number, an
+  e-mail address or a VIN, nothing is sent. A name is only recognized if it is on the quote as the customer.
+- **A search never gives a price or hours.** A finding that speaks of money or working time is left out.
+- **“part number from the web, check that it fits”** marks a line with a part number that only a web page
+  named. Write the number yourself in the chat and a new line with it has no mark.
+- **Limits:** one search in a reply and two for a quote. Each counts against the monthly limit in
+  Administration, also if it fails. It can take a minute.
+- **If nothing was looked up,** the line below the reply says why, and the quote goes on.
+- “Local only” and “Anthropic” as the provider in Administration turn it off.
+
 ### Accept a quote
 
 A quote from the chat can hold values that nobody typed: hours and prices from past
