@@ -56,6 +56,61 @@ def changes(head: str, tail: str, *, hours: bool) -> bool:
     )
 
 
+_TAKES_OFF = re.compile(r"\b(?:off|less|minus|discount|knock|cheaper)\b")
+_WHOLE = re.compile(r"\b(?:total|altogether|all in|price)\b")
+_ON_IT = re.compile(r"\b(?:off|on|from|below|under|old)\b")
+_ASKS_WHOLE = re.compile(
+    r"\b(?:whole|total|full|final|new) (?:price|time|number|hours)\b|\bhow many hours\b"
+)
+_YES = re.compile(r"\s*(?:yes|yep|yeah|yup|correct|right|exactly)[ .!]*")
+# All of the answer. "Less than the price" and "what's the price now" pick nothing.
+_PICKED = re.compile(
+    r"\s*(?:(?:yes|yep|yeah|yup)[, ]+)?(?:(?:it'?s|it is|that'?s|that is|i mean|i meant) )?"
+    r"(?:the )?(?:(?:new|whole|full|total|final) )?(?:price|time|hours|total)(?: now)?[ .!]*"
+)
+_EITHER = re.compile(r"\b(?:off|or|amount|change|discount|not?)\b|n't\b")
+
+
+def takes_off(words: str) -> bool:
+    """Whether a change surely makes it less."""
+    return bool(_TAKES_OFF.search(words)) and not re.search(r"\b(?:add|more|plus|up)\b", words)
+
+
+def says_whole(words: str, *, named: bool) -> bool:
+    """Whether the words beside a number say that it is all of the price: "the kit is 420"."""
+    return named or bool(_WHOLE.search(words))
+
+
+def is_on_it(words: str) -> bool:
+    """Whether a small number may still be a change: "thirty bucks on the kit"."""
+    return bool(_ON_IT.search(words))
+
+
+def _question(reply: str) -> str:
+    """The last question in a reply, if the reply ends with it."""
+    text = reply.replace("[The quote was shown here.]", "").casefold().strip()
+    return re.split(r"[.!?\n]", text[:-1])[-1] if text.endswith("?") else ""
+
+
+def asks_whole(reply: str) -> str:
+    """The question, if the chat asked for the whole price or time and for nothing else."""
+    question = _question(reply)
+    whole = _ASKS_WHOLE.search(question) and not _EITHER.search(question)
+    return question if whole else ""
+
+
+def picks_whole(reply: str, answer: str) -> bool:
+    """Whether "the new price" answers "Is that the new price or the amount off?".
+
+    Or whether they say yes to "Is that the new price?".
+    """
+    question, answer = _question(reply), answer.casefold()
+    if _YES.fullmatch(answer) and re.match(r"\s*(?:so |then )*(?:is|was) ", asks_whole(reply)):
+        return True
+    asked = _ASKS_WHOLE.search(question) and re.search(r"\bor\b", question)
+    return bool(asked and _PICKED.fullmatch(answer.replace("\u2019", "'")))
+
+
 # --- Costs and selling prices ------------------------------------------------------------------
 
 _THEM = r"(?:cust(?:omers?)?|client|he|she|they|him|her|them)"

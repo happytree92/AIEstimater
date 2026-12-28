@@ -102,12 +102,21 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
   12 each”. The app asks about “4 plugs at 12”.
 - The labor rate, tax and markup are set in Administration. “Labor rate should be 130” changes nothing here.
 - What you said for another car earlier in the chat doesn't count for the current quote.
-- **Known limit: correcting a discount.** After “knock 40 off the kit”, the answer “make it 30” sets the
-  price to $30, and not the discount. The same goes for a percentage and for hours. “Forget the 40 core” can be read as
-  a price of $40. Say the whole price instead, such as “the kit is $420”. The quote shows your words
-  beside each price, so check them.
-- **Known limit: a new value as large as the change.** The labor is 2 hours and you say “knock an hour off”. Then
-  “1 hour” is refused each time. Say “never mind” first, and the hours in your next message.
+- **After a discount, a bare number is asked about.** You say “knock 40 off the kit” and then “make it 30”. That can be
+  the new price or the amount off, so the line waits. The same goes for a percentage and for hours. Say the whole price,
+  such as “the kit is $420”. A number close to the old price, such as “460” for a $508 kit, counts at once. So does what
+  is left: “1 hour”, after an hour off a 2-hour job.
+- **A number that you reject is no price** in most wordings, such as “never mind the 450” or “450 is too much”. The app
+  asks for the new one.
+- **The number in a vehicle's name is no price,** such as the 1500 in “water pump on a 2018 Silverado 1500 5.3”. A 1500
+  anywhere else still is, also in “Silverado 1500, water pump 1500”. In “water pump 1500 Silverado” and “Silverado
+  1500 for the pump” it can be both, so the line waits.
+- **Known limit: other words for these.** The app can still take a number for a price if you write the model in another
+  way than the quote does, such as “Silverado LT 1500”, “2500” for a 2500HD or “BMW 328” for a 328i, if you write
+  only its number, if the model is one digit, such as “Mazda 3”, or if you name another truck. The same goes for a rejection in unusual words. Your words stand beside each such price, and no quote
+  goes out without your yes.
+- **Known limit: the amount off.** The app doesn't work out a discount. If you answer “the amount off”, it still needs
+  the whole price. “30 total” is refused too. Say “the kit is 30”.
 - **Known limit: another part.** If you say yes to another part from the list, its list price replaces a price that you
   gave before. Give your price again.
 - **Known limits.** Labor can't have a fixed price. It is hours times the shop rate, and with a price
