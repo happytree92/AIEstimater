@@ -27,7 +27,7 @@ Measured on 0.10.0 with invented records and a real AI.
 | L9 | No big job reached a total: 12 of 16, 16 of 19, 26 of 26 and 4 of 4 lines had no price | 3, 6 |
 | L10 | One labor line and one markup for a whole engine rebuild, and no way to mark outside machine work | 3 |
 | L11 | A second version of a quote loses prices that were already given | 3 |
-| L12 | The chat can't search the web or the shop's own manuals | 3 (the web), 7, 8 |
+| L12 | The chat can't search the web or the shop's own manuals | 3, 7, 8 |
 | A1 | A quote saved by a newer version won't open after going back a version | 1 |
 | A2 | Nothing measures whether the chat understands the owner | 1 |
 | A3 | Setup means merging three files by hand | 1 |
@@ -75,7 +75,6 @@ Three pull requests, in any order.
 
 - Use `evals/ordinary_messages.json` unchanged. Its SHA-256 is `d08b46d385ac04e211f8642acb090b389be341ea3e67168e6d6bd002f20477f1`. Check that in the test.
 - Add `tests/integration/test_reply_score.py`. It plays a perfect assistant through `Toolbox` in `src/estimator/tools/quote.py`, with the `fresh_db` fixture and no AI. Set labor 100, tax 10, markup 25.
-- For each message, build the quote in the file. If the message has `was`, put that value on the line first with a plain sentence. Then call `set_hours` or `set_price` with the right line and meaning. For the words, try every run of whole words that holds the right number and no other, longest first. If there is none, try the whole message.
 - Print the table even when the test passes. Fail if the score differs from the recorded one in either direction.
 - **Done when** it prints hours 10/30, cost 15/25, sell 6/15, accept_hours 3/15, correct 1/15, two_facts 3/20, all **38/120**, misread **0**, and a second test with a deliberately broken reader reports misreads. If the numbers differ, stop and report. Don't tune the scorer.
 
@@ -114,16 +113,14 @@ This closes most of what the live tests found. One pull request each, in the wav
 - [ ] No correct number is hidden, no dollar amount comes from the AI, and every unsourced spec says "not checked".
 - [ ] No PDF can be made from a suggestion the owner hasn't accepted.
 
-Tests of `stated.py`, `meant.py` and the old number filter go or change with them. List each one in the pull request.
-
 ### Milestone 3: big jobs hold together
 
-**Research comes first** (D-107): sections and budgets are no use if the parts list is wrong. For each line the app uses the first source that has an answer: the shop's past jobs, its own job lists, web research, then the owner.
+**Research comes first** (D-107). Each line comes from the first of these that has an answer: past jobs, own job lists, the web, the owner.
 
 | | Change | Closes |
 |---|---|---|
-| 3.0a | **Look it up.** If neither a past job nor a saved job list covers the work, or the owner asks, the chat searches the web for the parts it needs, what fits that engine and what is often forgotten. Each finding shows its link. No price or hours come from the web, and only the vehicle and the work go out (ADR-0047). | L12 |
-| 3.0b | **Own job lists.** The owner corrects the parts list of a cam swap, a rebuild or a stroker once and saves it. The next one starts from it. No price is kept in it. | L9 |
+| 3.0a | **Look it up.** With no past job or list, or when asked, the chat searches the web for needed, fitting and forgotten parts, with links. Never prices or hours (ADR-0047). | L12 |
+| 3.0b | **Own job lists.** The owner corrects a parts list once, saves it without prices, and the next such job starts from it. | L9 |
 | 3.1 | Sections, such as short block, heads, machine shop and tuning, in the chat and on the PDF | L10 |
 | 3.2 | Several labor lines, and outside work with its own markup | L10 |
 | 3.3 | "If needed" lines that don't block the total, such as a crank that may need grinding | L9 |
@@ -141,7 +138,7 @@ Tests of `stated.py`, `meant.py` and the old number filter go or change with the
 
 **Done when** an ordinary job goes from the first message to a finished PDF in five minutes or less, timed, on a phone and a computer.
 
-### Milestone 5: ready for real records (release 0.14.0)
+### Milestone 5: ready for real records
 
 **No real customer record goes in before this is done.**
 

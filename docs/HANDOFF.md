@@ -25,7 +25,7 @@ Last updated: 2026-12-28, with release 0.13.0.
 | # | Pull request | Size |
 |---|---|---|
 | 2.7 | Never lose an answer. Two drafts, both sent back by review: missing rates and what the past job had (#78), then the fit of parts (#79). | M |
-| 3 | Look it up on the web (3.0a, ADR-0047), then own job lists (3.0b). Release 0.14.0 follows. | M each |
+| 3 | Look it up on the web (3.0a, ADR-0047), then own job lists (3.0b). | M each |
 | 5, Load | **The rest of the QuickBooks import waits until after milestone 3** (D-107). The Owner first put it before (D-102), and the timeline they said go to didn't name it, so the lead asks. Reading a file, saving it, the page and the use in quotes are done. Next: the search, Job history and spreadsheets show the invoices, then corrections of a saved one. An invoice whose pair of PDFs came first isn't saved, so its day is unknown. Built and tested with invented files. | L |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).

@@ -1195,7 +1195,9 @@ See ADR-0037 and D-078. No server deployment.
 
 - **Owner decisions:** go on with the build, with web research in the chat, in order, and the pasted
   supplier's cart after it (D-107). The live test of 0.13.0 is put off.
-  After a timeline: "go, merge and release it yourself, first release after job lists".
+  After a timeline: "go, merge and release it yourself, first release after job lists". Then: "do a large release
+  later on with more things", so there is one release at the end.
+- **Taken out of the roadmap** to stay under its word limit: two how-to notes of the finished milestones 1 and 2.
 - **Looked at first:** how other estimating tools fill a quote. By their own descriptions they start from the shop's
   past jobs, templates or a licensed labor guide. None of those found names open web search as its main source.
 - **Planned:** 3.0a and 3.0b in the roadmap, with their proof in `acceptance.md`. ADR-0047 (Proposed) says what a
