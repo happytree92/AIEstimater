@@ -13,7 +13,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from estimator.workspace.similar import Likely, PastJob, last_charge, likely_hours
+from estimator.workspace.similar import Likely, PastJob, last_charge, likely_hours, same_work
 from estimator.workspace.vehicle import Car
 
 type Row = tuple[str, str, str, str, str]  # item, description, quantity, amount, kind
@@ -450,3 +450,23 @@ def test_a_name_that_fits_two_parts_of_one_job_is_not_guessed() -> None:
         ("RB-12", "Release bearing", "1", "58.00", "part"),
     )
     assert charge("Bearing", "Clutch", MUSTANG, [job]) is None
+
+
+class Counted(PastJob):
+    compared = 0
+
+    def __eq__(self, other: object) -> bool:
+        Counted.compared += 1
+        return self is other
+
+    __hash__ = PastJob.__hash__
+
+
+def test_a_job_is_never_compared_with_every_other_one() -> None:
+    """There can be thousands on one model, and 6,000 took 1.8 seconds instead of 0.8."""
+    other = [Counted(*clutch_job("7", engine="2.3L")) for _ in range(500)]
+    jobs = [*other, *(Counted(*clutch_job("9")) for _ in range(500))]
+    assert likely_hours(["Replace clutch"], "Clutch", MUSTANG, jobs) != [None]
+    (newest,) = same_work(["Replace clutch"], "Clutch", MUSTANG, jobs).newest
+    assert newest is jobs[500]
+    assert Counted.compared < 5000

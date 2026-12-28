@@ -304,7 +304,8 @@ def likely_hours(
     for line in lines:
         ours = _named(line, whole, vehicle)
         same = [row for row in left if _same_work(ours, row[1])]
-        left = [row for row in left if row not in same]
+        gone = {id(row) for row in same}  # there can be thousands
+        left = [row for row in left if id(row) not in gone]
         taken = _closest(ours, vehicle, same)
         unclear = not taken or _torn(vehicle, [job for job, _, _ in taken])
         found.append(None if unclear else _middle([(job, hours) for job, _, hours in taken]))
@@ -342,7 +343,8 @@ def same_work(lines: Sequence[str], work: str, vehicle: Car, jobs: Sequence[Past
         taken = [job for job, _, _ in same]
         is_known = is_known or bool(taken) or any(_overlap(ours, theirs) for theirs in near)
         if not _torn(vehicle, taken):
-            newest += [job for job in jobs if any(job is one for one in taken)][:1]
+            similar = {id(job) for job in taken}
+            newest += [next(job for job in jobs if id(job) in similar)] if similar else []
     return SameWork(is_known, newest)
 
 
