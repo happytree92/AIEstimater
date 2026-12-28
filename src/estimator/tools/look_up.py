@@ -16,9 +16,10 @@ from urllib.parse import quote, urlsplit
 from estimator.engine.preview import Record
 from estimator.tools.prose import NOT_CHECKED
 from estimator.tools.render import START as QUOTE
+from estimator.tools.schemas import Topic
+from estimator.workspace.terms import ALIASES
 from estimator.workspace.vehicle import Car
 
-type Topic = Literal["parts", "fit", "forgotten"]
 type Reason = Literal[
     "covered", "failed", "month", "no_quote", "nothing", "off", "private", "quote", "time"
 ]
@@ -81,6 +82,15 @@ _PHONE = re.compile(
     r"|(?<![\w.-])\d{3}[.-]\d{4}(?![\w-])"
     r"|\b(?:call|phone|tel|telephone|cell|mobile|text)\b\D{0,12}\d{3}"
 )
+# A business called "Example Brakes" is no reason to never look up a brake job.
+_TRADE = (
+    "auto automotive axle battery belt body brake brakes bumper car cars clutch cooling "
+    "diesel electric electrical engine engines exhaust glass hybrid motor motors "
+    "motorsports muffler mufflers paint parts performance rebuild repair repairs "
+    "restoration service services speed starter steering tire tires towing transmissions "
+    "truck trucks tune wheel wheels"
+)
+_SHOP_WORDS = {*ALIASES, *_TRADE.split()}
 _NO_SURNAME = {"jr", "sr", "ii", "iii", "iv"}
 
 
@@ -111,11 +121,12 @@ def _pieces(text: str) -> list[str]:
     return re.findall(r"[^\W_]+", text.replace("'", ""))
 
 
-def _holds_name(text: str, customer: str, car: Car | None) -> bool:
+def _holds_name(text: str, customer: str, car: Car | None, said: Iterable[str]) -> bool:
     """Whether the customer's whole name is in the text, or their last name.
 
     A last name that is also the vehicle's make or the start of its model tells nothing: a
-    customer named Ford may well drive one.
+    customer named Ford may well drive one. Nor does a word of the trade that the owner wrote
+    themselves besides the name: "brakes, for Example Brakes".
     """
     text = text.replace("'", "")
     family, _, first = _plain(customer).partition(",")  # "Quillfeather, Zeb"
@@ -126,25 +137,37 @@ def _holds_name(text: str, customer: str, car: Car | None) -> bool:
     if car is not None:
         vehicle = {*_pieces(_plain(car.make)), *_pieces(_plain(car.model))[:1]}
     names = [whole, _pieces(f"{family} {first}")] if len(whole) > 1 else []
+    told = _plain(" ".join(said)).replace("'", "")
+    for name in names:
+        told = _named(name).sub(" ", told)
+    of_trade = len(surname) == 1 and surname[0] in _SHOP_WORDS and _named(surname).search(told)
     # A single letter or number is no name that anybody would know.
-    if len("".join(surname)) > 1 and not "".join(surname).isdigit() and not {*surname} <= vehicle:
+    is_name = len("".join(surname)) > 1 and not "".join(surname).isdigit()
+    if is_name and not {*surname} <= vehicle and not of_trade:
         names.append(surname)
     return any(_named(name).search(text) for name in names)
 
 
 def search_text(
-    vehicle: str, work: str, topic: Topic, *, customer: str = "", car: Car | None = None
+    vehicle: str,
+    work: str,
+    topic: Topic,
+    *,
+    customer: str = "",
+    car: Car | None = None,
+    said: Iterable[str] = (),
 ) -> str:
     """The search, word for word as it goes out and as the owner sees it.
 
     Raises PrivateError if the vehicle or the work holds the customer's name, a phone number, an
-    e-mail address or a VIN. Nothing may go out then.
+    e-mail address or a VIN. Nothing may go out then. `said` are the owner's messages.
     """
     vehicle, work = _one_line(vehicle), _one_line(work)
     if not (vehicle and work):
         raise ValueError("The vehicle and the work are needed.")
     text = _plain(f"{vehicle} {work}")
-    if "@" in text or _VIN.search(text) or _PHONE.search(text) or _holds_name(text, customer, car):
+    has_number = "@" in text or _VIN.search(text) or _PHONE.search(text)
+    if has_number or _holds_name(text, customer, car, said):
         raise PrivateError
     return f"{vehicle}: {work[:_LONGEST_WORK].rstrip(' .')}. {QUESTIONS[topic]}"
 
@@ -318,6 +341,7 @@ _TITLE = "From the web, for you to check"
 _LAST = "End of what the web says. Check it before you order."
 START, END = f"**{_TITLE}**", f"_{_LAST}_"
 SEARCHED = "Searched for:"
+LOOKING = "Looking this up..."
 SHOWN = "[Findings from the web were shown here.]"
 NOTHING = "Nothing was looked up on the web"
 WHY: dict[Reason, str] = {
@@ -369,27 +393,29 @@ def no_search(reason: Reason, searched: str = "") -> str:
 _OPENS = rf"[*_]{{0,4}}{re.escape(_TITLE)}[*_]*"
 _CLOSES = rf"^[ \t>]*[*_]*{re.escape(_LAST)}[*_]*[ \t\r]*$"
 _WHOLE = re.compile(rf"{_OPENS}.*?{_CLOSES}", re.S | re.M)
+_WAIT = re.compile(rf"^[ \t]*{re.escape(LOOKING)}[ \t\r]*(?:\n\s*|\Z)", re.M)
 _REST = re.compile(rf"{_OPENS}.*?(?=^{re.escape(QUOTE)}|\Z)", re.S | re.M)
 _ROWS = re.compile(
     rf"{_OPENS}[^\n]*(?:\n[ \t>]*(?:(?:[-*\u2022] |{SEARCHED}|{NOTHING})[^\n]*)?(?=\n|\Z))*"
 )
 
 
-def hide_findings(text: str, *, by_user: bool) -> str:
+def hide_findings(text: str, *, by_user: bool, instead: str = SHOWN) -> str:
     """Take the block out of an earlier message. Nothing in it is something anybody has said.
 
     If its end is missing, a user's own words after it are kept, and so is a quote.
     """
-    text = _WHOLE.sub(SHOWN, text)
+    text = _WHOLE.sub(instead, _WAIT.sub("", text))
     if by_user:
-        return _ROWS.sub(SHOWN, text)
-    return _REST.sub(lambda rest: SHOWN + ("\n\n" if rest.end() < len(text) else ""), text)
+        return _ROWS.sub(instead, text)
+    return _REST.sub(lambda rest: instead + ("\n\n" if rest.end() < len(text) else ""), text)
 
 
 def no_imitations(text: str) -> str:
     """Drop anything in the AI's own words that could pass for the block."""
     marks = re.compile(rf"{re.escape(_TITLE)}|{re.escape(_LAST)}|^[\W_]*{SEARCHED}", re.I)
-    kept = [line for line in _WHOLE.sub("", text).splitlines() if not marks.search(line)]
+    text = _WAIT.sub("", _WHOLE.sub("", text))
+    kept = [line for line in text.splitlines() if not marks.search(line)]
     return "\n".join(kept).strip()
 
 

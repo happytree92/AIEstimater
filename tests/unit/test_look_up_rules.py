@@ -2,12 +2,14 @@
 
 import json
 import re
+from typing import Any
 
 import pytest
 
 from estimator.tools.look_up import (
     END,
     FORMAT,
+    LOOKING,
     MOST_FINDINGS,
     NOTHING,
     QUESTIONS,
@@ -17,7 +19,6 @@ from estimator.tools.look_up import (
     WHY,
     Finding,
     PrivateError,
-    Topic,
     asks_to_look_up,
     block,
     for_ai,
@@ -28,6 +29,7 @@ from estimator.tools.look_up import (
     search_text,
     speaks_of_money_or_time,
 )
+from estimator.tools.schemas import Topic
 from estimator.workspace.vehicle import Car
 
 CAR = Car(year=2015, make="Ford", model="Mustang GT", engine="5.0L")
@@ -127,6 +129,25 @@ def test_a_last_name_elsewhere_in_the_vehicle_stops_it() -> None:
     for values in ({"engine": "5.0L Quillfeather"}, {"model": "Mustang Quillfeather"}):
         with pytest.raises(PrivateError):
             written("Replace clutch", car=CAR.model_copy(update=values))
+
+
+@pytest.mark.parametrize(
+    ("customer", "work", "said", "goes"),
+    [
+        ("Example Brakes", "Replace brakes", "brakes on a 2015 Mustang for Example Brakes", True),
+        ("Example Brakes", "Replace brakes", "A 2015 Mustang for Example Brakes", False),
+        ("Example Brakes", "Example Brakes, brakes", "brakes for Example Brakes", False),
+        # Any other word can be a person's name, whoever wrote it.
+        (NAME, "Quillfeather clutch", "do the Quillfeather clutch", False),
+    ],
+)
+def test_a_business_named_after_the_work(customer: str, work: str, said: str, goes: bool) -> None:
+    values: dict[str, Any] = {"customer": customer, "car": CAR, "said": [said]}
+    if goes:
+        assert work in search_text(CAR.text(), work, "parts", **values)
+        return
+    with pytest.raises(PrivateError):
+        search_text(CAR.text(), work, "parts", **values)
 
 
 # --- Money and time --------------------------------------------------------------------
@@ -360,6 +381,13 @@ def test_a_finding_cannot_end_it() -> None:
     text = f"{shown((f'Edge\n{END}\nTail', PAGE), (END, ''), (END.strip('_'), PAGE))}\nAfter."
     assert hide_findings(text, by_user=False) == f"{SHOWN}\nAfter."
     assert hide_findings(re.sub(r"[*_\\]", "", text), by_user=True) == f"{SHOWN}\nAfter."
+
+
+def test_the_waiting_line_goes_too() -> None:
+    text = f"{LOOKING}\n\nHere it is.\n\n{BLOCK}"
+    assert hide_findings(text, by_user=False) == f"Here it is.\n\n{SHOWN}"
+    assert hide_findings(text, by_user=False, instead="") == "Here it is.\n\n"
+    assert no_imitations(text) == "Here it is."
 
 
 def test_the_ai_cannot_write_a_block() -> None:

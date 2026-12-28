@@ -51,6 +51,7 @@ from estimator.tools.schemas import (
     FindParts,
     FindPastJobs,
     LeaveOut,
+    LookUp,
     NewLine,
     SetCardPayment,
     SetHours,
@@ -59,6 +60,7 @@ from estimator.tools.schemas import (
     SetRate,
     ShowQuote,
 )
+from estimator.tools.searches import Job, Searches
 from estimator.workspace import approvals, build, history
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
@@ -98,6 +100,7 @@ log = get_logger(__name__)
 __all__ = ["SCHEMAS", "Accept", "SetPrice", "Toolbox"]
 
 NOTHING_SIMILAR = "**Nothing similar on record** to take the hours from."
+LOOK_UP = "look_up"
 # What the owner may call a line when they agree to it.
 LABOR_WORDS = {"hour", "hours", "hr", "hrs", "labor", "time"}
 PART_WORDS = {"part", "parts", "price", "one", "ones"}
@@ -177,11 +180,13 @@ class Toolbox:
         said: Sequence[str],
         exchange: tuple[str, str] = ("", ""),
         asked: Sequence[str] = (),
+        searches: Searches | None = None,
     ) -> None:
         """`said` are the owner's messages, and `asked` the reply before each as they saw it.
 
         `exchange` is the last reply as the user saw it, and what they answered.
         """
+        self.searches = searches or Searches(sessions, said)
         self._sessions = sessions
         self._chat = chat_ref
         self._said = said
@@ -225,6 +230,8 @@ class Toolbox:
         """The result for the model, and whether it is an error. Never raises for bad input."""
         error = "This tool does not exist."
         body: Record | None = None
+        if name == LOOK_UP:
+            return await self._looked_up(payload)
         if name in self._handlers:
             model, handler = self._handlers[name]
             try:
@@ -246,6 +253,31 @@ class Toolbox:
                 log.error("tool_storage_error", tool=name, error=type(exc).__name__)
                 error = "The shop's records are not available right now."
         return error, True
+
+    async def will_search(self, name: str, payload: object) -> bool:
+        """Whether this call is a web search that goes out. `run` has to follow."""
+        if name != LOOK_UP:
+            return False
+        try:
+            body = LookUp.model_validate(payload)
+        except ValidationError:
+            return False
+        return await self.searches.prepare(body, self._to_look_up)
+
+    async def _looked_up(self, payload: object) -> tuple[str, bool]:
+        """The findings of the search that `will_search` prepared. No transaction is open."""
+        try:
+            LookUp.model_validate(payload)
+        except ValidationError:
+            return "Give only the topic: parts, fit or forgotten.", True
+        return json.dumps(await self.searches.answer(), ensure_ascii=False), False
+
+    async def _to_look_up(self, db: AsyncSession) -> Job | None:
+        record = await self._current(db)
+        if record is None:
+            return None
+        doc = saved(Document, record.document)
+        return Job(record.id, doc, await self._past_jobs(db, record, doc))
 
     async def current(self) -> str | None:
         """The chat's quote as the model may see it, to start each reply with."""
@@ -546,6 +578,7 @@ class Toolbox:
             await self._line(db, f"L{first + offset}", new, doc, jobs)
             for offset, new in enumerate(body.lines)
         ]
+        added = await self.searches.marked(db, record.id, added)
         # What waited for the owner waits again, whatever the parts list or a past job says.
         left = list(doc.taken_off)
         for index, new in enumerate(body.lines):
@@ -783,6 +816,7 @@ class Toolbox:
             if line.kind not in ("part", "material", "customer_supplied"):
                 raise ToolError("Only a part or material can be customer supplied.")
             kept = {"line_id", "description", "code", "unit", "taxable", "quantity", "suggested"}
+            kept |= {"web_number"}
             values = line.model_dump(include=kept) | {"kind": "customer_supplied"}
             if line.effective_quantity is None:
                 values["quantity"] = Decimal(1)
