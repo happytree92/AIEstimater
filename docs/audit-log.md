@@ -1183,5 +1183,5 @@ See ADR-0037 and D-078. No server deployment.
   known faults of 0.12.0 fixed, in a release 0.13.0.
 - **QuickBooks import, part 3: imported invoices in quotes.** They lend prices and hours like pairs of
   PDFs, by the same rules, and the newest day counts. One job counts once, also if a pair holds it.
-  A flagged row or an unclear kind lends nothing. Hours and prices by name need the make and model,
+  An unclear kind lends nothing, and for a part whose newest amount doesn't add up the app asks. Hours and prices by name need the make and model,
   which most exports don't have, so for now it is mostly prices by part number.

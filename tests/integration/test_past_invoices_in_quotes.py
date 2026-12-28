@@ -221,6 +221,15 @@ def test_a_pair_from_our_own_pdf_has_the_day_of_that_pdf(shop: Shop, day: str, s
     assert source(ask(shop, BEARING), 1) == said
 
 
+def test_the_day_of_the_invoice_goes_before_the_day_of_our_pdf(shop: Shop) -> None:
+    """The quote is from January, and its job was billed in March."""
+    ours = billed("I-5", bearing("31.00"), day="2026-03-04")
+    load(shop, ours, billed("T-1", bearing("19.00"), day="2026-02-01"))
+    bill_our_quote(shop, "I-5", "31.00")
+    rows(shop.database, "UPDATE estimate_exports SET created = '2026-01-10 12:00+00'")
+    assert source(ask(shop, BEARING), 1) == "Suggested from Our own quote"
+
+
 @pytest.mark.parametrize(
     ("ref", "off"),
     [("i-7", False), ("i-7", True), ("INV 7", False)],
@@ -365,7 +374,6 @@ OTHER: Line = ("Belt", "", "1", "100.00", "100.00")
 @pytest.mark.parametrize(
     "line",
     [
-        pytest.param(("PB-77", "Pilot bearing", "1", "32.00", "23.00"), id="amount"),
         pytest.param(("PB-77", "Pilot bearing", "-1", "23.00", "-23.00"), id="negative"),
         pytest.param(("PB-77", "Pilot bearing", "-1", "-23.00", "23.00"), id="negative twice"),
         pytest.param(("PB-77", "Pilot bearing", "1", "0", "0"), id="zero"),
@@ -388,6 +396,7 @@ def test_a_row_that_says_nothing_leaves_the_price_before(shop: Shop, line: Line)
     [
         pytest.param([bearing("23.00"), bearing("29.00")], id="two prices"),
         pytest.param([("PB-77", "Pilot bearing", "3", "23.3333", "70.00")], id="no whole cents"),
+        pytest.param([("PB-77", "Pilot bearing", "1", "32.00", "23.00")], id="amount"),
     ],
 )
 def test_without_one_clear_price_the_owner_is_asked(shop: Shop, lines: list[Line]) -> None:
@@ -509,6 +518,7 @@ MISTYPED: Line = ("Mechanic rate", "Fit flywheel", "2", "100.00", "20.00")
         pytest.param([labor("11"), FREE], id="a second row for free"),
         pytest.param([labor("11"), MISTYPED], id="a second row with another amount"),
         pytest.param([("Mechanic rate", "Replace clutch", "11", "100", "110")], id="amount"),
+        pytest.param([labor("5"), ("R&R transmission", "", "6", "100", "600")], id="maybe labor"),
     ],
 )
 def test_unclear_labor_lends_no_hours(shop: Shop, lines: list[Line]) -> None:
@@ -541,6 +551,13 @@ def test_the_name_finds_the_number_and_the_number_the_newest_price(shop: Shop) -
     reply = ask(shop, PIN)
     assert "| 1 | Pilot bearing (PB-77) | 1 | $31.00 | $31.00 |" in row(reply, 1)
     assert source(reply, 1).startswith(named("T-2"))
+
+
+def test_the_name_finds_the_number_on_a_pair_and_a_newer_price_in_the_file(shop: Shop) -> None:
+    """The pair of PDFs is for this Mustang and has the bearing for 10.00. The file names no car."""
+    past_clutch_job(shop)
+    load(shop, billed("T-1", bearing("31.00")))
+    assert "| $31.00 | $31.00 |" in row(ask(shop, new("part", "Pilot bearing")), 1)
 
 
 def test_the_name_of_a_part_may_be_in_the_item(shop: Shop) -> None:

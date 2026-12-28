@@ -583,5 +583,6 @@ def last_charge(
     each = {Decimal(row["amount"]) / Decimal(row["quantity"]) for row in sold}
     price = each.pop()
     # An older price would look right and be out of date.
-    clear = not each and price == price.quantize(CENT)
+    unclear = any(row.get("unclear") for row in sold)
+    clear = not each and not unclear and price == price.quantize(CENT)
     return Charge(price.quantize(CENT) if clear else None, job, named[1], car, one_set)

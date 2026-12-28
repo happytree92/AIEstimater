@@ -110,7 +110,7 @@ These checks reduce risk; they do not replace review. Names, company details and
 
 ## 4. Threat model
 
-Reviewed 2026-12-23, for 0.10.0, and 2026-12-24, for 0.12.0. New then: past invoices from a CSV file (administrators only, invented invoices only until milestone 5, a saved one can't be deleted in the app yet, never sent to the AI) and the owner's yes before a PDF (ADR-0044). Repeat it when a new source, a new way in or real records are added. **What we protect:** customer details, the shop's prices and history, the AI key, and the trust that a quote is right.
+Reviewed 2026-12-23, for 0.10.0, 2026-12-24, for 0.12.0, and 2026-12-28, for 0.13.0. New in 0.12.0: past invoices from a CSV file (administrators only, invented invoices only until milestone 5, a saved one can't be deleted in the app yet) and the owner's yes before a PDF (ADR-0044). New in 0.13.0: quotes use those invoices, so their descriptions and part numbers can reach the AI. Repeat it when a new source, a new way in or real records are added. **What we protect:** customer details, the shop's prices and history, the AI key, and the trust that a quote is right.
 
 Boundaries: browser to gateway, gateway to the chat and the workspace, the app to the database, the app to the AI provider, and code from GitHub to the server.
 
@@ -120,7 +120,7 @@ Boundaries: browser to gateway, gateway to the chat and the workspace, the app t
 | **A quote or record is changed** (tampering) | Code sets every price. Exports are frozen, and need the owner's yes. The app's database role can't change tables. | – |
 | **Text in an invoice, page or cart steers the AI** (tampering) | Tool results count as data. The AI can't set a price. | Test with hostile text for each new source (6, 7 and 8) |
 | **Nobody can say how a price came about** (repudiation) | Each line shows its source, and every AI call is recorded | Tie each quote to the signed-in user |
-| **Customer details leak** (disclosure) | Invented data only. Logs hold no chat text. Privacy checks run on every commit. From a QuickBooks file, descriptions and part numbers can reach the AI and another customer's quote, so they have to be checked for names. Its customer columns, notes, prices and invoice numbers don't go to the AI. | Decide what may go to the AI provider, how long it's kept, and how it's deleted |
+| **Customer details leak** (disclosure) | Invented data only. Logs hold no chat text. Privacy checks run on every commit. From a QuickBooks file, descriptions and part numbers can reach the AI and another customer's quote, so they have to be checked for names. Its customer and price columns, notes and invoice numbers don't go to the AI. | Decide what may go to the AI provider, how long it's kept, and how it's deleted |
 | **The app or the budget is used up** (denial of service) | – | A spending limit on the AI key, set by the Owner. A cap in the app. Memory limits on the containers. |
 | **A container gets more rights than it needs** (elevation) | The app doesn't run as root. The database has no way to the internet. | Drop the rights that the containers don't use |
 | **A bad dependency or image** (supply chain) | Everything is pinned, scanned, signed and built in CI | Turn on the GitHub settings in §1.4. Verify signatures when deploying. |

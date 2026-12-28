@@ -326,13 +326,14 @@ async def _lines(db: AsyncSession, ids: Collection[int]) -> dict[int, list[dict[
 
 
 async def jobs(
-    db: AsyncSession, cars: Sequence[Car], texts: Sequence[str]
+    db: AsyncSession, cars: Sequence[Car], texts: Sequence[str], numbers: Collection[str] = ()
 ) -> list[tuple[date, PastJob]]:
     """The invoices that can lend prices or hours, with their day. The last one loaded is first.
 
     Those for one of these vehicles come whole. Of the others only the rows with a part number that
     may be asked for, because reading every row for each message takes too long. The texts are the
-    names, part numbers and parts list IDs on the lines of the quote.
+    names, part numbers and parts list IDs on the lines of the quote. The numbers are of parts that
+    a pair of PDFs for one of these vehicles has.
     """
     counted = await _counted(db)
     # One object for each vehicle, which is faster to compare.
@@ -356,7 +357,7 @@ async def jobs(
 
     found, codes = await run_in_threadpool(build)
     # A name finds a row on the same model, and the number on it the newest price anywhere.
-    codes |= {code for text in texts for code in part_numbers(text)}
+    codes |= {*numbers} | {code for text in texts for code in part_numbers(text)}
     if codes := await _also_listed(db, codes, texts):
         each = func.jsonb_array_elements(ImportedInvoice.lines).table_valued(
             column("line", JSONB), with_ordinality="place"
@@ -422,15 +423,20 @@ async def _counted(db: AsyncSession) -> dict[int, Row[Any]]:
         paid[row.day, row.total].append(row)
     # The lines matter only where another invoice has the same day and total.
     lines = await _lines(db, [row.id for same in paid.values() if len(same) > 1 for row in same])
-    copies: defaultdict[Any, list[Row[Any]]] = defaultdict(list)
-    for row in rows:
-        said = [saved(InvoiceRow, line) for line in lines.get(row.id, ())]
-        copies[content(row.day, row.total, said)].append(row)
-    counted: dict[int, Row[Any]] = {}
-    for group in copies.values():
-        if held.isdisjoint(key for row in group for key in _keys(row.ref, row.total)):
-            counted |= {row.id: row for row in [row for row in group if not row.off][:1]}
-    return counted
+
+    def compare() -> dict[int, Row[Any]]:
+        copies: defaultdict[Any, list[Row[Any]]] = defaultdict(list)
+        for row in rows:
+            said = [saved(InvoiceRow, line) for line in lines.get(row.id, ())]
+            copies[content(row.day, row.total, said)].append(row)
+        counted: dict[int, Row[Any]] = {}
+        for group in copies.values():
+            if held.isdisjoint(key for row in group for key in _keys(row.ref, row.total)):
+                counted |= {row.id: row for row in [row for row in group if not row.off][:1]}
+        return counted
+
+    # In a thread, because many invoices with the same day and total would hold up everyone else.
+    return await run_in_threadpool(compare)
 
 
 # Which digit it is doesn't matter for the kind, except for the ".00" of a price.
@@ -464,15 +470,23 @@ def _job(
 
     It changes the rows, which come fresh from the database, because copies take long.
     """
-    kinds = []
-    for row in rows:
-        # Guessed again, because the version that loaded it may have known less.
-        kind = _kind(row["item"], row["description"])
-        free = not _DOUBTFUL.isdisjoint(row.pop("flags"))
+    # Guessed again, because the version that loaded it may have known less.
+    kinds = [_kind(row["item"], row["description"]) for row in rows]
+    # "R&R transmission, 6 x 100" may be more labor. Then the hours of the labor row aren't all.
+    more_labor = any(
+        kind == "unknown" and not part_number(row) and _by_the_hour(row, rate)
+        for row, kind in zip(rows, kinds, strict=True)
+    )
+    for row, kind in zip(rows, kinds, strict=True):
+        flags = {*row.pop("flags")}
+        free = not _DOUBTFUL.isdisjoint(flags)
+        if kind != "hours" and _DOUBTFUL & flags == {"amount"}:
+            free, row["unclear"] = False, True  # it was sold, but nobody knows for how much
         if kind == "hours":
             said = f"{row['item']} {row['description']}"
             free |= (
                 "estimate" in invoice.flags  # another invoice may have the rest of the hours
+                or more_labor
                 or not _by_the_hour(row, rate)
                 or any(says_more(note, said, car) for note in notes)  # they were for more work
             )
@@ -481,5 +495,4 @@ def _job(
         row["description"] = name or ("" if part_number(row) else row["item"])
         if free:
             row["amount"] = "0"
-        kinds.append(kind)
     return PastJob(f"Invoice {invoice.ref} (QuickBooks)", car, rows, kinds, title="")

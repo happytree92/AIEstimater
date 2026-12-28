@@ -523,8 +523,8 @@ async def past_jobs(
     """The jobs that can lend hours and prices to a quote, the newest first.
 
     They are the approved pairs, and the invoices from a QuickBooks file as far as they matter for
-    these vehicles and texts (ADR-0045). A pair has the day of our own PDF, or else of the same
-    invoice in the file. Without either it comes last.
+    these vehicles and texts (ADR-0045). A pair has the day of the same invoice in the file, or
+    else of our own PDF. Without either it comes last.
     """
     review = Reconciliation.review
     stmt = (
@@ -552,14 +552,23 @@ async def past_jobs(
     days = await past_invoices.days(db, [(ref, Decimal(total)) for ref, total, *_ in pairs])
     found = [
         (
-            created.astimezone(UTC).date() if created else day or date.min,
+            day or (created.astimezone(UTC).date() if created else date.min),
             PastJob(
                 label, saved(Car, car or {}), lines, kinds or by_hand(lines, marked), not kinds
             ),
         )
         for (_, _, label, car, lines, kinds, marked, created), day in zip(pairs, days, strict=True)
     ]
-    found += await past_invoices.jobs(db, [*cars], [*texts])
+    cars = [*cars]
+    # A name may find a row of a pair, and the number on it a newer price in the file.
+    codes = {
+        code
+        for _, pair in found
+        if any(compare(car, pair.car) != "other" for car in cars)
+        for line in pair.lines
+        if (code := part_number(line))
+    }
+    found += await past_invoices.jobs(db, cars, [*texts], codes)
     return PastJobs(job for _, job in sorted(found, key=lambda dated: dated[0], reverse=True))
 
 
