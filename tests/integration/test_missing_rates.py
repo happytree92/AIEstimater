@@ -175,7 +175,9 @@ def test_nothing_is_accepted_or_exported_while_a_rate_is_missing(shop: Garage, w
 
     before = quote.saved()
     seen: list[dict[str, Any]] = []
-    reply = shop.say("looks good", [accept("looks good")], noting(seen, "Not yet."), chat=shop.name)
+    reply = shop.say(
+        "looks good", [accept("looks good")], noting(seen, "It still needs a rate."), chat=shop.name
+    )
     assert "error" in seen[0]
     assert "Total $" not in reply
     pressed = shop.client.post(

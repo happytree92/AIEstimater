@@ -4,6 +4,7 @@ Each phrase is tried after each question that the chat can ask, because the firs
 wrong only after one of these. Invented words only.
 """
 
+import re
 from collections.abc import Set
 from decimal import Decimal
 
@@ -11,6 +12,7 @@ import pytest
 
 from estimator.tools.owner_words import RefusedError
 from estimator.tools.rate_words import RATES, Known, Which, rate_places
+from estimator.tools.render import START
 from estimator.workspace.vehicle import Car
 from tests.unit.test_rate_words import rate
 
@@ -159,11 +161,11 @@ def test_what_is_not_surely_the_rate_is_asked(
         ("labor", "130", LABOR, "130"),
         ("labor", "a hundred and thirty", LABOR, "130"),
         ("labor", "ninety five an hour", LABOR, "95"),
-        ("labor", "change the labor rate to 140", COST, "140"),
+        ("labor", "change the labor rate to 140 for this quote", COST, "140"),
         ("markup", "30%", MARKUP, "30"),
         ("markup", "thirty percent over cost", MARKUP, "30"),
         ("markup", "30% markup on all parts", COST, "30"),
-        ("markup", "our usual markup is 30", COST, "30"),
+        ("markup", "our usual markup is 30 on all parts", COST, "30"),
     ],
 )
 def test_a_plain_answer_is_read(which: Which, message: str, reply: str, value: str) -> None:
@@ -222,7 +224,7 @@ def test_an_answer_about_one_line_is_no_markup_for_the_quote(reply: str, said: s
         "Done. What markup should I use?",
         "The machine shop is on it. What markup should I use for this quote?",
         "Added the alternator.\n\nWhat markup should I use on parts?",
-        "I added the welding. What is your usual markup?",
+        "I added the welding. What is your usual markup for this quote?",
     ],
 )
 def test_a_question_about_the_whole_quote_is_answered_by_a_number(reply: str) -> None:
@@ -233,7 +235,110 @@ def test_a_question_about_the_whole_quote_is_answered_by_a_number(reply: str) ->
 def test_an_answer_about_one_job_is_no_labor_rate(reply: str) -> None:
     with pytest.raises(RefusedError):
         rate("labor", "95 an hour", reply=reply)
-    assert rate("labor", "95", reply="Added the welding. What is your labor rate?") == 95
+    assert (
+        rate("labor", "95", reply="Added the welding. What is your labor rate for this quote?")
+        == 95
+    )
+
+
+# The third time that this was found, so here is every reply about one line with every wording of an
+# answer. Only an answer that says "for the whole quote" itself may count.
+ABOUT_ONE_LINE = [
+    "What do you want to charge for the alternator?",
+    "What does the alternator cost you?",
+    "What markup on the machine shop?",
+    "What markup should I put on the belt?",
+    "What do you charge for the welding?",
+    "What is your labor rate for the welding?",
+    "What is the machine shop's hourly rate?",
+    "Is the belt a dealer part?",
+    "Next is the machine shop. What is your usual markup?",
+    "Next is the welding. What is your labor rate?",
+    "What markup should I use for this quote? And what markup on the machine shop?",
+    "What labor rate should I use for this quote? What is your labor rate for the welding?",
+    "The machine shop line still needs your price.",
+    "The machine shop line still needs a markup.",
+    "The welding still needs a labor rate.",
+    "I need the price of the alternator.",
+    "Tell me what you charge for the welding.",
+    "Tell me the markup on the belt.",
+    "Machine shop:",
+    f"The machine shop line still needs your price.\n\n{START}1\n\nthe quote needs a markup.",
+    f"The welding is next.\n\n{START}1\n\nthe quote needs a labor rate.",
+]
+OF_THE = ["", "the ", "my ", "our ", "the usual ", "my usual ", "our usual ", "our normal "]
+OF_COST = ["cost", "my cost", "our cost"]
+FOR_ONE: list[tuple[Which, str]] = [
+    *(("markup", f"{whose}markup is 10%") for whose in OF_THE),
+    *(("markup", f"10% is {whose}markup") for whose in OF_THE),
+    *(("markup", f"use {whose}markup of 10%") for whose in OF_THE),
+    *(("markup", f"put {whose}markup at 10%") for whose in OF_THE),
+    *(("markup", f"10% over {cost}") for cost in OF_COST),
+    *(("markup", f"The alternator costs me $180, 10% over {cost}") for cost in OF_COST),
+    *(("markup", said) for said in ("10%", "10", "10 percent", "10% markup", "10 over cost")),
+    *(("labor", f"{whose}labor rate is 90") for whose in OF_THE),
+    *(("labor", f"{whose}shop rate is 90 an hour") for whose in OF_THE),
+    *(("labor", f"{whose}labor is 90 an hour") for whose in OF_THE),
+    *(("labor", f"change {whose}labor rate to 90") for whose in OF_THE),
+    *(
+        ("labor", said)
+        for said in ("90", "90 an hour", "we charge 90 an hour", "$90/hr", "it's 90")
+    ),
+    *(("tax", said) for said in ("8", "8%", "it's 8 percent")),  # with its name it is the quote's
+]
+
+
+@pytest.mark.parametrize("reply", ABOUT_ONE_LINE)
+def test_after_a_reply_about_one_line_only_the_answer_can_name_the_quote(reply: str) -> None:
+    known = QUOTE._replace(places=frozenset({0}))
+    taken = []
+    for which, said in FOR_ONE:
+        number = next(word for word in ("$90", "90", "10%", "10", "8%", "8") if word in said)
+        for words in (said, number):
+            try:
+                rate(which, words, said, reply=reply, known=known)
+            except RefusedError:
+                continue
+            taken.append((which, said))
+    assert taken == []
+
+
+@pytest.mark.parametrize("reply", ABOUT_ONE_LINE)
+@pytest.mark.parametrize(
+    ("which", "said", "value"),
+    [
+        ("markup", "10% markup for everything", 10),
+        ("markup", "10% markup on everything", 10),
+        ("markup", "10% markup on all parts", 10),
+        ("markup", "our markup is 10% for this quote", 10),
+        ("markup", "10% over our cost on all parts", 10),
+        ("labor", "our labor rate is 90 for this quote", 90),
+        ("labor", "90 an hour for the whole quote", 90),
+        ("labor", "90 an hour for everything", 90),
+        ("tax", "tax is 8%", 8),
+        ("tax", "our sales tax rate is 8%", 8),
+    ],
+)
+def test_an_answer_for_the_whole_quote_counts_after_any_reply(
+    reply: str, which: Which, said: str, value: int
+) -> None:
+    assert rate(which, said, reply=reply) == value
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "",
+        "Done.",
+        "What labor rate and markup should I use for this quote?",
+        "Added the alternator. What labor rate and markup should I use for this quote?",
+        f"{START}1\n\nthe quote needs a markup, and a labor rate.",
+    ],
+)
+def test_after_a_reply_about_nothing_else_a_named_rate_counts(reply: str) -> None:
+    assert rate("markup", "our markup is 10%", reply=reply) == 10
+    assert rate("markup", "10% over my cost", reply=reply) == 10
+    assert rate("labor", "our labor rate is 90", reply=reply) == 90
 
 
 OUTBACK = Car(year=2010, make="Subaru", model="Outback")
@@ -281,3 +386,129 @@ def test_an_answer_about_a_rate_is_no_price_later() -> None:
     assert rate_places("7 point 5", TAX) == {0, 1}
     assert rate_places("30", COST) == frozenset()
     assert rate_places("the alternator costs me 180, tax 6%", TAX) == frozenset()
+
+
+# --- The tester's findings on 07f8fdd ---------------------------------------------------------
+
+EVERY_RATE = "What sales tax rate, labor rate and markup should I use for this quote?"
+
+
+@pytest.mark.parametrize("is_set", [True, False])
+@pytest.mark.parametrize("reply", ["", "Here it is.", TAX, LABOR, MARKUP, EVERY_RATE])
+@pytest.mark.parametrize(
+    "said",
+    [
+        *("plus 10 an hour", "+10 an hour", "and 10 an hour", "ok, plus 10 an hour"),
+        *("tax is 7% plus 10 an hour", "charge 10 an hour plus", "& 5% markup", "plus 5% markup"),
+        *("plus 2% tax", "+2% tax", "and 2% tax", "yes and 2% tax", "tax is 7%, plus 10 an hour"),
+        *("10 more an hour", "an extra 5% markup", "5% markup on top", "2% less tax"),
+        *("10 off the labor rate", "bump the labor rate up 10", "knock the tax down 1 percent"),
+        *("raise the labor rate by 10", "another 5% markup", "add 2% tax", "add 10 an hour"),
+        *("labor rate +10", "labor rate plus 10", "tax + 2%", "tax, plus 2%", "markup & 5%"),
+        *("30% over cost plus 5%", "6% tax and 2% tax", "8.25% tax for him", "100 an hour for him"),
+    ],
+)
+def test_more_or_less_of_a_rate_is_no_rate(said: str, reply: str, is_set: bool) -> None:
+    taken = []
+    for which in RATES:
+        for words in (said, *re.findall(r"[\d.]+%?", said)):
+            try:
+                taken.append((which, rate(which, words, said, reply=reply, is_set=is_set)))
+            except RefusedError:
+                continue
+    assert taken == []
+
+
+@pytest.mark.parametrize("said", ["and 10 an hour", "tax is 7% and 10 an hour", "10 an hour"])
+def test_and_joins_only_rates_that_say_which_one_they_are(said: str) -> None:
+    with pytest.raises(RefusedError):
+        rate("labor", "10 an hour", said, reply="Here it is.", is_set=True)
+    named = "tax is 7% and the labor rate is 120"
+    assert rate("labor", "120", named, reply="Here it is.", is_set=True) == 120
+    assert rate("labor", "130/hr", "6% tax and 130/hr and 25% markup", reply=EVERY_RATE) == 130
+
+
+@pytest.mark.parametrize(
+    ("which", "said", "reply", "value"),
+    [
+        ("tax", "ok 8.25% then", TAX, "8.25"),
+        ("tax", "should be 8.25%", TAX, "8.25"),
+        ("tax", "go with 7.25%", TAX, "7.25"),
+        ("tax", "tax rate's 7%", TAX, "7"),
+        ("tax", "yea 6%", TAX, "6"),
+        ("tax", "6% tax pls", TAX, "6"),
+        ("labor", "my rate is 135", LABOR, "135"),
+        ("labor", "shop rate's 140", LABOR, "140"),
+        ("labor", "130/h", LABOR, "130"),
+        ("labor", "actually the labor rate is 135", LABOR, "135"),
+        ("labor", "change the labor rate back to 130", "Here it is.", "130"),
+        ("markup", "30% on everything", MARKUP, "30"),
+        ("markup", "30 percent on parts", MARKUP, "30"),
+        ("markup", "cost plus 30%", MARKUP, "30"),
+        ("markup", "my markup's 30%", MARKUP, "30"),
+        ("tax", "tax 6 labor 130 markup 30", EVERY_RATE, "6"),
+        ("labor", "tax 6 labor 130 markup 30", EVERY_RATE, "130"),
+        ("markup", "tax 6 labor 130 markup 30", EVERY_RATE, "30"),
+    ],
+)
+def test_more_plain_answers_are_read(which: Which, said: str, reply: str, value: str) -> None:
+    number = value + "%" if value + "%" in said else value
+    assert rate(which, number, said, reply=reply) == Decimal(value)
+
+
+@pytest.mark.parametrize("reply", ABOUT_ONE_LINE)
+@pytest.mark.parametrize(
+    ("which", "said"),
+    [
+        ("labor", "my rate is 90"),
+        ("labor", "shop rate's 90"),
+        ("labor", "90/h"),
+        ("markup", "30% on parts"),
+        ("markup", "30% on everything"),
+        ("markup", "cost plus 30%"),
+        ("tax", "8% on everything"),
+    ],
+)
+def test_the_new_wordings_need_a_question_about_the_quote(
+    which: Which, said: str, reply: str
+) -> None:
+    with pytest.raises(RefusedError):
+        rate(which, said, reply=reply)
+
+
+@pytest.mark.parametrize("said", ["tax is 30%, markup 6%", "tax is 60"])
+def test_a_rate_that_nobody_has_spoils_the_message(said: str) -> None:
+    with pytest.raises(RefusedError):
+        rate("markup", "6", said, reply=EVERY_RATE)
+    with pytest.raises(RefusedError):
+        rate("tax", "is", said, reply=EVERY_RATE)
+    with pytest.raises(RefusedError):
+        rate("markup", "130%", reply=MARKUP)  # 130% of the cost?
+
+
+OFFERED = Known(offered=frozenset({"belt"}))
+
+
+@pytest.mark.parametrize("no", ["no belt", "no belt needed", "skip the belt", "leave out the belt"])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        f"Do you want the belt? {EVERY_RATE}",
+        "Do you want the belt? What sales tax rate and labor rate should I use?",
+        "Do you want the belt, and what labor rate should I use for this quote?",
+        "Here it is.",
+    ],
+)
+def test_a_no_to_an_offered_part_may_stand_beside_a_rate(no: str, reply: str) -> None:
+    said = f"{no}, tax is 6%, labor rate 120"
+    assert rate("tax", "6%", said, reply=reply, known=OFFERED) == 6
+    assert rate("labor", "120", said, reply=reply, known=OFFERED) == 120
+    for other in ("no tax, labor rate 120", "no discount, labor rate 120"):
+        with pytest.raises(RefusedError):
+            rate("labor", "120", other, reply=reply, known=OFFERED)
+
+
+def test_a_markup_asked_beside_an_offered_part_may_be_for_that_part() -> None:
+    reply = "Do you want the belt? What markup should I use?"
+    with pytest.raises(RefusedError):
+        rate("markup", "our markup is 30%", reply=reply, known=OFFERED)

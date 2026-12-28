@@ -181,6 +181,7 @@ BELT, LINES = {"drive", "belt"}, {"water", "pump"}
     [
         ("No belt", "No belt"),
         ("no belt, thanks", "no belt"),
+        ("no belt needed", "no belt needed"),
         ("He doesn't need the belt", "doesn't need the belt"),
         ("Leave the belt out", "Leave the belt out"),
         ("No drive belts, and the pump costs me $100", "No drive belts"),

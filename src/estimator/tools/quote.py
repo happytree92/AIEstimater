@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from estimator.db.models import Estimate, Part
 from estimator.engine.preview import Record
 from estimator.observability.logging import get_logger
-from estimator.tools.agreed import doubt
+from estimator.tools.agreed import doubt, is_for_something_else
 from estimator.tools.answers import (
     AND,
     Answers,
@@ -49,6 +49,7 @@ from estimator.tools.render import (
     PLUS_MARKUP,
     block,
     from_a_job,
+    hide_quotes,
     missing,
     price,
     shows,
@@ -356,7 +357,7 @@ class Toolbox:
 
     async def _filled(self, db: AsyncSession, doc: Document) -> Document:
         """Settings the quote was waiting for, once they exist. Values it has never change."""
-        self._answers.about(doc.car)
+        self._answers.about(doc.car, doc.brief)
         prefs = await preferences(db)
         markup = _markup(doc, prefs)
         lines = tuple(with_markup(ln, markup) if own_price(ln) else ln for ln in doc.lines)
@@ -553,7 +554,7 @@ class Toolbox:
             if not same_fields(car, old.car) or not same_request(old.brief, doc.brief, car):
                 # Otherwise a value that the owner cleared would come back with a customer's name.
                 doc = await self._picked_again(db, old, doc)
-        self._answers.about(car)
+        self._answers.about(car, doc.brief)
         return await self._save(db, record, doc)
 
     async def _add_lines(self, db: AsyncSession, body: AddLines) -> dict[str, Any]:
@@ -750,6 +751,7 @@ class Toolbox:
             values["description"] = details["description"]
         if price is None:
             values["markup_percent"] = _markup(doc, await preferences(db)) if cost else None
+            values["usual_markup"] = values["markup_percent"] is not None
             values["source"] = "Parts list cost plus markup" if cost else ""
             if not cost:
                 item = " ".join(details[key] for key in ("name", "sku", "description"))
@@ -858,6 +860,7 @@ class Toolbox:
             beside = f"{AND}{YOU_WROTE}\u201c{cost.clause}\u201d" if cost else ""
             source = words + (beside if cost and cost.clause != number.clause else "")
             update = {"unit_price": amount, "markup_percent": None, "said": spot}
+            update["usual_markup"] = False
             update["source"] = source if len(source) <= 160 else words
             update |= {"unit_cost": was.unit_cost, "cost_said": was.cost_said}
         elif body.meaning == "supplier_cost" and self._answers.joins(line, number, body.words):
@@ -868,10 +871,12 @@ class Toolbox:
         else:
             if markup:
                 self._answers.check_markup(line)
+            usual = _markup(doc, await preferences(db))
             update = {
                 "unit_price": None,
                 "unit_cost": amount,
-                "markup_percent": _markup(doc, await preferences(db)),
+                "markup_percent": usual,
+                "usual_markup": usual is not None,
                 "source": f"{words}{PLUS_MARKUP}",
                 "said": None,
                 "cost_said": spot,
@@ -1042,6 +1047,18 @@ class Toolbox:
             raise ToolError(
                 "The user has not seen the quote as it is now. Call show_quote, and ask them "
                 "to check it and accept it."
+            )
+        waiting = body.lines or [line.line_id for line in doc.lines if line.suggested]
+        about = self._about(doc, waiting)[0] if waiting else set()
+        is_named = bool(body.lines) and bool(
+            names & set(re.findall(r"[\w']+", body.words.casefold()))
+        )
+        prose = hide_quotes(self._reply, by_user=False)
+        if not is_named and is_for_something_else(self._answer, prose, names=about):
+            raise ToolError(
+                "That yes may answer your last question, which was about something else than the "
+                "quote. Nothing is accepted. Do what they agreed to, if your tools can. Then ask "
+                "only whether they accept the quote."
             )
         try:
             after = doc.accept(body.lines)

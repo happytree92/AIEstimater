@@ -90,6 +90,7 @@ class Kept(Record):
     unit_price: Money | None = None
     unit_cost: Money | None = None
     markup_percent: Percent | None = None
+    usual_markup: StrictBool = Field(default=False, exclude_if=lambda value: not value)
     source: Short = ""
     said: Said | None = None
     cost_said: Said | None = None
@@ -121,14 +122,17 @@ def needs_price(held: Held) -> bool:
 def with_markup[T: (Entry, Kept)](line: T, percent: Decimal | None, *, again: bool = False) -> T:
     """The line with this markup on its cost, if it has none yet.
 
-    `again` also replaces one that came from the settings or the chat. A markup typed on the page
-    stays: such a line has no source.
+    `again` also replaces one that came from the settings or the chat, and never one that the owner
+    typed for this line. A draft of 0.13.0 or earlier doesn't say which it is. There a line with a
+    source has it from the chat, and any other line keeps its markup.
     """
     if line.unit_cost is None or line.unit_price is not None:
         return line
-    if line.markup_percent is not None and not (again and line.source):
+    if line.markup_percent is not None and not (again and (line.usual_markup or line.source)):
         return line
-    return line.model_copy(update={"markup_percent": percent})
+    if line.markup_percent == percent:
+        return line
+    return line.model_copy(update={"markup_percent": percent, "usual_markup": percent is not None})
 
 
 class Entry(Record):
@@ -141,6 +145,9 @@ class Entry(Record):
     unit_price: Money | None = None
     unit_cost: Money | None = None
     markup_percent: Percent | None = None
+    # The markup is that of the quote or the shop, so a correction of it reaches this line. Not set
+    # if the owner typed one for the line. Left out when not set, and an earlier version ignores it.
+    usual_markup: StrictBool = Field(default=False, exclude_if=lambda value: not value)
     taxable: StrictBool
     hours_confirmed: StrictBool = False
     catalogue_id: Short = ""
@@ -171,6 +178,8 @@ class Entry(Record):
         """Without a suggested value that can't count: the real one is there, or no price fits."""
         if self.one_set and self.effective_quantity not in (None, 1):
             return self._without_set_price().tidied()
+        if self.usual_markup and self.markup_percent is None:  # taken off on the page
+            return self.model_copy(update={"usual_markup": False}).tidied()
         if self.held and (
             self.kind == "customer_supplied"
             or self.unit_price is not None

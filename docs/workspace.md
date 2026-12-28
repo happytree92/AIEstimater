@@ -106,7 +106,10 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
 - **Say a rate on its own.** Several in one message are fine: “tax 8.25%, labor rate 130, 30% markup”. With
   anything else in the message that the app doesn't understand, such as “8% tax, but he's exempt”, it asks
   again. “400 for labor” is no rate per hour. Say “130 an hour”.
-- **A markup is for the whole quote.** “30% markup on that one” is asked about. A line with a markup that you
+- **Give the whole rate, not the change.** “Plus 10 an hour” or “2% more tax” is asked about. Say “the labor
+  rate is 130”.
+- **A markup is for the whole quote.** “30% markup on that one” is asked about. So is “our markup is 30%”
+  after a question about one line. Then say “30% markup on all parts”. A line with a markup that you
   typed in the workspace keeps it, and the reply says which line.
 - What you said for another car earlier in the chat doesn't count for the current quote.
 - **After a discount, a bare number is asked about.** You say “knock 40 off the kit” and then “make it 30”. That can be
