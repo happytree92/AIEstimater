@@ -291,7 +291,7 @@ class Toolbox:
                 doc,
                 numbers_written(self._said),
                 self._answers.not_used(doc),
-                list(self._rates.values()),
+                self._rates,
                 (had.job, had.names()) if had else None,
             )
 
