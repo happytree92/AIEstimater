@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.13.0](https://github.com/happytree92/AIEstimater/compare/v0.12.0...v0.13.0) (2026-12-28)
+
+
+### Features
+
+* use imported invoices for prices and hours in quotes ([#76](https://github.com/happytree92/AIEstimater/issues/76)) ([e59c8a2](https://github.com/happytree92/AIEstimater/commit/e59c8a277195017fedadbc6d9d4dffc08c3c8e56))
+
+
+### Bug Fixes
+
+* ask instead of taking a discount, a rejected number or a model name for the price ([#82](https://github.com/happytree92/AIEstimater/issues/82)) ([cb49bf0](https://github.com/happytree92/AIEstimater/commit/cb49bf08013bf591af407422b536a70a29472266))
+
 ## [0.12.0](https://github.com/happytree92/AIEstimater/compare/v0.11.0...v0.12.0) (2026-12-26)
 
 
