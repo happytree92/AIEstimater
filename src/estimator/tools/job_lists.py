@@ -8,7 +8,7 @@ the next message, and no question, because a "yes" to it could be taken for acce
 
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from decimal import Decimal
 from typing import Literal, NamedTuple
 
@@ -18,7 +18,7 @@ from estimator.engine.preview import Quantity, Record
 from estimator.tools.items import known_as, names, same_item, word_set
 from estimator.tools.list_words import Command, plain
 from estimator.tools.render import cell
-from estimator.workspace.documents import Document, Entry, Short
+from estimator.workspace.documents import Document, Entry, Listed, Short, bare_code
 from estimator.workspace.quickbooks import has_phone
 from estimator.workspace.row_kinds import LAST_WORD, WORK
 from estimator.workspace.similar import same_request
@@ -34,6 +34,7 @@ from estimator.workspace.vehicle import (
 
 MOST_LINES = 200  # a quote from the chat holds no more
 _MOST_NAMED = 8
+PARTS_LIST = "Parts list"  # how the source of a price from there starts
 
 
 class ListLine(Record):
@@ -366,6 +367,17 @@ def fitting(lists: Sequence[JobList], work: str, car: Car) -> Fit:
     return Fit(None, tuple(near), nothing=not near)
 
 
+def covers(lists: Sequence[JobList], work: str, car: Car) -> bool:
+    """Whether a list is for this very work, make, model and engine."""
+    return any(_same_work(one, work, car) and same_known_engine(one.car, car) for one in lists)
+
+
+def for_own_car(lists: Sequence[JobList], car: Car) -> list[JobList]:
+    """Of the lists that the owner may mean, the one for the quote's own vehicle if there is one."""
+    own = [one for one in lists if same_known_engine(one.car, car)]
+    return own if len(own) == 1 else list(lists)
+
+
 def _said_words(text: str) -> set[str]:
     return set(re.findall(r"\d+\.\d+|[^\W_]{2,}", _fold(text))) - {"list"}
 
@@ -453,13 +465,55 @@ def for_vehicle(known: JobList, car: Car) -> tuple[ListLine, ...]:
     )
 
 
+def on_other_car(doc: Document) -> Document:
+    """The quote without the part numbers of a list that was made for another vehicle.
+
+    A price that the parts list has for such a number goes with it, and the line asks again. What
+    the owner gave stays: their price, and a number that they put there instead.
+    """
+    car = doc.car or Car()
+    codes = [line.listed.code for line in doc.lines if line.listed and line.listed.code]
+    lines = tuple(
+        _without_its_number(line, line.listed, codes)
+        if line.listed and not same_known_engine(line.listed.car, car)
+        else line
+        for line in doc.lines
+    )
+    return doc.model_copy(update={"lines": lines})
+
+
+def _without_its_number(line: Entry, listed: Listed, codes: Sequence[str]) -> Entry:
+    if bare_code(line.code) != bare_code(listed.code):
+        return line
+    values: dict[str, object] = {
+        "code": "",
+        "description": without_numbers(line.description, codes),
+        "listed": listed.model_copy(update={"code": ""}),
+    }
+    if line.catalogue_id:
+        values["catalogue_id"] = ""
+        if line.source.startswith(PARTS_LIST):
+            values |= dict.fromkeys(("unit_price", "unit_cost", "markup_percent", "said"))
+            values |= {"cost_said": None, "source": ""}
+        if line.held and line.held.kept and line.held.kept.source.startswith(PARTS_LIST):
+            line = line.without_kept()
+    return line.model_copy(update=values).tidied()
+
+
+def cars_left(before: Document, after: Document) -> list[Car]:
+    """The vehicles of the lists on this quote that fitted before it was corrected."""
+    was, now = before.car or Car(), after.car or Car()
+    cars = [line.listed.car for line in after.lines if line.listed]
+    left = [car for car in cars if same_known_engine(car, was) and not same_known_engine(car, now)]
+    return list({car.text(): car for car in left}.values())
+
+
 # --- Lines that are already there ------------------------------------------------------
 
 
 class Added(NamedTuple):
     new: tuple[ListLine, ...]
     skipped: tuple[str, ...] = ()
-    twice: tuple[str, ...] = ()  # added, although it may be there under another name
 
 
 def _same_code(one: str, other: str) -> bool:
@@ -469,21 +523,48 @@ def _same_code(one: str, other: str) -> bool:
 
 def adds_to(there: Sequence[Entry], lines: Iterable[ListLine]) -> Added:
     """What is new for a quote. Work and a part with the same name are two things."""
-    new, skipped, twice = [], [], []
+    new, skipped = [], []
     for line in lines:
-        alike = [old for old in there if (old.kind == "labour") == (line.kind == "labour")]
-        name = _key(line.description)
-        if any(_same_code(old.code, line.code) or _key(old.description) == name for old in alike):
+        if any(_is_same(line, old) for old in there):
             skipped.append(line.description)
-            continue
-        new.append(line)
-        if any(
-            same_item(line.description, old.description, old.code)
-            or same_item(old.description, line.description, line.code)
-            for old in alike
-        ):
-            twice.append(line.description)
-    return Added(tuple(new), tuple(skipped), tuple(twice))
+        else:
+            new.append(line)
+    return Added(tuple(new), tuple(skipped))
+
+
+def _alike(one: ListLine | Entry, other: Entry) -> bool:
+    return (one.kind == "labour") == (other.kind == "labour")
+
+
+def _is_same(one: ListLine | Entry, other: Entry) -> bool:
+    names_same = _key(one.description) == _key(other.description)
+    return _alike(one, other) and (names_same or _same_code(one.code, other.code))
+
+
+def _may_be_same(one: Entry, other: Entry) -> bool:
+    return _is_same(one, other) or (
+        _alike(one, other)
+        and (
+            same_item(one.description, other.description, other.code)
+            or same_item(other.description, one.description, one.code)
+        )
+    )
+
+
+def maybe_twice(lines: Sequence[Entry], fresh: Collection[str]) -> list[str]:
+    """Lines of a list that may be there under another name too.
+
+    Only pairs with a `fresh` line, by its ID, so that each one is said once.
+    """
+    listed = [line for line in lines if line.listed]
+    others = [line for line in lines if not line.listed]
+    found = [
+        line.description
+        for line in listed
+        for other in others
+        if {line.line_id, other.line_id} & set(fresh) and _may_be_same(line, other)
+    ]
+    return list(dict.fromkeys(found))
 
 
 # --- What code says --------------------------------------------------------------------
@@ -545,9 +626,18 @@ def used_text(known: JobList, car: Car, added: Added) -> str:
         said.append(made_for_text(known.car))
     if added.new and added.skipped:
         said.append(f"Left out, because it is already on the quote: {_named(added.skipped)}.")
-    if added.twice:
-        said.append(f"This may be on the quote twice now: {_named(added.twice)}.")
     return " ".join(said)
+
+
+def twice_text(found: Sequence[str]) -> str:
+    return f"**This may be on the quote twice:** {_named(found)}." if found else ""
+
+
+def full_text(known: JobList) -> str:
+    return (
+        f"Nothing was added. With your “{cell(known.name)}” this quote would have more than "
+        f"{MOST_LINES} lines."
+    )
 
 
 def offer_text(fit: Fit) -> str:

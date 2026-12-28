@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from estimator.tools.held import hold
 from estimator.tools.job_lists import (
     Draft,
     JobList,
@@ -18,11 +19,16 @@ from estimator.tools.job_lists import (
     RefusedListError,
     adds_to,
     called,
+    cars_left,
+    covers,
     draft,
     fitting,
+    for_own_car,
     for_vehicle,
     forgotten_text,
+    maybe_twice,
     offer_text,
+    on_other_car,
     same_draft,
     saved_text,
     standing,
@@ -31,7 +37,7 @@ from estimator.tools.job_lists import (
     without_numbers,
 )
 from estimator.tools.list_words import Command
-from estimator.workspace.documents import Document, Entry, Held, Suggested
+from estimator.workspace.documents import Document, Entry, Held, Listed, Suggested
 from estimator.workspace.vehicle import Car
 from tests.unit.test_quickbooks import AREA_PHONE, PHONE, VIN
 
@@ -509,13 +515,105 @@ def test_the_same_number_or_name_is_skipped() -> None:
     found = adds_to(there, lines)
     assert [line.description for line in found.new] == ["Lifters"]
     assert found.skipped == ("Rear main seal", "Valve spring kit")
-    assert found.twice == ("Lifters",)
 
 
 def test_work_and_a_part_with_the_same_name_are_two_things() -> None:
     work = ListLine(kind="labour", description="Camshaft")
     found = adds_to([entry("Camshaft")], [work])
-    assert (found.new, found.skipped, found.twice) == ((work,), (), ())
+    assert (found.new, found.skipped) == ((work,), ())
+
+
+def test_a_part_that_may_be_there_twice_is_named_once() -> None:
+    listed = Listed(name="cam list", car=CAMARO)
+    lifters = entry("Lifters", line_id="L1", listed=listed)
+    springs = entry("Valve springs", line_id="L2", listed=listed)
+    other = entry("Hydraulic lifters", line_id="L3")
+    lines = [lifters, springs, other]
+    assert maybe_twice(lines, {"L3"}) == ["Lifters"]
+    assert maybe_twice(lines, {"L1"}) == ["Lifters"]
+    assert maybe_twice(lines, {"L2"}) == [], "said when one of the two was added"
+    assert maybe_twice([lifters, entry("Lifters", "labour", line_id="L3")], {"L3"}) == []
+
+
+# --- The vehicle is corrected ----------------------------------------------------------
+
+
+def from_list(description: str, code: str = "", **values: Any) -> Entry:
+    listed = Listed(name="cam list", car=CAMARO, code=code, quantity=Decimal(1))
+    return entry(description, code=code, listed=listed, **values)
+
+
+LISTED_PRICE = {"unit_price": "31.00", "source": "Parts list", "catalogue_id": "7003"}
+
+
+def corrected(line: Entry, car: Car = MUSTANG) -> Entry:
+    (after,) = on_other_car(quote(line, car=car)).lines
+    return after
+
+
+def test_a_price_from_the_parts_list_goes_with_the_number() -> None:
+    after = corrected(from_list("Seal GKT-7781", "GKT-7781", **LISTED_PRICE))
+    assert (after.description, after.code, after.catalogue_id) == ("Seal", "", "")
+    assert after.unit_price is after.unit_cost is None
+    assert after.source == ""
+    assert after.listed is not None
+    assert after.listed.quantity == 1
+    assert corrected(after) == after, "once is enough"
+
+
+def test_the_same_engine_changes_nothing() -> None:
+    line = from_list("Seal", "GKT-7781", **LISTED_PRICE)
+    assert corrected(line, CAMARO.model_copy(update={"year": 2012})) == line
+
+
+@pytest.mark.parametrize("source", ["You wrote \u201c44\u201d", ""])
+def test_the_owners_price_stays(source: str) -> None:
+    values = {"unit_price": "44.00", "source": source, "catalogue_id": "7003"}
+    after = corrected(from_list("Seal", "GKT-7781", **values))
+    assert (after.code, after.unit_price, after.source) == ("", Decimal("44.00"), source)
+
+
+def test_a_number_that_the_owner_put_there_instead_stays() -> None:
+    line = from_list("Seal", "GKT-7781", **LISTED_PRICE).model_copy(update={"code": "GKT-9000"})
+    assert corrected(line) == line
+
+
+def test_a_line_that_waits_cant_get_the_old_price_back() -> None:
+    line = hold(from_list("Seal", "GKT-7781", **LISTED_PRICE), Held(message=0, words="44 to 46"))
+    after = corrected(line)
+    assert after.held is not None
+    assert after.held.kept is None
+
+
+def test_a_line_that_is_not_from_a_list_stays() -> None:
+    line = entry("Seal", code="GKT-7781", **LISTED_PRICE)
+    assert corrected(line) == line
+
+
+def test_it_is_said_when_the_correction_takes_the_list_away() -> None:
+    line = from_list("Seal", "GKT-7781")
+    before, after = quote(line), quote(line, car=MUSTANG)
+    assert cars_left(before, after) == [CAMARO]
+    assert cars_left(after, after) == []
+    assert cars_left(after, before) == []
+
+
+def test_a_list_for_this_very_job_covers_it() -> None:
+    lists = [job_list()]
+    assert covers(lists, "Cam swap", CAMARO.model_copy(update={"year": 2012}))
+    assert not covers(lists, "Cam and lifters", CAMARO)
+    assert not covers(lists, "Cam swap", CAMARO.model_copy(update={"engine": ""}))
+    assert not covers(lists, "Cam swap", MUSTANG)
+    assert not covers([], "Cam swap", CAMARO)
+
+
+def test_the_list_for_the_quotes_own_vehicle_is_preferred() -> None:
+    cam, mustang = job_list(), job_list(car=MUSTANG, number=2)
+    assert for_own_car([cam, mustang], MUSTANG) == [mustang]
+    unknown = MUSTANG.model_copy(update={"engine": ""})
+    assert for_own_car([cam, mustang], unknown) == [cam, mustang]
+    both = [cam, job_list("big cam list", number=3)]
+    assert for_own_car(both, CAMARO) == both
 
 
 def test_empty_part_numbers_are_not_the_same() -> None:

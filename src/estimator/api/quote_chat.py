@@ -158,9 +158,9 @@ class QuoteRun(ChatRun):
             yield "I could not finish that. Please try again."
 
     async def _below(self) -> str:
-        """What the app itself writes under the reply: what the web said, and the quote."""
+        """What the app writes under the reply: on job lists, what the web said, and the quote."""
         quote = await self._tools.quote_block()
-        return "\n\n".join(filter(None, [self._tools.searches.block, quote]))
+        return "\n\n".join(filter(None, [*self._tools.notes, self._tools.searches.block, quote]))
 
     async def _converse(self) -> AsyncIterator[str]:
         deadline = self._t0 + self.llm_request.timeout_s

@@ -137,6 +137,15 @@ def with_markup[T: (Entry, Kept)](line: T, percent: Decimal | None, *, again: bo
     return line.model_copy(update={"markup_percent": percent})
 
 
+class Listed(Record):
+    """What a saved job list gave a line (ADR-0048), to tell what the owner changed since."""
+
+    name: Short  # of the list
+    car: Car  # the vehicle it was made for
+    code: Short = ""  # the part number that came with it. It goes if the vehicle is another
+    quantity: Quantity | None = None
+
+
 class Entry(Record):
     line_id: str = Field(min_length=1, max_length=64)
     kind: Kind
@@ -168,6 +177,8 @@ class Entry(Record):
 
     # The part number that only a web page named (ADR-0047). It is on the line, or no longer counts.
     web_number: Short = Field(default="", exclude_if=lambda value: not value)
+
+    listed: Listed | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @property
     def number_is_from_the_web(self) -> bool:
