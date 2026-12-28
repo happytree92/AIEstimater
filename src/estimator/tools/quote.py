@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from estimator.db.models import Estimate, Part
 from estimator.engine.preview import Record
 from estimator.observability.logging import get_logger
-from estimator.tools.agreed import doubt, no_doubt
+from estimator.tools.agreed import doubt
 from estimator.tools.answers import (
     AND,
     Answers,
@@ -30,15 +30,25 @@ from estimator.tools.answers import (
 )
 from estimator.tools.held import has_value, hold
 from estimator.tools.items import names, same_item
-from estimator.tools.left_out import also_had, declined, work_on_record
+from estimator.tools.left_out import (
+    AlsoHad,
+    NotNamedError,
+    also_had,
+    declined,
+    is_turned_down,
+    may_lack,
+    shown,
+    turned_down,
+    work_on_record,
+)
 from estimator.tools.owner_words import numbers
 from estimator.tools.price_words import What
 from estimator.tools.render import (
     ALSO_HAD,
+    NOTHING_SIMILAR,
     PLUS_MARKUP,
     block,
     from_a_job,
-    hide_quotes,
     missing,
     price,
     shows,
@@ -99,7 +109,6 @@ log = get_logger(__name__)
 
 __all__ = ["SCHEMAS", "Accept", "SetPrice", "Toolbox"]
 
-NOTHING_SIMILAR = "**Nothing similar on record** to take the hours from."
 LOOK_UP = "look_up"
 # What the owner may call a line when they agree to it.
 LABOR_WORDS = {"hour", "hours", "hr", "hrs", "labor", "time"}
@@ -195,6 +204,7 @@ class Toolbox:
         self._sessions = sessions
         self._chat = chat_ref
         self._said = said
+        self._asked = asked
         self._answers = Answers(said, asked)
         self._reply, self._answer = exchange
         # The quote as the last reply showed it, if nothing changed before this reply.
@@ -293,8 +303,9 @@ class Toolbox:
                 if record is None:
                     return None
                 doc = await self._filled(db, saved(Document, record.document))
-                await self._past_jobs(db, record, doc)
-                state = self._state(record.id, doc)
+                # What no reply has said needs no answer. A result of a tool names it anyway.
+                was_named = any(ALSO_HAD in reply for reply in self._asked)
+                state = await self._state(db, record, doc, may_name=was_named)
         except (SQLAlchemyError, ValueError) as exc:
             # The chat can still answer. A tool call reports the problem if one is needed.
             log.error("current_quote_unavailable", error=type(exc).__name__)
@@ -318,16 +329,18 @@ class Toolbox:
             shown = {"shown_generation": record.generation, "modified": Estimate.modified}
             await db.execute(update(Estimate).where(Estimate.id == record.id).values(shown))
             doc = saved(Document, record.document)
-            jobs = await self._past_jobs(db, record, doc)
-            had = also_had(doc, jobs)
+            had = await self._also_had(db, record, doc)
             # Once, so that the owner knows why everything is asked. Later replies don't say it.
-            nothing = self._starts and not work_on_record(doc, jobs).is_known
+            nothing = False
+            if self._starts:
+                jobs = await self._past_jobs(db, record, doc)
+                nothing = not (await run_in_threadpool(work_on_record, doc, jobs)).is_known
             return f"{NOTHING_SIMILAR}\n\n" * nothing + block(
                 record.id,
                 doc,
                 numbers_written(self._said),
                 self._answers.not_used(doc),
-                list(self._rates.values()),
+                self._rates,
                 (had.job, had.names()) if had else None,
             )
 
@@ -350,7 +363,6 @@ class Toolbox:
         if record is None:
             raise ToolError("There is no quote yet. Call set_job first.")
         doc = await self._filled(db, saved(Document, record.document))
-        await self._past_jobs(db, record, doc)
         doc = doc.model_copy(update={"lines": tuple(map(self._answers.placed, doc.lines))})
         if not self._opened:
             self._opened = True
@@ -361,12 +373,22 @@ class Toolbox:
     async def _past_jobs(
         self, db: AsyncSession, record: Estimate, doc: Document
     ) -> Sequence[PastJob]:
-        """The past jobs on this vehicle, without this quote's own invoices. Read once a reply."""
+        """The past jobs on this vehicle, without this quote's own invoices. Read once a reply.
+
+        `add_lines` and another vehicle read more of them, for the prices, and leave them here.
+        """
         key = approvals.chain(record), doc.car or Car()
         if self._past is None or self._past[0] != key:
             jobs = await history.past_jobs(db, [key[1]], (), exclude_chain=key[0])
             self._past = key, jobs
         return self._past[1]
+
+    async def _also_had(self, db: AsyncSession, record: Estimate, doc: Document) -> AlsoHad | None:
+        """What the similar past job had and this quote lacks. A quote that needs no answer to
+        that reads no invoice. In a thread, as there can be thousands."""
+        if not may_lack(doc):
+            return None
+        return await run_in_threadpool(also_had, doc, await self._past_jobs(db, record, doc))
 
     async def _filled(self, db: AsyncSession, doc: Document) -> Document:
         """Settings the quote was waiting for, once they exist. Values it has never change."""
@@ -378,7 +400,9 @@ class Toolbox:
         tax = prefs.tax_percent if doc.tax_percent is None else doc.tax_percent
         return doc.model_copy(update={"lines": lines, "hourly_rate": rate, "tax_percent": tax})
 
-    def _save(self, record: Estimate, doc: Document, *, agreed: bool = False) -> dict[str, Any]:
+    async def _save(
+        self, db: AsyncSession, record: Estimate, doc: Document, *, agreed: bool = False
+    ) -> dict[str, Any]:
         """What the chat changes needs the owner's yes, unless only the customer's name did."""
         doc = doc.tidied()
         doc = doc.model_copy(update={"lines": tuple(readable(ln, doc) for ln in doc.lines)})
@@ -388,7 +412,7 @@ class Toolbox:
         elif record.shown_generation == record.generation:
             record.shown_generation = record.generation + 1  # still what the owner saw
         try:
-            state = self._state(record.id, doc)
+            state = await self._state(db, record, doc)
         except ValueError:
             raise ToolError("An amount is too large. Check the quantity or price.") from None
         record.document = doc.model_dump(mode="json")
@@ -396,7 +420,9 @@ class Toolbox:
         self._show = True
         return state
 
-    def _state(self, number: int, doc: Document) -> dict[str, Any]:
+    async def _state(
+        self, db: AsyncSession, record: Estimate, doc: Document, *, may_name: bool = True
+    ) -> dict[str, Any]:
         """The quote as the model sees it: no prices, only what is settled or missing."""
         priced, totals, _ = price(doc)
         counts = {line.line_id: line.effective_quantity for line in doc.lines}
@@ -429,12 +455,12 @@ class Toolbox:
                     "status": "needs " + ", ".join(needs) if needs else settled,
                 }
             )
-        had = also_had(doc, self._past[1] if self._past else ())
+        had = await self._also_had(db, record, doc) if may_name else None
         rates = {"enter_hourly_rate": "labor rate", "enter_markup": "markup"}
         ask = ["sales tax rate"] if doc.tax_percent is None else []
         ask += [name for issue, name in rates.items() if issue in issues]
         return {
-            "quote": number,
+            "quote": record.id,
             "vehicle": clean(doc.vehicle),
             "work": clean(doc.brief),
             "lines": lines,
@@ -564,8 +590,7 @@ class Toolbox:
                 # Otherwise a value that the owner cleared would come back with a customer's name.
                 doc = await self._picked_again(db, old, doc)
         self._answers.about(car)
-        await self._past_jobs(db, record, doc)
-        return self._save(record, doc)
+        return await self._save(db, record, doc)
 
     async def _add_lines(self, db: AsyncSession, body: AddLines) -> dict[str, Any]:
         no_amounts(*(line.description for line in body.lines))
@@ -575,8 +600,9 @@ class Toolbox:
         taken = [int(m[1]) for line in doc.lines if (m := re.fullmatch(r"L(\d+)", line.line_id))]
         first = max(taken, default=0) + 1
         texts = [text for line in body.lines for text in (line.part_id, line.description)]
-        own = await self._own(db)
-        jobs = await history.past_jobs(db, [doc.car or Car()], texts, exclude_chain=own)
+        own, car = approvals.chain(record), doc.car or Car()
+        jobs = await history.past_jobs(db, [car], texts, exclude_chain=own)
+        self._past = (own, car), jobs
         self._doubts = []
         added = [
             await self._line(db, f"L{first + offset}", new, doc, jobs)
@@ -602,7 +628,7 @@ class Toolbox:
                     if line.held is None or isinstance(exc, RefusedNumberError):
                         raise  # hours from before the hold don't end it, and the line still waits
         doc = doc.model_copy(update={"lines": (*doc.lines, *added), "taken_off": tuple(left)})
-        state = self._save(record, await self._with_hours(doc, jobs, added))
+        state = await self._save(db, record, await self._with_hours(doc, jobs, added))
         return state | ({"ask": self._doubts} if self._doubts else {})
 
     async def _line(
@@ -778,7 +804,9 @@ class Toolbox:
             return doc
         cars = [old.car or Car(), doc.car or Car()]
         texts = [t for line in doc.lines for t in (line.catalogue_id, line.code, line.description)]
-        jobs = await history.past_jobs(db, cars, texts, exclude_chain=await self._own(db))
+        own = await self._own(db)
+        jobs = await history.past_jobs(db, cars, texts, exclude_chain=own)
+        self._past = (own, cars[1]), jobs
         lines = [await self._priced_again(db, line, old, doc, jobs) for line in doc.lines]
         doc = doc.model_copy(update={"lines": tuple(lines)})
         return await self._with_hours(doc, jobs, doc.lines)
@@ -812,10 +840,11 @@ class Toolbox:
         line = self._find(doc, body.line)
         if body.action == "remove":
             left = self._still_held(self._replace(doc, line, None), line)
-            if line.kind != "labour":  # taking it off is a no, so the app doesn't name it again
+            # "Take the belt off" is a no, so the app doesn't name it again. The AI alone says none.
+            if line.kind != "labour" and is_turned_down(line.description, self._answer):
                 off = Declined(code=line.code, description=line.description)
                 left = left.model_copy(update={"declined": (*left.declined, off)})
-            return self._save(record, left)
+            return await self._save(db, record, left)
         if body.action == "customer_supplies":
             if line.kind not in ("part", "material", "customer_supplied"):
                 raise ToolError("Only a part or material can be customer supplied.")
@@ -825,7 +854,7 @@ class Toolbox:
             if line.effective_quantity is None:
                 values["quantity"] = Decimal(1)
             supplied = self._replace(doc, line, Entry.model_validate(values))
-            return self._save(record, self._still_held(supplied, line))
+            return await self._save(db, record, self._still_held(supplied, line))
         if line.kind == "labour":
             raise ToolError("Use set_hours for labor.")
         try:
@@ -837,7 +866,7 @@ class Toolbox:
             # That price was for the old quantity. Ask again instead of multiplying it.
             since = spot.message if spot else self._answers.latest
             changed = hold(changed, Held(message=since, price=line.unit_price is not None))
-        return self._save(record, self._replace(doc, line, changed.without_kept()))
+        return await self._save(db, record, self._replace(doc, line, changed.without_kept()))
 
     async def _set_price(self, db: AsyncSession, body: SetPrice) -> dict[str, Any]:
         record, doc = await self._open(db)
@@ -846,7 +875,7 @@ class Toolbox:
         kind: What = "selling_price" if selling else "supplier_cost"
         others = [other for other in doc.lines if other is not line]
         if old := self._answers.taken_back(line, body.words, kind, others):
-            return self._save(record, self._replace(doc, line, old))
+            return await self._save(db, record, self._replace(doc, line, old))
         if not own_price(line):
             problem = "Labor uses the shop rate, and customer-supplied parts have no price."
             raise RefusedNumberError(problem, line, kind, body.words)
@@ -886,7 +915,9 @@ class Toolbox:
                 "cost_said": spot,
             }
         update["held"] = None
-        return self._save(record, self._replace(doc, before, line.model_copy(update=update)))
+        return await self._save(
+            db, record, self._replace(doc, before, line.model_copy(update=update))
+        )
 
     async def _hold(self, refused: RefusedNumberError) -> None:
         """Whatever the app refused for a line holds it, whatever comes next."""
@@ -907,7 +938,7 @@ class Toolbox:
                 else:  # a labor line that isn't added now. It waits when it is.
                     off = TakenOff(description=own.description, labor=True, held=held)
                     doc = doc.model_copy(update={"taken_off": (*doc.taken_off, off)})
-                self._save_holds(record, doc)
+                await self._save_holds(db, record, doc)
         except (SQLAlchemyError, ToolError) as exc:
             log.error("hold_line_failed", error=type(exc).__name__)
 
@@ -920,7 +951,7 @@ class Toolbox:
                 if await self._current(db):
                     record, doc = await self._open(db)
                     doc = self._answers.settled(record.id, doc)
-                    self._save_holds(record, doc)
+                    await self._save_holds(db, record, doc)
                     # A change that was passed over is said below the quote, and so is a price
                     # for a line that still charges the old one.
                     old = {line.line_id for line in doc.lines if has_value(line)}
@@ -929,7 +960,7 @@ class Toolbox:
         except (SQLAlchemyError, ToolError, ValueError) as exc:
             log.error("settle_failed", error=type(exc).__name__)
 
-    def _save_holds(self, record: Estimate, doc: Document) -> None:
+    async def _save_holds(self, db: AsyncSession, record: Estimate, doc: Document) -> None:
         """Nothing new is shown for a hold alone, unless a price or hours went with it."""
         before = saved(Document, record.document)
         held = {line.line_id: line.held for line in before.lines}
@@ -940,7 +971,7 @@ class Toolbox:
             gone = {line.line_id for line in before.lines if has_value(line)}
             gone -= {line.line_id for line in doc.lines if has_value(line)}
             show = self._show or bool(gone)
-            self._save(record, doc)
+            await self._save(db, record, doc)
             self._show = show
 
     def _still_held(self, doc: Document, line: Entry) -> Document:
@@ -970,9 +1001,9 @@ class Toolbox:
             raise RefusedNumberError(problem, line, "hours", body.words)
         others = [other for other in doc.lines if other is not line]
         if old := self._answers.taken_back(line, body.words, "hours", others):
-            return self._save(record, self._replace(doc, line, old))
+            return await self._save(db, record, self._replace(doc, line, old))
         changed = self._timed(record, body.words, line, others)
-        return self._save(record, self._replace(doc, line, changed))
+        return await self._save(db, record, self._replace(doc, line, changed))
 
     def _timed(self, record: Estimate, words: str, line: Entry, others: Sequence[Entry]) -> Entry:
         """The labor line with the hours in these words."""
@@ -988,8 +1019,8 @@ class Toolbox:
         rates = {"tax": doc.tax_percent, "labor": doc.hourly_rate}
         rates["markup"] = _markup(doc, await preferences(db))
         is_set = rates[body.which] is not None
-        rate = self._answers.rate(record.id, body.which, body.words, is_set=is_set)
-        state = self._save(record, doc.with_rate(body.which, rate.value))
+        rate = self._answers.rate(doc, body.which, body.words, is_set=is_set)
+        state = await self._save(db, record, doc.with_rate(body.which, rate.value))
         self._rates[body.which] = rate.clause
         return state
 
@@ -998,43 +1029,33 @@ class Toolbox:
         fee = (await preferences(db)).card_fee if body.by_card else None
         if body.by_card and fee is None:
             raise ToolError("No card fee is set. An administrator can add it in the workspace.")
-        return self._save(record, doc.model_copy(update={"card_fee": fee}))
+        return await self._save(db, record, doc.model_copy(update={"card_fee": fee}))
 
     async def _leave_out(self, db: AsyncSession, body: LeaveOut) -> dict[str, Any]:
         """The owner says no to parts that the past job had. Only the sentence about them goes."""
         record, doc = await self._open(db)
-        had = also_had(doc, await self._past_jobs(db, record, doc))
+        had = await self._also_had(db, record, doc)
         if had is None:  # such as a second "no belt"
             self._show = True
-            return self._state(record.id, doc)
-        parts = had.parts
-        chosen = [part for part in parts if part.is_on(("", item) for item in body.items)]
-        unknown = [item for item in body.items if not any(p.is_on([("", item)]) for p in parts)]
-        if unknown:
+            return await self._state(db, record, doc)
+        if any(not any(p.is_on([("", item)]) for p in had.parts) for item in body.items):
             raise ToolError("Use names from past_job_also_had in the latest quote result.")
-        chosen = chosen or parts
-        about = {word for part in chosen for word in names(part.description)}
-        every = {word for part in parts for word in names(part.description)}
-        # A "no" alone answers the last question. It counts if that was about these parts.
-        asked = re.findall(r"[^.!?\n]*\?", hide_quotes(self._reply, by_user=False))
-        is_asked = ALSO_HAD in self._reply and (not asked or bool(names(asked[-1]) & about))
-        if problem := no_doubt(
-            body.words,
-            self._answer,
-            items=about if body.items else set(),
-            lines={word for ln in doc.lines for word in names(ln.description)} - every,
-            asked=is_asked,
-        ):
-            raise ToolError(f"{problem} Ask whether these parts belong on the quote.")
+        lines = {word for line in doc.lines for word in names(line.description)}
+        try:
+            chosen = turned_down(
+                had, body.items, body.words, self._answer, self._reply, on_quote=lines
+            )
+        except NotNamedError as exc:
+            raise ToolError(f"{exc} Ask whether these parts belong on the quote.") from None
         off = (*doc.declined, *declined(chosen))
-        return self._save(record, doc.model_copy(update={"declined": off}))
+        return await self._save(db, record, doc.model_copy(update={"declined": off}))
 
     async def _show_quote(self, db: AsyncSession, body: ShowQuote) -> dict[str, Any]:
         record, doc = await self._open(db)
         if doc != saved(Document, record.document):
-            return self._save(record, doc)  # a setting it was waiting for has arrived
+            return await self._save(db, record, doc)  # a setting it was waiting for has arrived
         self._show = True
-        return self._state(record.id, doc)
+        return await self._state(db, record, doc)
 
     async def _accept(self, db: AsyncSession, body: Accept) -> dict[str, Any]:
         """The owner says yes. It counts only for the quote that they had in front of them."""
@@ -1054,8 +1075,8 @@ class Toolbox:
                 "Then ask them to check the quote and to say “looks good”."
             )
         stored = saved(Document, record.document)
-        shown = self._was_shown(record, doc) or self._were_shown(record, doc, body.lines)
-        if doc != stored or not (doc.accepted() or shown):
+        was_shown = self._was_shown(record, doc) or self._were_shown(record, doc, body.lines)
+        if doc != stored or not (doc.accepted() or was_shown):
             raise ToolError(
                 "The user has not seen the quote as it is now. Call show_quote, and ask them "
                 "to check it and accept it."
@@ -1064,13 +1085,15 @@ class Toolbox:
             after = doc.accept(body.lines)
         except ValueError as exc:
             raise ToolError(clean(str(exc))) from None
-        if not body.lines and (had := also_had(doc, await self._past_jobs(db, record, doc))):
+        if not body.lines and (had := await self._also_had(db, record, doc)):
             # They said yes to the quote without these.
-            after = after.model_copy(update={"declined": (*doc.declined, *declined(had.parts))})
+            after = after.model_copy(
+                update={"declined": (*doc.declined, *declined(shown(had, self._reply)))}
+            )
         state = (
-            self._state(record.id, doc)
+            await self._state(db, record, doc)
             if after == stored
-            else self._save(record, after, agreed=True)
+            else await self._save(db, record, after, agreed=True)
         )
         self._agreed = (record.id, record.generation)
         self._answers.accepted |= known

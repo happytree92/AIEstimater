@@ -5,7 +5,8 @@ from decimal import Decimal
 
 import pytest
 
-from estimator.tools.owner_words import RefusedError, Which, read_rate
+from estimator.tools.owner_words import RefusedError
+from estimator.tools.rate_words import Known, Which, read_rate
 from estimator.tools.render import START
 
 TAX_ASKED = "What sales tax rate should I use?"
@@ -13,11 +14,16 @@ BOTH_ASKED = "What sales tax rate and markup should I use?"
 
 
 def rate(
-    which: Which, words: str, *messages: str, reply: str = "", is_set: bool = False
+    which: Which,
+    words: str,
+    *messages: str,
+    reply: str = "",
+    is_set: bool = False,
+    known: Known | None = None,
 ) -> Decimal:
     said = messages or (words,)
     replies = [reply] * len(said)
-    return read_rate(words, said, which, replies, since=0, is_set=is_set).value
+    return read_rate(words, said, which, replies, is_set=is_set, known=known or Known()).value
 
 
 @pytest.mark.parametrize(
@@ -30,7 +36,7 @@ def rate(
         ("tax", "change the tax to 7 percent", "7"),
         ("tax", "tax: 6%", "6"),
         ("tax", "add 6% tax", "6"),
-        ("markup", "mark it up 25 percent", "25"),
+        ("markup", "mark everything up 25 percent", "25"),
         ("markup", "my usual markup is 40", "40"),
         ("markup", "25% markup on parts", "25"),
         ("labor", "120/hr", "120"),
@@ -65,6 +71,7 @@ def test_a_plain_statement_is_read(which: Which, words: str, value: str) -> None
         ("tax", "markup is 25 percent"),
         ("tax", "no tax"),
         ("markup", "30% markup on the alternator"),
+        ("markup", "mark it up 25 percent"),  # "it" can be one part
         ("markup", "markup is 1.4"),
         ("markup", "10% off"),
         ("labor", "labor is $120"),
@@ -102,12 +109,15 @@ def test_the_last_word_on_a_rate_counts() -> None:
 
 def test_rates_in_one_message_keep_apart() -> None:
     said = "Kit is $285, 6% tax, 25% markup and labor is $120 an hour, 1.5 hours"
-    assert rate("tax", "6%", said) == 6
-    assert rate("markup", "25%", said) == 25
-    assert rate("labor", "$120 an hour", said) == 120
+    known = Known(places=frozenset({0, 4}), items=frozenset({"clutch", "kit"}))
+    assert rate("tax", "6%", said, known=known) == 6
+    assert rate("markup", "25%", said, known=known) == 25
+    assert rate("labor", "$120 an hour", said, known=known) == 120
+    with pytest.raises(RefusedError):  # the price of the kit is not on the quote yet
+        rate("tax", "6%", said, known=Known(places=frozenset({4})))
     for which, words in (("tax", "25%"), ("markup", "6%"), ("labor", "$285")):
         with pytest.raises(RefusedError):
-            rate(which, words, said)  # type: ignore[arg-type]  # the literals above
+            rate(which, words, said, known=known)  # type: ignore[arg-type]  # the literals above
 
 
 @pytest.mark.parametrize(

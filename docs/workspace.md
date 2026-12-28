@@ -101,9 +101,13 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
 - One price goes on one line, unless you say “each”. For several of a part, say what one costs: “4 plugs at
   12 each”. The app asks about “4 plugs at 12”.
 - **If the tax rate, labor rate or markup isn't set, the chat asks for it.** Answer there: “tax is 8.25%”,
-  “labor rate 130”, “30% markup”. It counts for this quote only, and the reply shows your words. Your
-  settings don't change. You can also change a rate for one quote this way. If it isn't clear which rate
-  you mean, the chat asks again.
+  “labor rate 130”, “30% markup”. It counts for this quote only, and the reply shows your words and the rate
+  that the app read. Your settings don't change. You can also change a rate for one quote this way.
+- **Say a rate on its own.** Several in one message are fine: “tax 8.25%, labor rate 130, 30% markup”. With
+  anything else in the message that the app doesn't understand, such as “8% tax, but he's exempt”, it asks
+  again. “400 for labor” is no rate per hour. Say “130 an hour”.
+- **A markup is for the whole quote.** “30% markup on that one” is asked about. A line with a markup that you
+  typed in the workspace keeps it, and the reply says which line.
 - What you said for another car earlier in the chat doesn't count for the current quote.
 - **After a discount, a bare number is asked about.** You say “knock 40 off the kit” and then “make it 30”. That can be
   the new price or the amount off, so the line waits. The same goes for a percentage and for hours. Say the whole price,
@@ -133,9 +137,11 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
 - **“Not on this quote: … also had …”** below the quote names the parts and materials that the similar past
   job was billed for and this quote lacks. It is the same job that the hours can come from, the newest if
   there are several. Nothing is added by itself. Say which to add, or “no belt”. A part that you say no
-  to, or take off the quote, isn't named again. Saying yes to the whole quote also ends it.
-- **“Nothing similar on record”** stands above a new quote when no approved job did the same work on the
-  same make and model.
+  to, or tell the chat to take off, isn't named again. “No” alone is about the parts that you were asked
+  about, or that you see there. With two belts on the list, say which one. Saying yes to the whole quote
+  also ends it for the parts that it named.
+- **“Nothing similar on record”** stands above a new quote when no approved job did such work on the
+  same make and model. A past job with several labor rows lends no hours, but this isn't said then.
 
 ### Look something up on the web
 

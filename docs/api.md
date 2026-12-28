@@ -314,9 +314,14 @@ assistant messages. A refusal tells the model what to ask. A refused price or ti
 Below the quote the app lists the prices and times in the latest message that no line took.
 
 `set_rate` takes which rate (`tax`, `labor` or `markup`) and the user's exact words, and the app reads
-the number. It changes this quote only, never the settings. A tool result has `ask_for` while a rate is
-missing. `past_job_also_had` names the parts and materials that the similar past job had and the quote
-lacks, never with a price. `leave_out` takes those names and the user's exact words, and works only for a plain no.
+the number. It changes this quote only, never the settings. The app takes a rate only if it understands
+the whole latest message: rates, prices and hours that the quote has already, or the job itself. A bare
+number counts only if the last reply asked for that one rate, and for the whole quote. Anything else is
+refused, and nothing changes. The reply shows each rate as the app read it, and the lines that keep a
+markup of their own. A tool result has `ask_for` while a rate is missing. `past_job_also_had` names the parts and materials that the similar past job had and the quote
+lacks, never with a price. `leave_out` takes those names and the user's exact words, and works only for a plain no. It leaves out
+only parts that the user named, or that the last reply asked about or showed. `change_line` with `remove`
+counts as such a no only if the user's message says so.
 
 `look_up` takes only a topic (`parts`, `fit` or `forgotten`) and is offered only if the chat may search the
 web ([ADR-0047](adr/0047-research-in-the-chat.md)). The app writes the search from the quote's vehicle and

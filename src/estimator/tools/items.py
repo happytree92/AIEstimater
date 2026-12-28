@@ -89,6 +89,17 @@ def _noun(phrase: list[str]) -> str:
     return (named or phrase)[-1]
 
 
+def noun(text: str) -> str:
+    """The word that says what an item is, or nothing: "belt" for "Drive belt, heavy duty"."""
+    return next((_noun(phrase) for phrase in _phrases(text)), "")
+
+
+def every_word(text: str) -> set[str]:
+    """All words of a name, also the short ones and the numbers: "Headlight bulb H7"."""
+    words = {known_as(word) for word in WORD.findall(text.casefold())}
+    return words - _PLAIN - _HOLDERS - {"a", "an", "of", "x"}
+
+
 def same_noun(one: str, other: str) -> bool:
     """Whether both names end in the same word: a belt is no belt clip. An empty name can be all."""
     nouns = [_noun(phrases[0]) for phrases in map(_phrases, (one, other)) if phrases]

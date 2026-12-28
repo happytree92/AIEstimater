@@ -20,21 +20,19 @@ from estimator.tools.held import (
     stays,
     values,
 )
+from estimator.tools.items import names
 from estimator.tools.owner_words import (
     Number,
     Quoted,
-    Rate,
     RefusedError,
     Told,
     Unused,
     VehicleError,
-    Which,
     clash,
     number_at,
     numbers,
     quoted,
     read,
-    read_rate,
     rejected,
     unused,
     without_sizes,
@@ -49,6 +47,7 @@ from estimator.tools.price_words import (
     takes_off,
     wants_markup,
 )
+from estimator.tools.rate_words import Known, Rate, Which, rate_places, read_rate
 from estimator.tools.render import WAITING, hide_quotes, number_shown
 from estimator.workspace.documents import (
     Document,
@@ -217,16 +216,20 @@ class Answers:
             )
         return number
 
-    def rate(self, quote: int, which: Which, words: str, *, is_set: bool) -> Rate:
-        """The tax, labor rate or markup in the owner's words."""
+    def rate(self, doc: Document, which: Which, words: str, *, is_set: bool) -> Rate:
+        """The tax rate, labor rate or markup in the owner's latest message."""
+        spots = {spot for line in doc.lines for spot in self._places(line)}
+        known = Known(
+            places=frozenset(place for at, place in spots if at == self.latest),
+            items=frozenset().union(*(names(line.description) for line in doc.lines)),
+            work=frozenset(names(doc.brief)),
+            car=doc.car,
+        )
         try:
-            rate = read_rate(
-                words, self.said, which, self._asked, since=self._since(quote), is_set=is_set
-            )
+            rate = read_rate(words, self.said, which, self._asked, is_set=is_set, known=known)
         except RefusedError as exc:
             raise ToolError(str(exc)) from None
-        if rate.at == self.latest:
-            self._rates.add(rate.place)
+        self._rates |= rate.places
         return rate
 
     def _is_unsettled(
@@ -587,7 +590,8 @@ class Answers:
     def _left(self, at: int, lines: Sequence[Entry]) -> list[Unused]:
         """The prices and times in a message that no line has."""
         used = {n.place for line in lines for n in self._numbers(line) if n.at == at}
-        used |= self._rates if at == self.latest else set()
+        # An earlier answer to "What markup should I use?" is no newer price for a line.
+        used |= self._rates if at == self.latest else rate_places(self.said[at], self._asked[at])
         question = hide_quotes(self._asked[at], by_user=False)
         return unused(self.said[at], used, lines, question)
 
