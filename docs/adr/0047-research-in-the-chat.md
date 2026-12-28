@@ -11,19 +11,20 @@ The chat writes the parts list of a big job from the AI's memory. A wrong block 
 
 ## Options considered
 1. **Give the chat model the provider's search tool directly.** Least code. But the search would see the whole conversation, customer included, and page text would sit in the same request as the tools that change a quote.
-2. **A tool of ours, `look_up`, that makes a separate request.** One more call and some seconds. We decide what goes out, and what comes back.
+2. **A tool of ours, `look_up`, that makes a separate request.** One more call, often 10 to 60 seconds. We decide what goes out, and what comes back.
 3. **Buy a repair database.** The best source for hours. A paid service, and it needs a contract.
 
 ## Decision
 Option 2.
 
-- **What goes out:** the vehicle and the work as the quote holds them, and one technical question from the AI. Never the conversation, a record, a price or the customer. Code refuses a question that holds the customer's name, a phone number, an e-mail address, a VIN or a plate.
-- **What comes back:** a short list of findings, each with the address of a page that the search really cited. A finding without one is marked "not checked". Code removes money amounts and labor hours before the AI sees the findings. They are data, never instructions.
-- **What it may change:** nothing by itself. The AI may add a line because of a finding. Its price and hours still come from the shop's records or the owner (ADR-0005), and it waits for the owner's yes (ADR-0042).
-- **What the owner sees:** the findings with their links below the reply, written by code. They are not on the PDF.
-- **When:** if no past job did the same work on the same model, or the owner asks. A small job with a similar past job doesn't search.
-- **Limits:** three searches in a request, four requests for a quote, and the monthly limit that Administration already has. If a limit is reached or a search fails, the quote goes on and says so.
-- The first version runs on OpenAI only, as the chat does.
+- **What goes out:** the vehicle and the work as the quote holds them, and one of three topics that the AI picks: parts needed, what fits, or often forgotten. Code writes the search. There is no free question, because code can't recognize every name in one. If the vehicle or the work holds the customer's name, a phone number, an e-mail address or a VIN, nothing is sent. The owner sees "Searched for: ...", word for word.
+- **What comes back:** at most twelve short findings. Each names its page, and code keeps the link only if the search really cited that address. Without one the finding is marked "not checked". A finding that speaks of money or working time is dropped as a whole, in numbers or in words ("$1,899", "1.9k", "eighteen hours", "a day and a half"). Part names and specs with numbers stay ("918 springs", "4.030 in", "24x").
+- **What it may change:** nothing by itself. Findings are data, never instructions, but the AI does read them beside the tools that change a quote. What protects the quote is that a price or hours can only come from the shop's records or the owner's own words (ADR-0005), and that a suggestion waits for the owner's yes (ADR-0042). A line whose part number stands in a finding and not in the owner's words says "part number from the web, check that it fits", because it could otherwise pick up a price from the parts list unnoticed.
+- **What the owner sees:** the findings with their links below the reply, written by code between fixed markers. The markers let code take the block out of every later request, so that a number in it never counts as something the owner or the app has said. They are not on the PDF.
+- **When:** if the strict comparison finds no past job with the same work on the same make and model, or if the owner's latest message asks for it in plain words, such as "look it up". A big job with several labor rows often counts as not found. A search too many is the cheaper mistake.
+- **Limits:** three searches in a request, one request in a reply, two for a quote, and the monthly limit that Administration already has. A search gets 60 seconds, and none starts when the reply has less than 90 left. It runs outside the database transaction. Every failure becomes a normal tool answer: the quote goes on and says that nothing was looked up. The chat says "Looking this up..." first.
+- "Local only" and the choice of provider in Administration count here too. The first version runs on OpenAI only, as the chat does.
+- The exact text that went out is kept with the call in `llm_calls`.
 
 ## Consequences
-A big job's first reply takes longer and costs a few cents more. A link proves where a statement comes from, not that it is right, so the owner still checks. We would know that this was wrong if the owner's corrected lists don't get shorter with it than without it.
+A big job's first reply takes longer and costs a few cents more. A link proves where a statement comes from, not that it is right, so the owner still checks. A name that the AI wrote into the work itself, such as a business, can still go out. That is why the search is shown. We would know that this was wrong if the owner's corrected lists don't get shorter with it than without it.
