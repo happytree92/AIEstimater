@@ -330,6 +330,7 @@ def test_an_answer_for_the_whole_quote_counts_after_any_reply(
     [
         "",
         "Done.",
+        "Ok.",
         "What labor rate and markup should I use for this quote?",
         "Added the alternator. What labor rate and markup should I use for this quote?",
         f"{START}1\n\nthe quote needs a markup, and a labor rate.",
@@ -416,7 +417,9 @@ def test_more_or_less_of_a_rate_is_no_rate(said: str, reply: str, is_set: bool) 
                 taken.append((which, rate(which, words, said, reply=reply, is_set=is_set)))
             except RefusedError:
                 continue
-    assert taken == []
+    # On a quote without a tax this can only be the tax. See the end of this file.
+    is_the_tax = said in ("plus 2% tax", "+2% tax", "add 2% tax") and not is_set
+    assert {*taken} == ({("tax", Decimal(2))} if is_the_tax else set())
 
 
 @pytest.mark.parametrize("said", ["and 10 an hour", "tax is 7% and 10 an hour", "10 an hour"])
@@ -512,3 +515,30 @@ def test_a_markup_asked_beside_an_offered_part_may_be_for_that_part() -> None:
     reply = "Do you want the belt? What markup should I use?"
     with pytest.raises(RefusedError):
         rate("markup", "our markup is 30%", reply=reply, known=OFFERED)
+
+
+@pytest.mark.parametrize("said", ["add 6% tax", "plus 6% tax", "+6% tax", "add 6 percent tax"])
+def test_an_added_tax_is_the_tax_of_a_quote_that_has_none(said: str) -> None:
+    for reply in ("", "Here it is.", TAX, MARKUP, EVERY_RATE):
+        assert rate("tax", said, reply=reply) == 6
+        with pytest.raises(RefusedError):
+            rate("tax", said, reply=reply, is_set=True)
+    # A part may be open, or the tax that the shop paid on it.
+    for reply in ABOUT_ONE_LINE:
+        with pytest.raises(RefusedError):
+            rate("tax", said, reply=reply)
+    beside = QUOTE._replace(places=frozenset({0}))
+    with pytest.raises(RefusedError):
+        rate("tax", "6", f"The alternator costs me $180, {said}", known=beside)
+
+
+@pytest.mark.parametrize("said", ["add 10 an hour", "add 5% markup", "plus 10% markup"])
+def test_an_added_labor_rate_or_markup_is_always_asked_about(said: str) -> None:
+    for which in RATES:
+        with pytest.raises(RefusedError):
+            rate(which, said)
+
+
+@pytest.mark.parametrize("said", ["sales tax here is 7.75%", "taxs is 7.75%", "taxes are 7.75%"])
+def test_other_names_for_the_tax_are_read(said: str) -> None:
+    assert rate("tax", said, reply=TAX) == Decimal("7.75")

@@ -187,6 +187,26 @@ def test_a_markup_that_the_owner_typed_stays_also_if_it_is_the_same_number(shop:
     assert "Line 1 keeps its own markup of 52%" in reply
 
 
+def test_a_markup_typed_in_an_older_tab_is_the_owners_too(shop: Garage) -> None:
+    """The page before this change sends the mark back as it got it."""
+    start(shop, ASK, everything())
+    part = newest(shop).saved()["document"]["lines"][0]
+    assert part["usual_markup"] is True
+    typed_on_the_page(
+        shop, markup_percent="77", unit_cost="100", usual_markup=True, source="You wrote"
+    )
+    assert "usual_markup" not in newest(shop).saved()["document"]["lines"][0]
+    reply = tell(shop, "Markup is 30%", [rate("markup", "Markup is 30%")])
+    assert "Line 1 keeps its own markup of 77%" in reply
+
+
+def test_the_usual_markup_that_the_page_fills_in_follows_too(shop: Garage) -> None:
+    start(shop, ASK, everything())
+    typed_on_the_page(shop, markup_percent="25", unit_cost="100", usual_markup=True)
+    reply = tell(shop, "Markup is 30%", [rate("markup", "Markup is 30%")])
+    assert "| $130.00 |" in reply
+
+
 def test_a_correction_reaches_a_cost_that_waits(shop: Garage) -> None:
     """Held while the owner's words are unclear. "Never mind" brings it back with the new markup."""
     leave_unset(shop, ["markup"])

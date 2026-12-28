@@ -24,7 +24,9 @@ For 3 and 4 no item may stand beside the rate: "the alternator costs me $180, 30
 that one rate alone. `_is_for_all` decides it, and the table in test_rate_findings.py checks it.
 
 A rate is always the whole rate. "Plus 10 an hour" may be 10 more, so no word for more or less is
-known here, and "and" joins only rates that each say which one they are.
+known here, and "and" joins only rates that each say which one they are. The one exception is "add
+6% tax" on a quote that has no tax yet. It counts only if no question about a line is open, and no
+item stands beside it.
 """
 
 import re
@@ -108,7 +110,9 @@ _END = (
     r"(?: (?:then|please|pls|thanks|thank you|thx))?"
 )
 _FOR_IT = r"(?: (?:on|for) everything)?"
-_TAX = rf"{_MY}(?:sales )?tax(?: rate)?"
+_TAX = rf"{_MY}(?:sales )?tax(?:e?s)?(?: rate)?(?: here)?"
+# On a quote without a tax this can only be the tax. On any other it may be more of it.
+_ADDED_TAX = rf"(?:(?:add|plus) |\+ ?){_N}{_PERCENT} {_TAX}"
 _LABOR = rf"{_MY}labou?r"
 _LABOR_RATE = rf"{_MY}(?:(?:shop|labou?r|hourly)(?: labou?r)?|labou?r hourly) rate"
 _PARTS_OF_IT = r"(?:all (?:of )?)?(?:the |my |our )?parts"
@@ -129,6 +133,7 @@ _RATE: dict[Which, re.Pattern[str]] = {
     "tax": _patterns(
         rf"{_GIVE}{_TAX}{_IS}{_N}(?:{_PERCENT})?",  # "tax is 8.25", "tax 8.25%"
         rf"{_CHANGE}{_TAX}{_TO}{_N}(?:{_PERCENT})?",
+        _ADDED_TAX,
         rf"{_GIVE}{_N}(?:{_PERCENT})? (?:for )?{_TAX}",  # "charge him 0 percent tax"
     ),
     # Only with "an hour" or "rate". "Labor is 400" is the price of a job.
@@ -166,6 +171,7 @@ _WHOLE = re.compile(
     r"\b(?:everything|all (?:of )?(?:(?:the|my|our) )?parts|(?:on|for) parts|quote|estimate)\b"
 )
 _NAMES_LABOR = re.compile(r"\blabou?r\b|\brate\b")
+_IS_ADDED = _patterns(_ADDED_TAX)
 # These don't say which rate it is. So they count only if the last reply asked for this one alone.
 _NEEDS_QUESTION = _patterns(_ONLY_RATE, _ONLY_PERCENT)
 _CUT = re.compile(r"(?:[,;.!]+ *)?(?:\band\b|&)|[,;.!]+")
@@ -222,7 +228,7 @@ _ASKS = word_set(
 )
 # What the app or the AI may say beside the quote without asking for anything else.
 _SAYS = _ASKS | word_set(
-    "it all right done here's below see added updated still need needs missing"
+    "it all right ok okay noted done here's below see added updated still need needs missing"
 )
 
 
@@ -424,7 +430,7 @@ class _Found(NamedTuple):
     which: Which | None  # None if it is no rate
     value: Decimal
     problem: str  # why it can't count for the quote, or empty
-    is_unnamed: bool  # it says no name, and nobody asked for it
+    may_be_more: bool  # of a rate that the quote has: it says "add", or has no name
 
 
 def _all_rates(
@@ -473,8 +479,10 @@ def _all_rates(
                 problem = "That is not one clear rate for the whole quote. Ask what it is."
             elif value is None:
                 problem = f"That number can't be the {_CALLED[which]}. Ask what it is."
-            is_unnamed = which not in asked.rates and not _is_named(own.kind, said)
-            found.append(_Found(*number.span(), which, value or Decimal(0), problem, is_unnamed))
+            may_be_more = _IS_ADDED.fullmatch(_signs(said)) is not None or (
+                which not in asked.rates and not _is_named(own.kind, said)
+            )
+            found.append(_Found(*number.span(), which, value or Decimal(0), problem, may_be_more))
     return found
 
 
@@ -586,7 +594,7 @@ def read_rate(
         raise RefusedError(f"That is not one clear {_CALLED[which]}. Ask what it is.")
     if own.problem:
         raise RefusedError(own.problem)
-    if is_set and own.is_unnamed:  # "10 an hour", with 120 on the quote, may be 10 more
+    if is_set and own.may_be_more:  # "10 an hour", with 120 on the quote, may be 10 more
         raise RefusedError("The quote has a rate already. Ask whether this is the whole new one.")
     if not (places := _places(own, spans)):  # "one percent tax": "one" is no number elsewhere
         raise RefusedError(f"That number can't be the {_CALLED[which]}. Ask what it is.")
@@ -609,10 +617,12 @@ def _is_for_all(
         return asked.is_only and asked.rates == {"markup"}  # else it can be $30 over cost
     if _NEEDS_QUESTION.fullmatch(_signs(said)):
         return asked.is_only_percent and asked.rates == {which}
-    if which == "tax" or _WHOLE.search(said):
-        return True
     at = statements.index(own)
     is_beside_item = any(one.kind == "an item" for one in statements[max(at - 1, 0) : at + 2])
+    if _IS_ADDED.fullmatch(_signs(said)):
+        return bool(asked.counts) and not is_beside_item
+    if which == "tax" or _WHOLE.search(said):
+        return True
     if is_beside_item and not (which == "labor" and _NAMES_LABOR.search(said)):
         return False
     return which in asked.counts

@@ -323,10 +323,10 @@ the number. It changes this quote only, never the settings. The app takes a rate
 the whole latest message: rates, prices and hours that the quote has already, or the job itself. A bare
 number counts only if the last reply asked for that one rate, and for the whole quote. After a reply
 about one line, a markup or labor rate counts only if the answer itself says "for this quote", "on all
-parts" or "for everything". Words for more or less, such as "plus 10 an hour", are always refused: they
-may not be the whole rate. Each number has one use, so a rate is never also a price or hours, in either
-order and in later messages. Anything else is
-refused, and nothing changes. The reply shows each rate as the app read it, and the lines that keep a
+parts" or "for everything". Words for more or less, such as "plus 10 an hour", are refused: they
+may not be the whole rate. Only "add 6% tax" counts, on a quote that has no tax yet. Each number has
+one use, so a rate is never also a price or hours, in either order and in later messages. Anything
+else is refused, and nothing changes. The reply shows each rate as the app read it, and the lines that keep a
 markup of their own. A tool result has `ask_for` while a rate is missing. `past_job_also_had` names the parts and materials that the similar past job had and the quote
 lacks, never with a price. `check_fit` names the lines with a part that may not fit, and why. `leave_out` takes those names and the user's exact words, and works only for a plain no. It leaves out
 only parts that the user named, or that the last reply asked about or showed. `change_line` with `remove`

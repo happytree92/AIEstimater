@@ -35,6 +35,7 @@ def rate(
         ("tax", "charge him 0 percent tax", "0"),
         ("tax", "change the tax to 7 percent", "7"),
         ("tax", "tax: 6%", "6"),
+        ("tax", "add 6% tax", "6"),
         ("markup", "mark everything up 25 percent", "25"),
         ("markup", "my usual markup is 40", "40"),
         ("markup", "25% markup on parts", "25"),
@@ -88,9 +89,9 @@ def test_anything_else_is_asked(which: Which, words: str) -> None:
 
 
 def test_a_percentage_added_to_a_known_rate_may_mean_more() -> None:
-    for is_set in (True, False):
-        with pytest.raises(RefusedError):
-            rate("tax", "add 2 percent tax", is_set=is_set)
+    assert rate("tax", "add 2 percent tax") == 2
+    with pytest.raises(RefusedError):
+        rate("tax", "add 2 percent tax", is_set=True)
 
 
 @pytest.mark.parametrize("message", ["6 percent tax, no, 7", "6 percent tax. Actually 7"])

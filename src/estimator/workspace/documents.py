@@ -373,6 +373,30 @@ class Document(Record):
         lines = tuple(line if is_same(line) else line.without_kept() for line in self.lines)
         return self.model_copy(update={"lines": lines})
 
+    def without_typed_marks(self, before: Document, usual: Decimal | None) -> Document:
+        """Only a markup that was there, or the `usual` one, can be marked as the quote's.
+
+        A tab from before an update sends the mark back with a markup that the owner has typed. Such
+        a line has no source, as on the page.
+        """
+        old = {line.line_id: line for line in before.lines}
+        usual = usual if self.markup_percent is None else self.markup_percent
+
+        def is_usual(line: Entry) -> bool:
+            was = old.get(line.line_id)
+            same = (
+                was is not None and was.usual_markup and was.markup_percent == line.markup_percent
+            )
+            return same or line.markup_percent == usual
+
+        lines = tuple(
+            line
+            if not line.usual_markup or is_usual(line)
+            else line.model_copy(update={"usual_markup": False, "source": ""})
+            for line in self.lines
+        )
+        return self.model_copy(update={"lines": lines})
+
     def with_rate(self, which: Literal["tax", "labor", "markup"], value: Decimal) -> Document:
         """The quote with a rate of its own. Prices that the owner gave stay as they are."""
         if which != "markup":
