@@ -92,7 +92,7 @@ _MONEY = re.compile(
       (?:(?:is|was|are|at|of|for|to|about|around)\b[ :=]*)*\d
     |@\ ?\d[\d.,]*(?=\ *(?:$|each\b|ea\b|[,;)]))
     |\d\.\d\d\ ?(?:/|(?:each|ea|apiece|per)\b)|\d,\d{{3}}\.\d\d\b
-    |\d\d\.00\b(?!\ ?(?:mm|cm|in|inch|x)\b|")""",
+    |\bmsrp\b|\d\d\.00\b(?!\ ?(?:mm|cm|in|inch|x)\b|")""",
     re.X | re.I,
 )
 _TIME = re.compile(
@@ -133,33 +133,46 @@ class _Customer:
     """The words that stand for the customer of a quote."""
 
     def __init__(self, name: str, car: Car, work: str) -> None:
-        every = [word for word in _WORDS.findall(_fold(name)) if len(word) > 1]
+        self._every = [word for word in _WORDS.findall(_fold(name)) if len(word) > 1]
         make = Car(make=car.make)
-        named = [word for word in every if word not in _NOBODY and word.isalpha()]
-        self._named = [word for word in named if without(word, make).strip()]
-        self._every = every
-        self.work = self._taken_out(plain(work), self._named, also=False)
+        named = {word for word in self._every if word not in _NOBODY and word.isalpha()}
+        self.words = {word for word in named if without(word, make).strip()}
+        left = self._without_person(plain(work))
         # "Cam swap" for somebody called Cam is still a cam swap.
-        said = set(_WORDS.findall(_fold(self.work)))
-        self.words = {word for word in self._named if not (word in said and _is_work(word))}
-        self.work = self._taken_out(self.work, sorted(self.words), also=True)
+        said = set(_WORDS.findall(_fold(left)))
+        self.words = {word for word in self.words if not (word in said and _is_work(word))}
+        self.work = self._without_words(left)
 
-    def _taken_out(self, work: str, words: Sequence[str], *, also: bool) -> str:
-        """The work without "for Quillax" and "Quillax's", and `also` without the name alone."""
-        if not words:
+    def _without_person(self, work: str) -> str:
+        """The work without "for Quillax" and "Quillax's"."""
+        if not self.words:
             return work
-        name, every = ("|".join(map(re.escape, group)) for group in (words, self._every))
-        whole = rf"\b(?:(?:{every})\W+)*(?:{name})(?:\W+(?:{every}))*"
-        out = rf"{_FOR}{whole}(?:'s|s)?\b|{whole}'s\b" + (rf"|{whole}s?\b" if also else "")
-        after = re.sub(out, " ", work, flags=re.I)
-        if after == work:
-            return work
-        after = re.sub(r"\(\W*\)", " ", after)
-        return re.sub(r"\s+(?=[,.;)])|\s+", _space, after).strip(" ,;:-")
+        every = "|".join(map(re.escape, self._every))
+        # One run of the words of the name, so that there is one way to read it.
+        run = rf"(?P<run>\b(?:{every})\b(?:[ .,&-]{{1,3}}(?:{every})\b)*)"
+
+        def out(found: re.Match[str]) -> str:
+            person = found["by"] or found["of"]
+            return " " if person and self.is_in(found["run"]) else found[0]
+
+        return _tidy(work, re.sub(rf"(?P<by>{_FOR})?{run}(?P<of>'s\b)?", out, work, flags=re.I))
+
+    def _without_words(self, work: str) -> str:
+        words = "|".join(map(re.escape, sorted(self.words)))
+        out = rf"\b(?:{words})(?:'?s)?\b"
+        return _tidy(work, re.sub(out, " ", work, flags=re.I)) if words else work
 
     def is_in(self, text: str) -> bool:
         said = _WORDS.findall(_fold(text))
         return any(word in self.words or word.removesuffix("s") in self.words for word in said)
+
+
+def _tidy(before: str, after: str) -> str:
+    """The text without what a name leaves behind: "( )", two spaces, a comma at the end."""
+    if after == before:
+        return before
+    after = re.sub(r"\([\s,]*\)", " ", after)
+    return re.sub(r"\s+", _space, after).strip(" ,;:-")
 
 
 def _space(found: re.Match[str]) -> str:
@@ -422,7 +435,7 @@ def without_numbers(name: str, codes: Iterable[str]) -> str:
         return name
     text = re.sub(rf"(?:{_LABEL})?{_GONE}", _GONE, text, flags=re.I)
     text = re.sub(rf"[(\[][\s,{_GONE}]*[)\]]|\s-\s*{_GONE}|{_GONE}", " ", text)
-    text = re.sub(r"\s+(?=[,.;)])|\s+", _space, text).strip(" ,;:/#-")
+    text = re.sub(r"\s+", _space, text).strip(" ,;:/#-")
     text = re.sub(r"(?:\s*\b(?:for|with|fits|replaces|and|or|to))+$", "", text, flags=re.I)
     return text.strip(" ,;:/#-") or "Part without a name"
 

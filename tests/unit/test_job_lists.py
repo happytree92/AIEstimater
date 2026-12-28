@@ -3,6 +3,8 @@
 Invented data only.
 """
 
+import contextlib
+import time
 from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
@@ -172,6 +174,7 @@ def refusal(*lines: Entry, command: Command = CAM, **values: Any) -> str:
         ("Springs @ 450", "a price"),
         ("Springs 1,250.00", "a price"),
         ("Springs 450.00 each", "a price"),
+        ("Springs, MSRP 450", "a price"),
         ("Fit springs 18 hrs", "working time"),
         ("Fit springs 18.25hr", "working time"),
         ("Fit springs 18.25h", "working time"),
@@ -243,6 +246,22 @@ def test_other_private_things_in_a_part_number(code: str) -> None:
     assert "line 1" in refusal(entry("Seal", code=code), customer="Quillax Example").casefold()
 
 
+@pytest.mark.parametrize(
+    "piece",
+    ["1 ", "a@", "quillax ", "half ", "( ", "-", "12-", "a.", "for ", "the ab ", "1,", "labor "],
+)
+def test_long_texts_take_no_time(piece: str) -> None:
+    start = time.perf_counter()
+    text = (piece * 1200)[:1199] + "!"
+    name = (piece * 500)[:500]
+    customer = ("quillax the ab for " * 9)[:160]
+    with contextlib.suppress(RefusedListError):
+        draft(CAM, quote(entry(name), work="Cam " + text[:1100], customer=customer), {})
+    without_numbers(name, ["XCM-228", "1-2-3-4-5"])
+    for_vehicle(job_list(lines=[part(name or "x", "XCM-228")]), MUSTANG)
+    assert time.perf_counter() - start < 1
+
+
 def test_the_unit_is_read_too() -> None:
     assert "line 1" in refusal(entry("Seal", unit="$450")).casefold()
 
@@ -278,6 +297,9 @@ def test_small_words_of_a_name_mean_nothing() -> None:
         ("Cam swap for Cam", "Cam Example", "Cam swap"),
         ("Cam swap", "Cam Example", "Cam swap"),
         ("Cam swap", "", "Cam swap"),
+        ("Cam swap for the Quillax and Sons shop", "Quillax and Sons", "Cam swap shop"),
+        ("Quillax cam swap", "Quillax Cam", "cam swap"),
+        ("Cam swap for the race car", "The Quillax", "Cam swap for the race car"),
     ],
 )
 def test_the_customer_is_taken_out_of_the_work(work: str, customer: str, stored: str) -> None:
