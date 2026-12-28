@@ -14,7 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from estimator.db.models import AssistantEvent as Event
-from estimator.db.models import Estimate
+from estimator.db.models import Customer, Estimate
 from estimator.observability.logging import get_logger
 from estimator.tools.left_out import work_on_record
 from estimator.tools.look_up import (
@@ -31,7 +31,7 @@ from estimator.tools.look_up import (
     search_text,
 )
 from estimator.tools.schemas import LookUp
-from estimator.tools.shop_words import is_named, words_of
+from estimator.tools.shop_words import is_everyday, is_named, words_of
 from estimator.workspace.assistant import may_look_up, preferences, used
 from estimator.workspace.documents import Document, Entry, bare_code
 from estimator.workspace.similar import PastJob, part_numbers
@@ -58,6 +58,7 @@ class Job(NamedTuple):
     number: int
     doc: Document
     past: Sequence[PastJob]
+    names: Collection[str] = ()  # every customer that a quote of this chat ever had
 
 
 type Read = Callable[[AsyncSession], Awaitable[Job | None]]
@@ -88,11 +89,24 @@ def _codes(line: Entry) -> set[str]:
     """What can be a part number on this line, without its dashes and gaps."""
     text = line.description
     codes = {line.code, *part_numbers(text)}
-    # "12 499 225" and "QVX 30110"
-    codes |= set(re.findall(r"(?<!\w)[A-Za-z]{0,5}[ -]?\d{2,}(?:[ -]\d{2,})+(?!\w)", text))
-    codes |= set(re.findall(r"(?<!\w)[A-Za-z]{1,5} \d{3,}(?!\w)", text))
-    bare = {bare_code(code) for code in codes if re.search(r"\d", code) or code == line.code}
+    # "12 499 225", "QVX 30110" and "CLT-GAL"
+    spaced = re.findall(r"(?<![\w.])(?:[A-Za-z]{1,5}[ -])?\d{2,}(?:[ -]\d{2,})+(?![\w.])", text)
+    codes |= {code for code in spaced if len(bare_code(code)) > 5}
+    codes |= set(re.findall(r"(?<!\w)[A-Za-z]{1,5} \d{3,}(?![\w.])", text))
+    codes |= set(re.findall(r"(?<![\w-])[A-Z]{2,}-[A-Z]{2,}(?![\w-])", text))
+    bare = {bare_code(code) for code in codes if code and not is_everyday(code)}
     return {code for code in bare if _SHORTEST <= len(code) <= _LONGEST}
+
+
+async def customers(db: AsyncSession, chat: str | None) -> set[str]:
+    """Every customer on a quote of this chat, also one that was replaced or taken off."""
+    here = select(Estimate.id).where(Estimate.chat_ref == chat)
+    now = select(Customer.label).join(Estimate, Estimate.customer_id == Customer.id)
+    before = select(Event.data["customer"].astext).where(
+        Event.kind == "customer", Event.estimate_id.in_(here)
+    )
+    found = [*await db.scalars(now.where(Estimate.chat_ref == chat)), *await db.scalars(before)]
+    return {name for name in found if name}
 
 
 class Searches:
@@ -186,6 +200,7 @@ class Searches:
                 doc.brief,
                 body.topic,
                 customer=doc.customer,
+                others=job.names,
                 car=doc.car,
                 said=self._said,
             )

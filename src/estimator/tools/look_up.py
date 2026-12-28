@@ -17,7 +17,7 @@ from estimator.engine.preview import Record
 from estimator.tools.prose import NOT_CHECKED
 from estimator.tools.render import START as QUOTE
 from estimator.tools.schemas import Topic
-from estimator.tools.shop_words import LONGEST, SMALL_WORDS, TRADE_WORDS, Told
+from estimator.tools.shop_words import LONGEST, SMALL_WORDS, TRADE_WORDS, Told, matches_name
 from estimator.workspace.vehicle import Car
 
 type Reason = Literal[
@@ -147,7 +147,7 @@ def _pieces(text: str) -> list[str]:
 
 
 def _holds_name(text: str, customer: str, car: Car | None, said: Iterable[str]) -> bool:
-    """Whether any word of the customer's name is in the text.
+    """Whether any word of the customer's name is in the text, however it is spelled.
 
     One that is also the vehicle's make or the start of its model tells nothing: a customer named
     Ford may well drive one. Nor does a word of the trade that the owner wrote themselves besides
@@ -158,7 +158,8 @@ def _holds_name(text: str, customer: str, car: Car | None, said: Iterable[str]) 
     whole = _pieces(f"{first} {family}")
     names = [whole, _pieces(f"{family} {first}")] if len(whole) > 1 else []
     # O'Neil and Quill-Feather are also one word.
-    names += [_pieces(word) for word in customer_words(customer) if len(_pieces(word)) > 1]
+    parts = [_pieces(word) for word in _plain(customer).replace(",", " ").split()]
+    names += [part for part in parts if len(part) > 1]
     if any(_named(name).search(text) for name in names):
         return True
     vehicle: set[str] = set()
@@ -167,18 +168,15 @@ def _holds_name(text: str, customer: str, car: Car | None, said: Iterable[str]) 
     told = _plain("\n".join(said))
     for name in names:
         told = _named(name).sub(" ", told)
-    for word in {*whole} - vehicle - _NO_SURNAME - SMALL_WORDS:
+    words = {*whole, *("".join(part) for part in parts)}
+    for word in words - vehicle - _NO_SURNAME - SMALL_WORDS:
         # A single letter or a number is no name that anybody would know.
-        if len(word) < 2 or word.isdigit() or not _named([word]).search(text):
+        if len(word) < 2 or word.isdigit() or not matches_name(text, word):
             continue
         by_itself = re.compile(rf"(?<![^\W_]){re.escape(word)}(?![^\W_]|'s)")
         if word not in _SHOP_WORDS or not by_itself.search(told):
             return True
     return False
-
-
-def customer_words(customer: str) -> list[str]:
-    return _plain(customer).replace(",", " ").split()
 
 
 def search_text(
@@ -187,27 +185,28 @@ def search_text(
     topic: Topic,
     *,
     customer: str = "",
+    others: Iterable[str] = (),
     car: Car | None = None,
     said: Iterable[str] = (),
 ) -> str:
     """The search, word for word as it goes out and as the owner sees it.
 
-    `said` are the owner's messages. Raises PrivateError if the vehicle or the work holds a part of
-    the customer's name, a phone number, an e-mail address or a VIN. Raises ForeignError if a word
-    or number in them is neither the owner's own nor a common one of the trade, or if the work is
-    long. The AI writes both, so they could carry something from a record or a web page.
+    `said` are the owner's messages, and `others` more names that may not go out. Raises
+    PrivateError if the vehicle or the work holds a part of a name, a phone number, an e-mail
+    address or a VIN. Raises ForeignError if a word or number in them is neither the owner's own
+    nor a common one of the trade, or if the work is long. The AI writes both, so they could carry
+    something from a record or a web page.
     """
     vehicle, work, said = _simple(vehicle), _simple(work), tuple(said)
     if not (vehicle and work):
         raise ValueError("The vehicle and the work are needed.")
     text = _plain(f"{vehicle} {work}")
     has_number = "@" in text or _VIN.search(text) or _PHONE.search(text)
-    if has_number or _holds_name(text, customer, car, said):
+    if has_number or any(_holds_name(text, name, car, said) for name in {customer, *others}):
         raise PrivateError
     told, about = Told(map(_plain, said)), _plain(vehicle)
-    if len(work) > LONGEST or not told.allows(about, is_vehicle=True):
-        raise ForeignError
-    if not told.allows(_plain(work), vehicle=about):
+    fine = told.allows_vehicle(about) and told.allows_work(_plain(work), about)
+    if len(work) > LONGEST or not fine:
         raise ForeignError
     return f"{vehicle}: {work.rstrip(' .')}. {QUESTIONS[topic]}"
 

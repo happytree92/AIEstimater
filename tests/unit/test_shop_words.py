@@ -5,6 +5,17 @@ import pytest
 from estimator.tools.look_up import ForeignError, plain, search_text
 from estimator.tools.shop_words import LONGEST, is_named, words_of
 
+# The jobs of the repo's own conversations, as an AI would write them.
+OF_THE_TRADE = (
+    *("Replace clutch and pilot bearing", "Front brake pads and rotors, hardware kit"),
+    *("Replace water pump, belt and coolant", "Replace spark plugs"),
+    *("Replace alternator", "Stage cam swap, valve springs, dyno tune"),
+    *("Rebuild engine, spun bearing, machine shop work", "Stroker build on pump gas"),
+    *("Reinstall downpipe", "Powder coat valve covers", "Replace bellhousing and slave cylinder"),
+    *("Replace blower motor and cabin air filter", "Oil change, top off fluids"),
+    *("Replace wiper blades and bulbs", "Replace seized caliper and braided lines"),
+    *("Wheel alignment, mount and balance tires", "Reman transmission, new fluid"),
+)
 CAR = "2015 Ford Mustang GT 5.0L"
 
 
@@ -33,6 +44,10 @@ def goes(work: str, *said: str, vehicle: str = CAR) -> bool:
         ("4 brake pads, .040 over", "4 pads and .040 over"),
         ("Fit camshaft from a 2007 Silverado 1500HD", "from an 07 silverado 1500"),
         ("Clutch for this 2015 Mustang", ""),
+        ("Change oil, customer supplied filter, end links", ""),
+        ("2 wheel drive conversion", "2 wheel drive"),
+        ("Fit a 2JZGTE and an SR20DET", "a 2jzgte and an sr20det"),
+        *((work, "") for work in OF_THE_TRADE),
     ],
 )
 def test_ordinary_work_goes_out(work: str, said: str) -> None:
@@ -56,6 +71,14 @@ def test_ordinary_work_goes_out(work: str, said: str) -> None:
         ("Clutch $5", "5"),
         ("Clutch \u4e2d", ""),
         ("Clutch =kit", ""),
+        ("Clutch at 12 Oak St", "at 12 Oak St"),
+        ("Clutch at 12 Main St", "at 12 Main St"),
+        ("Clutch at 12 Elm Drive", "at 12 Elm Drive"),
+        ("Clutch 7ABC123", "plate 7ABC123"),
+        ("Clutch 7ABC-123", "plate 7ABC-123"),
+        ("Clutch ABC 123", "plate ABC 123"),
+        ("Clutch 40", "the clutch is $40"),
+        ("Clutch 40", "the clutch is 40 bucks"),
         ("clutch " * 18, ""),
     ],
 )
@@ -83,6 +106,17 @@ def test_the_work_may_be_so_long() -> None:
         ("2015 Zorblax", "", False),
         ("2015 Zorblax", "a 2015 Zorblax", True),
         ("2015 Ford Mustang 30110", "30110", False),
+        ("2015 Ford Mustang 5.5 5.0 1.0 4.4", "", False),
+        ("2015 Ford Mustang 2016 2017", "", False),
+        ("2015 Ford Mustang 2016", "2015 or 2016", False),
+        ("2015 Ford 250 350 450", "", False),
+        ("2015 Ford Mustang 913", "sell the mustang kit at $913", False),
+        ("2015 Ford Mustang 913", "the mustang kit is 913", False),
+        ("2015 Peterbilt 379", "a 2015 peterbilt 379", True),
+        ("2012 Mazda 3 2.0L", "2012 mazda 3", True),
+        ("2020 Tesla Model 3", "2020 tesla model 3", True),
+        ("2017 Mazda CX-5 2.5L I4", "", True),
+        ("2008 Chevrolet Silverado 1500 5.3L V8 4WD", "", True),
     ],
 )
 def test_the_vehicle(vehicle: str, said: str, fine: bool) -> None:

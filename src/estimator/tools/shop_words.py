@@ -6,15 +6,17 @@ of the trade. None of these is a number in words, a name of a business or a word
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from itertools import pairwise
 
 from estimator.workspace.terms import ALIASES
 
 LONGEST = 120  # characters of the work
 
-_SMALL = """a all also an and as at both but by for from in including into it its new no not of off
-    on only or out over plus re the then this to too up with without under used"""
+_SMALL = """a all also an and as at both but by for from in including into it its new no not of
+    off on only or out over plus re the then this to too up with without under used after around
+    are before between each has have is more needs need other per same than that them these when
+    while your"""
 _DOING = """add adjust align alignment assemble assembly balance bleed bore build check clean
     conversion convert custom cut delete deck diagnose diagnosis diagnostic diagnostics
     disassemble drain fabricate fill fit flush hone honing inspect inspection install
@@ -22,12 +24,15 @@ _DOING = """add adjust align alignment assemble assembly balance bleed bore buil
     polish porting ported prep press program programming reassemble rebuild rebuilt recharge
     refinish refresh relocate remanufactured removal remove repair replace replacement replacing
     reseal resealing reset resurface restoration restore retrofit rework rotate rotation scan
-    seal service setup stock swap test tune tuneup turn upgrade weld welding wire
-    r c w vvt vtec dohc sohc"""  # and "R&R", "A/C" and "w/"
-_PARTS = """abs ac accessory accumulator actuator adapter air airbag alternator aluminum antifreeze
-    apron arm arms assembly atf automatic axle backing baffle bag balancer ball bar battery
-    bearing bed bell belt bezel big block blower body bolt boost boot bottom box bracket brake
-    breather brush bulb bumper bushing cable caliper cam camshaft canister cap carburetor
+    seal service setup stock swap test tune tuneup turn upgrade weld welding wire r c w vvt vtec
+    dohc sohc change changing modify provide provided reinstall resleeve sleeve squeak supplied
+    supply tighten top trim troubleshoot vulcanize wipe reman spun seized broken worn stripped
+    cracked bent blown burnt loose missing existing coat powder dyno rough whine grind squeal
+    knock tick misfire overheat stall"""
+_PARTS = """abs ac accessory accumulator actuator adapter air airbag alternator aluminum
+    antifreeze apron arm arms assembly atf automatic axle backing baffle bag balancer ball bar
+    battery bearing bed bell belt bezel big block blower body bolt boost boot bottom box bracket
+    brake breather brush bulb bumper bushing cable caliper cam camshaft canister cap carburetor
     carrier case cat catalytic chain chamber charge charger check clamp clip clock clutch coil
     coilover collar collector column combustion compressor computer concentric condenser
     connecting connector console control converter coolant cooler cooling core cover crank
@@ -56,12 +61,18 @@ _PARTS = """abs ac accessory accumulator actuator adapter air airbag alternator 
     tone top torque torsion tower tpms track trailing transaxle transfer transmission trans
     tranny tray trigger trim trunk tube turbo turbocharger twin unit universal upper vacuum
     valley valve valves valvetrain vane vapor variable vent vibration viscous warning washer
-    water wastegate weatherstrip wheel window windshield wiper wiring wishbone yoke right"""
+    water wastegate weatherstrip wheel window windshield wiper wiring wishbone yoke right
+    bellhousing blade braided cabin cleaner component components conditioning downpipe duty end
+    factory gas grade housing iridium knob midpipe pilot pre product pulse receiver roof rotary
+    sight sound spare splash stainless steel stock stringer tow trap tread wing wrap xpipe hpipe
+    aftermarket oem ends zinc copper ceramic metallic organic slotted drilled plain dry wet
+    viscosity synthetic conventional blend quart quarts gallon gallons bottle pair pairs sets"""
 # Together with these a number is an engine, such as "408 stroker".
 _ENGINES = """block build ci cid crate cubic displacement engine heads horsepower hp inch inches
     liter liters litre motor stroker"""
 _TRADE = """car vehicle truck van suv sedan coupe wagon convertible pickup job work parts part
-    supplies fluid fluids hardware complete full half partial stage street track race"""
+    supplies fluid fluids hardware complete full half partial stage street track race customer
+    owner daily driver mileage high shop pump"""
 _CODES = """v6 v8 v10 v12 i3 i4 i5 i6 l4 l6 w12 4x4 4x2 2wd 4wd awd fwd rwd ls1 ls2 ls3 ls4 ls6 ls7
     ls9 lsa lsx lt1 lt2 lt4 lt5 lq4 lq9 lm7 ly5 ly6 l33 l76 l77 l83 l84 l86 l87 l92 l94 l96 l99
     2v 3v 4v o2 h7 h11 r134a r1234yf 4l60e 4l80e 6l80 6l90 8l90 10l90 10r80 6r80 t56 tr6060 mt82"""
@@ -97,7 +108,7 @@ MODELS = """accent acadia accord altima amanti armada ascent astro avalanche ava
     1500 1500hd 2500 2500hd 3500 3500hd 4500 5500 6500 sonata sonic sorento soul
     spark sportage sprinter suburban supra tacoma tahoe taurus telluride tempest terrain
     thunderbird tiguan titan town country trailblazer trans transit connect traverse trax tucson
-    tundra uplander vibe viper voyager wrangler gladiator xterra yaris yukon 4runner"""
+    tundra uplander vibe viper voyager wrangler gladiator xterra yaris yukon 4runner model"""
 _SIZES = """231 240 250 262 265 283 289 292 301 302 305 307 318 327 331 340 345 346 347 348 350 351
     352 360 363 364 370 376 377 383 388 389 390 392 393 394 396 400 402 403 406 408 409 410 413
     415 416 418 421 425 426 427 428 429 430 434 440 441 454 455 460 472 496 500 502 505 540 572
@@ -130,6 +141,13 @@ _DOT = re.compile(r"\.(?![\d\s),]|$)|(?<=[^\d\s(])\.(?=\d)")
 _TOKEN = re.compile(r"\d*\.\d+[a-z]*|[a-z0-9]+")
 _TRUCK = re.compile(r"\b(silverado|sierra|ram) ([1-6]500)(?:hd)?\b")
 _JOINED = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)+")  # T-56 and T56
+_YEAR, _LITERS = re.compile(r"(?:19|20)\d\d"), re.compile(r"\d\.\d")
+_PRICE = re.compile(r"\$\s*[\d,.]+|\b[\d,.]+\s*(?:\$|dollars?|bucks?|usd|cad)(?![a-z])")
+# "12 Main St". Without "drive", which four wheels have too.
+_STREET = re.compile(
+    r"\b\d+[a-z]? (?:[a-z0-9]+[ .]+){1,3}(?:st|street|ave|avenue|rd|road|blvd|boulevard|ln|lane|ct"
+    r"|court|hwy|highway|pl|place)\b"
+)
 
 
 def _tokens(text: str) -> list[str]:
@@ -143,6 +161,15 @@ def _size(token: str) -> str:
     return (size[1] or size[2]) if size else token
 
 
+def _known(word: str, closed: frozenset[str]) -> bool:
+    return not _forms(word).isdisjoint(closed)
+
+
+def _is_plate(word: str) -> bool:
+    """7ABC123, and not 4L60E, 328i or SR20DET."""
+    return len(re.findall("[a-z]", word)) > 2 and len(re.findall(r"\d", word)) > 2
+
+
 class Told:
     """The words that the owner wrote. Everything here is in small, plain letters."""
 
@@ -150,11 +177,12 @@ class Told:
         self._words: set[str] = set()
         self._pairs: set[tuple[str, str]] = set()
         for message in messages:
-            tokens = _tokens(message)
+            said = _PRICE.sub(" ; ", message)
+            tokens = _tokens(said)
             self._pairs |= set(pairwise(tokens))
-            joined = (word.replace("-", "") for word in _JOINED.findall(message))
+            joined = (word.replace("-", "") for word in _JOINED.findall(said))
             self._words |= {form for word in (*tokens, *joined) for form in _forms(word)}
-            years = re.findall(r"(?<![\w.,$/-])'?(\d\d)(?= [a-z])", message)
+            years = re.findall(r"(?<![\w.,$/-])'?(\d\d)(?= [a-z])", said)
             self._words |= {f"{'20' if int(year) < 50 else '19'}{year}" for year in years}
 
     def has(self, word: str) -> bool:
@@ -165,49 +193,150 @@ class Told:
         meant = ALIASES.get(word)
         return self.has(word) or any(self.has(name) for name in ALIASES if ALIASES[name] == meant)
 
-    def _counts(self, word: str, after: str) -> bool:
-        """Whether this number of the owner's is a year, a size or a small count."""
-        if re.fullmatch(r"\d{1,2}|(?:19|20)\d\d|\d{0,2}\.\d{1,3}[a-z]{0,2}", word):
-            return True
-        if re.fullmatch(r"\d{3}", word):  # "408 stroker", and not the 913 of a price
-            trade = not _forms(after).isdisjoint(TRADE_WORDS)
-            beside = trade and (word, after) in self._pairs
-            return word in _OF_AN_ENGINE or beside
-        # LS3, 4L60E and T56, and not QVX30110.
-        mixed = re.search(r"[a-z]", word) and not re.search(r"\d{4}", word)
-        return bool(mixed) and len(word) <= 8
-
-    def allows(self, text: str, *, vehicle: str = "", is_vehicle: bool = False) -> bool:
-        """Whether the text has only the owner's words, words of the trade and the vehicle's."""
-        if not _ALLOWED.fullmatch(text) or _DOT.search(text) or "//" in text:
+    def allows_work(self, text: str, vehicle: str) -> bool:
+        """Whether the work has only the owner's words, words of the trade and the vehicle's."""
+        if _STREET.search(text):
             return False
         # The number of a truck that the owner named: Silverado 1500.
         text = _TRUCK.sub(lambda name: name[1] if self.has(name[2]) else name[0], text)
-        closed, given = _CARS if is_vehicle else _WORK, set(_tokens(vehicle))
-        joined = [word.replace("-", "") for word in _JOINED.findall(text)]
-        known = {word for word in joined if word in closed or self._own(word, "", is_vehicle)}
-        if known:  # "T-56" is one word
-            text = _JOINED.sub(
-                lambda word: " " if word[0].replace("-", "") in known else word[0], text
-            )
-        words = _tokens(text)
-        for word, after in zip(words, [*words[1:], ""], strict=True):
-            if word in given or not _forms(word).isdisjoint(closed):
-                continue
-            if is_vehicle and re.fullmatch(r"(?:19|20)\d\d|\d\.\d", word):
-                continue
-            if not self._own(word, after, is_vehicle):
-                return False
-        return True
+        given = set(_tokens(vehicle))
+        words = self._words_in(text, lambda word: word in _WORK or self._is_work(word, ""))
+        return words is not None and all(
+            word in given or _known(word, _WORK) or self._is_work(word, after)
+            for word, after in zip(words, [*words[1:], ""], strict=True)
+        )
 
-    def _own(self, word: str, after: str, is_vehicle: bool) -> bool:
+    def allows_vehicle(self, text: str) -> bool:
+        """The same for the vehicle, with one year and at most one size that they didn't write."""
+
+        def is_name(word: str) -> bool:
+            return word in _CARS or (self.has(word) and not word.isdigit() and self._is_mixed(word))
+
+        words = self._words_in(text, is_name)
+        if words is None or sum(bool(_YEAR.fullmatch(word)) for word in words) > 1:
+            return False
+        unwritten = {"size": 0, "number": 0}
+        for before, word in pairwise(["", *words]):
+            if _YEAR.fullmatch(word):
+                continue
+            if not self.has(word) and (_LITERS.fullmatch(word) or word.isdigit()):
+                unwritten["size" if _LITERS.fullmatch(word) else "number"] += 1
+                if word.isdigit() and word not in _CARS and word not in _OF_AN_ENGINE:
+                    return False
+            elif _known(word, _CARS) or word in _OF_AN_ENGINE:
+                continue
+            elif word.isdigit():  # Peterbilt 379 and Mazda 3, said just like that
+                beside = _known(before, _CARS) and (before, word) in self._pairs
+                if len(word) > 3 or not beside:
+                    return False
+            elif not self.has(word) or not (word.isalpha() or self._is_mixed(word)):
+                return False
+        return max(unwritten.values()) < 2
+
+    def _words_in(self, text: str, known: Callable[[str], bool]) -> list[str] | None:
+        """The words, where one like "T-56" that is known is left out. None if it has odd signs."""
+        if not _ALLOWED.fullmatch(text) or _DOT.search(text) or "//" in text:
+            return None
+
+        def joined(match: re.Match[str]) -> str:
+            whole = match[0].replace("-", "")
+            if _is_plate(whole) and whole not in _WORK | _CARS:
+                return "="
+            return " " if known(whole) else match[0]
+
+        text = _JOINED.sub(joined, text)
+        return None if "=" in text else _tokens(text)
+
+    def _is_mixed(self, word: str) -> bool:
+        """LS3, 4L60E, 328i, T56 or 4.030, and no QVX30110."""
+        if re.fullmatch(r"\d{0,2}\.\d{1,3}[a-z]{0,2}", word):
+            return True
+        return len(word) <= 8 and not re.search(r"\d{4}", word) and not _is_plate(word)
+
+    def _is_work(self, word: str, after: str) -> bool:
+        """Whether this word or number is the owner's own, and no price or address."""
         if not self.has(word):
             return False
-        if not re.search(r"\d", word):
+        if word.isalpha() or _YEAR.fullmatch(word):
             return True
-        # A model can have any short number: 328i, 911, 379.
-        short = is_vehicle and not re.search(r"\d{4}", word) and len(word) <= 8
-        return short or self._counts(word, after)
+        if not word.isdigit():
+            return self._is_mixed(word)
+        trade = _known(after, _WORK)
+        if len(word) < 3:  # "4 pads", and not "12 Oak"
+            return trade or not after or bool(re.search(r"\d", after))
+        # "408 stroker", and not the 913 of a price
+        beside = trade and not _known(after, _LINKING) and (word, after) in self._pairs
+        return len(word) == 3 and (word in _OF_AN_ENGINE or beside)
+
+
+def matches_name(text: str, name: str) -> bool:
+    """Whether the text holds this word of a name, also in another spelling: "Z-eb", "Zebed".
+
+    Everything is in small, plain letters.
+    """
+    pieces = re.findall(r"[^\W_]+", text)
+    # "Z-eb" and "Z/eb" as one word, and "Z eb" as neighbors.
+    whole = [re.sub(r"[\W_]", "", chunk) for chunk in text.split()]
+    for word in (*pieces, *whole):
+        if word == name:
+            return True
+        if _forms(word).isdisjoint(_forms(name)) and not _is_like(word, name):
+            continue
+        if not _known(word, _WORK | _CARS):  # "heat shield" doesn't name Pat Shields
+            return True
+    for start in range(len(pieces)):
+        joined = ""
+        for piece in pieces[start:]:
+            joined += piece
+            if joined == name:
+                return True
+            if not name.startswith(joined):
+                break
+    return len(name) >= _LONG_NAME and name in "".join(pieces)
+
+
+_LONG_NAME = 5  # letters. A shorter one is inside of many words.
+
+
+def _is_like(word: str, name: str) -> bool:
+    """One letter more, less or other: Quilfeather."""
+    if min(len(word), len(name)) < _LONG_NAME or abs(len(word) - len(name)) > 1:
+        return False
+    start = next((at for at, (a, b) in enumerate(zip(word, name, strict=False)) if a != b), None)
+    if start is None:
+        return True
+    ends = (word[start + 1 :], name[start:]), (word[start:], name[start + 1 :])
+    return word[start + 1 :] == name[start + 1 :] or any(a == b for a, b in ends)
+
+
+# What a line says without naming a part number: sizes, counts, years and common codes.
+_EVERYDAY = _closed(
+    "dot gen type size grade m sae api iso no pack pc pcs grit item line kit qty mm cm in inch ft l"
+    " ml qt oz lb lbs gal hp cc psi v w a amp amps volt x k pk rib lug point row core prong wire"
+    " way tooth spline cyl cylinder ton pole ply speed door anti seize dex cool ring joint non"
+)
+_COMMON = _closed(_CODES, MODELS, _SIZES)
+_TIRE = re.compile(r"(?:p|lt)?\d{3}/\d\dz?r\d\d[a-z]?")
+
+
+def is_everyday(code: str) -> bool:
+    """Whether this is no part number, though it has a digit or a dash."""
+    code = code.casefold().strip()
+    bare, usual = re.sub(r"[\W_]", "", code), _WORK | _CARS | _EVERYDAY
+    numbers = re.findall(r"\d+", code)
+    if not numbers:  # CLT-GAL, and not "Clutch kit" or O-ring
+        parts = code.split("-")
+        plain = all(len(part) < 2 or _known(part, usual) for part in parts)
+        return len(parts) < 2 or not re.fullmatch(r"[a-z-]+", code) or plain
+    if bare in _COMMON or _TIRE.fullmatch(code) or all(map(_YEAR.fullmatch, numbers)):
+        return True
+    letters = re.findall(r"[a-z]+", code)
+    if not letters:  # 4.030, 50/50 and 10.5:1
+        return len(bare) < 5 or bool(re.fullmatch(r"\d*\.\d+", code))
+    if len("".join(numbers)) < 2:  # dexos1
+        return True
+    # "4-bolt", "for 350" and "10 mm", and not "BP-501"
+    return len(bare) - len("".join(letters)) < 4 and all(_known(word, usual) for word in letters)
 
 
 def words_of(text: str) -> list[str]:

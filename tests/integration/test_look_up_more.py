@@ -34,7 +34,7 @@ from tests.integration.test_look_up import (
     opened,
     says_no_search,
 )
-from tests.integration.test_quote_chat import Script, add, job, new
+from tests.integration.test_quote_chat import Call, Script, add, job, new
 from tests.integration.test_workspace import API
 
 web = base.web
@@ -361,3 +361,87 @@ def test_a_link_is_not_called_a_proof(web: Web) -> None:
     reply = web.ask()
     assert "found in the same search; open it to check" in reply
     assert "source" not in web.told().lower()
+
+
+# --- The customers of the whole chat ------------------------------------------------------
+
+TOLD = f"A clutch for {base.CUSTOMER}, a 2015 Mustang GT"
+FOR_ZEB = "Replace clutch, Quillfeather"
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [job(customer=base.CUSTOMER), job(work=FOR_ZEB, new_quote=True)],
+        [job(customer=base.CUSTOMER), job(work=FOR_ZEB, customer="Pat Example")],
+        [job(customer=base.CUSTOMER), job(work=FOR_ZEB, customer="Pat Example", new_quote=True)],
+        [
+            job(customer=base.CUSTOMER),
+            job(customer="Pat Example"),
+            job(customer="Lee Example"),
+            job(work=FOR_ZEB, new_quote=True),
+        ],
+    ],
+)
+def test_no_customer_of_this_chat_goes_out(web: Web, steps: list[Call]) -> None:
+    web.shop.say(TOLD, *([step] for step in steps), [look()], AI_SAYS)
+    assert web.search.requests == []
+    assert says_no_search(web.shop.history[-1]["content"])
+    assert "Quillfeather" not in web.told()
+
+
+def test_a_name_that_the_page_emptied_still_counts(web: Web) -> None:
+    web.shop.say(TOLD, [job(customer=base.CUSTOMER)], AI_SAYS)
+    quote = web.saved()
+    body = {
+        "generation": quote["generation"],
+        "document": quote["document"] | {"customer": ""},
+    }
+    web.shop.client.put(web.path(), json=body).raise_for_status()
+    web.shop.say("Go on", [job(work=FOR_ZEB)], [look()], AI_SAYS)
+    assert web.search.requests == []
+
+
+# --- No mark on everyday lines -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("line", "words"),
+    [
+        ("Clutch kit", "The clutch kit is a set"),
+        ("Gasket for 2015 Mustang", "Gasket for 2015 models"),
+        ("Seal 2011-2017", "Fits 2011 to 2017, 2011-2017"),
+        ("R134a refrigerant", "Uses R134a refrigerant"),
+        ("LS1 gasket", "LS1 gasket set"),
+        ("DOT 4 fluid", "Use DOT 4 fluid"),
+        ("5W-30 oil", "Use 5W-30 oil"),
+        ("4-bolt flange", "Has a 4-bolt flange"),
+        ("Gasket for 350 block", "Gasket for 350 block"),
+        ("Pistons 4.030", "Pistons 4.030 in"),
+        ("Bolts 10 mm", "Bolts are 10 mm"),
+        ("O-ring", "An O-ring is needed"),
+        ("F-150 seal", "The F-150 seal"),
+        ("Coolant 50/50", "Use 50/50 coolant"),
+        ("Tires 225/45R17", "Tires are 225/45R17"),
+    ],
+)
+def test_an_everyday_line_has_no_mark(web: Web, line: str, words: str) -> None:
+    web.search.answer = found((words, PAGE))
+    web.start()
+    assert FROM_THE_WEB not in web.ask("What else?", [add(new("part", line))])
+
+
+@pytest.mark.parametrize(
+    ("line", "words"),
+    [
+        ("Clutch kit QVX-30110", "Kit QVX 30110"),
+        ("Seal BP-501", "Seal BP 501"),
+        ("Coolant CLT-GAL", "Use CLT-GAL"),
+        ("Filter 41-110", "Filter 41-110"),
+        ("Plug SPK-62", "Plug SPK62"),
+    ],
+)
+def test_a_real_number_keeps_its_mark(web: Web, line: str, words: str) -> None:
+    web.search.answer = found((words, PAGE))
+    web.start()
+    assert FROM_THE_WEB in line_with(web.ask("What else?", [add(new("part", line))]), "| 2 |")

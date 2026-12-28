@@ -294,6 +294,9 @@ number. It is left out when there is none. The numbers come from the search's ro
 owner had written (for a second search), and the `findings` in plain letters and digits. That row also
 counts for the two searches of a quote and for the monthly limit.
 
+A row in `assistant_events` with the `kind` `customer` holds the name that a quote had before it was replaced or
+taken off. A web search from the chat may not hold it.
+
 `held` marks a line that waits because the app couldn't use a price or time of the owner's. It holds
 their words, where they are in the chat, whether they speak of a selling price, so that a cost alone
 doesn't settle them (`price`), and what the line said before (`kept`). The real fields are empty meanwhile. A real price or hours, also typed in the

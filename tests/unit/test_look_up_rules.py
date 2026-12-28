@@ -72,6 +72,8 @@ def test_a_search_needs_the_vehicle_and_the_work(vehicle: str, work: str) -> Non
     "detail",
     [
         *(NAME, NAME.upper(), "zeb  quillfeather", "Quillfeather's car", "Quillfeather\u2019s"),
+        *("Z-eb Quill-feather", "Zebed", "Quillfeathered", "Z/eb", "Z.eb", "Quill feather"),
+        *("Q u i l l f e a t h e r", "Quilfeather", "Quillfeathering", "xquillfeatherx", "Z eb"),
         *("the Quillfeathers", "Quillfeather, Zeb", "Zeb_Quillfeather", "Qu\u00edllfeather"),
         *("zeb@example.com", "zeb\uff20example.com", VIN, VIN.lower(), "-".join(VIN)),
         *(PHONE, PHONE.replace("-", "."), PHONE.replace("-", ""), "+1 " + PHONE),
@@ -115,6 +117,8 @@ def test_ordinary_work_goes_out(work: str) -> None:
         pytest.param("Pat K", "Replace K member", True, id="one letter"),
         pytest.param("Unit 24", "Replace 24 bolts", True, id="a number"),
         pytest.param("Pat", "Clutch for Pat", False, id="one name"),
+        pytest.param("Pat Shields", "Replace heat shield", True, id="like a shop word"),
+        pytest.param("Pat Allen", "Clutch, Allen", False, id="five letters"),
         pytest.param(NAME, "Replace Zeb's clutch", False, id="first name"),
         pytest.param("Zeb M. Quillfeather", "Zeb clutch", False, id="with an initial"),
         pytest.param("Zeb Quill-Feather", "Quill clutch", False, id="half a last name"),

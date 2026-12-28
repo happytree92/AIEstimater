@@ -70,7 +70,7 @@ from estimator.tools.schemas import (
     SetRate,
     ShowQuote,
 )
-from estimator.tools.searches import Job, Searches
+from estimator.tools.searches import Job, Searches, customers
 from estimator.workspace import approvals, build, history
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
@@ -291,7 +291,8 @@ class Toolbox:
         if record is None:
             return None
         doc = saved(Document, record.document)
-        return Job(record.id, doc, await self._past_jobs(db, record, doc))
+        past = await self._past_jobs(db, record, doc)
+        return Job(record.id, doc, past, await customers(db, self._chat))
 
     async def current(self) -> str | None:
         """The chat's quote as the model may see it, to start each reply with."""

@@ -86,6 +86,7 @@ def test_the_words_stay_and_the_address_goes(text: str, shown: str) -> None:
             "|https://evil.example|",
         ),
         *("https://evil.example/a)zeb", "https://user:p@evil.example/zeb", "evil.example?q=zeb"),
+        *("lbs.evil.example/zeb", "ft.lbs.evil.example/zeb", "x.ft.lbs/evil.example"),
     ],
 )
 def test_no_address_survives(text: str) -> None:
@@ -108,7 +109,15 @@ def test_no_address_survives(text: str) -> None:
             "R&R trans",
         ),
         *("Which one:\n1. the kit\n2. the disc", "Parts & labor", "I <3 this", "2@45.00 each"),
-        *("Data: none", "Tel: ask them", "the head/cam package", "It fits.Check it", "`QVX-30110`"),
+        *(
+            "Data: none",
+            "Tel: ask them",
+            "the head/cam package",
+            "It fits.Check it",
+            "90 ft.lbs/bolt",
+            "90ft.lbs/stud",
+            "`QVX-30110`",
+        ),
     ],
 )
 def test_ordinary_text_stays(text: str) -> None:
