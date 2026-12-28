@@ -1,4 +1,4 @@
-"""Whether the owner's words are a yes to what the chat showed (ADR-0044).
+"""Whether the owner's words are a yes to what the chat showed (ADR-0044), or a no to a part.
 
 The model decides what a reply is about and quotes the words. This code says yes only to a
 message that is built from nothing but the phrases below. Any other word, number, sign or
@@ -97,6 +97,15 @@ def _line(names: Set[str]) -> str:
     )
 
 
+def _clause_of(said: str, found: re.Match[str]) -> tuple[str, str]:
+    """The clause around these words, with its question mark, and what comes after it."""
+    breaks = list(_CLAUSE.finditer(said))
+    start = max((mark.end() for mark in breaks if mark.end() <= found.start()), default=0)
+    after = (mark.start() for mark in breaks if mark.start() >= found.end())
+    end = min(after, default=len(said))
+    return said[start:end].strip() + ("?" if said[end : end + 1] == "?" else ""), said[end:]
+
+
 def doubt(
     quoted: str,
     message: str,
@@ -122,11 +131,7 @@ def doubt(
     if customer:
         beside = rf"(?:(?:it|that|this|the quote) is )?for {re.escape(_plain(customer))}"
     if not whole:
-        breaks = list(_CLAUSE.finditer(said))
-        start = max((mark.end() for mark in breaks if mark.end() <= found.start()), default=0)
-        after = (mark.start() for mark in breaks if mark.start() >= found.end())
-        end = min(after, default=len(said))
-        clause = said[start:end].strip() + ("?" if said[end : end + 1] == "?" else "")
+        clause, _ = _clause_of(said, found)
         more = _line(names)
         # The AI chose the lines. A bare "yes" doesn't say which, so then nothing else may follow.
         if re.search(rf"(?<!\w)(?:{more})(?!\w)", _written_out(clause, numbers)):
@@ -134,3 +139,53 @@ def doubt(
     if _is_yes(about, beside=beside, more=more, numbers=numbers):
         return None
     return "That is not a plain yes: it asks, changes or leaves out something."
+
+
+# --- A no to a part ------------------------------------------------------------------------
+
+_BESIDE_NO = r"please|thanks|thank you|ok|okay|yes|yeah|for now|today"
+_NOT = re.compile(r"\b(do|does|did)n'?t\b")
+_TURNS = re.compile(r"\b(?:wait|actually|add|it|one|them)\b")  # "no belt. Actually, add it"
+
+
+def no_doubt(
+    quoted: str, message: str, *, items: Set[str], lines: Set[str], asked: bool
+) -> str | None:
+    """Why the latest message is no plain no to these parts, or None if it is one.
+
+    `items` are the words that name the parts, and `lines` those that name what is on the quote.
+    A clause that names a part is enough. Otherwise all of the message counts, and only if the
+    chat `asked` about these parts.
+    """
+    said, words = (_NOT.sub(r"\1 not", _plain(text)) for text in (message, quoted))
+    words = words.strip(" .,;:!?\"'\n")
+    found = re.search(rf"(?<!\w){re.escape(words)}(?!\w)", said) if words else None
+    if found is None:
+        return "The user did not write those words in the latest message."
+
+    def named(words: Set[str]) -> str:
+        some = "|".join(sorted(map(re.escape, words), key=len, reverse=True)) or r"(?!)"
+        one = rf"(?:(?:the|a|an|any|that|those|these|new) )?(?:{some})(?:e?s)?"
+        return rf"{one}(?:(?: (?:and|or))? {one}){{0,6}}"
+
+    def is_no(text: str, what: str) -> bool:
+        no = "|".join(
+            (
+                rf"(?:no|not|skip|without|leave (?:out|off)) (?:{what})",
+                rf"leave (?:{what}) (?:out|off)|(?:{what}) (?:is|are) not needed",
+                rf"(?:(?:i|we|he|she|they|you) )?(?:do|does|did) not (?:need|want) (?:{what})",
+                r"no thanks|no thank you|not needed|not this time|no|nope|nah|none",
+            )
+        )
+        phrase = rf"(?:{no}|(?:just|only) {named(lines)}|{_BESIDE_NO})"
+        row = rf"{_SIGNS}*{phrase}(?:{_BETWEEN}{phrase})*{_SIGNS}*"
+        return bool(re.fullmatch(row, text) and re.search(rf"(?<!\w)(?:{no})(?!\w)", text))
+
+    if len(said) <= _LONGEST:
+        clause, after = _clause_of(said, found)
+        if re.search(rf"(?<!\w){named(items)}(?!\w)", clause):
+            if is_no(clause, named(items)) and not _TURNS.search(after):
+                return None
+        elif asked and is_no(said, r"it|that|them|those|these|any|either"):
+            return None
+    return "That is not a plain no to these parts."

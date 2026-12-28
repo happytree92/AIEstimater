@@ -112,7 +112,7 @@ def quote(rate: str | None) -> Document:
 
 @pytest.mark.parametrize(
     ("rate", "shown"),
-    [("100", "| Shop labor rate |"), (None, "**needs a labor rate in Administration**")],
+    [("100", "| Shop labor rate |"), (None, "**needs a labor rate**")],
 )
 def test_the_quote_in_the_chat_says_labor(rate: str | None, shown: str) -> None:
     drawn = block(1, quote(rate))
