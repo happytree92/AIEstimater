@@ -172,6 +172,10 @@ Expect a subtotal of 145.00, tax of 7.25 and total of 152.25. Decimal
 results are strings. Each line returns its ID, pricing basis, unit price,
 amount and any issues. The estimator can edit and resubmit the draft.
 
+Optional: `section` (text) and `if_needed` (true or false) on a line, and `budget` on the
+draft. The answer then has `sections`, and `budget_left` in the totals. See the
+[calculation contract](data-model.md#manual-calculation-contract-adr-0032).
+
 Use one to 500 lines with distinct IDs. For part, fee, service or material,
 provide `unit_price` directly or `unit_cost` and `markup_percent`. An
 explicit selling price may retain cost but excludes markup. Labor uses

@@ -95,7 +95,7 @@ IDs, output and engine version together when adding revision storage.
 The result records which rule supplied each price. Historical inference
 and statistical provenance are out of scope for manual inputs.
 
-For `manual-3`, use decimal strings. Percentages are percentage points.
+For `manual-4`, use decimal strings. Percentages are percentage points.
 Quantity is positive with up to four decimal places. Money is nonnegative
 with two decimal places at most. Use round-half-up to cents, first on
 cost times (1 + markup / 100), then on each quantity times its unit price.
@@ -121,6 +121,26 @@ A cost on the line decides the price, so a suggested price never replaces a miss
 markup. A priced line and the totals say `suggested` when they rest on one. The
 engine doesn't know where a value comes from. Without suggested values, results
 match `manual-2`.
+
+### Sections, "if needed" lines and a budget (added in `manual-4`)
+
+These are inputs and results of the engine ([ADR-0050](adr/0050-sections-options-and-versions.md)).
+Drafts and the workspace don't have them yet.
+
+- A line may name its `section`, up to 160 characters. `sections` holds a name and a `subtotal` for
+  each, in the order of their first counted line. It is the sum of the rounded lines, without tax
+  and card fee, so the sections add up to the subtotal. Lines without a section are under "Other",
+  together with a section of that name. If no counted line has a section, or there are no totals,
+  there are no sections.
+- A line with `if_needed` is priced like any other and keeps its issues and its `suggested` mark.
+  It is in no section, subtotal, tax, card fee or total. It doesn't mark the totals as `suggested`,
+  and they don't wait for its price. With only such lines, the totals are 0.00.
+- `budget` changes no price. `budget_left` in the totals is the budget minus the total with tax and
+  card fee. It is below zero if the total is over the budget.
+
+`sections` and `budget_left` are left out when there are none. Without anything new, results match
+`manual-3`. A stored export keeps the version and the amounts it was made with. Nothing prices
+it again.
 
 ## Workspace (0002)
 

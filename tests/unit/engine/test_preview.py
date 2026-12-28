@@ -182,3 +182,28 @@ def test_card_fee_totals_always_add_up(
     assert after.total >= before.total
     assert taxable or after.tax == before.tax
     assert preview(charged.model_copy(update={"lines": tuple(reversed(items))})).totals == after
+
+
+def test_there_are_no_sections_without_totals() -> None:
+    """A subtotal of only some of the lines would look like the whole section."""
+    ready = item("a", unit_price="5", section="Engine")
+    assert preview(draft(ready, item("b", unit_price="1"))).sections
+    for waiting in (item("b", section="Engine"), item("b", section="Brakes"), item("b")):
+        for lines in ((ready, waiting), (waiting, ready)):
+            result = preview(draft(*lines))
+            assert result.totals is None
+            assert result.sections == ()
+            assert "sections" not in result.model_dump(mode="json")
+
+
+def test_a_section_named_other_is_the_one_for_lines_without_a_section() -> None:
+    named = item("a", unit_price="5", section="Other")
+    plain = item("b", unit_price="7")
+    engine = item("c", unit_price="1", section="Engine")
+    result = preview(draft(named, engine, plain))
+    assert [(each.name, str(each.subtotal)) for each in result.sections] == [
+        ("Other", "12.00"),
+        ("Engine", "1.00"),
+    ]
+    alone = preview(draft(named, plain)).sections
+    assert [(each.name, str(each.subtotal)) for each in alone] == [("Other", "12.00")]

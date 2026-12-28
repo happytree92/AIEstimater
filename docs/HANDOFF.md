@@ -18,14 +18,15 @@ Last updated: 2026-12-28, with release 0.13.0.
 
 ## 2. The next pull requests
 
-**The Owner asked for 0.13.0 and nothing after it. Build nothing more until they say so.** Then the live test's findings come first, and the open drafts below next. Each says what its review and test found.
+**The Owner asked to go on (D-107): 2.7, then milestone 3 with research first, then milestone 6.** The live test of 0.13.0 is put off. When it comes, its findings come first. Until then, the pull requests below come next. Each says what its review and test found.
 
 **Claim one before starting,** with a draft pull request. Take the next free ADR and D numbers from `main` just before merging.
 
 | # | Pull request | Size |
 |---|---|---|
 | 2.7 | Never lose an answer. Two drafts, both sent back by review: missing rates and what the past job had (#78), then the fit of parts (#79). | M |
-| 5, Load | **The QuickBooks import, before milestone 3.** The Owner decided it (D-102). Reading a file, saving it, the page and the use in quotes are done. Next: the search, Job history and spreadsheets show the invoices, then corrections of a saved one. An invoice whose pair of PDFs came first isn't saved, so its day is unknown. Built and tested with invented files. | L |
+| 3 | Look it up on the web (3.0a, ADR-0047), then own job lists (3.0b). | M each |
+| 5, Load | **The rest of the QuickBooks import waits until after milestone 3** (D-107). The Owner first put it before (D-102), and the timeline they said go to didn't name it, so the lead asks. Reading a file, saving it, the page and the use in quotes are done. Next: the search, Job history and spreadsheets show the invoices, then corrections of a saved one. An invoice whose pair of PDFs came first isn't saved, so its day is unknown. Built and tested with invented files. | L |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).
 
@@ -81,7 +82,7 @@ Then read `GOAL.md`, this page and `CLAUDE.md`. Open the plan or an ADR only whe
 
 ## 5. Rules that are easy to miss
 
-- **The Owner merges.** An agent merges only a PR the Owner names in writing (D-047), or during an unattended run that the Owner turned on ([`team.md`](project/team.md), D-096).
+- **The Owner merges.** An agent merges only a PR the Owner names in writing (D-047), or during an unattended run that the Owner turned on ([`team.md`](project/team.md), D-096). For the build up to the end of milestone 3 the Owner gave the lead leave to merge and release (D-107), under the same conditions.
 - **The Owner has only an OpenAI key and deploys with Portainer.** Test any stack change with that key alone (D-088). Agents never use a live key or ask for one (D-086).
 - **Real records stay out** of this repository, its issues and coding sessions ([`privacy.md`](privacy.md)).
 - **`AIEstimater-archive` must never be made public** (ADR-0028). PR numbers and SHAs in records before audit log part 24 refer to it.

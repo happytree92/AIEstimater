@@ -1190,3 +1190,15 @@ See ADR-0037 and D-078. No server deployment.
   rejects, and the number in the name of a vehicle. The app asks instead, or keeps the listed price.
 - **The reviews found two wrong suggestions** in the import before it was merged: an old price from a pair of PDFs
   beat a newer imported one, and hours counted beside another row that may be labor. Both are fixed.
+
+## 2026-12-28 — Milestone 3 planned, research first (agent)
+
+- **Owner decisions:** go on with the build, with web research in the chat, in order, and the pasted
+  supplier's cart after it (D-107). The live test of 0.13.0 is put off.
+  After a timeline: "go, merge and release it yourself, first release after job lists". Then: "do a large release
+  later on with more things", so there is one release at the end.
+- **Taken out of the roadmap** to stay under its word limit: two how-to notes of the finished milestones 1 and 2.
+- **Looked at first:** how other estimating tools fill a quote. By their own descriptions they start from the shop's
+  past jobs, templates or a licensed labor guide. None of those found names open web search as its main source.
+- **Planned:** 3.0a and 3.0b in the roadmap, with their proof in `acceptance.md`. ADR-0047 (Proposed) says what a
+  search may send, and what may come back.
