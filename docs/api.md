@@ -288,6 +288,7 @@ required `vehicle` text. `car` is never sent to the AI. In both, `unmatched` and
 `percent` (above 0, up to 100), `base` (`total` or `subtotal`) and `taxable`.
 Omitting either keeps its value and `null` clears it. A document may carry its
 own `card_fee`. Totals then include `card_fee`. The model never sets either.
+It also accepts `tax_labor` (true by default): whether new labor lines are taxed. Left out, it stays as it is.
 
 ## Suggested values and accepting a quote
 
@@ -296,7 +297,7 @@ A line of a document may carry `suggested`, with `quantity`, `unit_price`, `sour
 ([data model](data-model.md#suggested-values-and-accepting-migration-0012)).
 
 - `POST /estimates/{number}/accept` takes the `generation` and returns the accepted estimate.
-  It answers 409 if another tab changed the estimate or a line isn't finished, and names the line.
+  It answers 409 if another tab changed the estimate or a line isn't finished or may not fit, and names the line.
 - `PUT /estimates/{number}` ignores the `needs_acceptance` it is sent and keeps the stored one.
 - `POST /estimates/{number}/export` answers 409 until the quote is accepted.
 - `POST /progress` counts suggested values. The lines and totals that rest on one say `suggested`.
@@ -323,11 +324,15 @@ the whole latest message: rates, prices and hours that the quote has already, or
 number counts only if the last reply asked for that one rate, and for the whole quote. Anything else is
 refused, and nothing changes. The reply shows each rate as the app read it, and the lines that keep a
 markup of their own. A tool result has `ask_for` while a rate is missing. `past_job_also_had` names the parts and materials that the similar past job had and the quote
-lacks, never with a price. `leave_out` takes those names and the user's exact words, and works only for a plain no. It leaves out
+lacks, never with a price. `check_fit` names the lines with a part that may not fit, and why. `leave_out` takes those names and the user's exact words, and works only for a plain no. It leaves out
 only parts that the user named, or that the last reply asked about or showed. `change_line` with `remove`
 counts as such a no only if the user's message says so.
 
+A line in `add_lines` may have a `concern`: what the AI wants the user to check about the fit. It can't
+hold a number that nobody gave.
+
 The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It
 works only if the last assistant message in the request holds the quote as the app drew it. So the
-client must send that message back unchanged, as Open WebUI does. The spacing may differ
+client must send that message back unchanged, as Open WebUI does. A yes also confirms the fit of those
+lines, if the message named the doubt. The spacing may differ
 ([ADR-0044](adr/0044-accepting-a-quote.md)).

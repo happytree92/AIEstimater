@@ -137,7 +137,7 @@ async def start(
 async def update_settings(body: Preferences, db: DB) -> Preferences:
     # Keep the legacy JSON readable on rollback, including after an admin edit.
     separate = {"knowledge", "provider", "monthly_calls"}
-    pricing = {"markup_percent", "card_fee"}
+    pricing = {"markup_percent", "card_fee", "tax_labor"}
     previous = await preferences(db)
     kept = (separate | pricing) - body.model_fields_set
     body = body.model_copy(update={key: getattr(previous, key) for key in kept})

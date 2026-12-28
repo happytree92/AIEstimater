@@ -403,6 +403,18 @@ def part_number(line: dict[str, Any]) -> str:
     return item.casefold() if _CODE.fullmatch(item) else ""
 
 
+def job_cars(number: str, jobs: Sequence[PastJob]) -> list[Car]:
+    """The vehicles of the jobs that had the part with this number, the newest first."""
+    return [
+        job.car
+        for job in jobs
+        if any(
+            kind in ("part", "material", "unknown") and part_number(line) == number
+            for line, kind in zip(job.lines, job.kinds, strict=True)
+        )
+    ]
+
+
 @_kept
 def _part(text: str, car: Car) -> Work:
     """A part by its name. Left and right count as words, because they are two parts."""

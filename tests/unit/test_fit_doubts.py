@@ -1,0 +1,182 @@
+"""When the app doubts that a part fits, and what settles it (change 2.7, part c)."""
+
+from decimal import Decimal
+from typing import Any
+
+import pytest
+
+from estimator.tools.agreed import doubt
+from estimator.tools.fit import after_a_change, noted, other_vehicle, was_on, why
+from estimator.workspace.documents import Document, Entry
+from estimator.workspace.similar import PastJob
+from estimator.workspace.vehicle import Car, only_adds
+
+GT = Car(year=2015, make="Ford", model="Mustang GT")
+V8 = GT.model_copy(update={"engine": "5.0L"})
+OLDER = GT.model_copy(update={"year": 2014})
+
+
+def had(number: str, car: Car, kind: str = "part") -> PastJob:
+    row = {"item": number, "description": "Bearing", "quantity": "1", "amount": "23.00"}
+    return PastJob("Some job", car, [row], [kind])
+
+
+def part(**values: Any) -> Entry:
+    known = {"line_id": "L1", "kind": "part", "description": "Bearing", "taxable": True}
+    return Entry.model_validate(known | values)
+
+
+def on(car: Car, line: Entry) -> Document:
+    return Document(vehicle=car.text(), car=car, lines=(line,))
+
+
+# --- What counts as the same vehicle ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "same"),
+    [
+        (GT, GT, True),
+        (GT, V8, True),
+        (V8, V8.model_copy(update={"engine": "5.0"}), True),
+        (V8.model_copy(update={"engine": "5.0L V8"}), V8, True),
+        (GT.model_copy(update={"year": None}), GT, True),
+        (V8, GT, False),  # otherwise the 5.0L becomes a 5.2L in two steps
+        (GT, GT.model_copy(update={"year": None}), False),
+        (GT, GT.model_copy(update={"model": "Mustang"}), False),
+        (GT, OLDER, False),
+        (V8, V8.model_copy(update={"engine": "5.2L"}), False),
+        (GT, Car(year=2015, make="Ford", model="F-150"), False),
+    ],
+)
+def test_only_a_filled_gap_is_no_change(old: Car, new: Car, same: bool) -> None:
+    assert only_adds(old, new) is same
+
+
+# --- Past jobs ------------------------------------------------------------------------------
+
+
+def test_one_job_on_this_vehicle_is_enough() -> None:
+    jobs = [had("PB-77", OLDER), had("PB-77", V8)]
+    assert other_vehicle({"pb-77"}, None, GT, jobs) == ""
+    assert "2014 Ford Mustang GT" in other_vehicle({"pb-77"}, None, GT, jobs[:1])
+    assert other_vehicle({"pb-78"}, None, GT, jobs) == "", "no job had it"
+
+
+def test_each_number_on_the_line_has_to_be_known_here() -> None:
+    jobs = [had("PB-76", V8), had("PB-77", OLDER)]
+    assert not was_on({"pb-76", "pb-77"}, GT, jobs)
+    assert "2014" in other_vehicle({"pb-76", "pb-77"}, None, GT, jobs)
+
+
+def test_a_job_without_a_vehicle_proves_nothing() -> None:
+    assert "nobody entered" in other_vehicle({"pb-77"}, None, GT, [had("PB-77", Car())])
+
+
+# --- A change of the vehicle ------------------------------------------------------------------
+
+PRICED = {"unit_price": "23.00", "code": "PB-77"}
+
+
+def after(old: Car, new: Car, *jobs: PastJob, found: str = "", **values: Any) -> str:
+    line = part(**values)
+    return after_a_change(line, line, on(old, line), on(new, line), jobs, found)
+
+
+def test_a_part_that_stays_was_picked_for_the_old_vehicle() -> None:
+    assert "2015 Ford Mustang GT" in after(GT, OLDER, **PRICED)
+    assert "2015" in after(GT, OLDER, catalogue_id="TEST-1")
+    assert "2015" in after(GT, OLDER, code="PB-77"), "a number without a price"
+    assert after(GT, OLDER) == "", "a name alone was picked for no vehicle"
+    assert after(GT, V8, **PRICED) == ""
+
+
+def test_back_on_the_first_vehicle_the_doubt_goes() -> None:
+    concern = after(GT, OLDER, **PRICED)
+    assert after(OLDER, GT.model_copy(update={"year": 2016}), concern=concern, **PRICED) == concern
+    assert after(OLDER, GT, concern=concern, **PRICED) == ""
+
+
+def test_a_job_on_the_new_vehicle_had_the_part() -> None:
+    assert after(OLDER, GT, had("PB-77", V8), **PRICED) == ""
+
+
+def test_the_engine_can_show_that_the_job_was_on_another_one() -> None:
+    """While the engine wasn't known, the 5.0L could be the same car."""
+    other = GT.model_copy(update={"engine": "5.2L"})
+    assert "5.0L" in after(GT, other, had("PB-77", V8), **PRICED)
+    assert after(GT, V8, had("PB-77", V8), **PRICED) == ""
+
+
+def test_an_older_record_without_fields_is_compared_as_text() -> None:
+    line = part(**PRICED)
+    for vehicle, asks in (("", False), (GT.text(), False), ("2015 Mustang", True)):
+        old = Document(vehicle=vehicle, lines=(line,))
+        assert bool(after_a_change(line, line, old, on(GT, line), [], "")) is asks, vehicle
+
+
+def test_the_words_of_others_stay_beside_the_apps_own() -> None:
+    first = noted("Count the splines", "It comes from a job on another vehicle: A.")
+    second = noted(first, "It was picked for another vehicle: B.")
+    assert second == "It was picked for another vehicle: B.\nCount the splines"
+    assert noted(second, "") == "Count the splines"
+    line = part(concern=second, code="A-1", expected_code="A-2")
+    assert why(line) == (
+        "The reference has part number A-2. It was picked for another vehicle: B. "
+        "Count the splines."
+    )
+
+
+# --- The owner's yes ----------------------------------------------------------------------
+
+
+def test_a_yes_from_the_page_does_not_settle_the_fit() -> None:
+    doc = on(GT, part(concern="Count the splines", quantity="1", **PRICED))
+    doc = doc.model_copy(update={"tax_percent": Decimal(6)})
+    with pytest.raises(ValueError, match="Line 1: check that this part fits"):
+        doc.accept()
+    settled = doc.accept(words="looks good").lines[0]
+    assert not settled.needs_review(GT.text())
+    assert settled.needs_review(OLDER.text())
+
+
+def says_yes(said: str, words: str = "", *, whole: bool = False, fits: bool = True) -> bool:
+    names = set() if whole else {"pilot", "bearing"}
+    return doubt(words or said, said, names=names, whole=whole, fits=fits) is None
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "it fits",
+        "Yes, it fits.",
+        "the pilot bearing fits",
+        "they fit, thanks",
+        "it will fit",
+        "Yes",
+    ],
+)
+def test_a_plain_yes_to_the_fit(said: str) -> None:
+    assert says_yes(said)
+
+
+@pytest.mark.parametrize(
+    ("said", "words"),
+    [
+        ("If it has the 5.0, it fits", "it fits"),
+        ("Not sure. It fits the 2015", "It fits"),
+        ("the bearing is fine if the year matches", "the bearing is fine"),
+        ("the bearing is fine, but does the kit fit?", "the bearing is fine"),
+        ("it fits?", "it fits"),
+        ("it doesn't fit", "it doesn't fit"),
+        ("nothing fits", "fits"),
+    ],
+)
+def test_all_of_the_message_counts_for_the_fit(said: str, words: str) -> None:
+    assert not says_yes(said, words)
+
+
+def test_a_yes_to_the_fit_is_none_to_the_quote() -> None:
+    assert not says_yes("Yes, it fits", whole=True)
+    assert not says_yes("it fits", fits=False)
+    assert says_yes("looks good", whole=True)

@@ -70,6 +70,11 @@ An administrator sets these under **Administration**. Both start empty.
   is right for you. On an estimate, tick **Customer pays by card** to add it.
   The fee has its own row on screen and on the PDF.
 
+- **Charge sales tax on labor.** On unless you clear the box. It sets the **Taxable** box on new labor
+  lines, in the chat and on the page. Labor that you add to an estimate later is taxed like the labor on
+  it, so a started estimate stays as it was. Version 0.11.0 and older tax new labor lines, and saving the
+  settings there turns this back on.
+
 An estimate keeps the fee it was given. After changing the setting, untick and
 tick the box to use the new one.
 
@@ -142,6 +147,33 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
   also ends it for the parts that it named.
 - **“Nothing similar on record”** stands above a new quote when no approved job did such work on the
   same make and model. A past job with several labor rows lends no hours, but this isn't said then.
+
+### Part numbers that look like phone numbers
+
+The app takes phone numbers, email addresses and VINs out of what the AI reads. Ten digits in a row in the
+part number column are a part number, so they show. With dashes, dots or spaces they count as a phone
+number, and so do ten digits in a description.
+
+### Check the fit
+
+**“Check the fit of …”** below the quote names a part that may not fit this car. There is no PDF until you
+say that it fits. The app asks when:
+
+- the part comes from a past job on another year, engine or model, and no job on this car had it. A part that
+  the AI picked from the parts list isn't asked about, unless the app doubts that it is that part. Neither
+  is a part number that you wrote yourself. “Not PB-77” doesn't count as writing it;
+- you change the car in the chat and the part stays on the quote. Filling in a missing engine is no change,
+  unless the job that had the part was on another engine;
+- the AI sees something to check. It then says “The assistant says”.
+
+Say “it fits” for the part alone. While another line is still open, a bare “yes” isn't enough for that,
+because it may answer another question. A yes to the whole quote counts for the fit too, so there is no second
+question. Here, give a reason under **Details**, **Fitment check**. **Accept this quote** works after that.
+Another car, part number or name on the line asks again.
+
+- **Known limits.** A car that you change here, and not in the chat, raises no doubt by itself. Fluids and
+  other materials are never asked about, and neither is a part that the customer brings. A number that you
+  turn down without “not”, “no”, “never” or “without”, such as “PB-77 was the wrong one”, still counts as yours.
 
 ### Accept a quote
 

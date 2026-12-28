@@ -4,7 +4,7 @@ import { library } from "./references.js";
 import { draftKeys, jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
 import { pastInvoices } from "./quickbooks.js";
-import { cardFee, feeSetting, feeTyped, percentage, startingMarkup } from "./pricing.js";
+import { cardFee, feeSetting, feeTyped, laborTaxed, percentage, startingMarkup } from "./pricing.js";
 import { dropSetPrice, dropSuggested, quantityOf, suggestedNote, waits } from "./suggested.js";
 import { carBoxes, carText, typedCar, yearProblem } from "./vehicle.js";
 const $ = (id) => document.getElementById(id);
@@ -346,7 +346,7 @@ function add(kind = "part", extra = {}, target = current.document) {
     kind,
     line_id: crypto.randomUUID(),
     quantity: kind === "labour" ? null : "1",
-    taxable: true,
+    taxable: kind !== "labour" || laborTaxed(target.lines, user.settings),
     unit_price: null,
     unit_cost: null,
     markup_percent: null,
@@ -473,6 +473,10 @@ $("app").addEventListener("input", (e) => {
           hours_confirmed: false,
           unit: el.value === "labour" ? "hr" : "",
         });
+      }
+      if (l.kind !== el.value && [l.kind, el.value].includes("labour")) {
+        const others = current.document.lines.filter((line) => line !== l);
+        l.taxable = el.value !== "labour" || laborTaxed(others, user.settings);
       }
       l.kind = el.value;
       delete l.source;
@@ -714,6 +718,9 @@ async function settings() {
       '</select></label><label class="choice"><input type="checkbox" id="cardTaxed" ' +
       ((p.card_fee?.taxable ?? true) ? "checked" : "") +
       ">Charge sales tax on the card fee</label></div>" +
+      '<label class="choice"><input type="checkbox" id="laborTaxed" ' +
+      ((p.tax_labor ?? true) ? "checked" : "") +
+      ">Charge sales tax on labor</label>" +
       "<p>The markup fills in when you enter a cost for a part that is not in your inventory. You can change it on any line. Tick “Customer pays by card” on an estimate to add the fee.</p>" +
       "<p>Defaults apply to new estimates. Current drafts and exports keep their rates.</p>" +
       assistant.settings(p, info) +
@@ -882,6 +889,7 @@ const assistant = assistantTools({
   missing,
   prompts,
   jobs,
+  shop: () => user.settings,
   active: (state) => current === state,
   async apply(state, after, generation, pairs) {
     if (current !== state || state.dirty || state.saving || state.generation !== generation)
@@ -1173,6 +1181,7 @@ async function perform(action, b) {
           hourly_rate: $("hourly").value || null,
           markup_percent: percentage($("markupRate").value),
           card_fee: feeSetting($("cardRate").value, $("cardBase").value, $("cardTaxed").checked),
+          tax_labor: $("laborTaxed").checked,
           provider: $("provider").value,
           knowledge: $("knowledge").value,
           monthly_calls: $("cap").value,
