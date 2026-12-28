@@ -635,19 +635,18 @@ function editLine(l) {
   }
   $("applyLine").onclick = async () => {
     const state = current;
-    let takenOff = false;
+    let note = "";
     if (l.listed && !l.listed.cleared) {
       // The vehicle may just have been corrected. Then the old number and price don't count.
       $("applyLine").disabled = true;
       try {
         await flush();
       } catch (err) {
-        return message(err.message);
-      } finally {
-        if ($("applyLine")) $("applyLine").disabled = false;
+        note = err.message; // what they typed still counts, and the next save settles the rest
       }
-      if (state !== current || !modal.open || !state.document.lines.includes(l)) return;
-      takenOff = settle(state);
+      $("applyLine").disabled = false;
+      if (state !== current || !state.document.lines.includes(l)) return;
+      if (settle(state)) note = TAKEN_OFF;
     }
     const now = written(),
       after = onlyTouched(opened, now, l),
@@ -678,7 +677,7 @@ function editLine(l) {
     draw();
     changed();
     modal.close();
-    if (takenOff) message(TAKEN_OFF);
+    if (note) message(note);
   };
 }
 function searchList() {

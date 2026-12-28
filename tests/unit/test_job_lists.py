@@ -753,6 +753,22 @@ def test_a_number_that_the_owner_typed_into_the_name_stays() -> None:
     assert "QVX30110" not in unchanged.model_dump_json(), "nor is it remembered"
 
 
+@pytest.mark.parametrize(
+    ("typed", "after"),
+    [
+        ("Bolts QVX30110, long", "Bolts, long"),
+        ("Long bolts (qvx-30110)", "Long bolts"),
+        ("Bolts QVX30999", "Bolts QVX30999"),
+        ("Bolts QVX30999, not QVX30110", "Bolts QVX30999, not"),
+        ("Bolts QVX30110-B", "Bolts QVX30110-B"),
+        ("Bolts 4-QVX30110", "Bolts 4-QVX30110"),
+    ],
+)
+def test_a_changed_name_loses_only_the_numbers_of_the_list(typed: str, after: str) -> None:
+    line = from_list("Bolts QVX30110").model_copy(update={"description": typed})
+    assert corrected(line).description == after
+
+
 @pytest.mark.parametrize("source", ["You wrote \u201c44\u201d", ""])
 def test_the_owners_price_stays(source: str) -> None:
     values = {"unit_price": "44.00", "source": source, "catalogue_id": "7003"}

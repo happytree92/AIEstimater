@@ -18,6 +18,7 @@ def space(found: re.Match[str]) -> str:
 
 
 _GONE = "\0"
+_PIECES = re.compile(r"[^\s()\[\],;]+")
 _LABEL = r"(?:\bpart\s*(?:no\b\.?|numbers?\b|#)|\bp/n\b|\bpn\b|\bsku\b|\bno\.|#)[\s:.#]*"
 _NO_NUMBER = re.compile(
     r"(?:19|20)\d\d-(?:(?:19|20)?\d\d)|\d+-?[a-z]{3,}|\d{1,2}w-?\d{2,3}"
@@ -39,18 +40,22 @@ def _looks_like_number(word: str) -> bool:
 
 
 def without_numbers(name: str, codes: Iterable[str], *, others: bool = True) -> str:
-    """The name of a part without these part numbers, and without `others` that are surely one."""
+    """The name of a part without these part numbers, and without `others` that are surely one.
+
+    If the others stay, a longer number such as QVX30110-B is one of them, and no QVX30110.
+    """
     text = name
+    before, after = r"(?<![^\W_])", r"(?![^\W_])"
+    if not others:
+        before, after = r"(?<![^\s()\[\],;:/#])", r"(?![^\s()\[\],;:/.]|\.\w)"
     for code in codes:
         pieces = re.findall(r"[^\W\d_]+|\d+", code)
         # A code without a digit, such as CAMSHAFT, is a word. A short one can be a count.
         if len("".join(pieces)) > 2 and any(piece.isdigit() for piece in pieces):
             number = r"[\W_]{0,3}".join(map(re.escape, pieces))
-            text = re.sub(rf"(?<![^\W_])#?{number}(?![^\W_])", _GONE, text, flags=re.I)
+            text = re.sub(rf"{before}#?{number}{after}", _GONE, text, flags=re.I)
     if others:
-        text = re.sub(
-            r"[^\s()\[\],;]+", lambda word: _GONE if _looks_like_number(word[0]) else word[0], text
-        )
+        text = _PIECES.sub(lambda word: _GONE if _looks_like_number(word[0]) else word[0], text)
     if _GONE not in text:
         return name
     text = re.sub(rf"(?:{_LABEL})?{_GONE}", _GONE, text, flags=re.I)
@@ -80,8 +85,10 @@ def on_other_car(doc: Document) -> Document:
 def _without_its_number(line: Entry, listed: Listed, codes: Sequence[str]) -> Entry:
     if bare_code(line.code) != bare_code(listed.code):
         return line
-    # A number that somebody typed into the name since then is theirs.
+    # A number that somebody typed into the name since then is theirs. Those of the list still go.
     changed = bool(listed.description) and line.description != listed.description
+    words = _PIECES.findall(listed.description) if changed else []
+    codes = [*codes, *(word.strip("#.:") for word in words if _looks_like_number(word))]
     values: dict[str, object] = {
         "code": "",
         "web_number": "",
