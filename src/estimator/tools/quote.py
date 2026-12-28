@@ -35,6 +35,7 @@ from estimator.tools.owner_words import numbers
 from estimator.tools.price_words import What
 from estimator.tools.render import (
     ALSO_HAD,
+    NOTHING_SIMILAR,
     PLUS_MARKUP,
     block,
     from_a_job,
@@ -97,7 +98,6 @@ log = get_logger(__name__)
 
 __all__ = ["SCHEMAS", "Accept", "SetPrice", "Toolbox"]
 
-NOTHING_SIMILAR = "**Nothing similar on record** to take the hours from."
 # What the owner may call a line when they agree to it.
 LABOR_WORDS = {"hour", "hours", "hr", "hrs", "labor", "time"}
 PART_WORDS = {"part", "parts", "price", "one", "ones"}
@@ -950,7 +950,7 @@ class Toolbox:
         rates = {"tax": doc.tax_percent, "labor": doc.hourly_rate}
         rates["markup"] = _markup(doc, await preferences(db))
         is_set = rates[body.which] is not None
-        rate = self._answers.rate(record.id, body.which, body.words, is_set=is_set)
+        rate = self._answers.rate(doc, body.which, body.words, is_set=is_set)
         state = self._save(record, doc.with_rate(body.which, rate.value))
         self._rates[body.which] = rate.clause
         return state

@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field
 
 from estimator.engine.preview import Kind, Record
-from estimator.tools.owner_words import Which
+from estimator.tools.rate_words import Which
 from estimator.workspace.documents import Short
 from estimator.workspace.vehicle import Car
 

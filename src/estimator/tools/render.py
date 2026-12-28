@@ -24,6 +24,7 @@ PLUS_MARKUP = ", plus markup"  # how the source of a cost ends
 _MOST_UNUSED = 5
 _MOST_PARTS = 5
 ALSO_HAD = "also had"
+NOTHING_SIMILAR = "**Nothing similar on record** to take the hours from."
 
 NEEDS = {
     "enter_price": "your price",
