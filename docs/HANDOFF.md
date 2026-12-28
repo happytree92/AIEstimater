@@ -18,7 +18,7 @@ Last updated: 2026-12-28, with release 0.13.0.
 
 ## 2. The next pull requests
 
-**The Owner asked for 0.13.0 and nothing after it. Build nothing more until they say so.** Then the live test's findings come first, and the open drafts below next. Each says what its review and test found.
+**The Owner asked to go on (D-107): 2.7, then milestone 3 with research first, then milestone 6.** The live test of 0.13.0 is put off. When it comes, its findings come first. Until then the open drafts below next. Each says what its review and test found.
 
 **Claim one before starting,** with a draft pull request. Take the next free ADR and D numbers from `main` just before merging.
 

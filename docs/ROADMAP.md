@@ -27,7 +27,7 @@ Measured on 0.10.0 with invented records and a real AI.
 | L9 | No big job reached a total: 12 of 16, 16 of 19, 26 of 26 and 4 of 4 lines had no price | 3, 6 |
 | L10 | One labor line and one markup for a whole engine rebuild, and no way to mark outside machine work | 3 |
 | L11 | A second version of a quote loses prices that were already given | 3 |
-| L12 | The chat can't search the web or the shop's own manuals | 7, 8 |
+| L12 | The chat can't search the web or the shop's own manuals | 3 (the web), 7, 8 |
 | A1 | A quote saved by a newer version won't open after going back a version | 1 |
 | A2 | Nothing measures whether the chat understands the owner | 1 |
 | A3 | Setup means merging three files by hand | 1 |
@@ -49,7 +49,7 @@ One at a time, in order, with three exceptions. 1 to 3 may run beside 0, 6 to 8 
 | 0 | Follow our own rules | 1–2 | Owner's approval |
 | 1 | Measure and protect | 3 | – |
 | 2 | Small jobs finish easily | 7–9 | 0.1 merged and 1.2 released |
-| 3 | Big jobs hold together | 4–6 | 2 |
+| 3 | Big jobs hold together | 6–9 | 2 |
 | 4 | The PDF in the chat | 2–4 | 2, and a decision on access |
 | 5 | Ready for real records | 6–9 | 4 |
 | 6 | Paste a parts supplier's cart | 3–4 | 2, and a sample page |
@@ -116,10 +116,14 @@ This closes most of what the live tests found. One pull request each, in the wav
 
 Tests of `stated.py`, `meant.py` and the old number filter go or change with them. List each one in the pull request.
 
-### Milestone 3: big jobs hold together (release 0.12.0)
+### Milestone 3: big jobs hold together
+
+**Research comes first** (D-107): sections and budgets are no use if the parts list is wrong. For each line the app uses the first source that has an answer: the shop's past jobs, its own job lists, web research, then the owner.
 
 | | Change | Closes |
 |---|---|---|
+| 3.0a | **Look it up.** On a big or unfamiliar job the chat searches the web for the parts it needs, what fits that engine and what is often forgotten. Each finding shows its link. No price or hours come from the web, and no customer detail goes out (ADR-0047). | L12 |
+| 3.0b | **Own job lists.** The owner corrects the parts list of a cam swap, a rebuild or a stroker once and saves it. The next one starts from it. No price is kept in it. | L9 |
 | 3.1 | Sections, such as short block, heads, machine shop and tuning, in the chat and on the PDF | L10 |
 | 3.2 | Several labor lines, and outside work with its own markup | L10 |
 | 3.3 | "If needed" lines that don't block the total, such as a crank that may need grinding | L9 |
