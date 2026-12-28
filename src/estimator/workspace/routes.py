@@ -41,6 +41,7 @@ from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize, read_catalogue
 from estimator.workspace.documents import Document, Preferences, saved
 from estimator.workspace.evidence import components, project, relevant
+from estimator.workspace.listed import on_other_car
 from estimator.workspace.pdf import render
 from estimator.workspace.suggest import Brief, resolve, review_payload
 from estimator.workspace.vehicle import Car, Entered
@@ -397,7 +398,7 @@ async def load(number: int, db: DB) -> dict[str, Any]:
 @private.post("/estimates")
 async def create(body: Document, db: DB) -> dict[str, Any]:
     calculate(body)
-    doc = body.tidied()
+    doc = on_other_car(body.tidied())
     record = Estimate(generation=1, revision=0, document=doc.model_dump(mode="json"))
     await build.identities(db, record, doc)
     db.add(record)
@@ -412,7 +413,7 @@ async def save(number: int, body: Save, db: DB) -> dict[str, Any]:
     await approvals.recheck(db, body)
     # Only the chat and an accept change whether the quote waits for the owner, never a page.
     before = saved(Document, record.document)
-    doc = body.document.tidied().without_outdated(before)
+    doc = on_other_car(body.document.tidied().without_outdated(before))
     doc = doc.model_copy(update={"needs_acceptance": before.needs_acceptance})
     await build.identities(db, record, doc)
     if body.decisions is not None:

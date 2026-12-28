@@ -25,7 +25,7 @@ def _read(row: Row) -> JobList | None:
         return None
     try:
         lines, aside = tuple(saved(ListLine, line) for line in row.lines), row.set_aside
-    except ValidationError:
+    except ValidationError, TypeError:
         # It still takes the place of the one before it, which the owner has replaced.
         log.error("job_list_unreadable", job_list=row.id)
         lines, aside = (), True

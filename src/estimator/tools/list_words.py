@@ -15,7 +15,8 @@ type Action = Literal["save", "use", "forget"]
 
 class Command(NamedTuple):
     name: str  # as the owner wrote it, without the "my". "list" alone is no name
-    about: str  # what follows it, such as "for the Camaro"
+    # What follows it, such as "for the Camaro". To forget a list, all else that the message says.
+    about: str
 
 
 _DASHES = str.maketrans(dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212", "-"))
@@ -36,8 +37,8 @@ _IF = re.compile(
 )
 # Said after the words, they may take them back.
 _BACK = re.compile(
-    r"\b(?:no|nope|nah|wait|cancel|scratch|hold (?:on|off)|undo|stop|nvm|nevermind"
-    r"|changed my mind|kidding|actually)\b",
+    r"\b(?:no(?! (?:rush|hurry)\b)|nope|nah|wait|cancel|scratch|hold (?:on|off)|undo|stop|nvm"
+    r"|nevermind|changed my mind|kidding|actually)\b",
     re.I,
 )
 
@@ -60,9 +61,25 @@ _VERBS: dict[Action, str] = {
     "use": r"(?:use|apply|add|load|put|go with|start (?:with|from)|pull up) ",
     "forget": r"(?:forget|delete|erase) ",
 }
+# Up to the end of the sentence, and over "6.2L" and a new sentence that only says for which one.
+_ABOUT = r"(?P<about>(?:[^.;!]|\.(?=\d)|[.;!](?= *(?:for|from) the\b)){0,200})"
 _COMMANDS = {
-    action: re.compile(rf"{_LEAD}(?P<verb>{verb}){_MY}{_NAME}(?=(?P<about>[^.;!]{{0,200}}))", re.I)
+    action: re.compile(
+        rf"{_LEAD}(?P<verb>{verb}){_MY}\"?{_MY}{_NAME}(?=\"?{_ABOUT})",
+        re.I,
+    )
     for action, verb in _VERBS.items()
+}
+# "Can you save this as my cam list?" asks for it, if the message says nothing else. "Can you
+# forget it?" may be a real question.
+_THANKS = r"(?:please|pls|thanks|thank you|now|for me|[ ,.;!\"])*"
+_REQUESTS = {
+    action: re.compile(
+        rf"^(?:{_POLITE}[ ,.;!]{{1,3}}){{0,4}}(?:can|could) you (?:(?:please|pls|just|also|now) )?"
+        rf"(?P<verb>{_VERBS[action]}){_MY}\"?{_MY}{_NAME}\"?(?P<about>){_THANKS}\??{_THANKS}$",
+        re.I,
+    )
+    for action in ("save", "use")
 }
 # "Forget my cam list for this one" is about this quote.
 _THIS_TIME = re.compile(
@@ -88,13 +105,16 @@ def read(action: Action, message: str, quoted: str) -> Command | None:
 
     `quoted` are the words that the AI took from the message. They only choose the command.
     """
-    said, words = plain(message), plain(quoted).strip(' .,;!"')
-    if not words or "?" in said or _NO.search(said):
+    said, words = plain(message), plain(quoted).strip(' .,;!?"')
+    if not words or _NO.search(said):
+        return None
+    request = _REQUESTS[action].match(said) if action != "forget" else None
+    if "?" in said and request is None:
         return None
     if len(said) > 1 and said[0] == said[-1] == '"' and '"' not in said[1:-1]:
         said = said[1:-1]
     spots = [found.span() for found in re.finditer(re.escape(words), said, re.I)]
-    every = list(_COMMANDS[action].finditer(said))
+    every = [request] if request else list(_COMMANDS[action].finditer(said))
     chosen = [
         found
         for found in every
@@ -106,7 +126,11 @@ def read(action: Action, message: str, quoted: str) -> Command | None:
     before = re.split(r"[.;!](?!\d)", said[: found.start("verb")])[-1]
     others = [other.start() for other in every if other.start() >= found.end("name")]
     until = min([found.end("about"), *others])  # the next command says nothing about this one
-    about = said[found.end("name") : until].strip(" ,")
+    about = said[found.end("name") : until].strip(' ,"')
+    if action == "forget":
+        about = " ".join(
+            part.strip(' .,;!"') for part in (said[: found.start()], said[found.end("name") :])
+        ).strip()
     if _IF.search(before) or _IF.search(about) or _BACK.search(said, found.end("name")):
         return None
     if action == "forget" and _THIS_TIME.search(about):

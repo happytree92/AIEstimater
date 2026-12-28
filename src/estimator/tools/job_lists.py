@@ -16,9 +16,10 @@ from pydantic import Field, field_serializer
 
 from estimator.engine.preview import Quantity, Record
 from estimator.tools.items import known_as, names, same_item, word_set
-from estimator.tools.list_words import Command, plain
+from estimator.tools.list_words import Action, Command, plain
 from estimator.tools.render import cell
-from estimator.workspace.documents import Document, Entry, Listed, Short, bare_code
+from estimator.workspace.documents import Document, Entry, Short
+from estimator.workspace.listed import space, without_numbers
 from estimator.workspace.quickbooks import has_phone
 from estimator.workspace.row_kinds import LAST_WORD, WORK
 from estimator.workspace.similar import same_request
@@ -34,7 +35,7 @@ from estimator.workspace.vehicle import (
 
 MOST_LINES = 200  # a quote from the chat holds no more
 _MOST_NAMED = 8
-PARTS_LIST = "Parts list"  # how the source of a price from there starts
+_LONGEST_NAME = 160  # what a line of a quote can remember of it
 
 
 class ListLine(Record):
@@ -45,6 +46,8 @@ class ListLine(Record):
     code: Short = ""
     unit: str = Field(default="", max_length=24)
     quantity: Quantity | None = None  # never hours
+    # The part number, if only a web page named it (ADR-0047). The next quote says so again.
+    web_number: Short = Field(default="", exclude_if=lambda value: not value)
 
     @field_serializer("quantity")
     def _written(self, quantity: Decimal | None) -> str | None:
@@ -96,9 +99,15 @@ _MONEY = re.compile(
     |\bmsrp\b|\d\d\.00\b(?!\ ?(?:mm|cm|in|inch|x)\b|")""",
     re.X | re.I,
 )
+# Not the 282 in the cam XR282HR or XR-282HR.
+_START = r"(?<![^\W_])(?<!\d[.,/])(?<!\b[a-z]-)(?<!\b[a-z]{2}-)"
+_MANY = rf"(?:{_START}\d[\d.,/]*|\b(?:{_SPELLED}|an?)\b)"
 _TIME = re.compile(
-    rf"""{_COUNT}[ -]?(?:hours?|hrs?)\b|\d\.\d+\ ?h\b|\b\d{{1,2}}h\b
-    |{_COUNT}[ -]?(?:minutes|mins|days)\b|\b\d\d+[ -]?min\b
+    rf"""{_MANY}[ (-]{{0,2}}(?:(?:book|labou?r|shop|flat|rate|billable|billed|work|working|man|total
+        |extra|full|clock|standard|std)[ -]){{0,3}}(?:hours?|hrs?)\b
+    |{_MANY}[ -](?:book|flat[ -]?rate)(?:\ time)?(?=\ *(?:$|[,;)]))
+    |{_START}(?<!r\d\d\ )(?:\d{{1,3}}|\d+\.\d+)\ ?h\b|\b(?:{_SPELLED})\ h\b
+    |{_MANY}[ -]?(?:minutes|mins|days)\b|{_START}\d\d+[ -]?min\b
     |\b(?:hours?|hrs?|time)\b[ :=-]*\d|\blabou?r[ :=-]*\d+(?:\.\d+)?(?=\ *(?:$|[,;)]))""",
     re.X | re.I,
 )
@@ -137,12 +146,17 @@ class _Customer:
         self._every = [word for word in _WORDS.findall(_fold(name)) if len(word) > 1]
         make = Car(make=car.make)
         named = {word for word in self._every if word not in _NOBODY and word.isalpha()}
-        self.words = {word for word in named if without(word, make).strip()}
+        named = {word for word in named if without(word, make).strip()}
+        self.words = named
         left = self._without_person(plain(work))
         # "Cam swap" for somebody called Cam is still a cam swap.
         said = set(_WORDS.findall(_fold(left)))
         self.words = {word for word in self.words if not (word in said and _is_work(word))}
         self.work = self._without_words(left)
+        # The Dakota of somebody called Dakota is one word. "Camaro Quillax" says whose it is.
+        model = "" if len(_WORDS.findall(car.model)) == 1 else car.model
+        parts = _WORDS.findall(_fold(f"{car.make} {model} {car.engine}"))
+        self.in_vehicle = any(w in named or w.removesuffix("s") in named for w in parts)
 
     def _without_person(self, work: str) -> str:
         """The work without "for Quillax" and "Quillax's"."""
@@ -173,11 +187,7 @@ def _tidy(before: str, after: str) -> str:
     if after == before:
         return before
     after = re.sub(r"\([\s,]*\)", " ", after)
-    return re.sub(r"\s+", _space, after).strip(" ,;:-")
-
-
-def _space(found: re.Match[str]) -> str:
-    return "" if found.string[found.end() : found.end() + 1] in (*",.;)",) else " "
+    return re.sub(r"\s+", space, after).strip(" ,;:-")
 
 
 def _identifies(text: str) -> str:
@@ -244,6 +254,11 @@ def draft(command: Command, doc: Document, listed: Mapping[str, Decimal]) -> Dra
             "but its year, make, model and engine."
         )
     customer = _Customer(doc.customer, car, doc.brief)
+    if customer.in_vehicle:
+        raise RefusedListError(
+            "Nothing was saved. The vehicle on this quote has the customer's name in it. Take it "
+            "out, then save the list again."
+        )
     if not customer.work:
         raise RefusedListError("Nothing was saved. Say in a few words what the work is.")
     if found := _private(customer.work, customer):
@@ -254,6 +269,11 @@ def draft(command: Command, doc: Document, listed: Mapping[str, Decimal]) -> Dra
     if _key(command.name) == ("list",):
         raise RefusedListError(
             "Nothing was saved. Give the list a name, such as “save this as my cam list”."
+        )
+    if len(command.name) > _LONGEST_NAME:
+        raise RefusedListError(
+            f"Nothing was saved. The name of the list is over {_LONGEST_NAME} characters. "
+            "Give it a shorter one."
         )
     if found := _private(command.name, customer):
         raise RefusedListError(
@@ -279,6 +299,7 @@ def draft(command: Command, doc: Document, listed: Mapping[str, Decimal]) -> Dra
         if line.kind == "customer_supplied":
             supplied.append(name)
         values = {"description": name, "code": line.code, "unit": line.unit, "quantity": quantity}
+        values["web_number"] = line.web_number if line.number_is_from_the_web else ""
         kind = "part" if line.kind == "customer_supplied" else line.kind
         lines.append(ListLine.model_validate(values | {"kind": kind}))
     return Draft(command.name, customer.work, car, tuple(lines), tuple(blank), tuple(supplied))
@@ -408,48 +429,39 @@ def called(command: Command, lists: Sequence[JobList], *, exactly: bool = False)
     return found
 
 
-# --- Another vehicle -------------------------------------------------------------------
-
-_GONE = "\0"
-_LABEL = r"(?:\bpart\s*(?:no\b\.?|numbers?\b|#)|\bp/n\b|\bpn\b|\bsku\b|\bno\.|#)[\s:.#]*"
-_NO_NUMBER = re.compile(
-    r"(?:19|20)\d\d-(?:(?:19|20)?\d\d)|\d+-?[a-z]{3,}|\d{1,2}w-?\d{2,3}"
-    r"|(?:sae|api|dot|gen|stage|grade|type|size|ls|lt)-?\d+[a-z]*"
+# Words that change nothing.
+_POLITE = word_set(
+    "please pls thanks thank you ok okay yes yep yeah sure great good perfect nice looks right hi "
+    "hey just go ahead so done and then too also again now completely entirely permanently forever "
+    "altogether anymore the my our a an for made one s l"
 )
+# "Use my cam list on this job" is clear. "Forget my cam list on this job" isn't.
+_THIS_QUOTE = word_set(
+    "this that these it here is was from of on in to at with as start base instead first today "
+    "quote estimate job car truck vehicle all"
+)
+_ASIDE = re.compile(r"[,;]|\b(?:and|then|plus|but|minus|except|with|without)\b", re.I)
+_WHICH_ONE = re.compile(r"\s*(?:for|from|of|made|the\b.*\bone)\b", re.I)
 
 
-def _looks_like_number(word: str) -> bool:
-    """Whether a word in a name is surely a part number, and no size, grade or year."""
-    word = word.casefold().strip("#.:")
-    if not re.fullmatch(r"[a-z\d-]+", word) or _NO_NUMBER.fullmatch(word):
-        return False
-    digits, letters = sum(map(str.isdigit, word)), sum(map(str.isalpha, word))
-    if not letters or not digits:
-        return digits >= 5
-    if "-" in word:
-        return (digits + letters >= 5 and digits >= 3) or bool(re.match(r"[a-z]{2,}-\d\d", word))
-    return digits >= 4
+def is_clear(action: Action, command: Command, known: JobList) -> bool:
+    """Whether what else they say fits this list, and is nothing more than that.
+
+    To forget it, every word counts: "delete the cam list parts" is about lines of a quote. To use
+    it, only words that say which list: with "for the Tahoe" they don't mean the Camaro's.
+    """
+    texts, fine = [command.about], _POLITE
+    if action != "forget":
+        first, *more = _ASIDE.split(command.about)
+        texts = [first, *filter(_WHICH_ONE.match, more)]
+        fine = _POLITE | _THIS_QUOTE | set(_WORDS.findall(_fold(f"{known.name} {known.work}")))
+    fine = fine | set(_WORDS.findall(_fold(known.car.text())))
+    left = _WORDS.findall(" ".join(without(_fold(text), known.car) for text in texts))
+    # A list is for every year of its model.
+    return all(word in fine or re.fullmatch(r"(?:19|20)\d\d", word) for word in left)
 
 
-def without_numbers(name: str, codes: Iterable[str]) -> str:
-    """The name of a part without these part numbers, and without others that are surely one."""
-    text = name
-    for code in codes:
-        pieces = re.findall(r"[^\W\d_]+|\d+", code)
-        # A code without a digit, such as CAMSHAFT, is a word. A short one can be a count.
-        if len("".join(pieces)) > 2 and any(piece.isdigit() for piece in pieces):
-            number = r"[\W_]{0,3}".join(map(re.escape, pieces))
-            text = re.sub(rf"(?<![^\W_])#?{number}(?![^\W_])", _GONE, text, flags=re.I)
-    text = re.sub(
-        r"[^\s()\[\],;]+", lambda word: _GONE if _looks_like_number(word[0]) else word[0], text
-    )
-    if _GONE not in text:
-        return name
-    text = re.sub(rf"(?:{_LABEL})?{_GONE}", _GONE, text, flags=re.I)
-    text = re.sub(rf"[(\[][\s,{_GONE}]*[)\]]|\s-\s*{_GONE}|{_GONE}", " ", text)
-    text = re.sub(r"\s+", _space, text).strip(" ,;:/#-")
-    text = re.sub(r"(?:\s*\b(?:for|with|fits|replaces|and|or|to))+$", "", text, flags=re.I)
-    return text.strip(" ,;:/#-") or "Part without a name"
+# --- Another vehicle -------------------------------------------------------------------
 
 
 def for_vehicle(known: JobList, car: Car) -> tuple[ListLine, ...]:
@@ -459,53 +471,14 @@ def for_vehicle(known: JobList, car: Car) -> tuple[ListLine, ...]:
     codes = [line.code for line in known.lines if line.code]
     return tuple(
         line.model_copy(
-            update={"code": "", "description": without_numbers(line.description, codes)}
+            update={
+                "code": "",
+                "web_number": "",
+                "description": without_numbers(line.description, codes),
+            }
         )
         for line in known.lines
     )
-
-
-def on_other_car(doc: Document) -> Document:
-    """The quote without the part numbers of a list that was made for another vehicle.
-
-    A price that the parts list has for such a number goes with it, and the line asks again. What
-    the owner gave stays: their price, and a number that they put there instead.
-    """
-    car = doc.car or Car()
-    codes = [line.listed.code for line in doc.lines if line.listed and line.listed.code]
-    lines = tuple(
-        _without_its_number(line, line.listed, codes)
-        if line.listed and not same_known_engine(line.listed.car, car)
-        else line
-        for line in doc.lines
-    )
-    return doc.model_copy(update={"lines": lines})
-
-
-def _without_its_number(line: Entry, listed: Listed, codes: Sequence[str]) -> Entry:
-    if bare_code(line.code) != bare_code(listed.code):
-        return line
-    values: dict[str, object] = {
-        "code": "",
-        "description": without_numbers(line.description, codes),
-        "listed": listed.model_copy(update={"code": ""}),
-    }
-    if line.catalogue_id:
-        values["catalogue_id"] = ""
-        if line.source.startswith(PARTS_LIST):
-            values |= dict.fromkeys(("unit_price", "unit_cost", "markup_percent", "said"))
-            values |= {"cost_said": None, "source": ""}
-        if line.held and line.held.kept and line.held.kept.source.startswith(PARTS_LIST):
-            line = line.without_kept()
-    return line.model_copy(update=values).tidied()
-
-
-def cars_left(before: Document, after: Document) -> list[Car]:
-    """The vehicles of the lists on this quote that fitted before it was corrected."""
-    was, now = before.car or Car(), after.car or Car()
-    cars = [line.listed.car for line in after.lines if line.listed]
-    left = [car for car in cars if same_known_engine(car, was) and not same_known_engine(car, now)]
-    return list({car.text(): car for car in left}.values())
 
 
 # --- Lines that are already there ------------------------------------------------------
@@ -552,18 +525,22 @@ def _may_be_same(one: Entry, other: Entry) -> bool:
 
 
 def maybe_twice(lines: Sequence[Entry], fresh: Collection[str]) -> list[str]:
-    """Lines of a list that may be there under another name too.
+    """Lines of a list that may be there under another name too, also from another list.
 
-    Only pairs with a `fresh` line, by its ID, so that each one is said once.
+    Only pairs with a `fresh` line, by its ID, so that each one is said once. Two lines of one list
+    are both meant to be there.
     """
-    listed = [line for line in lines if line.listed]
-    others = [line for line in lines if not line.listed]
-    found = [
-        line.description
-        for line in listed
-        for other in others
-        if {line.line_id, other.line_id} & set(fresh) and _may_be_same(line, other)
-    ]
+
+    def origin(line: Entry) -> tuple[object, ...] | None:
+        return (line.listed.number, line.listed.name, line.listed.car) if line.listed else None
+
+    found = []
+    for at, line in enumerate(lines):
+        for later in lines[at + 1 :]:
+            if line.line_id not in fresh and later.line_id not in fresh:
+                continue
+            if origin(line) != origin(later) and _may_be_same(line, later):
+                found.append((later if later.listed else line).description)
     return list(dict.fromkeys(found))
 
 
@@ -591,8 +568,11 @@ def _row(line: ListLine) -> str:
 
 
 def saved_text(new: Draft) -> str:
-    rows = [f"**Saved as “{cell(new.name)}”** for {_a(new.car.text())}:", ""]
+    rows = [f"**Saved as “{cell(new.name)}”** for {_a(new.car.text())}.", ""]
+    rows += [f"The work: {cell(new.work)}", ""]
     rows += [_row(line) for line in new.lines]
+    if web := [line.description for line in new.lines if line.web_number]:
+        rows += ["", f"Part number from the web, check that it fits: {_named(web)}."]
     if new.blank:
         rows += [
             "",
@@ -657,6 +637,25 @@ def which_text(lists: Sequence[JobList], verb: str = "use") -> str:
         f"Nothing changed, because more than one list fits: {_lists(lists)}. Say which one, such "
         f"as “{example}”."
     )
+
+
+def unclear_text(known: JobList, action: Action) -> str:
+    """When the words may mean something else than this one list."""
+    name, vehicle = cell(known.name), known.car.text()
+    said = f"“{action} my {name} for the {cell(vehicle)}”"
+    if action == "forget":
+        return (
+            f"Nothing changed. “{name}” for {_a(vehicle)} is still saved. To set it aside for "
+            f"good, say only {said}."
+        )
+    return (
+        f"Nothing was added, because it isn't clear that you mean “{name}” for {_a(vehicle)}. To "
+        f"add it, say {said}."
+    )
+
+
+def broken_text(known: JobList) -> str:
+    return f"Your “{cell(known.name[:_LONGEST_NAME])}” couldn't be added to this quote."
 
 
 def unknown_text(lists: Sequence[JobList]) -> str:

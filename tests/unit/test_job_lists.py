@@ -19,25 +19,25 @@ from estimator.tools.job_lists import (
     RefusedListError,
     adds_to,
     called,
-    cars_left,
     covers,
     draft,
     fitting,
     for_own_car,
     for_vehicle,
     forgotten_text,
+    is_clear,
     maybe_twice,
     offer_text,
-    on_other_car,
     same_draft,
     saved_text,
     standing,
+    unclear_text,
     used_text,
     which_text,
-    without_numbers,
 )
-from estimator.tools.list_words import Command
+from estimator.tools.list_words import Command, read
 from estimator.workspace.documents import Document, Entry, Held, Listed, Suggested
+from estimator.workspace.listed import cars_left, on_other_car, without_numbers
 from estimator.workspace.vehicle import Car
 from tests.unit.test_quickbooks import AREA_PHONE, PHONE, VIN
 
@@ -191,6 +191,15 @@ def refusal(*lines: Entry, command: Command = CAM, **values: Any) -> str:
         ("Fit springs two days", "working time"),
         ("Fit springs, hours: 18", "working time"),
         ("Cam swap labor 18.25", "working time"),
+        ("Fit springs 18 h", "working time"),
+        ("Fit springs, 18 h labor", "working time"),
+        ("Fit springs, 18 book hours", "working time"),
+        ("Fit springs (18 flat-rate hrs)", "working time"),
+        ("Fit springs 18 (hours)", "working time"),
+        ("Fit springs, eighteen shop hours", "working time"),
+        ("Fit springs 18 book", "working time"),
+        ("18 h, fit springs", "working time"),
+        ("Fit springs 10-12 hrs", "working time"),
         (f"Springs for {VIN}", "a VIN"),
         (f"Springs for {VIN.lower()}", "a VIN"),
         ("Springs quillax@example.com", "an email address"),
@@ -222,6 +231,13 @@ def test_a_private_name_is_refused_with_its_line_and_reason(name: str, why: str)
         "Valve springs 130 lb @ 1.800 in",
         "Dyno tune @ 22 psi",
         "Hour meter",
+        "Camshaft XR282HR",
+        "Camshaft XR282HR-10",
+        "Camshaft XR-282HR",
+        "Camshaft XR2.5HR",
+        "Tire 225/45R17 91H",
+        "Bulb H7 55W",
+        "2 book holders",
         "1999 Grand Cherokee mount",
         "Bolts, 8 cad plated",
         "5 minute epoxy",
@@ -238,6 +254,11 @@ def test_a_private_name_is_refused_with_its_line_and_reason(name: str, why: str)
 )
 def test_sizes_and_other_numbers_are_fine(name: str) -> None:
     assert kept(entry(name)).description == name
+
+
+@pytest.mark.parametrize("code", ["XR282HR", "XR282HR-10", "XR-282HR"])
+def test_a_cam_number_is_no_working_time(code: str) -> None:
+    assert kept(entry(f"Camshaft {code}", code=code)).code == code
 
 
 def test_a_part_number_may_look_like_a_phone_number() -> None:
@@ -325,6 +346,28 @@ def test_the_name_of_the_list_holds_nothing_private(name: str) -> None:
     said = refusal(entry("Seal"), command=Command(name, ""), customer="Quillax Example")
     assert "name" in said
     assert name not in said
+
+
+@pytest.mark.parametrize(
+    "values", [{"model": "Camaro Quillax"}, {"engine": "6.2L Quillax's"}, {"make": "Quillax GM"}]
+)
+def test_the_vehicle_holds_no_customer(values: dict[str, str]) -> None:
+    said = refusal(entry("Seal"), car=CAMARO.model_copy(update=values), customer="Quillax Example")
+    assert "vehicle" in said
+    assert "customer" in said
+    assert "quillax" not in said.casefold()
+
+
+def test_a_customer_with_the_name_of_the_vehicle_can_have_a_list() -> None:
+    dakota = Car(year=2004, make="Dodge", model="Dakota", engine="4.7L")
+    assert make(quote(entry("Seal"), car=dakota, customer="Dakota Example")).lines
+    assert make(quote(entry("Seal"), car=MUSTANG, customer="Ford Example")).lines
+
+
+def test_a_name_that_is_too_long_is_refused() -> None:
+    assert make(quote(entry("Seal")), Command("x" * 155 + " list", "")).lines
+    said = refusal(entry("Seal"), command=Command("x" * 156 + " list", ""))
+    assert "160" in said
 
 
 def test_other_reasons_to_save_nothing() -> None:
@@ -442,6 +485,64 @@ def test_the_words_of_the_owner_find_the_list() -> None:
     assert means([cam, small], "cam list", "for the Camaro") == [cam, small]
 
 
+TAHOE = "for the Tahoe"
+
+
+@pytest.mark.parametrize(
+    "about",
+    ["", "please", "thanks, for good", "for the Camaro", "for the 2010 Chevy Camaro 6.2L, please"],
+)
+def test_words_that_are_only_about_this_list_are_clear(about: str) -> None:
+    for action in ("use", "forget"):
+        assert is_clear(action, Command("cam list", about), job_list()), about
+
+
+@pytest.mark.parametrize(
+    "about",
+    [
+        "parts",
+        "I'll type the parts myself",
+        TAHOE,
+        "for the 3.6 Camaro",
+        "from the Camaro",
+        "and the seals",
+        "lifters",
+    ],
+)
+def test_forgetting_takes_nothing_else(about: str) -> None:
+    assert not is_clear("forget", Command("cam list", about), job_list())
+
+
+@pytest.mark.parametrize(
+    ("about", "clear"),
+    [
+        (TAHOE, False),
+        ("for the 3.6 Camaro", False),
+        ("from the Mustang", False),
+        ("please, for the Tahoe", False),
+        ("and add 2 seals", True),
+        ("without the lifters", True),
+        ("for this cam swap", True),
+        ("on this quote", True),
+        ("for the Camaro and add 2 seals", True),
+        ("for the 2012 Camaro", True),
+    ],
+)
+def test_using_a_list_takes_no_other_vehicle(about: str, clear: bool) -> None:
+    assert is_clear("use", Command("cam list", about), job_list()) is clear
+
+
+def test_the_example_that_the_app_gives_is_clear() -> None:
+    truck = Car(year=2015, make="Ford", model="F-150 XLT", engine="5.0L Coyote V8")
+    known = job_list(car=truck)
+    for action in ("use", "forget"):
+        said = f"{action} my cam list for the {truck.text()}"
+        assert f"“{said}”" in unclear_text(known, action)
+        command = read(action, said, said)
+        assert command is not None
+        assert is_clear(action, command, known)
+
+
 # --- What changes for another vehicle --------------------------------------------------
 
 
@@ -535,6 +636,35 @@ def test_a_part_that_may_be_there_twice_is_named_once() -> None:
     assert maybe_twice([lifters, entry("Lifters", "labour", line_id="L3")], {"L3"}) == []
 
 
+def test_lines_of_two_lists_are_compared() -> None:
+    cam = Listed(number=1, name="cam list", car=CAMARO)
+    other = Listed(number=2, name="top end list", car=CAMARO)
+    lifters = entry("Lifters", line_id="L1", listed=cam)
+    hydraulic = entry("Hydraulic lifters", line_id="L2", listed=other)
+    assert maybe_twice([lifters, hydraulic], {"L2"}) == ["Hydraulic lifters"]
+    assert maybe_twice([lifters, hydraulic], {"L3"}) == [], "said before"
+    newer = hydraulic.model_copy(update={"listed": cam.model_copy(update={"number": 3})})
+    assert maybe_twice([lifters, newer], {"L2"}), "the same list, corrected and used again"
+    same = hydraulic.model_copy(update={"listed": cam})
+    assert maybe_twice([lifters, same], {"L1", "L2"}) == [], "the owner put both on it"
+
+
+# --- A part number from the web ---------------------------------------------------------
+
+
+def test_the_mark_of_the_web_stays_on_the_list() -> None:
+    web = entry("Seal", code="GKT-7781", web_number="gkt7781")
+    found = make(quote(web, entry("Lifters")))
+    assert [line.web_number for line in found.lines] == ["gkt7781", ""]
+    assert "web_number" not in found.lines[1].model_dump()
+    assert "from the web, check that it fits: Seal." in saved_text(found)
+    assert "from the web" not in saved_text(make(quote(entry("Seal", code="GKT-7781"))))
+    old = entry("Seal", code="GKT-9000", web_number="gkt7781")
+    assert kept(old).web_number == "", "the owner has put another number there"
+    (elsewhere,) = for_vehicle(job_list(lines=found.lines[:1]), MUSTANG)
+    assert (elsewhere.code, elsewhere.web_number) == ("", "")
+
+
 # --- The vehicle is corrected ----------------------------------------------------------
 
 
@@ -559,6 +689,14 @@ def test_a_price_from_the_parts_list_goes_with_the_number() -> None:
     assert after.listed is not None
     assert after.listed.quantity == 1
     assert corrected(after) == after, "once is enough"
+
+
+def test_a_number_that_the_owner_adds_afterwards_stays() -> None:
+    """The page saves the whole quote each time, so this runs again and again."""
+    after = corrected(from_list("Seal GKT-7781", "GKT-7781", web_number="gkt7781"))
+    assert after.web_number == ""
+    typed = after.model_copy(update={"description": "Seal GKT-9000"})
+    assert corrected(typed) == typed
 
 
 def test_the_same_engine_changes_nothing() -> None:

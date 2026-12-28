@@ -141,7 +141,8 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
 
 Correct the parts of a big job once, then keep them as a list for the next one. All of it happens in the chat.
 
-- **Save:** say “save this as my cam list”. The reply shows the name, the vehicle and every line it saved.
+- **Save:** say “save this as my cam list”. The reply shows the name, the vehicle, the work and every
+  line it saved. If a customer's name is in it, change the quote and save again.
   To correct a list, change the quote and save it again under the same name.
 - **Prices and hours are never saved.** Neither is the customer. A quantity that you didn't accept or type is
   saved blank, and the reply says which.
@@ -156,9 +157,12 @@ Correct the parts of a big job once, then keep them as a list for the next one. 
 - **What is already on the quote is left out.** If a part may be there under another name too, the reply says
   “may be on the quote twice”.
 - **On another vehicle the part numbers are taken off,** and the reply says which vehicle the list was made
-  for. That also happens if you correct the vehicle later. Your own prices stay.
+  for. That also happens if you correct the vehicle later, in the chat or on the page. Your own prices stay.
 - **Two lists with the same name:** the one for the vehicle on the quote is used. Otherwise the chat asks.
-- **Forget:** say “forget my cam list”. It isn't used or offered any more.
+  “For the Tahoe” isn't taken for a list that was made for a Camaro.
+- **A part number from the web** keeps its “check that it fits” in the list and on the next quote.
+- **Forget:** say “forget my cam list”. It isn't used or offered any more. Say nothing
+  else in that message, except for which vehicle: “delete the cam list parts” leaves the list alone.
 - If a list covers the job, the chat doesn't search the web unless you say “look it up”.
 
 ### Accept a quote

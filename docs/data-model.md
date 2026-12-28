@@ -340,24 +340,29 @@ imported invoices and nothing else.
 ## Job lists (migration 0014)
 
 `job_lists` holds the lists that the owner saved from a corrected quote
-([ADR-0048](adr/0048-own-job-lists.md)). A row is never changed, except for `set_aside`.
+([ADR-0048](adr/0048-own-job-lists.md)). Rows are only added. No row is ever changed.
 
 - `name` is what the owner calls it, and `work` is the work of the quote, without the customer.
 - `car` has `year`, `make`, `model` and `engine`.
 - `lines` is a list of `kind`, `description`, `code`, `unit` and `quantity`. A quantity is a decimal string,
   or null if the owner never confirmed it. It is always null for labor and for anything counted in
   hours. There is no price, cost, rate or hour in it.
-- `set_aside` is true after "forget my cam list". `created` is when it was saved.
+- `web_number` is there only for a part number that a web page named. The next quote says so again.
+- `set_aside` is true in the row that "forget my cam list" adds. `created` is when the row was added.
 
 The newest row with the same name, make, model and engine counts. If that one is set aside, so are the
 older ones. There is no uniqueness rule: saving takes a lock on the table, compares, and adds a row only if
 something changed.
 
-`listed` on a line of a draft is what a list gave it: the list's `name` and `car`, the part number
-(`code`) and the `quantity`. The app needs it to take the part number off when the quote gets another
+`listed` on a line of a draft is what a list gave it: the row's `number`, its
+`name` and `car`, the part number (`code`), the `quantity`, and `cleared` once the part number has gone. The app needs it to take the part number off when the quote gets another
 vehicle, and to keep a quantity that the owner had saved before. It is left out when the line came from
-elsewhere. 0.13.0 ignores the table and the field, and drops the field when it saves the draft. A
-downgrade below 0014 deletes the lists and nothing else.
+elsewhere.
+
+0.13.0 ignores the table and the field, and drops the field when it saves the draft. After that the app
+no longer knows that a line came from a list. If the vehicle of that quote is corrected later, its part
+numbers and their prices stay, and a quantity from the list is saved blank unless the owner accepts it.
+Check the part numbers of such a quote yourself. A downgrade below 0014 deletes the lists and nothing else.
 
 ## Revision branches (migration 0008)
 

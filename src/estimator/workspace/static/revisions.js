@@ -27,6 +27,7 @@ export function stage(doc, additions, changes) {
       dropSuggested(line, "unit_price");
     } else if (action === "replace" && replacement) {
       delete line.suggested;
+      delete line.listed; // it is another part now
       Object.assign(line, {
         description: replacement,
         code: "",

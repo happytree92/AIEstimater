@@ -140,10 +140,13 @@ def with_markup[T: (Entry, Kept)](line: T, percent: Decimal | None, *, again: bo
 class Listed(Record):
     """What a saved job list gave a line (ADR-0048), to tell what the owner changed since."""
 
+    number: int = 0  # the row of the list
     name: Short  # of the list
     car: Car  # the vehicle it was made for
     code: Short = ""  # the part number that came with it. It goes if the vehicle is another
     quantity: Quantity | None = None
+    # The number has gone, or never came along. What stands there since then is somebody else's.
+    cleared: StrictBool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class Entry(Record):

@@ -37,8 +37,8 @@ from estimator.tools.job_lists import (
     ListLine,
     RefusedListError,
     adds_to,
+    broken_text,
     called,
-    cars_left,
     covers,
     draft,
     fitting,
@@ -46,17 +46,17 @@ from estimator.tools.job_lists import (
     for_vehicle,
     forgotten_text,
     full_text,
+    is_clear,
     made_for_text,
     maybe_twice,
     offer_text,
-    on_other_car,
     saved_text,
     twice_text,
     unchanged_text,
+    unclear_text,
     unknown_text,
     used_text,
     which_text,
-    without_numbers,
 )
 from estimator.tools.left_out import also_had, declined, work_on_record
 from estimator.tools.list_store import standing_lists
@@ -109,6 +109,7 @@ from estimator.workspace.documents import (
     saved,
     with_markup,
 )
+from estimator.workspace.listed import cars_left, on_other_car, without_numbers
 from estimator.workspace.similar import (
     Charge,
     PastJob,
@@ -125,7 +126,14 @@ from estimator.workspace.similar import (
     same_size,
 )
 from estimator.workspace.suggest import IDENTIFIER
-from estimator.workspace.vehicle import Car, compare, differs, numbers_written, same_fields
+from estimator.workspace.vehicle import (
+    Car,
+    compare,
+    differs,
+    numbers_written,
+    same_fields,
+    same_known_engine,
+)
 
 log = get_logger(__name__)
 
@@ -1058,10 +1066,20 @@ class Toolbox:
 
     async def _start_from_list(self, db: AsyncSession, record: Estimate, doc: Document) -> Document:
         """A new quote with the list for its work and vehicle, or word of the lists there are."""
-        car = doc.car or Car()
-        fit = fitting(await standing_lists(db), doc.brief, car)
+        fit = fitting(await standing_lists(db), doc.brief, doc.car or Car())
         self._say(offer_text(fit))
-        return doc if fit.itself is None else await self._put_on(db, record, doc, fit.itself)
+        if fit.itself is None:
+            return doc
+        said = list(self.notes)
+        try:
+            filled = await self._put_on(db, record, doc, fit.itself)
+            price(filled.tidied())  # an amount can be too large
+        except ValueError:  # whatever is wrong with the list, the quote starts
+            log.error("job_list_unusable", job_list=fit.itself.number)
+            self.notes, self._fresh = said, set()
+            self._say(broken_text(fit.itself))
+            return doc
+        return filled
 
     def _list_on_other_car(self, old: Document, doc: Document) -> Document:
         for car in cars_left(old, doc):
@@ -1113,10 +1131,12 @@ class Toolbox:
             values |= priced
         numbered = line.code or without_numbers(line.description, ()) != line.description
         listed = Listed(
-            name=known.name,
+            number=known.number,
+            name=known.name[:160],
             car=known.car,
             code=values["code"] if numbered else "",
             quantity=line.quantity,
+            cleared=not same_known_engine(known.car, doc.car or Car()),
         )
         likely = values.get("suggested") or Suggested()
         likely = likely.model_copy(update={"quantity": line.quantity})
@@ -1150,6 +1170,8 @@ class Toolbox:
         found = for_own_car(called(command, lists), doc.car or Car())
         if len(found) != 1:
             return self._told(which_text(found) if found else unknown_text(lists))
+        if not is_clear("use", command, found[0]):
+            return self._told(unclear_text(found[0], "use"))
         after = await self._put_on(db, record, doc, found[0])
         if after == doc:
             self._show = True
@@ -1164,6 +1186,9 @@ class Toolbox:
         found = called(command, lists, exactly=True)
         if len(found) != 1:
             return self._told(which_text(found, "forget") if found else unknown_text(lists))
+        if not is_clear("forget", command, found[0]):
+            hint = "If they mean lines on this quote, use change_line."
+            return {"note": hint} | self._told(unclear_text(found[0], "forget"))
         if not await list_store.set_aside(db, found[0]):
             raise ToolError("Another chat just changed that list. Ask the user to say it again.")
         return self._told(forgotten_text(found[0]))

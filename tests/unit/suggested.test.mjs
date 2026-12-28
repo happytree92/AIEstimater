@@ -6,6 +6,7 @@ import {
   dropSuggested,
   quantityOf,
   suggestedNote,
+  takeBack,
   waits,
 } from "../../src/estimator/workspace/static/suggested.js";
 
@@ -92,4 +93,22 @@ test("the price of a whole set goes away when the line is for more than one", ()
   const typed = line(accepted);
   dropSetPrice(typed);
   assert.equal(typed.unit_price, "96.00", "the owner's own price stays");
+});
+
+test("a part number of a list that the server took off goes from the page too", () => {
+  const listed = { name: "cam list", car: {}, code: "XCM-228" };
+  const cam = { line_id: "L1", description: "Cam XCM-228", code: "XCM-228", source: "x", listed };
+  const lines = [cam, { line_id: "L2", description: "Seal", code: "GKT-7781" }];
+  const saved = [{ line_id: "L1", description: "Cam", code: "", listed: { cleared: true } }, { ...lines[1] }];
+  assert.equal(takeBack(lines, saved), true);
+  assert.equal(lines[0], cam, "an open window still has the same line");
+  assert.deepEqual(cam, saved[0]);
+  assert.equal(lines[1].code, "GKT-7781");
+  assert.equal(takeBack(lines, saved), false);
+});
+
+test("a change of the vehicle keeps what the list gave", () => {
+  const listed = { name: "cam list", car: {}, code: "XCM-228" };
+  const doc = { lines: [{ ...part(), listed }] };
+  assert.deepEqual(stage(doc, [], []).lines[0].listed, listed);
 });

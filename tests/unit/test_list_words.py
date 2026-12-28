@@ -33,6 +33,12 @@ CAM = Command("cam list", "")
         "Looks good\nsave this as my cam list\nthanks",
         "\u201cSave this as my cam list\u201d",
         "Save  this as my   cam list",
+        'Save this as "cam list"',
+        "Save this as \u201cmy cam list\u201d, thanks",
+        "Save this as my cam list. No rush",
+        "Can you save this as my cam list?",
+        "ok, could you please save this as my cam list? Thanks",
+        "can you save this as my cam list",
     ],
 )
 def test_it_saves(message: str) -> None:
@@ -78,7 +84,6 @@ VERBS: list[tuple[Action, str]] = [
         "{}\uff1f",
         "Should I {}",
         "should i {}",
-        "Can you {}",
         "Did you {}",
         "What if I {}",
         "ok should I {}",
@@ -102,6 +107,49 @@ def test_a_no_a_question_or_a_doubt_does_nothing(action: Action, words: str, mes
     said = message.format(words)
     assert read(action, said, said) is None
     assert read(action, said, words) is None, "also if the AI leaves the rest out"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Did you save this as my cam list?",
+        "Would you save this as my cam list?",
+        "Can I save this as my cam list?",
+        "Can you save this as my cam list later?",
+        "Can you save this as my cam list or not?",
+        "Can you save this as my cam list? Or is it too long?",
+        "Can you save this as my cam list? What does that do?",
+        "Can you save this as my cam list. It has the wrong seals",
+        "What happens if you save this as my cam list?",
+        "Nice. How can you save this as my cam list?",
+        "Can't you save this as my cam list?",
+        "did you save it?",
+    ],
+)
+def test_a_real_question_saves_nothing(message: str) -> None:
+    assert read("save", message, message) is None
+    assert read("save", message, "save this as my cam list") is None
+
+
+def test_can_you_forget_it_is_still_a_question() -> None:
+    for message in ("Can you forget my cam list?", "can you forget my cam list"):
+        assert read("forget", message, message) is None
+    assert read("use", "Can you use my cam list?", "use my cam list") == CAM
+
+
+@pytest.mark.parametrize(
+    ("message", "about"),
+    [
+        ("Delete the cam list parts", "parts"),
+        ("Forget the cam list. I'll type the parts myself", "I'll type the parts myself"),
+        ("I'll type the parts. Forget the cam list", "I'll type the parts"),
+        ("Forget my cam list for the 6.2L Camaro", "for the 6.2L Camaro"),
+    ],
+)
+def test_all_that_is_said_beside_forget_is_passed_on(message: str, about: str) -> None:
+    assert read("forget", message, "forget the cam list") == Command("cam list", about) or read(
+        "forget", message, message
+    ) == Command("cam list", about)
 
 
 def test_dont_forget_forgets_nothing() -> None:
@@ -184,6 +232,7 @@ def test_one_action_at_a_time() -> None:
     ("message", "name", "about"),
     [
         ("Use my cam list for the Camaro", "cam list", "for the Camaro"),
+        ("Use my cam list for the 6.2L Camaro. Thanks", "cam list", "for the 6.2L Camaro"),
         ("Use my Camaro cam list", "Camaro cam list", ""),
         ("Use my 5.3 cam list. Thanks", "5.3 cam list", ""),
         ("Use my cam and lifter list", "cam and lifter list", ""),

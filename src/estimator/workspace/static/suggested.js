@@ -37,3 +37,18 @@ export function suggestedNote({ kind, suggested }) {
   if (quantity != null && kind !== "labour") notes.push("Quantity suggested");
   return notes.join(" · ");
 }
+
+// When the vehicle is another, the server takes off the part numbers of a job list, and the prices
+// that came with them. The same line objects change, because a window may have one open.
+export function takeBack(lines, saved) {
+  const found = new Map(saved.map((line) => [line.line_id, line]));
+  let changed = false;
+  for (const line of lines) {
+    const now = found.get(line.line_id);
+    if (!line.listed || line.listed.cleared || !now?.listed?.cleared) continue;
+    for (const key of Object.keys(line)) delete line[key];
+    Object.assign(line, now);
+    changed = true;
+  }
+  return changed;
+}

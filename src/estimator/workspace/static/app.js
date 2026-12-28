@@ -5,7 +5,14 @@ import { draftKeys, jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
 import { pastInvoices } from "./quickbooks.js";
 import { cardFee, feeSetting, feeTyped, percentage, startingMarkup } from "./pricing.js";
-import { dropSetPrice, dropSuggested, quantityOf, suggestedNote, waits } from "./suggested.js";
+import {
+  dropSetPrice,
+  dropSuggested,
+  quantityOf,
+  suggestedNote,
+  takeBack,
+  waits,
+} from "./suggested.js";
 import { carBoxes, carText, typedCar, yearProblem } from "./vehicle.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -208,6 +215,15 @@ async function persist() {
       state.id = result.id;
       state.generation = result.generation;
       state.dirty = edits !== state.edits;
+      // Not while the vehicle is half typed: it may turn out to be the same one.
+      const typing = document.activeElement?.closest("#car, [data-field=vehicle]");
+      if (!state.dirty && !typing && takeBack(state.document.lines, result.document.lines)) {
+        if (state === current) {
+          draw();
+          recalculate();
+        }
+        message("Part numbers from your list were taken off. It was made for another vehicle.");
+      }
       if (state === current) {
         headings();
         $("saved").textContent = state.dirty ? "Unsaved" : "Saved";
@@ -512,6 +528,11 @@ $("app").addEventListener("input", (e) => {
     }
   } else return;
   changed();
+});
+// They have left a box of the vehicle, so it counts now.
+$("app").addEventListener("change", (e) => {
+  const inVehicle = e.target.closest("#car, [data-field=vehicle]");
+  if (inVehicle && current.document.lines.some((line) => line.listed)) changed();
 });
 function field(id, label, value = "", placeholder = "", limit = 160) {
   return (
