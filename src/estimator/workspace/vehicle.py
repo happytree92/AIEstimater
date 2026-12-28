@@ -140,6 +140,24 @@ def _said(car: Car) -> re.Pattern[str] | None:
     return re.compile(rf"(?<![^\W_])(?:{pattern})(?![^\W_])") if found else None
 
 
+def places_named(text: str, car: Car) -> list[tuple[int, int]]:
+    """Where a text in lower case names this vehicle with two words or more: "silverado 1500".
+
+    A "1500" by itself may be a price, and so may the second one in "silverado 1500 1500".
+    """
+    runs: list[list[re.Match[str]]] = []
+    for word in said.finditer(text) if (said := _said(car)) else ():
+        run = runs[-1] if runs else []
+        beside = run and text[run[-1].end() : word.start()] in (" ", "-", " '")
+        if beside and word[0] not in [one[0] for one in run]:
+            run.append(word)
+        else:
+            runs.append([word])
+    spans = [(run[0].start(), run[-1].end()) for run in runs]
+    names = [re.sub(r"[\d.]+ ?l(?:it(?:er|re)s?)?\b", "", text[slice(*span)]) for span in spans]
+    return [span for span, name in zip(spans, names, strict=True) if re.search("[a-z]", name)]
+
+
 def _longer(one: list[str], other: list[str]) -> bool:
     """Whether the second name only adds to the first, such as Transit and Transit Connect.
 

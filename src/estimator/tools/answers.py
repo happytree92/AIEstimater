@@ -24,7 +24,9 @@ from estimator.tools.owner_words import (
     Number,
     Quoted,
     RefusedError,
+    Told,
     Unused,
+    VehicleError,
     clash,
     number_at,
     numbers,
@@ -34,7 +36,16 @@ from estimator.tools.owner_words import (
     unused,
     without_sizes,
 )
-from estimator.tools.price_words import What, kinds_in, wants_markup
+from estimator.tools.price_words import (
+    What,
+    asks_whole,
+    is_on_it,
+    kinds_in,
+    picks_whole,
+    says_whole,
+    takes_off,
+    wants_markup,
+)
 from estimator.tools.render import WAITING, hide_quotes, number_shown
 from estimator.workspace.documents import (
     Document,
@@ -42,11 +53,12 @@ from estimator.workspace.documents import (
     Held,
     Kept,
     Said,
+    Suggested,
     is_owners,
     needs_price,
 )
 from estimator.workspace.suggest import IDENTIFIER
-from estimator.workspace.vehicle import numbers_written
+from estimator.workspace.vehicle import Car, numbers_written
 
 AND = " · "  # between the user's words for a price and for the cost of the same line
 
@@ -98,6 +110,13 @@ class Answers:
         self.accepted: set[Decimal] = set()  # numbers in a yes, which are no new prices
         self.before: Document | None = None  # the quote as it was when this reply began
 
+    def about(self, car: Car | None) -> None:
+        """Read the messages for this vehicle. The numbers in its name are no prices."""
+        told = [Told(said) for said in self.said]
+        for said in told:
+            said.car = car
+        self.said = told
+
     def placed(self, line: Entry) -> Entry:
         """The line, with a hold that has no message in this chat as one from before the latest.
 
@@ -146,9 +165,29 @@ class Answers:
             raise ToolError("That is a yes, and no number. Use accept, or ask.")
         try:
             number = read(words, self.said, line.description, since=self._since(quote))
+        except VehicleError as exc:
+            raise ToolError(str(exc)) from None  # nothing was said about this line
         except RefusedError as exc:
             raise RefusedNumberError(str(exc), line, kind, words) from None
-        if self._is_withdrawn(line, number, others):
+        if number.value in rejected(self.said[number.at]):
+            raise RefusedNumberError(
+                "The user rejects that number in the same message. Ask what it is now.",
+                line,
+                kind,
+                words,
+            )
+        whole = self._is_whole(line, number, kind, others)
+        if whole is False:
+            raise RefusedNumberError(
+                f"The user wanted a change on this line before, so {number.value:f} may be the "
+                f"new {'time' if kind == 'hours' else 'price'} or the size of the change. Ask "
+                f"one question: \u201cIs {number.value:f} the new "
+                f"{'time' if kind == 'hours' else 'price'} or the amount off?\u201d",
+                line,
+                kind,
+                words,
+            )
+        if not whole and self._is_withdrawn(line, number, others):
             raise ToolError(
                 "That number is a change that the user spoke of before, and not what this line "
                 "costs or takes. Ask for the whole price or time."
@@ -166,7 +205,7 @@ class Answers:
             raise ToolError(
                 "The user said something else about this line since then. Ask what it is now."
             )
-        if self._is_unsettled(line, number, kind, others):
+        if not self._is_picked(number) and self._is_unsettled(line, number, kind, others):
             raise ToolError(
                 "In that message the user wrote something else about this line too, and it is "
                 "still open. If their latest message gives the number, quote that one. Otherwise "
@@ -242,6 +281,78 @@ class Answers:
         beside = self._beside_changes(line, others, number.at)
         waits = line.held is not None and bool(beside or (kept and had_value(kept)))
         return waits or self._drops(line, others, number.at, sizes)
+
+    def _is_whole(
+        self, line: Entry, number: Number, kind: What, others: Sequence[Entry]
+    ) -> bool | None:
+        """Whether a number after a change is the whole price or time. "Make it 30" may be neither.
+
+        None if there was no change. True if either meaning gives the same.
+        """
+        lines = [line, *others]
+        was = line.held.kept if line.held and line.held.kept else line
+        likely = was.suggested or Suggested()
+        base = [was.unit_price, was.unit_cost, likely.unit_price]
+        if line.kind == "labour":
+            base = [was.quantity, likely.quantity]
+        old = [value for value in base if value is not None][:1]
+        if not old and line.held is None:
+            return None  # nothing that could change
+        before = [
+            (at, one)
+            for at in range(number.at)
+            for one in self._left(at, lines)
+            if self._may_be_for(line, one, at)
+        ]
+        changes = [(at, one) for at, one in before if one.changes]
+        if not changes:
+            return None
+        last, change = changes[-1]
+        old += [one.value for at, one in before if at <= last and not one.changes and one.value]
+        cut = change.value if takes_off(change) else None
+        if cut is not None and any(number.value == value - cut for value in old):
+            return True
+        found = unused(self.said[number.at], set(), lines)
+        own = next((one for one in found if number.place in one.places), None)
+        if own is None or own.changes or self._says_whole(line, number, own, kind, changes):
+            return None
+        # Nobody takes four fifths of a price off. A percentage is at most 100.
+        size = Decimal(50) if change.value is None else change.value
+        near = any(number.value * 5 >= value * 4 for value in old)
+        if near and number.value >= size * 2:
+            return None
+        if not old and number.value == change.value and not takes_off(change):
+            return None  # "add 450 for the kit" was its first price
+        return False
+
+    def _is_picked(self, number: Number) -> bool:
+        """Whether "the new price" answers the question about the one number just before it."""
+        if number.at != self.latest - 1 or len(unused(self.said[number.at], set(), ())) != 1:
+            return False
+        return picks_whole(hide_quotes(self._asked[self.latest], by_user=False), self.said[-1])
+
+    def _says_whole(
+        self,
+        line: Entry,
+        number: Number,
+        own: Unused,
+        kind: What,
+        changes: Sequence[tuple[int, Unused]],
+    ) -> bool:
+        """Whether the owner's words, or the question before them, say that it is the whole."""
+        asked = hide_quotes(self._asked[self.latest], by_user=False)
+        if number.at == self.latest and asks_whole(asked):
+            return True
+        if self._is_picked(number):
+            return True
+        sizes = {size for _, one in changes for size in one.sizes}
+        if is_on_it(own) and number.value < 4 * max(sizes, default=Decimal(50)):
+            return False  # "30 on the kit"
+        if rejected(self.said[number.at]) & sizes:
+            return False  # "make it 30, not 40"
+        each = number.each and not any("each" in one for _, one in changes)
+        named = line.line_id in own.named
+        return each or says_whole(own, named=named) or kind in own.kinds
 
     @staticmethod
     def _may_be_for(line: Entry, one: Unused, at: int) -> bool:
@@ -527,14 +638,17 @@ class Answers:
             return []
         before = {line.line_id: line for line in (self.before or doc).lines}
         names = [doc.brief, *(f"{line.description} {line.code}" for line in doc.lines)]
-        known = numbers_written([doc.vehicle]) | numbers(names)  # "kit for a 350 small block"
+        of_car = numbers_written([doc.vehicle])
+        known = of_car | numbers(names)  # "kit for a 350 small block"
 
         def is_known(one: Unused) -> bool:
             if one.value is None or one.value in self.accepted:
                 return one.value is not None
             if one.changes and " too " not in one:  # "is 450 too much?" names the price itself
                 return False
-            if one.is_time is None and one.value in known and not one.no_count:
+            # Its place in "Silverado 1500" says so already, but "water pump 1500" is a price.
+            priced = doc.car is not None and one.named and one.value in of_car
+            if one.is_time is None and one.value in known and not one.no_count and not priced:
                 return True
             if not one.named and one.value in {ln.effective_quantity for ln in doc.lines}:
                 return True

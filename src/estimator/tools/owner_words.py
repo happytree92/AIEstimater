@@ -30,6 +30,7 @@ from estimator.tools.price_words import (
     kinds_in,
 )
 from estimator.workspace.documents import Entry
+from estimator.workspace.vehicle import Car, places_named
 
 _ASK = "Ask the owner for one plain number, and quote their answer."
 _TOO_MUCH = Decimal(100_000)
@@ -127,13 +128,17 @@ _DENIED = re.compile(r"(?<!why )\b(?:not|instead of) $")  # "8.5 hours, not 10"
 # "Never mind the 450, keep the old price". In "forget the 450 is for cash" it may still count.
 _REJECTS = re.compile(
     r"(?<!n't )(?<!dont )(?<!not )(?<!never )(?<!cannot )\b(?:never ?mind|forget"
-    r"|leave out|skip|without)(?: about)?"
+    r"|leave out|skip|without|scratch|drop|no)(?: about)?"
     r"(?: (?:the|that))? $"
 )
 _REJECTED = re.compile(
     rf"(?:{PERCENT.pattern})?"
     r"(?: (?:bucks|dollars|price|cost|idea|i (?:said|wrote)|for (?:it|that|the \w+)))*"
     r" *(?:$|[.,;!]|(?:and |but )?(?:just )?(?:keep|leave)\b)"
+)
+_NOT_THAT = re.compile(
+    r"(?: (?:bucks|dollars))?(?: (?:is|was|are|sounds|seems)|'s)(?: (?:way|just|a bit))?"
+    r" (?:too (?:much|high|low)|out|wrong)\b(?![^.,;!]*\?)"
 )
 _LABOR = re.compile(r"\blabou?r\b")
 _WORK = re.compile(r"\b(?:labou?r|jobs?|install(?:ed|ation|ing)?|replacement|fitted)\b")
@@ -193,6 +198,16 @@ class _Elsewhere(Refusal):
 
 class RefusedError(ValueError):
     """`read` found no number that can be used."""
+
+
+class VehicleError(RefusedError):
+    """The words hold no number but those that name the vehicle: "Silverado 1500"."""
+
+
+class Told(str):
+    """A message of the owner's, with the vehicle that the quote is for."""
+
+    car: Car | None = None
 
 
 class Number(NamedTuple):
@@ -287,7 +302,7 @@ def _between[T: (_Amount, _Clause, _Mention)](found: Sequence[T], start: int, en
 class _Message:
     """The owner's words, with the numbers in them and the clauses they stand in."""
 
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, car: Car | None) -> None:
         self.text = plain(text)
         found = (self._amount(match) for match in _NUMBER.finditer(self.text))
         self.amounts = [amount for amount in found if amount]
@@ -297,6 +312,16 @@ class _Message:
                 # Neither number is one of its own.
                 both = self.amounts[at : at + 2]
                 self.amounts[at : at + 2] = [amount._replace(value=None) for amount in both]
+        # "Silverado 1500" is no price of $1,500, but "$1500" and "water pump 1500" are.
+        spans = places_named(self.text, car) if car else []
+        self.of_car = {
+            at
+            for at, one in enumerate(self.amounts)
+            if one.kind == "bare" and not one.each
+            if any(start <= one.start and one.end <= end for start, end in spans)
+        }
+        for at in self.of_car:
+            self.amounts[at] = self.amounts[at]._replace(value=None, written=None, other=True)
         self.place = {amount.start: at for at, amount in enumerate(self.amounts)}
         self.sentences: dict[int, tuple[int, int]] = {}
         self.clauses = self._split()
@@ -428,8 +453,12 @@ class _Message:
 
 
 @lru_cache(maxsize=64)  # the same few messages are read for every line
+def _read(text: str, car: Car | None) -> _Message:
+    return _Message(text, car)
+
+
 def _message(text: str) -> _Message:
-    return _Message(text)
+    return _read(str(text), text.car if isinstance(text, Told) else None)
 
 
 def _spots(quoted: str, text: str) -> list[tuple[int, int]]:
@@ -509,6 +538,12 @@ def without_sizes(said: str, sizes: Set[Decimal]) -> str:
     return text
 
 
+def _is_rejected(text: str, start: int, end: int) -> bool:
+    if _NOT_THAT.match(text, end):
+        return True
+    return bool(_REJECTS.search(text[:start]) and _REJECTED.match(text, end))
+
+
 def rejected(said: str) -> set[Decimal]:
     """The numbers that the owner doesn't want: "skip the 450", "not 450"."""
     message = _message(said)
@@ -518,10 +553,7 @@ def rejected(said: str) -> set[Decimal]:
         if one.value is not None
         and (
             _DENIED.search(message.text[: one.start])
-            or (
-                _REJECTS.search(message.text[: one.start])
-                and _REJECTED.match(message.text, one.end)
-            )
+            or _is_rejected(message.text, one.start, one.end)
         )
     }
 
@@ -546,6 +578,8 @@ def _number(at: int, message: _Message, spots: Sequence[tuple[int, int]], item: 
         for place, amount in inside.items()
         if amount.value is not None and not message.text[amount.start : start].strip("$€£ .")
     }
+    if inside and inside.keys() <= message.of_car:
+        raise VehicleError("That number names the vehicle, and is no price or time.")
     if len(found) != 1:
         raise RefusedError("Quote words that hold exactly one number, a price or time, or ask.")
     place, value = found.popitem()
@@ -769,10 +803,7 @@ def unused(
         one.no_count = about.is_either and about.has_other_price
         one.is_markup = MARKUP_SIZE.match(message.text, amount.end) is not None
         one.corrects = _CORRECTED.match(one) is not None
-        one.rejected = bool(
-            _REJECTS.search(message.text[: amount.start])
-            and _REJECTED.match(message.text, group[-1].end)
-        )
+        one.rejected = _is_rejected(message.text, amount.start, group[-1].end)
         one.named, one.lines = _lines_named(about, one, lines)
         found.append(one)
     return found

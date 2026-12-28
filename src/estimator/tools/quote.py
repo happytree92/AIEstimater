@@ -289,9 +289,9 @@ class Toolbox:
             self._answers.before = doc
         return record, doc
 
-    @staticmethod
-    async def _filled(db: AsyncSession, doc: Document) -> Document:
+    async def _filled(self, db: AsyncSession, doc: Document) -> Document:
         """Settings the quote was waiting for, once they exist. Values it has never change."""
+        self._answers.about(doc.car)
         prefs = await preferences(db)
         lines = tuple(
             line.model_copy(update={"markup_percent": prefs.markup_percent})
@@ -487,6 +487,7 @@ class Toolbox:
             if not same_fields(car, old.car) or not same_request(old.brief, doc.brief, car):
                 # Otherwise a value that the owner cleared would come back with a customer's name.
                 doc = await self._picked_again(db, old, doc)
+        self._answers.about(car)
         return self._save(record, doc)
 
     async def _add_lines(self, db: AsyncSession, body: AddLines) -> dict[str, Any]:

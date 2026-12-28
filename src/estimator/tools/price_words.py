@@ -56,6 +56,50 @@ def changes(head: str, tail: str, *, hours: bool) -> bool:
     )
 
 
+_TAKES_OFF = re.compile(r"\b(?:off|less|minus|discount|knock|cheaper)\b")
+_WHOLE = re.compile(r"\b(?:total|altogether|all in|price)\b")
+_ON_IT = re.compile(r"\d (?:off|on)\b")
+_ASKS_WHOLE = re.compile(
+    r"\b(?:whole|total|full|final|new) (?:price|time|number|hours)\b|\bhow many hours\b"
+)
+_EITHER = re.compile(r"\b(?:off|or|amount|change|discount|not?)\b|n't\b")
+
+
+def takes_off(words: str) -> bool:
+    """Whether a change surely makes it less."""
+    return bool(_TAKES_OFF.search(words)) and not re.search(r"\b(?:add|more|plus|up)\b", words)
+
+
+def says_whole(words: str, *, named: bool) -> bool:
+    """Whether the words beside a number say that it is all of the price: "the kit is 420"."""
+    return named or bool(_WHOLE.search(words))
+
+
+def is_on_it(words: str) -> bool:
+    """Whether a small number may still be a change: "30 on the kit"."""
+    return bool(_ON_IT.search(words))
+
+
+def _question(reply: str) -> str:
+    """The last question in a reply, if the reply ends with it."""
+    text = reply.replace("[The quote was shown here.]", "").casefold().strip()
+    return re.split(r"[.!?\n]", text[:-1])[-1] if text.endswith("?") else ""
+
+
+def asks_whole(reply: str) -> bool:
+    """Whether the chat asked for the whole price or time, and for nothing else."""
+    question = _question(reply)
+    return bool(_ASKS_WHOLE.search(question)) and not _EITHER.search(question)
+
+
+def picks_whole(reply: str, answer: str) -> bool:
+    """Whether "the new price" answers "Is 30 the new price or the amount off?"."""
+    question, answer = _question(reply), answer.casefold()
+    asked = _ASKS_WHOLE.search(question) and re.search(r"\bor\b", question)
+    chosen = re.search(r"\b(?:price|total|whole|time|hours)\b", answer)
+    return bool(asked and chosen) and not _EITHER.search(answer)
+
+
 # --- Costs and selling prices ------------------------------------------------------------------
 
 _THEM = r"(?:cust(?:omers?)?|client|he|she|they|him|her|them)"
