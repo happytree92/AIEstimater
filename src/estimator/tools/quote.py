@@ -170,6 +170,11 @@ def readable(line: Entry, doc: Document) -> Entry:
     return line
 
 
+def _fields(exc: ValidationError) -> str:
+    fields = sorted({".".join(map(str, e["loc"])) or "input" for e in exc.errors()})
+    return "Check these fields: " + ", ".join(fields)
+
+
 class Toolbox:
     """Runs the tools for one chat request, one at a time."""
 
@@ -247,8 +252,7 @@ class Toolbox:
                 if isinstance(exc, RefusedNumberError):
                     await self._hold(exc)
             except ValidationError as exc:
-                fields = sorted({".".join(map(str, e["loc"])) or "input" for e in exc.errors()})
-                error = "Check these fields: " + ", ".join(fields)
+                error = _fields(exc)
             except SQLAlchemyError as exc:
                 log.error("tool_storage_error", tool=name, error=type(exc).__name__)
                 error = "The shop's records are not available right now."
@@ -268,8 +272,8 @@ class Toolbox:
         """The findings of the search that `will_search` prepared. No transaction is open."""
         try:
             LookUp.model_validate(payload)
-        except ValidationError:
-            return "Give only the topic: parts, fit or forgotten.", True
+        except ValidationError as exc:
+            return _fields(exc), True
         return json.dumps(await self.searches.answer(), ensure_ascii=False), False
 
     async def _to_look_up(self, db: AsyncSession) -> Job | None:
