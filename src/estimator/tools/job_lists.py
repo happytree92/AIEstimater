@@ -99,9 +99,9 @@ _MONEY = re.compile(
     |\bmsrp\b|\d\d\.00\b(?!\ ?(?:mm|cm|in|inch|x)\b|")""",
     re.X | re.I,
 )
-# Not the 282 in the cam XR282HR or XR-282HR.
+# Not the 282 in the cam XR282HR or XR-282HR. A cam called 280HR takes no 280 hours either.
 _START = r"(?<![^\W_])(?<!\d[.,/])(?<!\b[a-z]-)(?<!\b[a-z]{2}-)"
-_MANY = rf"(?:{_START}\d[\d.,/]*|\b(?:{_SPELLED}|an?)\b)"
+_MANY = rf"(?:{_START}(?!\d{{3}}hr\b)\d[\d.,/]{{0,12}}|\b(?:{_SPELLED}|an?)\b)"
 _TIME = re.compile(
     rf"""{_MANY}[ (-]{{0,2}}(?:(?:book|labou?r|shop|flat|rate|billable|billed|work|working|man|total
         |extra|full|clock|standard|std)[ -]){{0,3}}(?:hours?|hrs?)\b
@@ -432,13 +432,13 @@ def called(command: Command, lists: Sequence[JobList], *, exactly: bool = False)
 # Words that change nothing.
 _POLITE = word_set(
     "please pls thanks thank you ok okay yes yep yeah sure great good perfect nice looks right hi "
-    "hey just go ahead so done and then too also again now completely entirely permanently forever "
-    "altogether anymore the my our a an for made one s l"
+    "hey done and then too also again now completely entirely permanently forever altogether "
+    "anymore the my our a an for made one s l"
 )
 # "Use my cam list on this job" is clear. "Forget my cam list on this job" isn't.
 _THIS_QUOTE = word_set(
     "this that these it here is was from of on in to at with as start base instead first today "
-    "quote estimate job car truck vehicle all"
+    "quote estimate job car truck vehicle all just go ahead so"
 )
 _ASIDE = re.compile(r"[,;]|\b(?:and|then|plus|but|minus|except|with|without)\b", re.I)
 _WHICH_ONE = re.compile(r"\s*(?:for|from|of|made|the\b.*\bone)\b", re.I)

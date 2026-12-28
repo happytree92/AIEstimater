@@ -52,3 +52,13 @@ export function takeBack(lines, saved) {
   }
   return changed;
 }
+
+// What the line should say after a window: the fields that were changed in it, and for the others
+// what the line says now, not what the window showed when it opened.
+export const onlyTouched = (opened, now, line) =>
+  Object.fromEntries(
+    Object.keys(opened).map((key) => [
+      key,
+      now[key] === opened[key] ? (line[key] ?? "") : now[key],
+    ]),
+  );

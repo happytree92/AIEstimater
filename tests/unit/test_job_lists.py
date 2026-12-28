@@ -13,6 +13,7 @@ import pytest
 
 from estimator.tools.held import hold
 from estimator.tools.job_lists import (
+    _TIME,
     Draft,
     JobList,
     ListLine,
@@ -183,6 +184,8 @@ def refusal(*lines: Entry, command: Command = CAM, **values: Any) -> str:
         ("Springs, MSRP 450", "a price"),
         ("Fit springs 18 hrs", "working time"),
         ("Fit springs 18.25hr", "working time"),
+        ("Fit springs 18HR", "working time"),
+        ("Fit springs 280 hr", "working time"),
         ("Fit springs 18.25h", "working time"),
         ("Fit springs, eighteen hours", "working time"),
         ("Fit springs, an hour and a half", "working time"),
@@ -235,6 +238,8 @@ def test_a_private_name_is_refused_with_its_line_and_reason(name: str, why: str)
         "Camshaft XR282HR-10",
         "Camshaft XR-282HR",
         "Camshaft XR2.5HR",
+        "Camshaft 280HR",
+        "Camshaft 280HR-10",
         "Tire 225/45R17 91H",
         "Bulb H7 55W",
         "2 book holders",
@@ -286,6 +291,33 @@ def test_long_texts_take_no_time(piece: str) -> None:
         draft(CAM, quote(entry(name), work="Cam " + text[:1100], customer=customer), {})
     without_numbers(name, ["XCM-228", "1-2-3-4-5"])
     for_vehicle(job_list(lines=[part(name or "x", "XCM-228")]), MUSTANG)
+    assert time.perf_counter() - start < 1
+
+
+@pytest.mark.parametrize(
+    "piece",
+    [
+        "1,,",
+        "18 book ",
+        "18 (",
+        "1h",
+        "xr-1",
+        "one ",
+        "the one ",
+        ", for ",
+        "and ",
+        "for the ",
+        "-",
+    ],
+)
+def test_very_long_texts_take_no_time_either(piece: str) -> None:
+    text = piece * (100_000 // len(piece))
+    start = time.perf_counter()
+    with contextlib.suppress(RefusedListError):
+        draft(Command(text, ""), quote(entry("Seal")), {})
+    _TIME.search(text)
+    for action in ("use", "forget"):
+        is_clear(action, Command("cam list", text), job_list())
     assert time.perf_counter() - start < 1
 
 
@@ -507,6 +539,9 @@ def test_words_that_are_only_about_this_list_are_clear(about: str) -> None:
         "from the Camaro",
         "and the seals",
         "lifters",
+        "go ahead",
+        "just",
+        "so",
     ],
 )
 def test_forgetting_takes_nothing_else(about: str) -> None:
@@ -670,6 +705,7 @@ def test_the_mark_of_the_web_stays_on_the_list() -> None:
 
 def from_list(description: str, code: str = "", **values: Any) -> Entry:
     listed = Listed(name="cam list", car=CAMARO, code=code, quantity=Decimal(1))
+    listed = listed.model_copy(update={"description": description})
     return entry(description, code=code, listed=listed, **values)
 
 
@@ -702,6 +738,19 @@ def test_a_number_that_the_owner_adds_afterwards_stays() -> None:
 def test_the_same_engine_changes_nothing() -> None:
     line = from_list("Seal", "GKT-7781", **LISTED_PRICE)
     assert corrected(line, CAMARO.model_copy(update={"year": 2012})) == line
+
+
+def test_a_number_that_the_owner_typed_into_the_name_stays() -> None:
+    line = from_list("Camshaft XCM-228", "XCM-228")
+    typed = line.model_copy(update={"description": "Camshaft XCM-777"})
+    after = corrected(typed)
+    assert (after.description, after.code) == ("Camshaft XCM-777", "")
+    both = line.model_copy(update={"description": "Camshaft XCM-777, was XCM-228"})
+    assert corrected(both).description == "Camshaft XCM-777, was", "the list's own still goes"
+    unchanged = corrected(from_list("Gasket QVX30110"))
+    assert unchanged.description == "Gasket"
+    assert unchanged.listed is not None
+    assert "QVX30110" not in unchanged.model_dump_json(), "nor is it remembered"
 
 
 @pytest.mark.parametrize("source", ["You wrote \u201c44\u201d", ""])

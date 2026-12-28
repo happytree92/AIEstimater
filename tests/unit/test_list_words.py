@@ -267,11 +267,27 @@ def test_a_long_name_is_none() -> None:
 
 
 @pytest.mark.parametrize(
-    "piece", ["ok, ", "ok ", "save this as my ", "use my cam list, ", "and ", ",", " ", "a's "]
+    "piece",
+    [
+        "ok, ",
+        "ok ",
+        "save this as my ",
+        "use my cam list, ",
+        "and ",
+        ",",
+        " ",
+        "a's ",
+        "please ",
+        "? ",
+        "for the ",
+        ". for the ",
+        "6.2 ",
+    ],
 )
 def test_a_long_message_takes_no_time(piece: str) -> None:
-    message = piece * (60_000 // len(piece))
-    start = time.perf_counter()
-    for action, _ in VERBS:
-        read(action, message, message)
-    assert time.perf_counter() - start < 2
+    message = piece * (100_000 // len(piece))
+    for action, words in VERBS:
+        for text in (message, f"can you {words} {message}x", f"{words} {message}", message + words):
+            start = time.perf_counter()
+            read(action, text, words)
+            assert time.perf_counter() - start < 1, (action, text[:60])

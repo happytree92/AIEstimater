@@ -1130,13 +1130,15 @@ class Toolbox:
                 priced |= {"description": line.description}
             values |= priced
         numbered = line.code or without_numbers(line.description, ()) != line.description
+        fits = same_known_engine(known.car, doc.car or Car())
         listed = Listed(
             number=known.number,
             name=known.name[:160],
             car=known.car,
             code=values["code"] if numbered else "",
             quantity=line.quantity,
-            cleared=not same_known_engine(known.car, doc.car or Car()),
+            description=values["description"] if fits else "",
+            cleared=not fits,
         )
         likely = values.get("suggested") or Suggested()
         likely = likely.model_copy(update={"quantity": line.quantity})

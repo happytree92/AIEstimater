@@ -38,8 +38,8 @@ def _looks_like_number(word: str) -> bool:
     return digits >= 4
 
 
-def without_numbers(name: str, codes: Iterable[str]) -> str:
-    """The name of a part without these part numbers, and without others that are surely one."""
+def without_numbers(name: str, codes: Iterable[str], *, others: bool = True) -> str:
+    """The name of a part without these part numbers, and without `others` that are surely one."""
     text = name
     for code in codes:
         pieces = re.findall(r"[^\W\d_]+|\d+", code)
@@ -47,9 +47,10 @@ def without_numbers(name: str, codes: Iterable[str]) -> str:
         if len("".join(pieces)) > 2 and any(piece.isdigit() for piece in pieces):
             number = r"[\W_]{0,3}".join(map(re.escape, pieces))
             text = re.sub(rf"(?<![^\W_])#?{number}(?![^\W_])", _GONE, text, flags=re.I)
-    text = re.sub(
-        r"[^\s()\[\],;]+", lambda word: _GONE if _looks_like_number(word[0]) else word[0], text
-    )
+    if others:
+        text = re.sub(
+            r"[^\s()\[\],;]+", lambda word: _GONE if _looks_like_number(word[0]) else word[0], text
+        )
     if _GONE not in text:
         return name
     text = re.sub(rf"(?:{_LABEL})?{_GONE}", _GONE, text, flags=re.I)
@@ -79,11 +80,13 @@ def on_other_car(doc: Document) -> Document:
 def _without_its_number(line: Entry, listed: Listed, codes: Sequence[str]) -> Entry:
     if bare_code(line.code) != bare_code(listed.code):
         return line
+    # A number that somebody typed into the name since then is theirs.
+    changed = bool(listed.description) and line.description != listed.description
     values: dict[str, object] = {
         "code": "",
         "web_number": "",
-        "description": without_numbers(line.description, codes),
-        "listed": listed.model_copy(update={"code": "", "cleared": True}),
+        "description": without_numbers(line.description, codes, others=not changed),
+        "listed": listed.model_copy(update={"code": "", "description": "", "cleared": True}),
     }
     if line.catalogue_id:
         values["catalogue_id"] = ""

@@ -5,6 +5,7 @@ import {
   dropSetPrice,
   dropSuggested,
   quantityOf,
+  onlyTouched,
   suggestedNote,
   takeBack,
   waits,
@@ -99,7 +100,10 @@ test("a part number of a list that the server took off goes from the page too", 
   const listed = { name: "cam list", car: {}, code: "XCM-228" };
   const cam = { line_id: "L1", description: "Cam XCM-228", code: "XCM-228", source: "x", listed };
   const lines = [cam, { line_id: "L2", description: "Seal", code: "GKT-7781" }];
-  const saved = [{ line_id: "L1", description: "Cam", code: "", listed: { cleared: true } }, { ...lines[1] }];
+  const saved = [
+    { line_id: "L1", description: "Cam", code: "", listed: { cleared: true } },
+    { ...lines[1] },
+  ];
   assert.equal(takeBack(lines, saved), true);
   assert.equal(lines[0], cam, "an open window still has the same line");
   assert.deepEqual(cam, saved[0]);
@@ -111,4 +115,18 @@ test("a change of the vehicle keeps what the list gave", () => {
   const listed = { name: "cam list", car: {}, code: "XCM-228" };
   const doc = { lines: [{ ...part(), listed }] };
   assert.deepEqual(stage(doc, [], []).lines[0].listed, listed);
+});
+
+test("a window writes only what was changed in it", () => {
+  const opened = { code: "GKT-7781", cost: "18.00", markup: "", price: "31.00" };
+  const now = { ...opened, cost: "20.00" };
+  // The server took the number and the prices off while the window was open.
+  const left = { code: "", cost: null, markup: null, price: null };
+  assert.deepEqual(onlyTouched(opened, now, left), {
+    code: "",
+    cost: "20.00",
+    markup: "",
+    price: "",
+  });
+  assert.deepEqual(onlyTouched(opened, { ...opened, price: "" }, opened), { ...opened, price: "" });
 });

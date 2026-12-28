@@ -158,6 +158,8 @@ Correct the parts of a big job once, then keep them as a list for the next one. 
   “may be on the quote twice”.
 - **On another vehicle the part numbers are taken off,** and the reply says which vehicle the list was made
   for. That also happens if you correct the vehicle later, in the chat or on the page. Your own prices stay.
+  On the page they go once you leave the vehicle boxes. If you close the page while the vehicle is only half
+  typed, they stay off, also if you type the same vehicle again later.
 - **Two lists with the same name:** the one for the vehicle on the quote is used. Otherwise the chat asks.
   “For the Tahoe” isn't taken for a list that was made for a Camaro.
 - **A part number from the web** keeps its “check that it fits” in the list and on the next quote.

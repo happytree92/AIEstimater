@@ -355,7 +355,7 @@ older ones. There is no uniqueness rule: saving takes a lock on the table, compa
 something changed.
 
 `listed` on a line of a draft is what a list gave it: the row's `number`, its
-`name` and `car`, the part number (`code`), the `quantity`, and `cleared` once the part number has gone. The app needs it to take the part number off when the quote gets another
+`name` and `car`, the part number (`code`), the `description`, the `quantity`, and `cleared` once the part number has gone. The app needs it to take the part number off when the quote gets another
 vehicle, and to keep a quantity that the owner had saved before. It is left out when the line came from
 elsewhere.
 

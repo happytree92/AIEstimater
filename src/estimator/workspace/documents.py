@@ -145,6 +145,8 @@ class Listed(Record):
     car: Car  # the vehicle it was made for
     code: Short = ""  # the part number that came with it. It goes if the vehicle is another
     quantity: Quantity | None = None
+    # The name that came with it, to see whether somebody changed it. Gone with the number.
+    description: str = Field(default="", max_length=500, exclude_if=lambda value: not value)
     # The number has gone, or never came along. What stands there since then is somebody else's.
     cleared: StrictBool = Field(default=False, exclude_if=lambda value: not value)
 

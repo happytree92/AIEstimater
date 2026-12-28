@@ -76,7 +76,7 @@ _THANKS = r"(?:please|pls|thanks|thank you|now|for me|[ ,.;!\"])*"
 _REQUESTS = {
     action: re.compile(
         rf"^(?:{_POLITE}[ ,.;!]{{1,3}}){{0,4}}(?:can|could) you (?:(?:please|pls|just|also|now) )?"
-        rf"(?P<verb>{_VERBS[action]}){_MY}\"?{_MY}{_NAME}\"?(?P<about>){_THANKS}\??{_THANKS}$",
+        rf"(?P<verb>{_VERBS[action]}){_MY}\"?{_MY}{_NAME}\"?(?P<about>){_THANKS}(?:\?{_THANKS})?$",
         re.I,
     )
     for action in ("save", "use")

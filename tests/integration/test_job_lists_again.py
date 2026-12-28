@@ -288,3 +288,13 @@ def test_a_list_that_cant_be_added_is_named(shop: Shop) -> None:
     said = lists.notes(lists.open_chat(shop, "chat-1", lists.job()))
     assert "your “cam list” couldn't be added" in said
     assert lists.lines(shop) == {}
+
+
+def test_a_number_typed_into_the_name_stays_when_the_vehicle_is_corrected(shop: Shop) -> None:
+    cam_list(shop)
+    lists.open_chat(shop, "chat-2", lists.job())
+    mustang = {"car": MUSTANG, "vehicle": "2015 Ford Mustang 5.0L"}
+    lists.in_workspace(shop, {"description": "Camshaft XCM-777"}, **mustang)
+    found = lists.lines(shop)
+    assert found["Camshaft XCM-777"]["code"] == ""
+    assert "XCM-228" not in json.dumps(lists.document(shop)), "also not in what the line remembers"
