@@ -318,6 +318,11 @@ the number. It changes this quote only, never the settings. A tool result has `a
 missing. `past_job_also_had` names the parts and materials that the similar past job had and the quote
 lacks, never with a price. `leave_out` takes those names and the user's exact words, and works only for a plain no.
 
+`save_job_list`, `use_job_list` and `forget_job_list` take only the user's exact words
+([ADR-0048](adr/0048-own-job-lists.md)). The app checks them against the latest message and takes the name
+of the list from there. What it did stands between the model's reply and the quote. The model gets the
+same text, and never a price.
+
 The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It
 works only if the last assistant message in the request holds the quote as the app drew it. So the
 client must send that message back unchanged, as Open WebUI does. The spacing may differ

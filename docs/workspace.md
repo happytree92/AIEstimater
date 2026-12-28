@@ -137,6 +137,30 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
 - **“Nothing similar on record”** stands above a new quote when no approved job did the same work on the
   same make and model.
 
+### Your own job lists
+
+Correct the parts of a big job once, then keep them as a list for the next one. All of it happens in the chat.
+
+- **Save:** say “save this as my cam list”. The reply shows the name, the vehicle and every line it saved.
+  To correct a list, change the quote and save it again under the same name.
+- **Prices and hours are never saved.** Neither is the customer. A quantity that you didn't accept or type is
+  saved blank, and the reply says which.
+- **A line with an amount, working time, a phone number, an e-mail address, a VIN or the customer in its name
+  isn't saved,** and then nothing is. The reply names the line. Rename it and save again. A bare number,
+  such as “springs 450”, can pass, so read the list that the reply shows.
+- **Use:** a new quote for the same work, make, model and engine starts with the list, and the reply says so.
+  The year may differ. If the quote or the list has no engine, or the work is only alike, the reply names
+  the lists you have, and you say “use my cam list”.
+- **The quote gets today's prices,** or asks for them. Quantities from the list are marked **Suggested**
+  until you accept them.
+- **What is already on the quote is left out.** If a part may be there under another name too, the reply says
+  “may be on the quote twice”.
+- **On another vehicle the part numbers are taken off,** and the reply says which vehicle the list was made
+  for. That also happens if you correct the vehicle later. Your own prices stay.
+- **Two lists with the same name:** the one for the vehicle on the quote is used. Otherwise the chat asks.
+- **Forget:** say “forget my cam list”. It isn't used or offered any more.
+- If a list covers the job, the chat doesn't search the web unless you say “look it up”.
+
 ### Accept a quote
 
 A quote from the chat can hold values that nobody typed: hours and prices from past
