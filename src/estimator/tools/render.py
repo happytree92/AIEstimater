@@ -21,12 +21,15 @@ WAITING = "Waiting for a selling price"
 # The same after their cost, which may settle the line. No past price takes its place.
 WAITING_FOR_COST = "Waiting for a price or cost"
 PLUS_MARKUP = ", plus markup"  # how the source of a cost ends
+FROM_THE_WEB = "part number from the web, check that it fits"
 _MOST_UNUSED = 5
+_MOST_PARTS = 5
+ALSO_HAD = "also had"
 
 NEEDS = {
     "enter_price": "your price",
-    "enter_markup": "a markup in Administration",
-    "enter_hourly_rate": "a labor rate in Administration",
+    "enter_markup": "a markup",
+    "enter_hourly_rate": "a labor rate",
     "confirm_hours": "you to confirm the hours",
     "quantity": "a quantity",
     "hours": "the hours",
@@ -157,6 +160,11 @@ def _source(line: Entry, *, rate: str) -> str:
     return source
 
 
+def _with_web(line: Entry, source: str) -> str:
+    """The source of the price, and that the part number itself came from a web page."""
+    return "; ".join(filter(None, [source, FROM_THE_WEB if line.number_is_from_the_web else ""]))
+
+
 def _drawn(number: int, doc: Document) -> list[str]:
     """The heading, the lines and the total. This is what a yes is about."""
     priced, totals, subtotal = price(doc)
@@ -182,7 +190,7 @@ def _drawn(number: int, doc: Document) -> list[str]:
             waiting.append(position)
         else:
             amount = money(result.amount if result else None)
-        source = cell(_source(line, rate=rate))
+        source = cell(_with_web(line, _source(line, rate=rate)))
         rows.append(f"| {position} | {name} | {cell(quantity)} | {rate} | {amount} | {source} |")
     if not doc.lines:
         rows.append("| | Nothing added yet | | | | |")
@@ -202,7 +210,7 @@ def _drawn(number: int, doc: Document) -> list[str]:
                 else f"**Not finished:** lines {lines} still need answers."
             )
         if doc.tax_percent is None:
-            rows.append("**Not finished:** the quote needs a sales tax rate in Administration.")
+            rows.append("**Not finished:** the quote needs a sales tax rate.")
         rows.append(f"Priced so far {money(subtotal)}, before tax.")
     return rows
 
@@ -212,15 +220,22 @@ def block(
     doc: Document,
     stated: Set[Decimal] = frozenset(),
     unused: Sequence[str] = (),
+    rates: Sequence[str] = (),
+    past: tuple[str, Sequence[str]] | None = None,
 ) -> str:
     """`stated` holds the numbers the user wrote. Another year or engine size is pointed out.
 
     `unused` are the prices and times in their latest message that no line took.
+    `rates` are their words for each rate that this reply has set. `past`
+    is a similar past job, and what it had and this quote doesn't.
     """
     rows, finished = _drawn(number, doc), price(doc)[1] is not None
     if any(line.suggested for line in doc.lines):
         amount = "total" if finished else "amount"
         rows += ["", f"This {amount} includes suggested values. Check the lines that say so."]
+    if rates:
+        said = ", ".join(f"\u201c{cell(words)}\u201d" for words in dict.fromkeys(rates))
+        rows += ["", f"**Rates for this quote only:** you wrote {said}."]
     for note in _other_vehicles(doc):
         rows += ["", note]
     if left := list(dict.fromkeys(unused)):
@@ -229,6 +244,11 @@ def block(
             "",
             f"**Not used from your message:** {'; '.join(map(cell, left[:_MOST_UNUSED]))}{more}.",
         ]
+    if past:
+        job, parts = past
+        more = f" and {len(parts) - _MOST_PARTS} more" if len(parts) > _MOST_PARTS else ""
+        had = f"{cell(job)} {ALSO_HAD} {', '.join(map(cell, parts[:_MOST_PARTS]))}{more}"
+        rows += ["", f"**Not on this quote:** {had}. Say which to add, or \u201cno\u201d."]
     if finished and not doc.accepted():
         ask = "**Not accepted yet.** If it is right, say “looks good” to accept this quote."
         rows += ["", f"{ask} The PDF can only be made after that."]

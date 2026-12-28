@@ -8,10 +8,12 @@ from typing import Annotated, Any, Literal
 from pydantic import Field
 
 from estimator.engine.preview import Kind, Record
+from estimator.tools.owner_words import Which
 from estimator.workspace.documents import Short
 from estimator.workspace.vehicle import Car
 
 type Text = Annotated[str, Field(min_length=1, max_length=500)]
+type Topic = Literal["parts", "fit", "forgotten"]  # of a web search
 type LineId = Annotated[str, Field(min_length=1, max_length=64)]
 
 
@@ -58,8 +60,22 @@ class SetHours(Record):
     words: Annotated[str, Field(min_length=1, max_length=200)]
 
 
+class SetRate(Record):
+    which: Which
+    words: Annotated[str, Field(min_length=1, max_length=200)]
+
+
 class SetCardPayment(Record):
     by_card: bool
+
+
+class LeaveOut(Record):
+    items: list[Text] = Field(max_length=40)
+    words: Annotated[str, Field(min_length=1, max_length=4000)]
+
+
+class LookUp(Record):
+    topic: Topic
 
 
 class ShowQuote(Record):
@@ -180,9 +196,42 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             words=_text("The few exact words the user wrote around the one number."),
         ),
         _tool(
+            "set_rate",
+            "Set the sales tax, the labor rate or the parts markup for this quote only, when the "
+            "user gives it. Quote the user's exact words and the app reads the number. If it "
+            "can't use them, ask for the rate.",
+            which=_text(
+                "tax, labor (what the shop charges an hour), or markup (on parts).",
+                enum=["tax", "labor", "markup"],
+            ),
+            words=_text("The few exact words the user wrote around the one number."),
+        ),
+        _tool(
             "set_card_payment",
             "Add or remove the shop's card fee.",
             by_card={"type": "boolean", "description": "True if the customer pays by card."},
+        ),
+        _tool(
+            "leave_out",
+            "Call this when the user says no to parts in `past_job_also_had`. The app then stops "
+            "naming them. It changes no line.",
+            items={
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Their names from `past_job_also_had`. Empty for all of them.",
+            },
+            words=_text("The exact words in the user's latest message that say no."),
+        ),
+        _tool(
+            "look_up",
+            "Look up on the web what the job on the current quote needs. The app writes the search "
+            "from the quote's vehicle and work, so call set_job first. One search in a reply. The "
+            "app shows the findings and their links below your reply.",
+            topic=_text(
+                "parts for what the job needs, fit for which parts fit this vehicle, or forgotten "
+                "for what is often forgotten.",
+                enum=["parts", "fit", "forgotten"],
+            ),
         ),
         _tool("show_quote", "Show the current quote again without changing it."),
         _tool(
