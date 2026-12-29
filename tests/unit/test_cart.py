@@ -1,5 +1,6 @@
 """The reader of a supplier's cart page. All carts are invented."""
 
+import contextlib
 import re
 import time
 from collections.abc import Callable
@@ -238,10 +239,42 @@ def test_an_order_in_pairs_with_a_price_for_each_piece() -> None:
     assert read_page(_item(quantity="4", multiple="2")).lines[1].quantity == 4
 
 
-def test_cleans_control_characters_and_markup() -> None:
-    name = "Cera\x00mic\u202e\u200b <b onclick='x'>Pad</b> | `a` **b**\n# Rule"
-    line = read_page(_item(name=name)).lines[1]
-    assert line.name == "Ceramic Pad a b # Rule"
+@pytest.mark.parametrize("field", ["brand", "number", "name", "category", "notes"])
+@pytest.mark.parametrize(
+    "piece",
+    [
+        "AB*12",
+        "A~1~2",
+        "A[1]2",
+        "A<B>12",
+        "A|12",
+        "A`1`",
+        "A\\1",
+        "{A}1",
+        "For <Heavy Duty> only",
+        "a_b_c",
+        "**A**",
+        "&amp;",
+        "#8",
+        '1/2"',
+        "Ünit",
+        "<br>",
+        "</td>",
+        "5 & 6",
+    ],
+)
+def test_keeps_every_letter_of_a_name(field: str, piece: str) -> None:
+    """A changed part number is a wrong part. Whoever shows a name has to escape it."""
+    text = f"Demo : {piece}" if field == "category" else piece
+    line = read_page(_item(**{field: (text,) if field == "notes" else text})).lines[1]
+    assert getattr(line, field) == ((text,) if field == "notes" else text)
+
+
+@pytest.mark.parametrize("field", ["brand", "number", "name", "category", "notes"])
+@pytest.mark.parametrize("sign", ["\x00", "\x1b", "\u200b", "\u202e", "\ufeff", "\ufffd", "\ue000"])
+def test_refuses_signs_that_nobody_sees(field: str, sign: str) -> None:
+    text = f"Demo : Q{sign}12"
+    assert refusal(_item(**{field: (text,) if field == "notes" else text})) == reader.unreadable(2)
 
 
 def test_a_hidden_text_or_advert_is_not_read() -> None:
@@ -252,6 +285,185 @@ def test_a_hidden_text_or_advert_is_not_read() -> None:
     assert "Demo Hose" not in str(read)
     assert "also need" not in str(read)
     assert "Pay in 4" not in str(read)
+
+
+CURRENCIES = [
+    "All prices in CAD",
+    "Currency: Canadian Dollars",
+    "Prices shown in EUR",
+    "prices are in Mexican pesos",
+    "Amounts in C$",
+    "Prices are Canadian",
+    "All Canadian $",
+    "CDN",
+    "Euro",
+]
+
+
+@pytest.mark.parametrize("words", CURRENCIES)
+def test_refuses_another_currency_in_words_anywhere(words: str) -> None:
+    text = html(TWO)
+    for place in (
+        "<nav>",
+        "<form",
+        "<table><tr>",
+        "</form>",
+        "</body>",
+        "<table class=",
+        "</div><",
+    ):
+        assert place in text
+        assert "Nothing was added." in refusal(text.replace(place, f"<p>{words}</p>{place}", 1))
+    assert "Nothing was added." in refusal(_item(notes=(words,)))
+
+
+def test_another_currency_in_several_elements() -> None:
+    words = "<p>All prices in <b>Canadian</b><i> dollars</i></p>"
+    assert refusal(html(TWO).replace("<nav>", f"{words}<nav>")) == reader.NOT_DOLLARS
+    words = "<p>Shown in Hong <b>Kong</b><i> dollars</i></p>"
+    assert refusal(html(TWO).replace("<nav>", f"{words}<nav>")) == reader.NOT_DOLLARS
+
+
+def test_a_vehicle_among_the_words_or_with_hidden_signs() -> None:
+    other = "2001 MOCKMOBILE VAN 2.0L"
+    assert refusal(_item(notes=(other,))) == refusal(_item(name=other)) == reader.VEHICLES
+    hidden = VEHICLE[:8] + "\u200b" + VEHICLE[8:]
+    assert refusal(html(TWO).replace(VEHICLE, hidden)) == reader.VEHICLES
+
+
+@pytest.mark.parametrize("error", [ValueError, AssertionError])
+def test_an_error_of_the_parser_refuses(
+    monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    def broken(_page: object, _text: str) -> None:
+        raise error("ID 42")
+
+    monkeypatch.setattr("html.parser.HTMLParser.feed", broken)
+    assert refusal(html(TWO)) == reader.NO_CART
+
+
+def test_us_dollars_and_a_closed_menu_of_currencies_are_fine() -> None:
+    menu = '<div class="ra-hide">Canadian Dollars (CAD$)</div><select><option>EUR</option></select>'
+    menu += "<p>All prices in US dollars</p>"
+    same(read_page(html(TWO).replace("<nav>", f"{menu}<nav>")), TWO)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Discount",
+        "5% Coupon",
+        "Promo Code",
+        "Rebate",
+        "You save",
+        "Discounted price",
+        "Buy 2 get 1 free",
+    ],
+)
+@pytest.mark.parametrize("value", ["-$5.00", "$5.00", "-5.00", "5%", "(5.00)", ""])
+def test_refuses_a_discount_after_the_totals(name: str, value: str) -> None:
+    row = f"<table><tr><td>{name}</td><td>{value}</td></tr></table>"
+    for place in ('<div class="dk-checkout-header">Payment', "<table><tr><td><label>Street"):
+        assert refusal(_swap(place, row + place)) == reader.UNKNOWN_ROW
+    assert "Nothing was added." in refusal(_item(notes=(f"{name} {value}",)))
+
+
+def test_the_entries_of_the_sites_menu_are_fine() -> None:
+    menu = "<ul><li>Promotions</li><li>Rebates</li></ul>"
+    same(read_page(html(TWO).replace("<nav>", f"{menu}<nav>")), TWO)
+    for more in ("Promotions: 5% less", "Rebate", "Discount"):
+        text = html(TWO).replace("<nav>", f"<p>{more}</p><nav>")
+        assert refusal(text) == reader.UNKNOWN_ROW
+
+
+def test_refuses_an_amount_or_another_cart_after_the_totals() -> None:
+    end = "</table></form>"
+    for more in ("<p>Handling $5.00</p>", "<p>Order Total: 90.00</p>", "<p>Shopping Cart</p>"):
+        assert refusal(_swap(end, "</table>" + more + "</form>")) == reader.UNKNOWN_ROW
+    inner = html(TWO).split("<form")[1].split(">", 1)[1].split("</form>")[0]
+    assert "Nothing was added." in refusal(_swap("</form>", "</form>" + inner))
+    assert "Nothing was added." in refusal(_swap("<form", inner + "<form"))
+
+
+ADVERTS = ["Do you also need a", "Do you also need some Demo Glue or a"]
+
+
+@pytest.mark.parametrize("advert", ADVERTS)
+def test_drops_an_advert_that_it_knows(advert: str) -> None:
+    same(read_page(_item(advert=advert)), TWO)
+
+
+def test_drops_the_advert_for_a_tool() -> None:
+    advert = "A <a>Demo Puller</a> will allow you to easily remove your hub."
+    text = _item(advert="Do you also need a")
+    piece = f'Do you also need a <a href="{LINK}">Other Part</a> ?'
+    assert piece in text
+    same(read_page(text.replace(piece, advert)), TWO)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Sold in packs of 2",
+        "The price is for each pair",
+        "Do you also need this? Price is for one",
+        "Do you also need a pair? The price is for each",
+        "Do you also need two, sold in pairs",
+        "Do you also need a second one, sold as a pair ?",
+        "Do you also need a promo code ?",
+        "A discount of 5% will allow you to save.",
+        "A box holds 4 and will allow you to easily fit them.",
+        "Discontinued",
+    ],
+)
+def test_any_other_message_in_a_row_refuses(message: str) -> None:
+    text = _item(advert="Do you also need a")
+    piece = f'Do you also need a <a href="{LINK}">Other Part</a> ?'
+    assert refusal(text.replace(piece, message)) == reader.unreadable(2)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('truck-label">A<', 'truck-label">Out of stock<'),
+        (">Info</a>", ">Info: used part</a>"),
+        ('<label style="display:none;">Quantity', "<label>Minimum 4"),
+        ("<option>Related Parts</option>", "</select>Only with a kit<select>"),
+    ],
+)
+def test_other_words_in_the_small_places_refuse(old: str, new: str) -> None:
+    text = _item(related=("Demo Hose",))
+    assert old in text
+    assert "Nothing was added." in refusal(text.replace(old, new))
+
+
+def test_a_note_between_fits_and_or_must_be_one_of_these() -> None:
+    text = _item(notes=("Front", "Rear"))
+    assert refusal(text.replace(">or</span>", ">not</span>")) == reader.unreadable(2)
+
+
+@pytest.mark.parametrize(
+    "note",
+    ["3", "Quantity: 3", "Qty 3", "Quantity 3 only", "3 pcs", "x3", "3 x", "Pieces: 3", "-5.00"],
+)
+def test_refuses_a_quantity_among_the_words(note: str) -> None:
+    assert refusal(_item(notes=("Front", note))) == reader.no_quantity(2)
+
+
+def test_a_size_equal_to_an_amount_is_fine() -> None:
+    notes = ("1061.20 mm wide", "42.50 in. long", "With 42.50 Ratio", "Qty per car 4")
+    assert read_page(_item(notes=notes)).lines[1].notes == notes
+
+
+@pytest.mark.parametrize(
+    "text", ["&#" + "9" * 5000 + ";", "&#x" + "f" * 5000 + ";", "<![x", "<!x["]
+)
+def test_only_a_refusal_leaves_the_reader(text: str) -> None:
+    page = html(TWO)
+    for at in (0, page.index("Shopping"), page.index("Ceramic"), page.index("42.50"), len(page)):
+        # The number counts as an unknown sign, so in a text that isn't read the cart is fine.
+        with contextlib.suppress(CartError):
+            read_page(page[:at] + text + page[at:])
 
 
 # --- hostile input, in bounded time ---
@@ -277,6 +489,13 @@ def _hostile() -> dict[str, Callable[[], str]]:
         "attributes": lambda: start + "<a " + "a=' " * (BIG // 4),
         "references": lambda: start + "&#" * (BIG // 2),
         "spaces": lambda: start + " " * BIG,
+        "shipping below": lambda: page.replace("Payment", "shipping " * (BIG // 10), 1),
+        "menu words": lambda: page.replace("<nav>", "<nav>Rebates " + "Rebates " * (BIG // 9), 1),
+        "prices around": lambda: page.replace(
+            "<nav>", "<nav>" + "price in " * (BIG // 10) + "CAD", 1
+        ),
+        "adverts": lambda: page.replace("Info</a>", "Info</a>" + "A x " * (BIG // 5), 1),
+        "signs in every row": lambda: page.replace(row, row.replace("Ceramic", "- " * 140) * 90, 1),
         "one long name": lambda: page.replace("Ceramic", "x" * (BIG // 2), 1),
         "brackets in a name": lambda: page.replace("Ceramic", "&lt;" * (BIG // 8), 1),
         "a huge number": lambda: page.replace("$42.50", "$" + "9" * (BIG // 2), 1),

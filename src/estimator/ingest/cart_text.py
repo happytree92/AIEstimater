@@ -2,7 +2,8 @@
 
 The chat window sends a copied cart as a Markdown table (without the quantities, which stand in
 input boxes) or as plain lines. Both give the rows that `cart.check` decides on. The shapes seen are
-in `tests/fixtures/pasted_carts.json`. What stands above the cart's headings is ignored.
+in `tests/fixtures/pasted_carts.json`. Other words around the
+cart are fine, but no amount, no discount and no piece of another cart.
 """
 
 import re
@@ -10,6 +11,7 @@ from collections.abc import Iterator
 
 from estimator.ingest.cart import (
     CATEGORY,
+    COLUMNS,
     CUT_SHORT,
     MOST_CHARACTERS,
     MOST_IN_THE_NOTES,
@@ -23,22 +25,25 @@ from estimator.ingest.cart import (
     Cart,
     RawCart,
     RawRow,
+    changes_the_sum,
     check,
     has_currency,
+    is_advert,
+    is_vehicle,
+    other_money,
     refuse,
     squeeze,
     unreadable,
 )
 
 _HEADINGS = frozenset({"shopping", "cart", "part", "price", "core", "quantity", "total"})
-_OTHER_DOLLARS = frozenset({"cad", "aud", "eur", "gbp", "mxn"})
+_ORDER = re.compile(r"(?:shopping cart )?(?:part )?price (?:core )?quantity total")
 _MENU = "Related Parts"
 _CELL = re.compile(r"(?<!\\)\|")
 _LINK = re.compile(r"\[([^\[\]()]{1,300})\]\([^\[\]()\s]{1,2000}\)")
 _ESCAPED = re.compile(r"\\([!-/:-@\[-`{-~])")
 _REMOVE = re.compile(r"(?:Remove){1,4}")
 _NUMBER = re.compile(r"[\d.,]+", re.ASCII)
-_ADVERT = re.compile(r"\*\*[^*]*\*\*|\**Do you also need\b.*\?\**")
 _RULE = re.compile(r":?-{3,}:?")
 
 
@@ -47,25 +52,52 @@ def read_text(text: str) -> Cart:
     if len(text) > MOST_CHARACTERS:
         refuse(TOO_LONG)
     lines = (line for line in map(squeeze, text.splitlines()) if line)
-    cart_like = False
+    above: list[str] = []
     for line in lines:
-        words = frozenset(re.sub(r"<br>|\|", " ", line[:300]).lower().split())
-        if {"price", "total"} <= words <= _HEADINGS | _OTHER_DOLLARS | {"usd"}:
-            if words & _OTHER_DOLLARS:
-                refuse(NOT_DOLLARS)
+        words = _headings(line)
+        if {"price", "total"} <= set(words):
             break
-        cart_like |= _subtotal(line) is not None
+        above.append(line)
     else:
-        refuse(CUT_SHORT if cart_like else NO_CART)
+        refuse(CUT_SHORT if any(map(_is_subtotal, above)) else NO_CART)
+    if any(map(other_money, above)):
+        refuse(NOT_DOLLARS)
+    if not _ORDER.fullmatch(" ".join(words)):
+        refuse(COLUMNS)
+    if above and above[-1] == "Shopping Cart":
+        above.pop()
     raw = RawCart()
     if line.startswith("|"):
         _table(raw, line, lines)
     else:
         _lines(raw, lines, core="core" in words)
-    # Below the subtotal there may be a page's other words, but no amount that would change it.
-    if any(has_currency(line) or _is_subtotal(line) for line in lines):
+    below = list(lines)
+    if any(map(other_money, below)):
+        refuse(NOT_DOLLARS)
+    if any(map(_belongs_to_a_cart, (*above, *below))):
         refuse(UNKNOWN_ROW)
     return check(raw)
+
+
+def _headings(line: str) -> list[str]:
+    """The words of a line that holds only headings of the cart, else nothing."""
+    words = re.sub(r"<br>|\|", " ", line[:300]).lower().split()
+    if other_money(" ".join(words)) and {"price", "total"} <= set(words):
+        refuse(NOT_DOLLARS)
+    return words if set(words) <= _HEADINGS else []
+
+
+def _belongs_to_a_cart(line: str) -> bool:
+    """Whether a line outside the part that was read is a piece of a cart, or changes its sum."""
+    cells = [_words(cell) for cell in _cells(line) if cell] if line.startswith("|") else [line]
+    return changes_the_sum(line) or any(
+        CATEGORY.fullmatch(cell)
+        or is_vehicle(cell)
+        or cell in (_MENU, "Shopping Cart")
+        or re.search(r"\bInfo(?:<br>|$)|RemoveRemove$", cell)
+        or len(_headings(cell)) > 1
+        for cell in cells
+    )
 
 
 def _is_subtotal(line: str) -> bool:
@@ -93,7 +125,9 @@ def _describe(row: RawRow, pieces: list[str]) -> None:
     apart: the copy has no border between them, and the letter of the shipping place can stand
     right before the brand.
     """
-    pieces = [piece for piece in pieces if piece and not _ADVERT.fullmatch(piece)]
+    pieces = [piece for piece in pieces if piece and not is_advert(piece.strip("*"))]
+    # Bold words are a message of the site, and only its adverts are known.
+    row.known = not any("**" in piece for piece in pieces)
     ends = [at for at, piece in enumerate(pieces) if piece.split()[-1] == "Info"]
     last = ends[0] if ends else 0
     row.name = " ".join(pieces[: last + 1]).removesuffix("Info").strip()
@@ -118,11 +152,11 @@ def _words(cell: str) -> str:
 
 def _table(raw: RawCart, headings: str, lines: Iterator[str]) -> None:
     heads = [cell.lower() for cell in _cells(headings)]
+    if any(heads.count(name) != 1 for name in ("price", "quantity", "total")):
+        refuse(COLUMNS)
     column = {
         name: heads.index(name) for name in ("price", "core", "quantity", "total") if name in heads
     }
-    if not {"price", "total"} <= column.keys():
-        refuse(UNKNOWN_ROW)
     category = ""
     for line in lines:
         subtotal = _subtotal(line)
@@ -148,8 +182,8 @@ def _table(raw: RawCart, headings: str, lines: Iterator[str]) -> None:
         _describe(row, [_words(piece) for piece in cells[0].split("<br>")])
         row.price, row.total = cells[column["price"]], cells[column["total"]]
         row.core = cells[column["core"]] if "core" in column else None
-        row.quantity = (cells[column["quantity"]] or None) if "quantity" in column else None
-        row.known = not any(
+        row.quantity = cells[column["quantity"]] or None
+        row.known &= not any(
             cell and not _REMOVE.fullmatch(cell)
             for at, cell in enumerate(cells)
             if at and at not in column.values()
@@ -199,6 +233,8 @@ def _lines(raw: RawCart, lines: Iterator[str], *, core: bool) -> None:
                 refuse(unreadable(len(raw.rows) + 1))
             category = line
         else:
+            if _ESCAPED.search(line):
+                refuse(unreadable(len(raw.rows) + 1))
             above.append(line)
     if category or above:
         refuse(CUT_SHORT if not raw.subtotal else UNKNOWN_ROW)
@@ -218,4 +254,4 @@ def _amounts(row: RawRow, cells: list[str], lines: Iterator[str], *, core: bool)
     row.core = cells[1] if core else None
     middle = cells[due - 1 : -1]
     row.quantity = middle[0] if middle else None
-    row.known = len(middle) < 2
+    row.known &= len(middle) < 2

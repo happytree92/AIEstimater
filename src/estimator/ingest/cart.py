@@ -1,7 +1,8 @@
 """Read a supplier's cart page (ADR-0049). No I/O: HTML comes in, a cart or a refusal goes out.
 
 The cart is closed: it is read whole or not at all. Anything this file doesn't know refuses it, and
-no refusal repeats an amount, a link or a name. `cart_text.py` reads the same cart from copied text;
+no refusal repeats an amount, a link or a name. Names are kept letter by letter, so whoever shows
+one has to escape it. `cart_text.py` reads the same cart from copied text;
 `check` decides for both.
 """
 
@@ -24,6 +25,7 @@ MOST_IN_A_NAME = 300
 MOST_IN_THE_NOTES = 2_000
 
 NOTHING = " Nothing was added."
+COLUMNS = "I don't know the columns of this cart." + NOTHING
 TOO_LONG = "That is too long for a cart." + NOTHING
 NO_CART = "I couldn't read a cart in this." + NOTHING
 TOO_MANY = "The cart has too many rows." + NOTHING
@@ -108,41 +110,123 @@ def refuse(message: str) -> NoReturn:
 
 VEHICLE = re.compile(r"(?:19|20)\d\d [^\s:].*", re.ASCII)
 CATEGORY = re.compile(r"\S.* : \S.*")
-_TAG = re.compile(r"</?[a-zA-Z][^<>]{0,300}>")
-_MARKS = re.compile(r"[<>|`*~\\\[\]{}]")
 _LINK = re.compile(r"://|\bwww\.|\.(?:com|net|org|ca)\b|\b[0-9a-f]{32}\b", re.IGNORECASE)
 _MONEY_WORDS = re.compile(r"\d\s?(?:usd|cad|dollars?|bucks|cents?)\b|\b(?:usd|cad)\s?\d", re.I)
 _CENTS = re.compile(r"(?<![\d.,])\d[\d,]{0,12}\.\d\d(?![\d.])", re.ASCII)
+# What makes a number with two decimals a size.
+_SIZE = re.compile(
+    r"\s?(?:in\.|inch|mm\b|cm\b|ft\.|qts?\b|gal\b|[\"\u2033]|ratio\b)", re.IGNORECASE
+)
 _PACKS = re.compile(
-    r"\b(?:order(?:ed)? (?:multiple|in)|sold (?:in|by|per|as)|priced? (?:per|each|for)|per each"
-    r"|multiples? of|minimum (?:order|quantity))\b",
+    r"\b(?:order(?:ed)? (?:multiple|in)|sold (?:in|by|per|as)|priced? (?:is|per|each|for)|per each"
+    r"|(?:per|each) (?:pair|pack|set|box)|in packs?|packs of|multiples? of"
+    r"|minimum (?:order|quantity))\b",
     re.IGNORECASE,
 )
+_COUNT = re.compile(
+    r"[^\w#]*\d[\d.,]*\s*(?:[^\w\"\u2033'\u00b0]*|(?:pcs|pieces?|units?|each|ea)\b\W*)"
+    r"|\W*(?:x\s?\d+|\d+\s?x|(?:count|pieces|pcs|units|ordered)\W+\d+)\W*",
+    re.IGNORECASE,
+)
+_QUANTITY_WORD = re.compile(
+    r"\b(?:qty|quantity)\b(?!\W{0,5}(?:per|required|needed)\b)", re.IGNORECASE
+)
+_DISCOUNT = re.compile(
+    r"\bdiscounted\b|\bget \w{1,20} free\b|\bsaved?\W*\d"
+    r"|\b(?:discount|coupon|rebate|promo|promotion|promotional|savings?|you saved?|gift card"
+    r"|store credit|refund)s?\b|% off\b|\boff at\b|[-\u2212]\s?\d[\d.]*\s?%",
+    re.IGNORECASE,
+)
+# Outside the rows, and in a row, where "Total Length 10 in." is a fine note.
+_SUMS = re.compile(
+    r"\b(?:shipping|handling|tax|total|fees?|surcharge|core charge|deposit|balance)\b.*\d"
+    r"|\d\s?%|(?<!\S)[-\u2212]\s?\d",
+    re.IGNORECASE,
+)
+# Two entries of the site's own menu, bare: a copy of the whole page holds them.
+_MENU_WORDS = re.compile(r"\b(?:Promotions|Rebates)\b(?=[^\d$%]*\Z)")
+_SUMS_IN_A_ROW = re.compile(
+    r"\b(?:shipping|handling|tax|order total|fees?|surcharge|core charge|deposit)\b\W*\d",
+    re.IGNORECASE,
+)
+_OTHER_MONEY = re.compile(
+    r"\b(?:cad|cdn|aud|eur|gbp|mxn|nzd|hkd|sgd|jpy|cny|chf|inr|sek|nok|dkk|pln|brl|krw|zar)\b"
+    r"|\b(?:euros?|pesos?|pounds sterling|yen|rupees?|francs?|kron(?:er|or|a)|zloty|lira)\b"
+    r"|\b(?:canadian|australian|mexican|new zealand|hong kong|singapore)"
+    r" (?:(?:dollars?|funds|currency|pric(?:es?|ing))\b|\$)"
+    r"|\b(?:in|(?:prices?|amounts?) (?:is|are)) (?:canadian|australian|mexican)\b"
+    r"|\b(?:prices?|amounts?)\b[^.]{0,30}?(?:\bin|:)\s(?!(?i:usd|all)\b)(?-i:[A-Z]{3})\b"
+    r"|\bcurrency\s?(?::|is\b|in\b)\s?(?!(?:the )?u\.?s)"
+    r"|\b(?:c|ca|a|au|mx|nz|hk)\$",
+    re.IGNORECASE,
+)
+_ADVERT = re.compile(
+    r"Do you also need (?:an?|some) (?P<one>[^?.:$]{1,200}?)(?: for \$\d+\.\d\d)? ?\?"
+    r"|An? (?P<two>[^?.:$\d]{1,200}) will allow you to (?P<three>[^?.:$\d]{1,200})\."
+)
+_NO_ADVERT = re.compile(r"\b(?:price[sd]?|each|pairs?|packs?|sold|core|qty|quantity|used)\b", re.I)
+# A vehicle's heading: the year and the make, in capitals.
+_NEXT_VEHICLE = re.compile(r"(?:19|20)\d\d [A-Z]{2}[A-Z0-9-]* [A-Z0-9]", re.ASCII)
 
 
 def squeeze(text: str) -> str:
     return " ".join(text.split())
 
 
-def clean(text: str) -> str:
-    """The words of a cell without control characters, markup and extra spaces."""
-    text = _TAG.sub(" ", squeeze(text))
-    # Cc, Cf, Co, Cs, Cn: control and format characters, and those with no meaning.
-    text = "".join(one for one in text if unicodedata.category(one)[0] != "C")
-    return squeeze(_MARKS.sub("", text))
-
-
 def has_currency(text: str) -> bool:
     return any(unicodedata.category(one) == "Sc" for one in text)
 
 
+def other_money(text: str) -> bool:
+    """Whether the words name another currency than the US dollar."""
+    return bool(_OTHER_MONEY.search(text))
+
+
+def is_advert(text: str) -> bool:
+    """The two adverts that the site is known to put into a row. Any other message can matter."""
+    return bool(_ADVERT.fullmatch(text)) and not (_NO_ADVERT.search(text) or _DISCOUNT.search(text))
+
+
+def is_vehicle(text: str) -> bool:
+    return bool(_NEXT_VEHICLE.match(text))
+
+
+def changes_the_sum(text: str) -> bool:
+    """Whether words outside the cart's rows hold an amount, a discount or another sum."""
+    # Nothing that long is a line of the page, and some of these patterns get slow on it.
+    return len(text) > MOST_IN_THE_NOTES or bool(
+        has_currency(text)
+        or _names_a_discount(text)
+        or _SUMS.search(text)
+        or _CENTS.search(text)
+        or "subtotal" in text.casefold()
+    )
+
+
+def _names_a_discount(text: str) -> bool:
+    """Whether words outside the rows name a discount, other than the entries of the site's menu."""
+    menu = len(text) <= MOST_IN_THE_NOTES  # the pattern for the menu gets slow on a long text
+    return bool(_DISCOUNT.search(_MENU_WORDS.sub("", text) if menu else text))
+
+
+def _is_quantity(text: str) -> bool:
+    """Whether a line of a row is only a number, or names a quantity."""
+    return bool(_QUANTITY_WORD.search(text) or (len(text) < 60 and _COUNT.fullmatch(text)))
+
+
+def _readable(text: str) -> bool:
+    """Whether every sign of the text can be seen. A name is kept as it is or refused."""
+    # Cc, Cf, Co, Cs, Cn: control and format characters, and those with no meaning.
+    return "\ufffd" not in text and all(unicodedata.category(one)[0] != "C" for one in text)
+
+
 def _plain(text: str, amounts: frozenset[Decimal]) -> bool:
     """Whether the words hold no amount and no link."""
-    return not (
-        has_currency(text)
-        or _MONEY_WORDS.search(text)
-        or _LINK.search(text)
-        or any(Decimal(one.replace(",", "")) in amounts for one in _CENTS.findall(text))
+    if has_currency(text) or _MONEY_WORDS.search(text) or _LINK.search(text):
+        return False
+    return not any(
+        Decimal(found[0].replace(",", "")) in amounts and not _SIZE.match(text, found.end())
+        for found in _CENTS.finditer(text)
     )
 
 
@@ -190,9 +274,11 @@ def _reading(
     for at, row in enumerate(rows, 1):
         each = row.price + (row.core if core_in_total else 0)
         quantity, rest = divmod(row.total, each)
+        # With a core charge the total can fit two quantities, one for each way to read it.
+        both = row.core and not row.total % row.price and not row.total % (row.price + row.core)
         if row.quantity is not None:
             quantity = row.quantity
-        elif rest or not 1 <= quantity <= 999:
+        elif rest or not 1 <= quantity <= 999 or both:
             without.add(at)
         quantities.append(quantity)
         fits = fits and row.total == each * quantity
@@ -233,8 +319,8 @@ def check(raw: RawCart) -> Cart:
     if subtotal is None:
         refuse(CUT_SHORT)
     vehicles = {squeeze(text) for text in raw.vehicles}
-    vehicle = clean(vehicles.pop()) if len(vehicles) == 1 else ""
-    if len(vehicle) > MOST_IN_A_NAME or not VEHICLE.fullmatch(vehicle):
+    vehicle = vehicles.pop() if len(vehicles) == 1 else ""
+    if len(vehicle) > MOST_IN_A_NAME or not VEHICLE.fullmatch(vehicle) or not _readable(vehicle):
         refuse(VEHICLES)
 
     rows = [_amounts(at, row) for at, row in enumerate(raw.rows, 1)]
@@ -269,17 +355,25 @@ def check(raw: RawCart) -> Cart:
 
 
 def _words(at: int, row: RawRow, amounts: frozenset[Decimal]) -> RawRow:
-    """The names and notes of a row, cleaned. They go to the AI later, so nothing else may hide."""
+    """The names and notes of a row. They go to the AI later, so nothing else may hide in them."""
     names = [row.category, row.brand, row.number, row.name]
     if max(map(len, names)) > MOST_IN_A_NAME or sum(map(len, row.notes)) > MOST_IN_THE_NOTES:
         refuse(unreadable(at))
-    category, brand, number, name = map(clean, names)
-    notes = [note for note in map(clean, row.notes) if note]
+    category, brand, number, name = map(squeeze, names)
+    notes = [note for note in map(squeeze, row.notes) if note]
     if not CATEGORY.fullmatch(category) or not (name or (brand and number)):
         refuse(unreadable(at))
     everything = (category, brand, number, name, *notes)
-    if not all(_plain(text, amounts) for text in everything):
+    if not all(_readable(text) and _plain(text, amounts) for text in everything):
         refuse(unreadable(at))
+    if any(other_money(text) for text in everything):
+        refuse(NOT_DOLLARS)
+    if any(map(is_vehicle, (name, *notes))):
+        refuse(VEHICLES)
+    if any(_DISCOUNT.search(text) or _SUMS_IN_A_ROW.search(text) for text in everything):
+        refuse(UNKNOWN_ROW)
+    if any(map(_is_quantity, (name, *notes))):
+        refuse(no_quantity(at))
     if any(_PACKS.search(text) for text in everything):
         refuse(packs(at))
     return RawRow(category, brand, number, name, notes)
@@ -306,17 +400,16 @@ _WORDS = {
     "listing-final-partnumber": "number",
     "span-link-underline-remover": "name",
 }
-# Seen on the page, but no part of the cart: the place it ships from, a button, an advert, "or",
-# and the menu of related parts.
-_SKIPPED = frozenset(
-    {
-        "listing-shipwh-truck-label",
-        "ra-btn-moreinfo",
-        "listing-shoppingcartmessages",
-        "listing-footnote-fitsor",
-        "show-if-js",
-    }
-)
+# Seen on the page, but no part of the cart. Each may hold only these words: the letter of the place
+# it ships from, a button, "or", the menu of related parts, and an advert.
+_ASIDE = {
+    "listing-shipwh-truck-label": re.compile(r"[A-Z]?"),
+    "ra-btn-moreinfo": re.compile("(?:Info)?"),
+    "listing-footnote-fitsor": re.compile("(?:Fits|or)?"),
+    "show-if-js": re.compile("(?:Related Parts)?"),
+    "listing-shoppingcartmessages": None,
+}
+_CART_PARTS = frozenset({"listing-inner", "cart-bottom-totals", "listing-final-partnumber"})
 
 
 @dataclass
@@ -329,6 +422,7 @@ class _PageRow:
     other: list[str] = field(default_factory=list)  # words that this reader doesn't know
     quantities: list[str] = field(default_factory=list)
     line: list[str] = field(default_factory=list)
+    asides: list[tuple[str, list[str]]] = field(default_factory=list)
     twice: bool = False
 
     def new(self, name: str) -> list[str]:
@@ -344,7 +438,7 @@ class _Open:
     seen: bool
     into: list[str] | None = None
     row: _PageRow | None = None
-    place: str = ""  # "", "form", "cart" and "totals"; then "form" again
+    place: str = ""  # "", "form" or "totals"
 
 
 class _Page(HTMLParser):
@@ -360,6 +454,11 @@ class _Page(HTMLParser):
         self.totals: list[list[str]] = []  # the words of each subtotal row
         self.other: list[str] = []  # words in the cart that this reader doesn't know
         self.currency: list[str] = []
+        self.asides: list[tuple[str, list[str]]] = []
+        self.around: list[str] = []  # what the page shows outside the cart's form
+        self.below: list[str] = []  # and in the form after the subtotal
+        self.stray = False  # a piece of a cart that isn't in the form
+        self.open[0].into = self.around
 
     @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -386,6 +485,8 @@ class _Page(HTMLParser):
             new.place, new.into = "form", self.other
         elif new.place:
             self._place(new, tag, got.get("id", ""), classes)
+        elif classes & _CART_PARTS:
+            self.stray |= new.seen
 
     def _place(self, new: _Open, tag: str, name: str, classes: frozenset[str]) -> None:
         if tag == "table" and "cart-bottom-totals" in classes:
@@ -413,8 +514,16 @@ class _Page(HTMLParser):
             if self.category is not None:
                 self.other.append("?")  # a category without a part
             new.into = self.category = []
-        elif classes & _SKIPPED:
-            new.into = None
+        else:
+            self._aside(new, self.asides, classes)
+
+    @staticmethod
+    def _aside(new: _Open, asides: list[tuple[str, list[str]]], classes: frozenset[str]) -> bool:
+        for one in _ASIDE.keys() & classes:
+            new.into = []
+            asides.append((one, new.into))
+            return True
+        return False
 
     def _cell(
         self, new: _Open, row: _PageRow, tag: str, name: str, classes: frozenset[str]
@@ -425,8 +534,8 @@ class _Page(HTMLParser):
             new.seen, new.into = True, row.new(amount[1])
         elif tag == "tr" and "listing-rebate-row" in classes:
             new.into = self.other
-        elif classes & _SKIPPED:
-            new.into = None
+        elif self._aside(new, row.asides, classes):
+            pass
         elif "listing-footnote-text" in classes and new.seen:
             new.into = []
             row.notes.append(new.into)
@@ -455,7 +564,7 @@ class _Page(HTMLParser):
             if last.place == "totals" and self.open[-1].place == "form":
                 # The cart ends here. Below it stand the address and the ways to pay.
                 for one in self.open:
-                    one.into = None
+                    one.into = self.below if one.place else one.into
             if last.tag == tag:
                 return
 
@@ -468,6 +577,15 @@ class _Page(HTMLParser):
 
 def _one(pieces: list[str] | None) -> str:
     return squeeze("".join(pieces or []))
+
+
+def _known(asides: list[tuple[str, list[str]]]) -> bool:
+    """Whether the small places on the page hold only what this reader knows."""
+    for name, pieces in asides:
+        text, form = _one(pieces), _ASIDE[name]
+        if not (form.fullmatch(text) if form else not text or is_advert(text)):
+            return False
+    return True
 
 
 def _page_row(at: int, row: _PageRow) -> RawRow:
@@ -501,6 +619,7 @@ def _page_row(at: int, row: _PageRow) -> RawRow:
         total=texts.get("total"),
         # On the page brand and number have places of their own, so both must be there.
         known=not (row.twice or _one(row.other))
+        and _known(row.asides)
         and bool(texts.get("brand") and texts.get("number")),
     )
 
@@ -510,8 +629,14 @@ def read_page(text: str) -> Cart:
     if len(text) > MOST_CHARACTERS:
         refuse(TOO_LONG)
     page = _Page()
-    page.feed(text)
-    page.close()
+    broken = False
+    try:
+        page.feed(text)
+        page.close()
+    except ValueError, AssertionError:  # a number or a mark that Python's parser can't take
+        broken = True
+    if broken:
+        refuse(NO_CART)
     if not page.forms:
         refuse(NO_CART)
     if not page.closed or (page.rows and not page.totals):
@@ -520,12 +645,23 @@ def read_page(text: str) -> Cart:
         refuse(NO_CART)
     other = [squeeze(piece) for piece in page.other]
     subtotal = [_one(pieces) for pieces in page.totals]
+    below = [squeeze(piece) for piece in page.below]
+    for pieces in (page.around, page.below, page.other):
+        # Together as well: the words of one sentence can stand in several elements.
+        if any(
+            other_money(squeeze(piece)) for piece in (*pieces, "".join(pieces), " ".join(pieces))
+        ):
+            refuse(NOT_DOLLARS)
     if (
         page.forms > 1
         or page.category is not None
         or len(subtotal) > 1
         or not subtotal[0].startswith("Subtotal")
         or any(piece and piece not in _HEADINGS for piece in other)
+        or not _known(page.asides)
+        or page.stray
+        or any(changes_the_sum(piece) or piece in _HEADINGS for piece in below)
+        or any(map(_names_a_discount, page.around))
     ):
         refuse(UNKNOWN_ROW)
     if page.currency != ["USD"]:
