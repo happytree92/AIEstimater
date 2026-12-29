@@ -300,12 +300,12 @@ def fit_answer(
 
 
 def _named(text: str, lines: Mapping[str, Set[str]], open_ones: Set[str]) -> set[str]:
-    """The one line in doubt with every word of this name, or nothing."""
+    """The one part in doubt with every word of this name, or nothing. It can be on two lines."""
     words = {*text.split()} - _POINTS
     if not item_words(" ".join(words)) and not part_numbers(" ".join(words)):
         return set()  # such as "the price" or "that one"
     found = {key for key in open_ones if words <= lines[key]}
-    return found if len(found) == 1 else set()
+    return found if len({frozenset(lines[key]) for key in found}) == 1 else set()
 
 
 def is_about_the_fit(prose: str, *, names: Set[str], is_bare: bool) -> bool:

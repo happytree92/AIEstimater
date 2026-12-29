@@ -195,6 +195,18 @@ def test_the_name_of_another_line_settles_nothing(said: str) -> None:
     assert not answer.is_it
 
 
+def test_the_same_part_on_two_lines_has_one_name() -> None:
+    """Otherwise no name could settle either of them. Two different bearings stay in doubt."""
+    twice = {"L1": called("Pilot bearing", "PB-77"), "L2": called("Pilot bearing", "PB-77")}
+    answer = fit_answer("the pilot bearing fits", twice, {"L1", "L2"})
+    assert answer
+    assert answer.fits == {"L1", "L2"}
+    other = twice | {"L2": called("Pilot bearing", "PB-78")}
+    answer = fit_answer("the pilot bearing fits", other, {"L1", "L2"})
+    assert answer
+    assert not answer.fits
+
+
 def test_a_yes_to_the_fit_is_none_to_the_quote() -> None:
     assert doubt("Yes, it fits", "Yes, it fits")
     assert doubt("it fits", "it fits", names={"pilot", "bearing"}, whole=False)

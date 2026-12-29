@@ -241,7 +241,7 @@ def _how_to_settle(doc: Document) -> str:
     if len(waiting) == 1:
         return "If it fits, say “it fits”."
     named = [re.findall(r"[A-Za-z]{3,}", line.description.split(",")[0]) for line in waiting]
-    called = next((words[-1].lower() for words in named if words), "part")
+    called = next((" ".join(words).lower() for words in named if words), "part")
     return f"To say that they fit, name each part, such as “the {called} fits”."
 
 

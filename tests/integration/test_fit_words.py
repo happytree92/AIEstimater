@@ -392,4 +392,4 @@ def test_the_reply_says_how_to_answer(shop: Garage) -> None:
     two_doubts(shop)
     reply = tell(shop, "Show it", [SHOW])
     assert "say “it fits”" not in reply
-    assert "name each part" in reply
+    assert "name each part, such as “the clutch kit fits”" in reply
