@@ -7,6 +7,7 @@ of the trade. None of these is a number in words, a name of a business or a word
 
 import re
 from collections.abc import Callable, Iterable
+from decimal import Decimal
 from itertools import pairwise
 
 from estimator.workspace.terms import ALIASES
@@ -29,44 +30,43 @@ _DOING = """add adjust align alignment assemble assembly balance bleed bore buil
     supply tighten top trim troubleshoot vulcanize wipe reman spun seized broken worn stripped
     cracked bent blown burnt loose missing existing coat powder dyno rough whine grind squeal
     knock tick misfire overheat stall"""
-_PARTS = """abs ac accessory accumulator actuator adapter air airbag alternator aluminum
-    antifreeze apron arm arms assembly atf automatic axle backing baffle bag balancer ball bar
-    battery bearing bed bell belt bezel big block blower body bolt boost boot bottom box bracket
-    brake breather brush bulb bumper bushing cable caliper cam camshaft canister cap carburetor
-    carrier case cat catalytic chain chamber charge charger check clamp clip clock clutch coil
-    coilover collar collector column combustion compressor computer concentric condenser
-    connecting connector console control converter coolant cooler cooling core cover crank
-    crankcase crankshaft crossmember cv cylinder damper dash defroster diesel differential
-    dipstick disc disk distributor door drive drivebelt driveline driveshaft drivetrain driver
-    drum duct ecm ecu egr electric electrical element emission engine evap evaporator exhaust
-    expansion extended fan fastener fender filter fitting flange flare flasher flex flexplate
-    fluid flywheel fog forged fork frame freon front fuel fuse gasket gauge gear gearbox glass
-    glow grease grille ground guard guide halfshaft handle hanger hardware harmonic harness
-    hatch head header headlight headliner heads heat heater high hinge hitch hood horn hose hub
-    hvac hybrid hydraulic idle idler ignition injection injector inlet inner input insert
-    insulator intake intercooler interior internal internals isolator joint jounce kit knock
-    knuckle lamp lash latch leaf left lever lifter lift light lights limited line liner link
-    linkage lock long low lower lug main manifold manual master mat metering mid mirror mm
-    module motor mount mounting muffler neutral nut oil outer output overdrive oxygen pad pan
-    panel parking part passenger pedal performance phaser phasers pickup pin pinion pipe piston
-    pitman plate plenum plug polyurethane port positive power pressure primary puller pulley
-    pump purge push pushrod quarter race rack radiator rag ram rear refrigerant regulator relay
-    release reluctor reservoir resistor resonator ring rocker rod roller rotor rubber running
-    seat sealant secondary selector sending sensor serpentine set shaft shackle shield shift
-    shifter shim shock shocks shoe short shroud side silencer sill single skid slave sleeve
-    slide slip small solenoid spacer spark speed spindle spline spoiler spring sprocket
-    stabilizer starter steering stem stick strap strut stud sub subframe sump sunroof
-    supercharger support suspension sway switch synchro synchronizer system tail tailgate
-    tailpipe tank tappet tensioner terminal thermostat throttle throwout thrust tie timing tire
-    tone top torque torsion tower tpms track trailing transaxle transfer transmission trans
-    tranny tray trigger trim trunk tube turbo turbocharger twin unit universal upper vacuum
-    valley valve valves valvetrain vane vapor variable vent vibration viscous warning washer
-    water wastegate weatherstrip wheel window windshield wiper wiring wishbone yoke right
-    bellhousing blade braided cabin cleaner component components conditioning downpipe duty end
-    factory gas grade housing iridium knob midpipe pilot pre product pulse receiver roof rotary
-    sight sound spare splash stainless steel stock stringer tow trap tread wing wrap xpipe hpipe
-    aftermarket oem ends zinc copper ceramic metallic organic slotted drilled plain dry wet
-    viscosity synthetic conventional blend quart quarts gallon gallons bottle pair pairs sets"""
+_PARTS = """abs ac accessory accumulator actuator adapter air airbag alternator aluminum antifreeze
+    apron arm arms assembly atf automatic axle backing baffle bag balancer ball bar battery bearing
+    bed bell belt bezel big block blower body bolt boost boot bottom box bracket brake breather
+    brush bulb bumper bushing cable caliper cam camshaft canister cap carburetor carrier case cat
+    catalytic chain chamber charge charger check clamp clip clock clutch coil coilover collar
+    collector column combustion compressor computer concentric condenser connecting connector
+    console control converter coolant cooler cooling core cover crank crankcase crankshaft
+    crossmember cv cylinder damper dash defroster diesel differential dipstick disc disk distributor
+    door drive drivebelt driveline driveshaft drivetrain driver drum duct ecm ecu egr electric
+    electrical element emission engine evap evaporator exhaust expansion extended fan fastener
+    fender filter fitting flange flare flasher flex flexplate fluid flywheel fog forged fork frame
+    freon front fuel fuse gasket gauge gear gearbox glass glow grease grille ground guard guide
+    halfshaft handle hanger hardware harmonic harness hatch head header headlight headliner heads
+    heat heater high hinge hitch hood horn hose hub hvac hybrid hydraulic idle idler ignition
+    injection injector inlet inner input insert insulator intake intercooler interior internal
+    internals isolator joint jounce kit knock knuckle lamp lash latch leaf left lever lifter lift
+    light lights limited line liner link linkage lock long low lower lug main manifold manual master
+    mat metering mid mirror mm module motor mount mounting muffler neutral nut oil outer output
+    overdrive oxygen pad pan panel parking part passenger pedal performance phaser phasers pickup
+    pin pinion pipe piston pitman plate plenum plug polyurethane port positive power pressure
+    primary puller pulley pump purge push pushrod quarter race rack radiator rag ram rear
+    refrigerant regulator relay release reluctor reservoir resistor resonator ring rocker rod roller
+    rotor rubber running seat sealant secondary selector sending sensor serpentine set shaft shackle
+    shield shift shifter shim shock shocks shoe short shroud side silencer sill single skid slave
+    sleeve slide slip small solenoid spacer spark speed spindle spline spoiler spring sprocket
+    stabilizer starter steering stem stick strap strut stud sub subframe sump sunroof supercharger
+    support suspension sway switch synchro synchronizer system tail tailgate tailpipe tank tappet
+    tensioner terminal thermostat throttle throwout thrust tie timing tire tone top torque torsion
+    tower tpms track trailing transaxle transfer transmission trans tranny tray trigger trim trunk
+    tube turbo turbocharger twin unit universal upper vacuum valley valve valves valvetrain vane
+    vapor variable vent vibration viscous warning washer water wastegate weatherstrip wheel window
+    windshield wiper wiring wishbone yoke right bellhousing blade braided cabin cleaner component
+    components conditioning downpipe duty end factory gas grade housing iridium knob midpipe pilot
+    pre product pulse receiver roof rotary sight sound spare splash stainless steel stock stringer
+    tow trap tread wing wrap xpipe hpipe aftermarket oem ends zinc copper ceramic metallic organic
+    slotted drilled plain dry wet afm cluster dod gears instrument mix quattro ratio viscosity
+    synthetic conventional blend quart quarts gallon gallons bottle pair pairs sets"""
 # Together with these a number is an engine, such as "408 stroker".
 _ENGINES = """block build ci cid crate cubic displacement engine heads horsepower hp inch inches
     liter liters litre motor stroker"""
@@ -109,6 +109,97 @@ MODELS = """accent acadia accord altima amanti armada ascent astro avalanche ava
     spark sportage sprinter suburban supra tacoma tahoe taurus telluride tempest terrain
     thunderbird tiguan titan town country trailblazer trans transit connect traverse trax tucson
     tundra uplander vibe viper voyager wrangler gladiator xterra yaris yukon 4runner model"""
+# Bodies, trims and other names that only stand in a vehicle.
+_TRIMS = """fastback notchback roadster spyder spider targa cabriolet cabrio sportback avant
+    allroad quattro xdrive sdrive 4matic 4motion bluetec allgrip carrera cayman boxster macan
+    panamera taycan gt2 gt3 gt4 gt350 gt500 gt350r stingray grand abarth clubman countryman hardtop
+    stinger sorrento palisade calligraphy santa cruz ioniq seltos carnival telluride sedona venue
+    evolution evo cruiser fj land corona cressida tercel echo venza chr highlander mirai v70 s40 s60
+    s70 s80 s90 v40 v50 v60 v90 xc40 xc60 xc70 xc90 t5 t6 t8 a3 a4 a5 a6 a7 a8 q3 q5 q7 q8 s3 s4 s5
+    s6 s7 s8 rs3 rs4 rs5 rs6 rs7 r8 tt tts x1 x2 x3 x4 x5 x6 x7 m2 m3 m4 m5 m6 z3 z4 i3 i8 g6 g8
+    solstice sky ion vue aura outlook relay barracuda cuda duster valiant satellite belvedere gtx
+    roadmaster riviera skylark electra wildcat special national nova ii biscayne delray belair nomad
+    apache suburban avalanche ssr s15 sonoma jimmy envoy syclone typhoon ranchero torino maverick
+    comet montego pinto granada ltd crown thunderbolt interceptor police badlands raptor tremor
+    timberline lightning harley davidson heritage sport trac excursion freestyle windstar aerostar
+    promaster fleetwood deville dts sts xts ct4 ct5 ct6 xt4 xt5 xt6 srx xlr mkx mkz mkc mks mkt
+    nautilus xf xe xj xk xjs xjr xkr e type f pace range evoque velar discovery freelander giulia
+    stelvio quadrifoglio 4c elise exige evora esprit brz ascent solterra tribeca justy baja svx
+    loyale mx3 mx5 mx6 rx7 rx8 cx30 cx50 cx70 cx90 mazdaspeed speed3 speed6 b2200 b2300 protege
+    millenia tribute mpv cx7 versa cube leaf quest note maxima altima stanza 200sx 240sx 280zx 300zx
+    pulsar nismo hardbody d21 m35 m37 m45 g35 g37 q50 q60 q70 qx4 qx50 qx56 qx60 qx70 qx80 fx35 fx45
+    fx50 ex35 i30 i35 integra rsx tsx tl cl rl rlx ilx tlx mdx rdx zdx nsx legend vigor prelude crx
+    del sol s2000 hrv crv passport clarity fit wrv ridgeline 1lt 2lt 1ss 2ss lt1 rally reaper
+    scat widebody daytona demon jailbreak citadel summit trailhawk altitude willys moab trackhawk
+    cj5 cj7 yj tj jk jl jku jlu xj zj wj wk wagoneer comanche commander liberty gladiator renegade
+    luxury dynamic progressive prestige technik advance technology signature reserve select first
+    base black white red blue hatch 2dr 3dr 4dr 5dr y w iii r t s x k m z e f c longhorn limited
+    long short range dually srw drw cab chassis cutaway regular tundra trdpro nightshade off road
+    small big straight in line power twin tdi"""
+# Engines, transmissions and axles as the trade calls them, in the work and in the vehicle.
+_NAMED = """ls lt lsx l15 l18 l19 l20 l30 l31 l35 l36 l48 l59 l67 l78 l79 l82 l88 l89 l98 lb7 lbz
+    lly lmm lml l5p lwn lh6 lh8 lh9 lm4 lm6 lmf lmg ly2 ly7 lr4 lc9 l8t l8b lt3 lt6 lt7 lnf ltg lsy
+    le5 ldk lcv lf1 lf3 lf4 lfx lfy lgw lgx lgz ln2 lq1 lt35 zz4 zz6 ecotec northstar atlas vortec
+    gen iv sbc bbc sbf bbf sbm bbm tpi tbi efi sfi mpfi mpi gdi tgdi sidi cdi crdi tdi tsi tfsi fsi
+    vr6 vr5 disi coyote ecoboost ecodiesel hemi etorque magnum pentastar hellcat redeye hellephant
+    apache eagle wedge slant six duramax cummins isb isx 4bt 6bt 12v 24v 16v 20v 32v 8v powerstroke
+    stroke idi navistar maxxforce triton modular windsor cleveland boss cobra jet scj predator
+    voodoo godzilla barra lima duratec cyclone vulcan essex zetec split port 351w 351c 351m 400m
+    vtec ivtec evtec vtc earth dreams mivec valvematic dynamic force vvti vvtli vtli skyactiv wankel
+    rotary ea888 ea113 ea211 ea189 ej18 ej20 ej22 ej25 ej205 ej207 ej253 ej255 ej257 ez30 ez36 fa20
+    fa24 fb20 fb25 1jz 2jz 1jzgte 2jzgte 2jzge jz gte gze ge fe fse 1uz 2uz 3uz 1ur 2ur 3ur 1gr 2gr
+    1zz 2zz 3zz 1az 2az 2ar 1ar 1nz 2nz 2tr 3rz 5vz 7m 7mgte 4ag 4age 3s 3sgte 22r 22re 20r 5s 1mz
+    3mz 1hz 1hd 13b 12a 20b rew b16 b16a b18 b18b b18c b20 b20b d15 d16 d16z6 d17 f20c f22 f22c h22
+    h22a h23 j30 j32 j35 j37 k20 k20a k20c k20z k20z1 k20z3 k24 k24a k24z l15b r18 sr20 sr20de
+    sr20det ka24 ka24de ka24e rb20 rb25 rb26 rb25det rb26dett ca18 ga16 vg30 vg33 vh45 vk45 vk50
+    vk56 vk56de vq25 vq30 vq35 vq35de vq35hr vq37 vq37vhr vq40 vr30 vr30ddtt vr38 vr38dett qr25
+    qr25de mr16 mr20 mr20de l24 l26 l28 td42 4g63 4g63t 4g64 4b11 4b11t 4b12 6g72 6g74 6g75 n20 n26
+    n43 n46 n47 n51 n52 n54 n55 n57 n62 n63 b38 b46 b47 b48 b57 b58 m20 m30 m40 m42 m43 m44 m47 m50
+    m52 m54 m57 m60 m62 m70 s14 s38 s50 s52 s54 s55 s58 s62 s63 s65 s85 m102 m103 m104 m111 m112
+    m113 m119 m133 m139 m156 m157 m176 m177 m178 m256 m264 m270 m271 m272 m273 m274 m276 m278 om606
+    om617 om642 om651 th350 th400 th700 350th 700r4 200r4 2004r powerglide glide 4l65e 4l70e 4l75e
+    4l85e 6l45 6l50 8l45 6t30 6t40 6t45 6t50 6t70 6t75 9t50 9t65 4t40e 4t45e 4t60e 4t65e 4t80e c4 c6
+    fmx aod aode e4od 4r70w 4r75w 4r100 5r55e 5r55n 5r55s 5r55w 5r110 5r110w 6f35 6f50 6f55 6r60
+    6r75 6r100 6r140 10r140 cd4e ax4n ax4s 727 904 a500 a518 a604 a727 a904 41te 42le 42re 42rh
+    42rle 44re 45rfe 46re 46rh 47re 47rh 48re 545rfe 62te 65rfe 66rfe 68rfe 69rc 8hp 8hp45 8hp70
+    8hp75 8hp90 8hp95 zf zf5 zf6 6hp19 6hp26 6hp28 5hp19 5hp24 aisin jatco getrag tremec muncie
+    saginaw borg warner allison t4 t5 t10 t18 t19 t45 t90 t98 t176 tr3650 tr3550 tr6070 tr9070
+    tr9080 tko tko500 tko600 tkx tkx500 m21 m22 nv3500 nv3550 nv4500 nv5600 nv1500 nv2500 np205
+    np208 np231 np241 np242 np246 np261 np263 np271 np273 nv231 nv241 nv242 nv271 g56 g360 ax5 ax15
+    sm420 sm465 m5r2 zfs6 mt75 dsg dct pdk smg sst tiptronic re4r01a re5r05a rs5r30a a340 a340e
+    a343f a442f a650e a750f ab60f u140 u151 u250 u660 dana sterling corporate rockwell detroit
+    locker truetrac posi posilock eaton torsen haldex ford chevy chevrolet gm mopar"""
+# Models that are only a number, after the name of their make. "Model" and "series" too.
+_NUMBERED = {
+    "audi": "5000 80 90 100 200",
+    "bmw": "2002 1 2 3 4 5 6 7 8",
+    "chrysler": "200 300",
+    "datsun": "210 240 260 280 310 510 610 710",
+    "ferrari": "296 308 328 348 355 360 430 456 458 488 512 550 575 599 612 812",
+    "fiat": "124 128 131 500 850",
+    "ford": "300 500",
+    "kenworth": "900",
+    "lotus": "7 340",
+    "mazda": "2 3 5 6 323 626 929",
+    "mercedes": "190 220 230 240 280 300 380 420 450 500 560 600",
+    "benz": "190 220 230 240 280 300 380 420 450 500 560 600",
+    "mclaren": "540 570 600 650 675 720 750 765",
+    "mazdaspeed": "3 6",
+    "model": "3",
+    "oldsmobile": "88 98 442",
+    "peterbilt": "357 359 362 365 367 377 378 379 385 386 387 388 389 567 579",
+    "peugeot": "205 405 505",
+    "polestar": "1 2 3 4",
+    "pontiac": "2000 6000",
+    "porsche": "356 550 718 911 912 914 918 924 928 930 944 951 959 964 968 986 987 991 992 993 996"
+    " 997",
+    "saab": "96 99 900 9000",
+    "series": "1 2 3 4 5 6 7 8",
+    **dict.fromkeys(("inline", "straight", "flat"), "4 5 6"),
+    "volvo": "1800 122 140 142 144 164 240 242 244 245 260 740 760 780 850 940 960",
+}
+_TRUCKS = _NUMBERED | dict.fromkeys(("f", "e", "transit"), "100 150 250 350 450 550 650 750")
+_LETTERED = re.compile(r"\b(ct|es|gs|gx|is|lc|ls|lx|nx|rc|rx|sc|ux) ([2-6]\d0)(h?)\b")  # a Lexus
 _SIZES = """231 240 250 262 265 283 289 292 301 302 305 307 318 327 331 340 345 346 347 348 350 351
     352 360 363 364 370 376 377 383 388 389 390 392 393 394 396 400 402 403 406 408 409 410 413
     415 416 418 421 425 426 427 428 429 430 434 440 441 454 455 460 472 496 500 502 505 540 572
@@ -129,20 +220,58 @@ def _closed(*lists: str) -> frozenset[str]:
 
 
 _ALIASES = " ".join(ALIASES)
-_WORK = _closed(_SMALL, _DOING, _PARTS, _ENGINES, _TRADE, _CODES, _ALIASES)
-_CARS = _closed(MAKES, MODELS, _VEHICLE, _ENGINES, _CODES, _TRADE)
+_WORK = _closed(_SMALL, _DOING, _PARTS, _ENGINES, _TRADE, _CODES, _NAMED, _ALIASES)
+_NAMES = _closed(MAKES, MODELS)
+_CARS = _closed(MAKES, MODELS, _VEHICLE, _TRIMS, _ENGINES, _CODES, _NAMED, _TRADE)
 _LINKING = _closed(_SMALL)
 _OF_AN_ENGINE = frozenset(_SIZES.split())
+_ENGINE_WORDS = _closed(_ENGINES)
+# "Rebuild 350", and not "clutch kit 350", which is a price.
+_BEFORE_ENGINE = (
+    _closed(_DOING, _ENGINES, _CODES, _NAMED) | _NAMES | {"a", "an", "the", "of", "with", ""}
+)
+# "Dana 44" and "cylinder 4".
+_LABELS = {"bank", "cyl", "cylinder", "dana", "dot", "grade", "sae", "stage", "type"}
+_AFTER_COUNT = {"in", "new"}
+# What a shop has more than twelve of, or names by a number: "24 valves", "918 springs". The number
+# of an "89 clutch kit" is a price.
+_MANY = """amp amps bolt bolts cam camshaft cc cfm degree degrees duration gallon gallons gear
+    gears grit mix head heads injector injectors lb lbs lift lug lugs mm nut nuts plug plugs psi
+    rocker rockers rod rods spline splines spring springs stud studs tooth transmission trans valve
+    valves"""
+_FEW = """two three four five six seven eight nine ten eleven twelve"""
+_AMOUNTS = """zero thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty
+    fourty fifty sixty seventy eighty ninety hundred hundreds thousand thousands grand million half
+    dozen couple buck bucks dollar dollars cent cents"""
+_GEARS = """2.73 3.07 3.08 3.15 3.21 3.23 3.27 3.31 3.36 3.42 3.45 3.50 3.54 3.55 3.70 3.73 3.89
+    3.90 3.91 3.92 4.09 4.10 4.11 4.27 4.30 4.33 4.44 4.56 4.88 5.13 5.29 5.38 5.71"""
+_SPOKEN = """at do done go me my our she he his her him us usd we what you"""
+_COUNTED = _closed(_MANY, _ENGINES)
+_COUNTS, _RATIOS = frozenset(_FEW.split()), frozenset(_GEARS.split())
+_NUMBER_WORDS = _COUNTS | {*_AMOUNTS.split()}
 SMALL_WORDS = frozenset(_SMALL.split())
 TRADE_WORDS = _WORK - _LINKING
+_ORDINARY = _WORK | {*_SPOKEN.split()}
 
 _ALLOWED = re.compile(r"[a-z0-9 .,;:&+'\"()/-]*")
 _DOT = re.compile(r"\.(?![\d\s),]|$)|(?<=[^\d\s(])\.(?=\d)")
 _TOKEN = re.compile(r"\d*\.\d+[a-z]*|[a-z0-9]+")
 _TRUCK = re.compile(r"\b(silverado|sierra|ram) ([1-6]500)(?:hd)?\b")
-_JOINED = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)+")  # T-56 and T56
+_JOINED = re.compile(r"(?<![a-z0-9])[a-z0-9]++(?:-[a-z0-9]++)+")  # T-56 and T56
+_THOUSANDS = re.compile(r"\d,\d{3}")
+_INCHES = Decimal("61.02")  # cubic inches in a liter
+_CLAUSE = re.compile(r"[;!?\n]|[.,](?=\s|$)")
 _YEAR, _LITERS = re.compile(r"(?:19|20)\d\d"), re.compile(r"\d\.\d")
-_PRICE = re.compile(r"\$\s*[\d,.]+|\b[\d,.]+\s*(?:\$|dollars?|bucks?|usd|cad)(?![a-z])")
+_PRICE = re.compile(r"\$\s*[\d,.]+|\b(?<![\d,.])[\d,.]++\s*(?:\$|dollars?|bucks?|usd|cad)(?![a-z])")
+# "Sells at 45.50", "it's 89" and "913 for the kit". A size, "for 4 pads" and "a 350 is" are none.
+_NUM = r"(?<![\w.,$-])(?!\d\.\d(?!\d))(\d[\d,]*(?:\.\d+)?)(?![\w-]|[.,]\d)"
+_STOPS = r"(?=\s*(?:$|[^\w\s/-]|(?:and|but|for|each|apiece|plus|with|on|to|if|or|per|a)\b))"
+_CHARGED = re.compile(
+    r"\b(?:sell|sells|sold|selling|prices?|priced|costs?|charged?|charges|pays?|paid|owe[sd]?)\b"
+    rf"[^\d;!?\n]{{0,25}}{_NUM}{_STOPS}"
+    rf"|\b(?:at|is|was|are|be|it's|that's|for)(?: (?:about|around|only|just))? {_NUM}{_STOPS}"
+    r"|(?<![\w.,$-])(?!\d\.\d(?!\d))(\d[\d,.]*\d)(?= (?:for|each|apiece|plus|with|per)\b)"
+)
 # "12 Main St". Without "drive", which four wheels have too.
 _STREET = re.compile(
     r"\b\d+[a-z]? (?:[a-z0-9]+[ .]+){1,3}(?:st|street|ave|avenue|rd|road|blvd|boulevard|ln|lane|ct"
@@ -176,17 +305,36 @@ class Told:
     def __init__(self, messages: Iterable[str]) -> None:
         self._words: set[str] = set()
         self._pairs: set[tuple[str, str]] = set()
+        self._charged: set[str] = set()
         for message in messages:
             said = _PRICE.sub(" ; ", message)
+            self._charged |= {
+                token
+                for match in _CHARGED.finditer(said)
+                for number in match.groups()
+                for token in _tokens(number or "")
+            }
+            said = _CHARGED.sub(lambda match: re.sub(r"\d[\d,.]*", " ; ", match[0]), said)
             tokens = _tokens(said)
-            self._pairs |= set(pairwise(tokens))
+            for clause in _CLAUSE.split(said):
+                self._pairs |= set(pairwise(_tokens(clause)))
             joined = (word.replace("-", "") for word in _JOINED.findall(said))
             self._words |= {form for word in (*tokens, *joined) for form in _forms(word)}
             years = re.findall(r"(?<![\w.,$/-])'?(\d\d)(?= [a-z])", said)
             self._words |= {f"{'20' if int(year) < 50 else '19'}{year}" for year in years}
+        # "RX 350" is also RX350, and "zorb lax" is also zorblax. But "kit 680" is no word.
+        self._joined = {a + b for a, b in self._pairs if self._is_one_word(a, b)}
+
+    def _is_one_word(self, a: str, b: str) -> bool:
+        if a.isalpha() and b.isalpha():
+            return len(a + b) > 4
+        letters = a if a.isalpha() else b if b.isalpha() else ""
+        # A Lexus has models such as "IS 250", and _LETTERED knows them.
+        return 0 < len(letters) < 4 and letters not in _ORDINARY and self._is_mixed(a + b)
 
     def has(self, word: str) -> bool:
-        return not _forms(word).isdisjoint(self._words)
+        forms = _forms(word)
+        return not (forms.isdisjoint(self._words) and forms.isdisjoint(self._joined))
 
     def names(self, word: str) -> bool:
         """The same, or by another name that the trade has for it: cam for camshaft."""
@@ -200,42 +348,65 @@ class Told:
         # The number of a truck that the owner named: Silverado 1500.
         text = _TRUCK.sub(lambda name: name[1] if self.has(name[2]) else name[0], text)
         given = set(_tokens(vehicle))
-        words = self._words_in(text, lambda word: word in _WORK or self._is_work(word, ""))
+        words = self._words_in(text, lambda word: word in _WORK or self._is_work(word, "", ""))
         return words is not None and all(
-            word in given or _known(word, _WORK) or self._is_work(word, after)
-            for word, after in zip(words, [*words[1:], ""], strict=True)
+            (word in given and word not in self._charged)
+            or _known(word, _WORK)
+            or self._is_work(word, before, after)
+            for before, word, after in zip(["", *words], words, [*words[1:], ""], strict=False)
         )
 
     def allows_vehicle(self, text: str) -> bool:
-        """The same for the vehicle, with one year and at most one size that they didn't write."""
+        """The same for the vehicle, with one year and one engine that they didn't write."""
 
         def is_name(word: str) -> bool:
             return word in _CARS or (self.has(word) and not word.isdigit() and self._is_mixed(word))
 
+        if "lexus" in text:
+            text = _LETTERED.sub(" ", text)
         words = self._words_in(text, is_name)
         if words is None or sum(bool(_YEAR.fullmatch(word)) for word in words) > 1:
             return False
-        unwritten = {"size": 0, "number": 0}
-        for before, word in pairwise(["", *words]):
-            if _YEAR.fullmatch(word):
+        liters = {Decimal(word) for word in words if _LITERS.fullmatch(word)}
+        engines = 0
+        for before, word, after in zip(["", *words], words, [*words[1:], ""], strict=False):
+            if _YEAR.fullmatch(word) or _LITERS.fullmatch(word):
                 continue
-            if not self.has(word) and (_LITERS.fullmatch(word) or word.isdigit()):
-                unwritten["size" if _LITERS.fullmatch(word) else "number"] += 1
-                if word.isdigit() and word not in _CARS and word not in _OF_AN_ENGINE:
+            if word.isdigit():
+                if self._is_model(before, word):
+                    continue
+                engines += 1
+                if not self._is_engine(word, before, after, liters):
                     return False
-            elif _known(word, _CARS) or word in _OF_AN_ENGINE:
-                continue
-            elif word.isdigit():  # Peterbilt 379 and Mazda 3, said just like that
-                beside = _known(before, _CARS) and (before, word) in self._pairs
-                if len(word) > 3 or not beside:
-                    return False
-            elif not self.has(word) or not (word.isalpha() or self._is_mixed(word)):
+            elif (word in _NUMBER_WORDS and word not in _CARS) or (
+                not _known(word, _CARS)
+                and not (self.has(word) and (word.isalpha() or self._is_mixed(word)))
+            ):
                 return False
-        return max(unwritten.values()) < 2
+        return len(liters) < 2 and engines < 2
+
+    def _is_model(self, before: str, number: str) -> bool:
+        """Mazda 3, F 350 and Ram 1500, or one that the owner said just like that."""
+        if number in _TRUCKS.get(before, "").split() or (len(number) > 3 and number in _NAMES):
+            return True
+        said = (before, number) in self._pairs and number not in self._charged
+        return said and len(number) < 4 and before in _NAMES
+
+    def _is_engine(self, size: str, before: str, after: str, liters: set[Decimal]) -> bool:
+        """An engine in cubic inches, which has to be the same as the one in liters."""
+        if size not in _OF_AN_ENGINE or (size in self._charged and not self.has(size)):
+            return False
+        if self.has(size) and after in _ENGINE_WORDS:  # a 408 stroker that was a 5.7
+            return True
+        if liters:
+            return all(abs(one * _INCHES - int(size)) < 4 for one in liters)
+        return after in _CARS or before in _CARS or bool(_YEAR.fullmatch(before))
 
     def _words_in(self, text: str, known: Callable[[str], bool]) -> list[str] | None:
         """The words, where one like "T-56" that is known is left out. None if it has odd signs."""
         if not _ALLOWED.fullmatch(text) or _DOT.search(text) or "//" in text:
+            return None
+        if _THOUSANDS.search(text):
             return None
 
         def joined(match: re.Match[str]) -> str:
@@ -245,28 +416,53 @@ class Told:
             return " " if known(whole) else match[0]
 
         text = _JOINED.sub(joined, text)
-        return None if "=" in text else _tokens(text)
+        return None if "=" in text else self._together(_tokens(text))
+
+    def _together(self, words: list[str]) -> list[str]:
+        """The words, with "RX 350" as one if the owner wrote RX350."""
+        made: list[str] = []
+        for word in words:
+            whole = made[-1] + word if made else ""
+            if whole in self._words and (whole.isalpha() or self._is_mixed(whole)):
+                made[-1] = whole
+            else:
+                made.append(word)
+        return made
 
     def _is_mixed(self, word: str) -> bool:
-        """LS3, 4L60E, 328i, T56 or 4.030, and no QVX30110."""
-        if re.fullmatch(r"\d{0,2}\.\d{1,3}[a-z]{0,2}", word):
-            return True
-        return len(word) <= 8 and not re.search(r"\d{4}", word) and not _is_plate(word)
+        """LS3, 4L60E, 328i, T56 or 4.030, and no QVX30110 or 45.50."""
+        if re.fullmatch(r"[\d.]+k", word):  # an amount
+            return False
+        if "." in word:
+            size = r"1?\d\.\d|\d?\.\d{3}|\d{1,2}\.\d{1,3}[a-z]{1,2}"
+            return word in _RATIOS or bool(re.fullmatch(size, word))
+        mixed = re.search("[a-z]", word) and re.search(r"\d", word)
+        return bool(mixed and len(word) <= 8 and not re.search(r"\d{4}", word)) and not _is_plate(
+            word
+        )
 
-    def _is_work(self, word: str, after: str) -> bool:
+    def _is_work(self, word: str, before: str, after: str) -> bool:
         """Whether this word or number is the owner's own, and no price or address."""
         if not self.has(word):
             return False
-        if word.isalpha() or _YEAR.fullmatch(word):
+        # "4 pads" and "2 new rotors", and not "12 Oak"
+        counts = after in _AFTER_COUNT or (_known(after, _WORK) and not _known(after, _LINKING))
+        beside = after in _COUNTED and (word, after) in self._pairs
+        if word in _NUMBER_WORDS:
+            return word in _COUNTS and counts
+        if word.isalpha():
             return True
+        if _YEAR.fullmatch(word):  # from a 2007 Silverado
+            return _known(after, _NAMES)
         if not word.isdigit():
-            return self._is_mixed(word)
-        trade = _known(after, _WORK)
-        if len(word) < 3:  # "4 pads", and not "12 Oak"
-            return trade or not after or bool(re.search(r"\d", after))
-        # "408 stroker", and not the 913 of a price
-        beside = trade and not _known(after, _LINKING) and (word, after) in self._pairs
-        return len(word) == 3 and (word in _OF_AN_ENGINE or beside)
+            return self._is_mixed(word) or beside
+        if len(word) < 3:
+            whole = after.isdigit() and len(after) < 3 and (word, after) in self._pairs  # 7/16 inch
+            label = (before in _LABELS or before == "all") and (before, word) in self._pairs
+            return whole or label or (counts if int(word) < 13 else beside)
+        if len(word) == 3 and word in _OF_AN_ENGINE:
+            return after in _ENGINE_WORDS or before in _BEFORE_ENGINE or beside
+        return len(word) == 3 and beside  # "918 springs"
 
 
 def matches_name(text: str, name: str) -> bool:
@@ -354,3 +550,25 @@ def is_named(before: Iterable[str], now: Iterable[str], messages: Iterable[str])
     closed = _WORK | _CARS
     strange = [word for word in added if _forms(word).isdisjoint(closed)]
     return any(map(told.names, added)) and all(map(told.names, strange))
+
+
+_ANOTHER = re.compile(
+    r"\b(?:another|new|next|second|third|other|different) (?:new )?(?:one|car|truck|van|vehicle"
+    r"|quote|estimate|job|customer)\b"
+)
+# "Yes, replace it" names no job.
+_NO_JOB = _closed(_SMALL, _DOING, _TRADE)
+
+
+def is_begun(before: Iterable[str], now: Iterable[str], messages: Iterable[str]) -> bool:
+    """Whether the owner's messages since the last search ask for a new quote with this job.
+
+    They name its work or its vehicle, or say that there is another one.
+    """
+    old, new, messages = set(before), set(now), tuple(messages)
+    told = Told(messages)
+    if any(_ANOTHER.search(message) for message in messages):
+        return True
+    if new - old:
+        return is_named(old, new, messages)
+    return any(told.names(word) for word in new - _NO_JOB)

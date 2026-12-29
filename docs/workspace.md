@@ -154,10 +154,16 @@ search the web for the parts that the job needs, what fits, or what is often for
 - **Only the vehicle and the work go out,** in words that you wrote in the chat and common shop words. If
   they hold anything else, a part number or more than 120 characters, nothing is sent and the reply says so.
   Say the job in a few words and ask again. A second search is for the same job, unless you name the change.
+  A new quote in the same chat is searched once you name its job or vehicle, or say that it is another one.
 - **Any part of a customer's name, a phone number, an e-mail address or a VIN stops it.** That goes for every
   customer on a quote in this chat, also one that you replaced.
-- **Known limit:** a name is only recognized if it is on the quote as the customer. A license plate or a street
-  address that you write into the job isn't recognized as such. The rules for numbers stop some of them.
+- **What it doesn't recognize,** if you wrote it in the chat and the AI copies it into the job: a name that
+  isn't on a quote as the customer, a short or lettered license plate (“8XYZ”, “KLM 48T”, “GR8 CAR”), a
+  street or town without a house number, and a gate code with a letter in it (“A71”). Common plates such as
+  “ABC 1234”, “12 Oak Street” and a code of digits alone are stopped.
+- **Your prices stay here.** An amount you wrote is stopped, also in words. One that looks like a size can
+  pass: “5.5”, “3.73” or “.030”, and a number before what it could count or name, such as “6 pads”,
+  “95 gears”, “350 engine” or “rebuild 350”.
 - **A search never gives a price or hours.** A finding that speaks of money or working time is left
   out, as far as the app recognizes it.
 - **“part number from the web, check that it fits”** marks a line with a part number that only a web page

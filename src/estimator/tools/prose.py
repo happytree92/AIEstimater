@@ -80,6 +80,19 @@ _HOURS = re.compile(
     rf"(?i)[\s-]*(?:(?!(?:{'|'.join(_SMALL)})\b)[a-z]+[\s-]+){{0,2}}"
     r"(?P<unit>hours?|hrs?|h|days?|minutes?|mins?)\b(?P<half>\s+and\s+a\s+half\b)?"
 )
+# Working time without a number: "a day and a half of work", "takes all weekend".
+_SPENT = re.compile(
+    r"(?i)\b(?:(?:all|(?:most|half) of an?|half(?: an?)?|the (?:whole|entire|better part of an?)"
+    r"|an?|(?:an? )?(?:couple|few)(?: of)?|another|several)[\s-]+"
+    r"(?:(?:whole|full|good|solid|long|more|extra)\s+)*(?:(?:work|working|shop|labou?r)[\s-]*)?"
+    r"(?:days?|weekends?|mornings?|afternoons?|evenings?|nights?"
+    r"|weeks?(?=(?:'s?)?(?: of)? (?:work|labou?r)\b))(?:'s?(?!\w))?"
+    r"(?:\s+and (?:an? )?(?:half|quarter|bit)|\s+or (?:so|two|more))?)\b"
+)
+_WORKING = re.compile(
+    r"(?i)\b(?:takes?|took|taking|work|working|labou?r|jobs?|allow|figure|plan|expect|spend|needs?"
+    r"|book|be|is|it's|that's|about|around|roughly)\b"
+)
 _PERCENT = re.compile(r"\s*(?:%|percent\b)(?P<sure>\s+sure\b)?", re.I)
 # The words before a number: "the hours would be 11", "wait 30 minutes", "since 2014", "built
 # from 2008 to 2017", "a Mazda 3", "2012 Porsche 911", "Spark plugs: 8", "Spark plugs x 8".
@@ -304,6 +317,7 @@ def _facts(text: str) -> Iterator[Fact]:
     """What the owner or a record says each number is. A price gives nothing."""
     text, codes = _blank_names(_plain(text))
     yield from ((_code(code[0]), "code") for code in codes)
+    yield from ((_code(time[0]), "spent") for time in _SPENT.finditer(text))
     for number in _NUMBER.finditer(text):
         start, end = number.span()
         clause = _CLAUSE.split(text[max(0, start - 80) : start])[-1]
@@ -364,8 +378,19 @@ def checked(
     priced = [bool(_PRICED.search(sentence)) for sentence in sentences]
     doubtful = {bisect_right(ends, name.start()) for name in names}
     edits: list[tuple[int, int, str]] = []
+    working = [bool(_WORKING.search(sentence)) for sentence in sentences]
+    spent: set[int] = set()
+    for time in _SPENT.finditer(plain):
+        at = bisect_right(ends, time.start())
+        waits = _WAIT.search(plain[max(0, time.start() - 40) : time.start()])
+        given = (_code(time[0]), "spent") in known
+        if working[at] and not waits and not given:
+            spent.update(range(*time.span()))
+            edits.append((*_whole(text, *time.span()), hours))
     for number in _NUMBER.finditer(plain):
         at = bisect_right(ends, number.start())
+        if number.start() in spent:
+            continue
         kind, called, end = _meaning(plain, number, priced=priced[at], source=False)
         given = all(any((value, name) in known for name in called) for value in _values(number))
         if kind == "plain" or given:

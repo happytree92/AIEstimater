@@ -115,9 +115,20 @@ LABOR_WORDS = {"hour", "hours", "hr", "hrs", "labor", "time"}
 PART_WORDS = {"part", "parts", "price", "one", "ones"}
 
 
+_SPOKEN = (
+    "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven"
+    "|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|an?|half an?|few|couple(?: of)?)"
+)
 _AMOUNT = re.compile(
     r"[$€£¥]|\d[ \t-]*(?:[a-z]+[ \t]+)?(?:hours?|hrs?)\b|\d[ \t]*(?:dollars?|bucks?|usd|cad)\b"
-    r"|\b(?:costs?|prices?|priced|totals?)\b\D{0,12}\d",
+    r"|\b(?:costs?|prices?|priced|totals?)\b\D{0,12}\d"
+    # "nineteen hundred", "two grand", "fifty bucks", "eighteen hours"
+    rf"|\b{_SPOKEN}[\s-]+(?:hundred|thousand|grand(?!\s+(?:am|caravan|cherokee|marquis|national|prix"
+    r"|vitara)\b)|(?:and a half )?(?:hours?|hrs?)\b)|\b(?:dollars?|bucks?)\b|\bday and a half\b"
+    # 1,899 and 189.99, but not "60,000 mile service". Then 1.9k, "918 each" and "sells 1899".
+    r"|(?<![\w.,])\d{1,3}(?:,\d{3})+(?!\w)(?!\s*-?\s*(?:miles?|mi|km|k|rpm|lbs?|pounds?|cc|psi)\b)"
+    r"|(?<![\w.,])\d{3,}\.\d\d(?!\w)|(?<![\w.])\d+\.\d+k\b|\d\d(?:\.\d+)?\s*(?:each|apiece)\b"
+    r"|\b(?:sells?|sold|selling|pays?|paid|worth)\b\D{0,12}\d\d",
     re.I,
 )
 
@@ -292,7 +303,7 @@ class Toolbox:
             return None
         doc = saved(Document, record.document)
         past = await self._past_jobs(db, record, doc)
-        return Job(record.id, doc, past, await customers(db, self._chat))
+        return Job(record.id, doc, past, await customers(db, self._chat), self._chat)
 
     async def current(self) -> str | None:
         """The chat's quote as the model may see it, to start each reply with."""

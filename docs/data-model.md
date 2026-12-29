@@ -291,7 +291,7 @@ ignores them.
 ([ADR-0047](adr/0047-research-in-the-chat.md)). The quote says so while the line still holds that
 number. It is left out when there is none. The numbers come from the search's row in `assistant_events`:
 `kind` is `attempt`, and `data` has `look_up: true`, the words of the job and how many messages the
-owner had written (for a second search), and the `findings` in plain letters and digits. That row also
+owner had written (for the next search in the same chat), and the `findings` in plain letters and digits. That row also
 counts for the two searches of a quote and for the monthly limit.
 
 A row in `assistant_events` with the `kind` `customer` holds the name that a quote had before it was replaced or

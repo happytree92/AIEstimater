@@ -28,7 +28,7 @@ EVIL = "https://evil.example/zeb"
         ("See (https://evil.example/zeb)", f"See ({LEFT_OUT})"),
         ("<https://evil.example/zeb>", LEFT_OUT),
         ("See www.evil.example/zeb now", f"See {LEFT_OUT} now"),
-        ("Pay at evil.example/pay or 'evil.com'", f"Pay at {LEFT_OUT} or '{LEFT_OUT}'"),
+        ("Pay at evil.example/pay or 'evil.com/'", f"Pay at {LEFT_OUT} or '{LEFT_OUT}'"),
         ("mailto:zeb@evil.example", LEFT_OUT),
         ("zeb@evil.example", LEFT_OUT),
         ("A <b>good</b> kit", "A good kit"),
@@ -82,10 +82,16 @@ def test_the_words_stay_and_the_address_goes(text: str, shown: str) -> None:
         ),
         *(
             "```js\nfetch('//evil.example')\n```",
-            "~~~html\n<b>evil.example</b>",
+            "~~~html\n<b>www.evil.example</b>",
             "|https://evil.example|",
         ),
         *("https://evil.example/a)zeb", "https://user:p@evil.example/zeb", "evil.example?q=zeb"),
+        *(
+            "xwww.evil.example",
+            "_www.evil.example_/path",
+            "9WWW.evil.example",
+            "ewww1.evil.example",
+        ),
         *("lbs.evil.example/zeb", "ft.lbs.evil.example/zeb", "x.ft.lbs/evil.example"),
     ],
 )
@@ -117,6 +123,11 @@ def test_no_address_survives(text: str) -> None:
             "90 ft.lbs/bolt",
             "90ft.lbs/stud",
             "`QVX-30110`",
+            "Mr.Gasket.Co parts",
+            "See Info.Net sensor",
+            "Ford.com says so",
+            "Oil pan & gasket <new>",
+            "Seal <left> and <front>",
         ),
     ],
 )

@@ -9,7 +9,7 @@ import re
 from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
 from typing import Any, NamedTuple
 
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -31,7 +31,7 @@ from estimator.tools.look_up import (
     search_text,
 )
 from estimator.tools.schemas import LookUp
-from estimator.tools.shop_words import is_everyday, is_named, words_of
+from estimator.tools.shop_words import is_begun, is_everyday, is_named, words_of
 from estimator.workspace.assistant import may_look_up, preferences, used
 from estimator.workspace.documents import Document, Entry, bare_code
 from estimator.workspace.similar import PastJob, part_numbers
@@ -59,6 +59,7 @@ class Job(NamedTuple):
     doc: Document
     past: Sequence[PastJob]
     names: Collection[str] = ()  # every customer that a quote of this chat ever had
+    chat: str | None = None
 
 
 type Read = Callable[[AsyncSession], Awaitable[Job | None]]
@@ -154,15 +155,8 @@ class Searches:
             job = await read(db)
             why, searched = self._check(body, job) if may_look_up(prefs) else ("off", "")
             if why is None and job is not None:
-                mine = select(Event.data).where(
-                    Event.kind == "attempt", Event.estimate_id == job.number
-                )
-                before = (await db.scalars(mine.order_by(Event.id))).all()
-                if len(before) >= FOR_A_QUOTE:
-                    why = "quote"
-                elif before and not self._is_same(before[-1], job):
-                    why = "changed"
-                elif await used(db) >= prefs.monthly_calls:
+                why = await self._again(db, job)
+                if why is None and await used(db) >= prefs.monthly_calls:
                     why = "month"
             if why is not None or job is None:
                 self._why = why or "no_quote"
@@ -178,14 +172,30 @@ class Searches:
             await db.flush()
             return attempt.id, searched
 
-    def _is_same(self, last: dict[str, Any], job: Job) -> bool:
-        """Whether this is the job of the last search, or what the owner has named since.
+    async def _again(self, db: AsyncSession, job: Job) -> Reason | None:
+        """Why this chat may not search once more, after what it already looked up.
 
-        A web page could have told the AI to put something else into the work.
+        A web page could have told the AI to put something else into the work, or to start a new
+        quote for every search. So another job, and a new quote, needs a newer message of the
+        owner's that names it.
         """
-        if "job" not in last:
-            return True  # by the workspace's assistant
-        return is_named(last["job"], _about(job), plain(self._said[last["messages"] :]))
+        stmt = select(Event.estimate_id, Event.data).join(
+            Estimate, Estimate.id == Event.estimate_id
+        )
+        here = or_(Event.estimate_id == job.number, Estimate.chat_ref == job.chat)
+        stmt = stmt.where(Event.kind == "attempt", here).order_by(Event.id)
+        before = (await db.execute(stmt)).all()
+        mine = [data for number, data in before if number == job.number]
+        if len(mine) >= FOR_A_QUOTE:
+            return "quote"
+        # The workspace's assistant keeps no job. It has no chat, and a limit of its own.
+        jobs = [data for data in mine or [data for _, data in before] if "job" in data]
+        if not jobs:
+            return None
+        since = plain(self._said[jobs[-1]["messages"] :])
+        if mine:
+            return None if is_named(jobs[-1]["job"], _about(job), since) else "changed"
+        return None if is_begun(jobs[-1]["job"], _about(job), since) else "begun"
 
     def _check(self, body: LookUp, job: Job | None) -> tuple[Reason | None, str]:
         """Why not to search, or else the text that goes out."""

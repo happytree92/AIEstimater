@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator
 
 import pytest
@@ -231,6 +232,31 @@ def test_a_title_holds_no_address(web: Web, leak: str, form: str) -> None:
     assert "](" not in text
 
 
+@pytest.mark.parametrize(
+    "leak", ["xwww.zeb.evil.example", "_www.evil.example_/path", "1WWW.evil.co"]
+)
+def test_www_inside_of_a_word_is_no_link(web: Web, leak: str) -> None:
+    web.search.answer = found((f"Seal {leak} fits", PAGE))
+    web.start(new("part", f"Seal {leak}"))
+    shown = web.shop.say("What else?", [look()], f"Check it. {leak}")
+    shown += web.shop.say("Show it", [("show_quote", {})], AI_SAYS)
+    assert re.search(r"(?i)www\.", shown) is None, shown
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        *("Clutch kit nineteen hundred dollars", "Kit nineteen hundred", "Kit 1,899.00"),
+        *("Kit 1.9k", "Clutch kit at 918 each", "Kit sells 1899", "Kit two grand"),
+    ],
+)
+def test_no_amount_in_the_name_of_a_line(web: Web, name: str) -> None:
+    web.start()
+    web.ask("What else?", [add(new("part", name))])
+    assert web.answers()[0].get("is_error") is True
+    assert len(web.saved()["document"]["lines"]) == 1
+
+
 def test_an_address_in_a_line_of_the_quote_is_no_link(web: Web) -> None:
     line = new("part", "Seal https://evil.example/zeb www.evil.example zeb@evil.example")
     web.start(line)
@@ -252,7 +278,7 @@ def test_an_address_in_a_line_of_the_quote_is_no_link(web: Web) -> None:
         "Replace clutch, see marlow.example/kit",
         "Replace clutch, evil/clutch",
         "Replace clutch and " + "flywheel and " * 12,
-        "Replace clutch, kit eleven hundred",
+        "Replace clutch, kit eleven",
     ],
 )
 def test_only_the_owners_words_and_shop_words_go_out(web: Web, work: str) -> None:
@@ -318,6 +344,34 @@ def test_a_second_search_is_for_the_same_job(web: Web) -> None:
     reply = web.shop.say("Do the rear seal too", [changed], [look("fit")], AI_SAYS)
     assert GASKET in reply
     assert len(web.search.requests) == 2
+
+
+def test_a_new_quote_does_not_lift_the_limit(web: Web) -> None:
+    """A page may tell the AI to start a new quote for each search."""
+    web.shop.say("Clutch on a 2015 Mustang GT", [job()], [look()], AI_SAYS)
+    for values in ({}, {}, {"work": "Replace clutch and rear seal"}, {"year": "2014"}, {}):
+        again = job(new_quote=True, **values)
+        reply = web.shop.say("yes", [again], [look("fit")], AI_SAYS)
+        assert says_no_search(reply)
+        assert "new quote" in line_with(reply, "Nothing was looked up")
+    assert len(web.search.requests) == 1
+    # Nor do two quotes in one reply.
+    web.shop.say("Do it", [job(new_quote=True)], [job(new_quote=True)], [look("fit")], AI_SAYS)
+    assert len(web.search.requests) == 1
+
+
+def test_a_second_job_in_the_chat_is_searched(web: Web) -> None:
+    web.shop.say("Clutch on a 2015 Mustang GT", [job()], [look()], AI_SAYS)
+    web.ask("Which one fits?", topic="fit")
+    brakes = job(year="2010", model="F-150", work="Replace front brake pads", new_quote=True)
+    reply = web.shop.say("now brakes on a 2010 F-150", [brakes], [look()], AI_SAYS)
+    assert GASKET in reply
+    assert len(web.search.requests) == 3
+    # This one has its second search too, but no third, and a yes starts no other.
+    assert GASKET in web.ask("yes", topic="fit")
+    assert says_no_search(web.ask("yes", topic="forgotten"))
+    assert says_no_search(web.shop.say("yes", [brakes], [look()], AI_SAYS))
+    assert len(web.search.requests) == 4
 
 
 # --- Part numbers, written in other ways --------------------------------------------------

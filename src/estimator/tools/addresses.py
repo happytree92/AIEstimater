@@ -15,22 +15,25 @@ _ROUNDS = 8  # what one pass uncovers, the next one takes out
 _ASCII = {code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}  # full-width letters
 _FENCE = re.compile(r"^([ \t>]*(?:[-*+]|\d+[.)])?[ \t]*(?:`{3,}|~{3,}))[^\n`]*$", re.M)
 _ESCAPED = re.compile(r"(?<!\\)\\++(?=[:/.@<>()\[\]!&#;])")
-_TAG = re.compile(r"<[a-z/!?@#$|][^<>]*>", re.I)
+# "<new>" in the name of a part is no tag. Without anything in it, the window shows nothing of it.
+_WORD = "all|front|left|lower|new|old|optional|or|part|rear|right|size|upper|used"
+_TAG = re.compile(rf"<(?!(?:{_WORD})>)[a-z/!?@#$|][^<>]*>", re.I)
 _BARE_TAG = re.compile(r"<[a-z][a-z0-9+.-]*:[^<>\s]*>", re.I)  # <https://example.com>
 _ENDS = r"[^\s<>\"`|]*[^\s<>\"`|.,;:!?)\]}'*_~]"
 _TOP = (
     "com|net|org|info|biz|io|co|us|ca|uk|eu|de|ru|cn|xyz|ai|app|dev|site|online|shop|store|zip"
     "|example|test"
 )
+# A bare "Ford.com" stays, because the window makes no link of it.
 _ADDRESS = re.compile(
     r"(?<![a-z0-9+.-])[a-z0-9+.-]++:(?=/)" + _ENDS + r"/*"  # https://x, and any other scheme
     r"|(?<![a-z])(?:javascript|vbscript|data|mailto|tel|sms|file|blob|ftp|https?):" + _ENDS + "|"
     r"(?<!/)//" + _ENDS + "|"
-    r"(?<![a-z0-9])www\d?\." + _ENDS + "|"
+    r"www\d?\." + _ENDS + "|"  # also inside of a word, where the window links it too
     r"[\w.+-]{1,64}@(?:[\w-]{1,63}\.)+[a-z]{2,24}|"
     r"(?<![a-z0-9.-])(?!\d*(?:ft|in|cu|sq|lb|kg|n)\.(?:lbs?|ft|in|oz|m|cm)/)"  # 90 ft.lbs/bolt
     r"[.-]*+(?:[a-z0-9-]++\.)+"
-    rf"(?:[a-z][a-z-]{{1,23}}(?::\d+)?/{_ENDS}|(?:{_TOP})(?![a-z0-9-])(?:[/?#:]{_ENDS})?)",
+    rf"(?:[a-z][a-z-]{{1,23}}(?::\d+)?/{_ENDS}|(?:{_TOP})(?![a-z0-9-])[/?#:](?:{_ENDS})?)",
     re.I,
 )
 # One level of brackets inside the address is enough. The rest is broken up below.
@@ -50,7 +53,7 @@ def _once(text: str) -> str:
     text = _NOTE.sub(r"\1", text)
     # Whatever is left of a link, an image or a tag is only text.
     text = re.sub(r"\](?=[(\[:])", "] ", text).replace("![", "! [")
-    return re.sub(r"<(?=[a-z/!?@#$|])", "< ", text, flags=re.I)
+    return re.sub(rf"<(?!(?:{_WORD})>)(?=[a-z/!?@#$|])", "< ", text, flags=re.I)
 
 
 def without_addresses(text: str, *, instead: str = LEFT_OUT) -> str:

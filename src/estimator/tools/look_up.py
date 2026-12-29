@@ -21,6 +21,7 @@ from estimator.tools.shop_words import LONGEST, SMALL_WORDS, TRADE_WORDS, Told, 
 from estimator.workspace.vehicle import Car
 
 type Reason = Literal[
+    "begun",
     "changed",
     "covered",
     "failed",
@@ -300,7 +301,7 @@ class _Answer(Record):
 
 
 _ADDRESS = re.compile(
-    r"[a-z][a-z0-9+.-]*://[^\s<>)\]]*|\bwww\.[^\s<>)\]]*|[^\s<>()]+@[^\s<>()]+"
+    r"[a-z][a-z0-9+.-]*://[^\s<>)\]]*|www\.[^\s<>)\]]*|[^\s<>()]+@[^\s<>()]+"
     r"|\b(?:[a-z0-9-]+\.)+(?:com|net|org|info|biz|io|co|us|ca|uk|eu|de|shop|store|example)\b"
     r"(?:/[^\s<>)\]]*)?",
     re.I,
@@ -386,6 +387,8 @@ LOOKING = "Looking this up..."
 SHOWN = "[Findings from the web were shown here.]"
 NOTHING = "Nothing was looked up on the web"
 WHY: dict[Reason, str] = {
+    "begun": "this is a new quote, and you haven't named its job or vehicle since the last search. "
+    "Say what it is for",
     "changed": "the vehicle or the work is not the same as in the last search. Say what you want "
     "to have looked up",
     "covered": "your own past jobs or lists cover this work. Say \u201clook it up\u201d to search "
@@ -410,7 +413,7 @@ def _site(link: str) -> str:
 
 def _literal(text: str) -> str:
     """Markdown that shows exactly this text, and makes no link of an address in it."""
-    return re.sub(r"(?i)([\\`*_\[\]<>|#~!$&@]|(?<=\bwww)\.|:(?=//))", r"\\\1", text)
+    return re.sub(r"(?i)([\\`*_\[\]<>|#~!$&@]|(?<=www)\.|:(?=//))", r"\\\1", text)
 
 
 def block(searched: str, findings: Sequence[Finding]) -> str:
