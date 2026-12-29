@@ -328,8 +328,11 @@ the number. It changes this quote only, never the settings. The app takes a rate
 the whole latest message: rates, prices and hours that the quote has already, or the job itself. A bare
 number counts only if the last reply asked for that one rate, and for the whole quote. After a reply
 about one line, a markup or labor rate counts only if the answer itself says "for this quote", "on all
-parts" or "for everything". Words for more or less, such as "plus 10 an hour", are refused: they
-may not be the whole rate. Only "add 6% tax" counts, on a quote that has no tax yet. Each number has
+parts" or "for everything". The same holds while a line in the table needs a price, unless the reply
+asks for that rate. A labor rate with its name also counts if only parts need a price. "Raise the labor
+rate to 140" names the new rate. Other words for more or less, such as "plus 10 an hour" or "raise it by
+10", are refused: they may not be the whole rate. Only "add 6% tax" counts, on a quote that has no tax yet. A number beside
+"times", "points" or "over" is no price of a line either. Each number has
 one use, so a rate is never also a price or hours, in either order and in later messages. Anything
 else is refused, and nothing changes. The reply shows each rate as the app read it, and the lines that keep a
 markup of their own. A tool result has `ask_for` while a rate is missing. `past_job_also_had` names the parts and materials that the similar past job had and the quote
@@ -349,5 +352,6 @@ refuses to load it. So going back to 0.13.0 needs the version 4 profile and prom
 The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It
 works only if the last assistant message in the request holds the quote as the app drew it. So the
 client must send that message back unchanged, as Open WebUI does. The spacing may differ
-([ADR-0044](adr/0044-accepting-a-quote.md)). A bare "yes" also needs a reply that asked nothing else.
+([ADR-0044](adr/0044-accepting-a-quote.md)). A bare "yes" also needs a reply that asked nothing else and
+offered nothing else, such as "Let me know if you want the belt".
 After "Do you want me to add the drive belt?" it accepts nothing, but "looks good" does.

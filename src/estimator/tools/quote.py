@@ -1074,8 +1074,10 @@ class Toolbox:
             return await self._save(db, record, await self._with_own_markup(db, doc, body))
         rates = {"tax": doc.tax_percent, "labor": doc.hourly_rate}
         rates["markup"] = _markup(doc, await preferences(db))
-        is_set = rates[body.which] is not None
-        rate = self._answers.rate(doc, body.which, body.words, is_set=is_set)
+        old = rates[body.which]
+        rate = self._answers.rate(doc, body.which, body.words, is_set=old is not None)
+        if not rate.is_step_from(old):
+            raise ToolError("That goes the other way than the rate on the quote. Ask what it is.")
         state = await self._save(db, record, doc.with_rate(body.which, rate.value))
         self._rates[body.which] = rate.clause
         return state
@@ -1169,6 +1171,8 @@ class Toolbox:
             names & set(re.findall(r"[\w']+", body.words.casefold()))
         )
         prose = hide_quotes(self._reply, by_user=False)
+        # "Is the quote for the 2015 Mustang ready for Demo Shop?"
+        about |= {*f"{doc.vehicle} {doc.customer}".casefold().split()}
         if not is_named and is_for_something_else(self._answer, prose, names=about):
             raise ToolError(
                 "That yes may answer your last question, which was about something else than the "

@@ -26,7 +26,7 @@ from tests.integration.test_missing_rates import (
 from tests.integration.test_newer_drafts import editable
 from tests.integration.test_quote_chat import add, new, noting
 from tests.integration.test_similar_jobs import Garage, below, job, labor, newest, start, tell
-from tests.integration.test_suggested_quotes import row
+from tests.integration.test_suggested_quotes import accept, row
 
 shop = similar.shop
 
@@ -113,15 +113,15 @@ def test_a_number_alone_answers_the_question_and_is_no_price_later(shop: Garage)
     assert TOTAL in tell(shop, "never mind", [price("L1", "never mind")])
 
 
-def test_a_rate_beside_a_price_waits_until_the_price_is_on_the_quote(shop: Garage) -> None:
+def test_a_tax_beside_a_price_is_read_before_the_price_is_on_the_quote(shop: Garage) -> None:
     leave_unset(shop, ["tax"])
     lines = add(new("part", "Alternator"), labor(WORK, hours_words="1.5 hours"))
     start(shop, "Alternator on a 2010 Outback, 1.5 hours", [job(OUTBACK, WORK), lines])
     said = "The alternator costs me $180, tax is 6%"
-    wrong: list[dict[str, Any]] = []
-    first = noting(wrong, "What does it cost you?")
+    seen: list[dict[str, Any]] = []
+    first = noting(seen, "What does it cost you?")
     shop.say(said, [rate("tax", "tax is 6%")], first, chat=shop.name)
-    assert "set those first" in wrong[0]["error"]
+    assert "error" not in seen[0]
     cost = price("L1", "The alternator costs me $180")
     assert TOTAL in tell(shop, said, [cost, rate("tax", "tax is 6%")])
 
@@ -215,7 +215,9 @@ def test_a_correction_reaches_a_cost_that_waits(shop: Garage) -> None:
     tell(shop, "Markup is 52%", [rate("markup", "Markup is 52%")])
     unclear = "Knock 10 off the alternator"
     assert "$152.00 |" not in row(tell(shop, unclear, [price("L1", unclear)]), 1)
-    tell(shop, "Markup is 25%", [rate("markup", "Markup is 25%")])
+    # The alternator waits for its price, so "markup is 25%" alone could be for it.
+    said = "Markup is 25% for this quote"
+    tell(shop, said, [rate("markup", said)])
     assert "| $125.00 |" in row(tell(shop, "never mind", [price("L1", "never mind")]), 1)
 
 
@@ -286,3 +288,124 @@ def test_a_number_that_is_a_price_is_no_rate(shop: Garage) -> None:
     shop.say(said, *steps, chat=shop.name)
     assert "error" in seen[0]
     assert newest(shop).saved()["document"]["hourly_rate"] is None
+
+
+@pytest.mark.parametrize(
+    ("said", "cost", "tax"),
+    [
+        ("$45, tax 6%", "$45", "tax 6%"),
+        ("45 and 6%", "45", "6%"),
+        ("tax 6%, belt 45", "belt 45", "tax 6%"),
+    ],
+)
+@pytest.mark.parametrize("tax_first", [True, False])
+def test_a_price_and_the_tax_are_both_read(
+    shop: Garage, said: str, cost: str, tax: str, tax_first: bool
+) -> None:
+    """45.00 and 6 % sales tax: 2.70."""
+    leave_unset(shop, ("tax",))
+    lines = add(new("part", "Drive belt"))
+    known = job(OUTBACK, "Drive belt")
+    ask = "The belt still needs your price. What sales tax rate should I use?"
+    shop.history.clear()
+    shop.name = "chat-belt"
+    shop.say("Belt on a 2010 Outback", [known, lines], ask, chat=shop.name)
+    calls = [
+        rate("tax", tax),
+        ("set_price", {"line": "L1", "words": cost, "meaning": "selling_price"}),
+    ]
+    reply = tell(shop, said, calls if tax_first else calls[::-1])
+    assert "**Total $47.70**" in reply
+
+
+def test_a_markup_beside_a_part_without_a_price_is_asked_about(shop: Garage) -> None:
+    """The reply only says "All right." The table says that the belt needs a price."""
+    leave_unset(shop, ("markup",))
+    lines = add(new("part", "Drive belt"), labor(WORK, hours_words="1 hour"))
+    start(shop, "Belt on a 2010 Outback, 1 hour", [job(OUTBACK, WORK), lines])
+    said = "30% over my cost"
+    tell(shop, said, [rate("markup", said)])
+    assert "markup_percent" not in newest(shop).saved()["document"]
+
+
+@pytest.mark.parametrize(
+    "ask", ["Does this look good to you?", "Do you want to accept this quote?"]
+)
+def test_a_yes_to_the_go_ahead_accepts(shop: Garage, ask: str) -> None:
+    start(shop, ASK, everything())
+    shop.say("Show it", [("show_quote", {})], ask, chat=shop.name)
+    tell(shop, "yes", [accept("yes")])
+    assert "needs_acceptance" not in newest(shop).saved()["document"]
+
+
+# --- The second test of the change ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("ask", ["What markup should I use?", "Anything else?"])
+@pytest.mark.parametrize("said", ["1.3 times cost", "30 points over cost", "cost times 1.3"])
+def test_a_factor_is_no_cost(shop: Garage, ask: str, said: str) -> None:
+    leave_unset(shop, ("markup",))
+    lines = add(new("part", "Drive belt"), labor(WORK, hours_words="1 hour"))
+    start(shop, "Belt on a 2010 Outback, 1 hour", [job(OUTBACK, WORK), lines])
+    shop.say("Show it", [("show_quote", {})], ask, chat=shop.name)
+    seen: list[dict[str, Any]] = []
+    shop.say(said, [price("L1", said)], noting(seen, "What is the cost?"), chat=shop.name)
+    assert "error" in seen[0]
+    line = newest(shop).saved()["document"]["lines"][0]
+    assert line.get("unit_cost") is None
+    assert line.get("unit_price") is None
+
+
+@pytest.mark.parametrize("said", ["yes", "sure", "ok", "go ahead", "do it"])
+def test_a_yes_to_an_offered_part_does_not_accept_the_quote(shop: Garage, said: str) -> None:
+    start(shop, ASK, everything())
+    offer = "Let me know if you want the belt."
+    shop.say("Show it", [("show_quote", {})], offer, chat=shop.name)
+    seen: list[dict[str, Any]] = []
+    shop.say(said, [accept(said)], noting(seen, "Which belt?"), chat=shop.name)
+    assert "error" in seen[0]
+    good = "Let me know if this looks good."
+    shop.say("Show it", [("show_quote", {})], good, chat=shop.name)
+    seen.clear()
+    shop.say(said, [accept(said)], noting(seen, "Done."), chat=shop.name)
+    assert "error" not in seen[0]
+
+
+def test_an_unclear_labor_rate_leaves_the_hours(shop: Garage) -> None:
+    """120 can be no hours. The rate stays open, so the quote can't go out without it."""
+    leave_unset(shop, EVERY)
+    lines = add(
+        new("part", "Alternator"), new("part", "Belt"), labor(WORK, hours_words="1.5 hours")
+    )
+    start(shop, "Alternator and belt on a 2010 Outback, 1.5 hours", [job(OUTBACK, WORK), lines])
+    ask = "What sales tax rate, labor rate and markup should I use for this quote?"
+    shop.say("Show it", [("show_quote", {})], ask, chat=shop.name)
+    said = "labor 120, the belt is 120 too"
+    calls = [price("L2", "the belt is 120 too"), rate("labor", "labor 120"), hours("L3", said)]
+    seen: list[dict[str, Any]] = []
+    shop.say(said, *([call] for call in calls), noting(seen, ask), chat=shop.name)
+    document = newest(shop).saved()["document"]
+    assert document["lines"][2]["quantity"] == "1.5"
+    assert document["lines"][2].get("held") is None
+    assert document["lines"][1]["unit_cost"] == "120"
+    assert document["hourly_rate"] is None
+    tell(shop, "labor rate is 120", [rate("labor", "labor rate is 120")])
+    assert newest(shop).saved()["document"]["hourly_rate"] == "120"
+
+
+def test_the_cost_of_a_part_and_the_labor_rate(shop: Garage) -> None:
+    leave_unset(shop, ("labor",))
+    lines = add(new("part", "Belt"), labor(WORK, hours_words="1.5 hours"))
+    start(shop, "Belt on a 2010 Outback, 1.5 hours", [job(OUTBACK, WORK), lines])
+    ask = "What does the belt cost you? What labor rate should I use?"
+    shop.say("Show it", [("show_quote", {})], ask, chat=shop.name)
+    said = "the belt costs me 40, labor rate is 130"
+    tell(shop, said, [price("L1", "the belt costs me 40"), rate("labor", "labor rate is 130")])
+    document = newest(shop).saved()["document"]
+    assert (document["lines"][0]["unit_cost"], document["hourly_rate"]) == ("40", "130")
+    tell(shop, "raise the labor rate to 140", [rate("labor", "raise the labor rate to 140")])
+    seen: list[dict[str, Any]] = []
+    lower = "raise the labor rate to 14"
+    shop.say(lower, [rate("labor", lower)], noting(seen, "Is it 14 or 140?"), chat=shop.name)
+    assert "other way" in seen[0]["error"]
+    assert newest(shop).saved()["document"]["hourly_rate"] == "140"

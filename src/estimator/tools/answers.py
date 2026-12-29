@@ -49,7 +49,15 @@ from estimator.tools.price_words import (
     takes_off,
     wants_markup,
 )
-from estimator.tools.rate_words import Known, Rate, Which, is_said_as_rate, rate_places, read_rate
+from estimator.tools.rate_words import (
+    Known,
+    Rate,
+    Which,
+    is_said_as_rate,
+    may_be_labor_rate,
+    rate_places,
+    read_rate,
+)
 from estimator.tools.render import ALSO_HAD, WAITING, hide_quotes, number_shown
 from estimator.workspace.documents import (
     Document,
@@ -188,7 +196,10 @@ class Answers:
         )
         is_time = kind == "hours" and number.message.amounts[number.place].kind == "hours"
         asked = self._asked[number.at]
-        if not (own or is_time) and is_said_as_rate(self.said[number.at], asked, number.place):
+        on_quote = set().union(*(names(one.description) for one in (line, *others)))
+        if not (own or is_time) and is_said_as_rate(
+            self.said[number.at], asked, number.place, items=on_quote
+        ):
             raise ToolError("That answers a question about a rate. Ask what this line costs.")
         if number.value in rejected(self.said[number.at]):
             raise RefusedNumberError(
@@ -351,10 +362,23 @@ class Answers:
             places=frozenset(n.place for ln in lines for n in self._numbers(ln) if n.at == at),
             markups=self._markup_places(at, lines),
             items=frozenset().union(*(names(line.description) for line in lines)),
+            parts=self._parts(lines),
             work=self._work,
             offered=frozenset(names(offered.partition(". Say")[0])),
             car=said.car if isinstance(said, Told) else None,
         )
+
+    @staticmethod
+    def _parts(lines: Sequence[Entry]) -> frozenset[str]:
+        """The words that name a part, and nothing that could have a labor rate of its own."""
+        parts, work = set[str](), set[str]()
+        labor = [line for line in lines if line.kind == "labour"]
+        for line in lines:
+            if line.kind in ("part", "material"):
+                parts |= names(line.description)
+            elif line.kind != "labour" or len(labor) > 1:
+                work |= names(line.description)
+        return frozenset(parts - work)
 
     def _is_unsettled(
         self, line: Entry, number: Number, kind: What, others: Sequence[Entry]
@@ -718,7 +742,11 @@ class Answers:
         used |= self._rates if at == self.latest else self._rate_places(at, lines)
         used |= self._markup_places(at, lines)
         question = hide_quotes(self._asked[at], by_user=False)
-        return unused(self.said[at], used, lines, question)
+        found = unused(self.said[at], used, lines, question)
+        for one in found:
+            if one.places <= may_be_labor_rate(self.said[at], self._asked[at]):
+                one.is_rate, one.named, one.lines = True, frozenset(), frozenset()
+        return found
 
     def refused(self, quote: int, lines: Sequence[Entry], no: RefusedNumberError) -> Held | None:
         """What the line has to wait for now, whatever was refused. None for the exceptions."""
@@ -731,8 +759,11 @@ class Answers:
         if said is None:
             return None
         rates = self._rate_places(said.at, lines)
-        if said.prices and all(one.is_rate or one.places <= rates for one in said.prices):
+        rates |= may_be_labor_rate(self.said[said.at], self._asked[said.at])
+        prices = [one for one in said.prices if not (one.is_rate or one.places <= rates)]
+        if said.prices and not prices:
             return None
+        said = said._replace(prices=prices)
         changes = no.kind == "selling_price" and any(one.changes for one in said.prices)
         held = Held(
             words=said.clause[:160],

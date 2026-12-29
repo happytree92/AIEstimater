@@ -27,6 +27,7 @@ from estimator.tools.price_words import (
     calls_it_price,
     changes,
     is_about_the_car,
+    is_factor,
     kinds_in,
 )
 from estimator.workspace.documents import Entry
@@ -394,6 +395,7 @@ class _Message:
         bare = kind == "bare"
         unit = bare and _UNIT_OF_CAR.match(after)
         unread = shared or cut or thousands or (bare and _UNREAD_UNIT.match(after))
+        unread = unread or (kind != "hours" and is_factor(before, after))
         # A bare 2015 is a model year, and "the 5.0" an engine.
         year = (
             bare and value is not None and 1950 <= value <= 2050 and value not in (1950, 2000, 2050)

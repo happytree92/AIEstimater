@@ -325,23 +325,45 @@ def _named(line: str, whole: list[Work], vehicle: Car) -> list[Work]:
 
 def _closest(ours: Sequence[Work], vehicle: Car, same: list[Lender]) -> list[Lender]:
     """Another engine counts only if there is no other job, and so does the other side."""
-    taken = [row for row in same if _same_engine(vehicle, row[0].car)] or same
-    return [row for row in taken if _together(row[1]).sides == _together(ours).sides] or taken
+    any_year = vehicle.model_copy(update={"year": None})
+    taken = [row for row in same if compare(any_year, row[0].car) == "same"] or same
+    sides = _sides(ours)
+    return [row for row in taken if _sides(row[1]) == sides] or taken
+
+
+def _sides(works: Sequence[Work]) -> frozenset[str]:
+    return frozenset[str]().union(*(work.sides for work in works))
 
 
 def same_work(lines: Sequence[str], work: str, vehicle: Car, jobs: Sequence[PastJob]) -> SameWork:
     """The past jobs that count as similar for hours. `jobs` come with the newest first.
 
     `lines` are the labor lines of the quote. Without one, the work of the quote counts.
+    One reply asks several times about the same quote, so `PastJobs` keeps the answer.
     """
+    if not isinstance(jobs, PastJobs):
+        return _same_work_as(lines, work, vehicle, jobs)
+    about = (tuple(lines), work, vehicle)
+    if about not in jobs.alike:
+        jobs.alike[about] = _same_work_as(lines, work, vehicle, jobs)
+    return jobs.alike[about]
+
+
+def _same_work_as(
+    lines: Sequence[str], work: str, vehicle: Car, jobs: Sequence[PastJob]
+) -> SameWork:
     lenders, whole = _with_hours(vehicle, jobs), _works(work, vehicle)
-    near = [_named_works(job) for job in _same_model(vehicle, jobs)]
+    near: list[list[Work]] | None = None  # read only if no job lends its hours
     is_known, newest = False, list[PastJob]()
     for line in lines or [""]:
         ours = _named(line, whole, vehicle)
         same = _closest(ours, vehicle, [row for row in lenders if _same_work(ours, row[1])])
         taken = [job for job, _, _ in same]
-        is_known = is_known or bool(taken) or any(_overlap(ours, theirs) for theirs in near)
+        is_known = is_known or bool(taken)
+        if not is_known:
+            if near is None:
+                near = [_named_works(job) for job in _same_model(vehicle, jobs)]
+            is_known = any(_overlap(ours, theirs) for theirs in near)
         if not _torn(vehicle, taken):
             similar = {id(job) for job in taken}
             newest += [next(job for job in jobs if id(job) in similar)] if similar else []
@@ -543,6 +565,11 @@ class PastJobs(tuple[PastJob, ...]):
 
     @cached_property
     def _lenders(self) -> dict[Car, list[Lender]]:
+        return {}
+
+    @cached_property
+    def alike(self) -> dict[tuple[tuple[str, ...], str, Car], SameWork]:
+        """The answers of `same_work`."""
         return {}
 
     def lenders(self, vehicle: Car) -> list[Lender]:
