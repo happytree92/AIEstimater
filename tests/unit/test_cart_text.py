@@ -52,7 +52,7 @@ def test_reads_what_the_chat_window_really_sends(shape: str) -> None:
     text = SHAPES[shape]
     if part == "all":
         # The invented page shows an amount above the cart. The real one doesn't.
-        assert refusal(text) == reader.UNKNOWN_ROW
+        assert refusal(text) == reader.AROUND
         text = re.sub(r"Your last order: \S+", "", text)
     same(read_text(text), PASTED[page], worked_out=how == "rich")
 
@@ -171,9 +171,9 @@ REFUSED: list[tuple[str, Callable[[bool], str], str]] = [
     ("another sign", lambda t: _page(t, symbol="€"), reader.NOT_DOLLARS),
     ("a longer sign", lambda t: _page(t, symbol="CA$"), reader.NOT_DOLLARS),
     ("named dollars", lambda t: copied(TWO, table=t).replace("Price", "Price CAD"), "US dollars"),
-    ("a discount", lambda t: _page(t, totals=(("Discount", "-$5.00"),)), reader.UNKNOWN_ROW),
-    ("shipping", lambda t: _page(t, totals=(("Shipping", "$12.99"),)), reader.UNKNOWN_ROW),
-    ("two carts", lambda t: "\n\n".join([copied(TWO, table=t)] * 2), reader.UNKNOWN_ROW),
+    ("a discount", lambda t: _page(t, totals=(("Discount", "-$5.00"),)), reader.AROUND),
+    ("shipping", lambda t: _page(t, totals=(("Shipping", "$12.99"),)), reader.AROUND),
+    ("two carts", lambda t: "\n\n".join([copied(TWO, table=t)] * 2), reader.AROUND),
     ("a price of zero", lambda t: _item(t, price="0.00", total="5.00"), reader.unreadable(2)),
     ("a negative price", lambda t: _item(t, price="-5.00", total="-5.00"), "row 2"),
     ("three decimals", lambda t: _item(t, price="5.001", total="15.00"), "row 2"),
@@ -264,15 +264,45 @@ def test_refuses_columns_in_another_order(heads: str, table: bool) -> None:
     assert refusal(text.replace(old, heads)) == reader.COLUMNS
 
 
-@both
-@pytest.mark.parametrize(
-    "note",
-    ["3", "Quantity: 3", "Qty 3", "Quantity 3 only", "3 pcs", "x3", "3 x", "Pieces: 3", "-5.00"],
-)
-def test_refuses_a_quantity_that_it_does_not_use(note: str, table: bool) -> None:
-    assert refusal(_item(table, notes=("Front", note))) == reader.no_quantity(2)
+COUNTS = [
+    "3",
+    "Quantity: 3",
+    "Qty 3",
+    "Quantity 3 only",
+    "3 pcs",
+    "x3",
+    "3 x",
+    "Pieces: 3",
+    "-5.00",
+    "Need 3 of these",
+    "need three",
+    "Three",
+    "two of them",
+    "I want 4",
+    "A pair",
+    "Both",
+]
+
+
+@pytest.mark.parametrize("note", COUNTS)
+def test_refuses_a_quantity_that_it_does_not_use(note: str) -> None:
+    assert refusal(_item(True, notes=("Front", note))) == reader.no_quantity(2)
     lost = copied(TWO, table=False).replace("\n2\n", "\n").replace("Front;", f"{note}\nFront;", 1)
     assert refusal(lost) == reader.no_quantity(1)
+
+
+def test_a_count_among_the_words_is_fine_beside_a_quantity() -> None:
+    for note in ("2 Piece", "4 Pieces", "Qty 2 Required"):
+        assert read_text(_item(False, notes=(note,))).lines[1].notes == (note,)
+
+
+@pytest.mark.parametrize("other", ["2001 Other Van 2.0L", "1998 Mock"])
+def test_a_vehicle_between_category_and_part(other: str) -> None:
+    part = "ASAMPLEBRAND ZZ9"
+    plain, table = copied(TWO, table=False), copied(TWO, table=True)
+    assert part in plain
+    assert refusal(plain.replace(part, f"{other}\n{part}")) == reader.VEHICLES
+    assert refusal(table.replace(part, f"{other}<br>{part}")) == reader.VEHICLES
 
 
 CURRENCIES = [
@@ -312,6 +342,36 @@ def test_other_words_around_the_cart_are_fine(table: bool) -> None:
 
 @both
 @pytest.mark.parametrize(
+    "typed",
+    [
+        "clutch job, 2015 Ford F-150:",
+        "2015 Ford F-150 clutch job",
+        "2015 ford f-150",
+        "2015 GMC Sierra, front brakes",
+        "2012 BMW 328i",
+        "Here is the cart for the 2015 Ford F-150 5.0L:",
+        "2015 Ford F-150 5.0L V8 brakes, 3 hours",
+        "can you quote this?",
+        "clutch job - 2009 Civic",
+        "- 2009",
+        "Brakes - 2012 Civic",
+        "Labour 2.50 hours",
+    ],
+)
+def test_a_request_typed_above_the_cart_is_fine(typed: str, table: bool) -> None:
+    text = copied(TWO, table=table)
+    same(read_text(f"{typed}\n{text}"), TWO, worked_out=table)
+    same(read_text(f"{typed}\n\n{text}\n\nthanks"), TWO, worked_out=table)
+
+
+@both
+@pytest.mark.parametrize("other", ["2001 MOCKMOBILE VAN", "2001 MOCKMOBILE VAN 2.0L L4 Diesel"])
+def test_another_vehicle_heading_around_the_cart_refuses(other: str, table: bool) -> None:
+    assert refusal(f"{other}\n{copied(TWO, table=table)}") == reader.AROUND
+
+
+@both
+@pytest.mark.parametrize(
     "line",
     [
         "Discount -5.00",
@@ -334,7 +394,7 @@ def test_other_words_around_the_cart_are_fine(table: bool) -> None:
 def test_refuses_a_discount_or_a_sum_outside_the_rows(line: str, table: bool) -> None:
     text = copied(TWO, table=table)
     for changed in (f"{text}\n{line}", f"{text}\n\nStreet Address\n{line}", f"{line}\n{text}"):
-        assert refusal(changed) == reader.UNKNOWN_ROW
+        assert refusal(changed) == reader.AROUND
     assert "Nothing was added." in refusal(text.replace("Front;", f"{line}; Front;", 1))
     if not table:
         assert "Nothing was added." in refusal(text.replace("Front;", f"{line}\nFront;", 1))
@@ -370,8 +430,8 @@ def test_two_carts_are_never_read_as_one(table: bool) -> None:
 )
 def test_any_piece_of_another_cart_refuses(piece: str, table: bool) -> None:
     text = copied(TWO, table=table)
-    assert refusal(f"{piece}\nHelp\n{text}") == reader.UNKNOWN_ROW
-    assert refusal(f"{text}\n{piece}") == reader.UNKNOWN_ROW
+    assert refusal(f"{piece}\nHelp\n{text}") == reader.AROUND
+    assert refusal(f"{text}\n{piece}") == reader.AROUND
 
 
 def test_refuses_headings_that_share_a_cell() -> None:
@@ -453,6 +513,8 @@ HOSTILE: dict[str, Callable[[], str]] = {
     "breaks": lambda: TABLE + "| A : B |\n| " + "<br>" * (BIG // 4) + " |",
     "spaces": lambda: HEAD + "A : B\nx" + " " * BIG + "y",
     "stars": lambda: HEAD + "A : B\n" + "*" * BIG,
+    "many lines above": lambda: ("tax " * 499 + "\n") * 950 + copied(TWO, table=False) + "\n1%",
+    "many menu lines": lambda: ("Rebates " * 249 + "\n") * 950 + copied(TWO, table=False) + "\n1%",
     "shipping above": lambda: "shipping " * (BIG // 10) + "\n" + copied(TWO, table=False),
     "short lines above": lambda: "tax price in x\n" * (BIG // 16) + "$1\n" + HEAD,
     "minus signs": lambda: "- " * (BIG // 3) + "\n" + copied(TWO, table=False),

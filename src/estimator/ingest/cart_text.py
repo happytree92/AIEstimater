@@ -10,6 +10,7 @@ import re
 from collections.abc import Iterator
 
 from estimator.ingest.cart import (
+    AROUND,
     CATEGORY,
     COLUMNS,
     CUT_SHORT,
@@ -22,6 +23,7 @@ from estimator.ingest.cart import (
     TOO_MANY,
     UNKNOWN_ROW,
     VEHICLE,
+    VEHICLES,
     Cart,
     RawCart,
     RawRow,
@@ -37,6 +39,8 @@ from estimator.ingest.cart import (
 )
 
 _HEADINGS = frozenset({"shopping", "cart", "part", "price", "core", "quantity", "total"})
+_YEAR = re.compile(r"(?:19|20)\d\d [A-Za-z]", re.ASCII)
+_ENGINE = re.compile(r"[^a-z]{1,100}\d\.\dL\b", re.ASCII)
 _ORDER = re.compile(r"(?:shopping cart )?(?:part )?price (?:core )?quantity total")
 _MENU = "Related Parts"
 _CELL = re.compile(r"(?<!\\)\|")
@@ -75,7 +79,7 @@ def read_text(text: str) -> Cart:
     if any(map(other_money, below)):
         refuse(NOT_DOLLARS)
     if any(map(_belongs_to_a_cart, (*above, *below))):
-        refuse(UNKNOWN_ROW)
+        refuse(AROUND)
     return check(raw)
 
 
@@ -92,12 +96,20 @@ def _belongs_to_a_cart(line: str) -> bool:
     cells = [_words(cell) for cell in _cells(line) if cell] if line.startswith("|") else [line]
     return changes_the_sum(line) or any(
         CATEGORY.fullmatch(cell)
-        or is_vehicle(cell)
+        or _is_a_heading(cell)
         or cell in (_MENU, "Shopping Cart")
         or re.search(r"\bInfo(?:<br>|$)|RemoveRemove$", cell)
         or len(_headings(cell)) > 1
         for cell in cells
     )
+
+
+def _is_a_heading(line: str) -> bool:
+    """Whether a vehicle stands here as the site writes it. The owner types "2015 GMC Sierra".
+
+    The site writes capitals, or an engine right after them.
+    """
+    return is_vehicle(line) and (line == line.upper() or bool(_ENGINE.match(line)))
 
 
 def _is_subtotal(line: str) -> bool:
@@ -130,6 +142,8 @@ def _describe(row: RawRow, pieces: list[str]) -> None:
     row.known = not any("**" in piece for piece in pieces)
     ends = [at for at, piece in enumerate(pieces) if piece.split()[-1] == "Info"]
     last = ends[0] if ends else 0
+    if any(map(_YEAR.match, pieces[: last or len(pieces) - 1][: last or 1])):
+        refuse(VEHICLES)  # a vehicle between the category and the part's own name
     row.name = " ".join(pieces[: last + 1]).removesuffix("Info").strip()
     notes = pieces[last + 1 :]
     if len(notes) > 1 and all(note.startswith("or ") for note in notes[1:]):
