@@ -20,6 +20,7 @@ from estimator.tools.held import (
     stays,
     values,
 )
+from estimator.tools.if_needed_words import not_included, not_marked
 from estimator.tools.items import names
 from estimator.tools.owner_words import (
     Number,
@@ -242,6 +243,17 @@ class Answers:
             raise ToolError("That number is a price or the hours of a line. Ask for the rate.")
         self._rates |= rate.places
         return rate
+
+    def is_if_needed(self, quote: int, words: str, line: str, others: Sequence[str]) -> bool:
+        """Whether the owner said that a new line is only if needed, and didn't take it back."""
+        is_marked = False
+        for at in range(self._since(quote), len(self.said)):
+            said, reply = self.said[at], hide_quotes(self._asked[at], by_user=False)
+            if not_marked(words, said, line, others, reply) is None:
+                is_marked = True
+            elif is_marked and not_included(said, said, line, others, reply) is None:
+                is_marked = False
+        return is_marked
 
     # --- One use for each number ------------------------------------------------------
 

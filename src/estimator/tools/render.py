@@ -26,6 +26,8 @@ MOST_PARTS = 5
 ALSO_HAD = "also had"
 NOTHING_SIMILAR = "**Nothing similar on record** to take the hours from."
 
+APART = "**If needed, not in the total** (before tax)"
+
 NEEDS = {
     "enter_price": "your price",
     "enter_markup": "a markup",
@@ -62,7 +64,8 @@ def no_imitations(text: str) -> str:
 def price(doc: Document) -> tuple[dict[str, PricedLine], Totals | None, Decimal]:
     """Priced lines by ID, the totals if every line is ready, and the subtotal so far."""
     priced, result = doc.priced(), doc.calculate()
-    subtotal = sum((line.amount for line in priced.values() if line.amount is not None), Decimal(0))
+    counted = [priced.get(line.line_id) for line in doc.counted()]
+    subtotal = sum((one.amount for one in counted if one and one.amount is not None), Decimal(0))
     return priced, result.totals if result else None, subtotal
 
 
@@ -155,6 +158,10 @@ def _source(line: Entry, *, rate: str) -> str:
         source = f"{line.source.removesuffix(PLUS_MARKUP)}, your cost {cost}, plus {markup}"
     else:
         source = line.source or ("Shop labor rate" if rate and line.kind == "labour" else "")
+    # The words for the price are often the same.
+    if (mark := line.if_needed) and mark.words.casefold() not in source.casefold():
+        said = f"only if needed: \u201c{mark.words}\u201d"
+        source = f"{source}; {said}" if source else said.capitalize()
     if picked:  # no past job says how many, the model does
         source += "; quantity suggested" if source else "Quantity suggested"
     return source
@@ -170,7 +177,11 @@ def _drawn(number: int, doc: Document) -> list[str]:
         "|---|---|---:|---:|---:|---|",
     ]
     waiting = []
-    for position, line in enumerate(doc.lines, 1):
+    lines_apart = [(at, line) for at, line in enumerate(doc.lines, 1) if not line.counts]
+    in_total = [(at, line) for at, line in enumerate(doc.lines, 1) if line.counts]
+    for position, line in in_total + lines_apart:
+        if lines_apart and (position, line) == lines_apart[0]:
+            rows.append(f"| | {APART} | | | | |")
         result = priced.get(line.line_id)
         needs = missing(line, result)
         name = cell(line.description) + (f" ({cell(line.code)})" if line.code else "")
@@ -182,7 +193,7 @@ def _drawn(number: int, doc: Document) -> list[str]:
             rate = f"{rate}/hr" if rate else ""
         if needs:
             amount = "**needs " + " and ".join(NEEDS[need] for need in needs) + "**"
-            waiting.append(position)
+            waiting += [position] if line.counts else []
         else:
             amount = money(result.amount if result else None)
         source = cell(_source(line, rate=rate))
@@ -204,10 +215,23 @@ def _drawn(number: int, doc: Document) -> list[str]:
                 if len(waiting) == 1
                 else f"**Not finished:** lines {lines} still need answers."
             )
+        if not in_total:
+            rows.append(
+                "**Not finished:** there is nothing in the total yet. Every line is only if needed."
+            )
         if doc.tax_percent is None:
             rows.append("**Not finished:** the quote needs a sales tax rate.")
         rows.append(f"Priced so far {money(subtotal)}, before tax.")
     return rows
+
+
+def _off_the_pdf(doc: Document) -> Iterator[str]:
+    """The "if needed" lines that are left out of the PDF, because a blank reads as free."""
+    priced = doc.priced()
+    for line in doc.lines:
+        if not line.counts and (needs := missing(line, priced.get(line.line_id))):
+            still = " and ".join(NEEDS[need] for need in needs)
+            yield f"**Not on the PDF yet:** {cell(line.description)}. It still needs {still}."
 
 
 def _percent(value: Decimal | None) -> str:
@@ -249,9 +273,11 @@ def block(
     and what it had and this quote doesn't.
     """
     rows, finished = _drawn(number, doc), price(doc)[1] is not None
-    if any(line.suggested for line in doc.lines):
+    if any(line.suggested for line in doc.counted()):
         amount = "total" if finished else "amount"
         rows += ["", f"This {amount} includes suggested values. Check the lines that say so."]
+    elif any(line.suggested for line in doc.lines):
+        rows += ["", "Some values are suggested. Check the lines that say so."]
     if rates:
         read = ", ".join(_rate(doc, which) for which in rates)
         said = ", ".join(f"\u201c{cell(words)}\u201d" for words in dict.fromkeys(rates.values()))
@@ -270,6 +296,7 @@ def block(
         more = f" and {len(parts) - MOST_PARTS} more" if len(parts) > MOST_PARTS else ""
         had = f"{cell(job)} {ALSO_HAD} {', '.join(map(cell, parts[:MOST_PARTS]))}{more}"
         rows += ["", f"**Not on this quote:** {had}. Say which to add, or \u201cno\u201d."]
+    rows += [row for note in _off_the_pdf(doc) for row in ("", note)]
     if finished and not doc.accepted():
         ask = "**Not accepted yet.** If it is right, say “looks good” to accept this quote."
         rows += ["", f"{ask} The PDF can only be made after that."]

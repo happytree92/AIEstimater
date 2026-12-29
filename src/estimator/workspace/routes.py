@@ -39,7 +39,7 @@ from estimator.workspace import approvals, assistant, build, past_invoices, refe
 from estimator.workspace import history as evidence
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize, read_catalogue
-from estimator.workspace.documents import Document, Preferences, saved
+from estimator.workspace.documents import FOR_PAGE, Document, Preferences, saved
 from estimator.workspace.evidence import components, project, relevant
 from estimator.workspace.pdf import render
 from estimator.workspace.suggest import Brief, resolve, review_payload
@@ -302,6 +302,7 @@ async def assembly(number: int, revision: int, db: DB) -> list[dict[str, Any]]:
                 "product": item,
                 "unresolved": bool(line.catalogue_id and not item),
                 "review": bool(line.reference or line.expected_code or line.concern or line.code),
+                "if_needed": line.if_needed is not None,
             }
         )
     return result
@@ -323,6 +324,9 @@ def calculate(document: Document) -> Preview | None:
 @private.post("/progress")
 async def progress(body: Document) -> dict[str, Any]:
     """Show a priced subtotal while keeping final totals behind the export checks."""
+    whole = calculate(body)
+    if whole and whole.totals:
+        return whole.model_dump(mode="json")
     complete = tuple(row for row in body.lines if row.effective_quantity is not None)
     priced = calculate(body.model_copy(update={"lines": complete}))
     if not priced:
@@ -333,18 +337,17 @@ async def progress(body: Document) -> dict[str, Any]:
         next(lines).model_dump(mode="json") if row.effective_quantity is not None else None
         for row in body.lines
     ]
-    if priced.totals and len(valid) == len(body.lines):
-        return priced.model_dump(mode="json")
+    counted = tuple(row for row in body.counted() if row.line_id in valid)
     # The subtotal is before tax, so it doesn't need the rate.
     ready = {
-        "lines": tuple(row for row in complete if row.line_id in valid),
+        "lines": counted,
         "tax_percent": body.tax_percent or Decimal(0),
     }
     subset = calculate(body.model_copy(update=ready))
     return {
         "lines": output,
         "totals": None,
-        "count": len(valid),
+        "count": len(counted),
         "partial": str(subset.totals.subtotal) if subset and subset.totals else None,
     }
 
@@ -361,7 +364,7 @@ def detail(record: Estimate) -> dict[str, Any]:
         "generation": record.generation,
         "revision": record.revision,
         "modified": record.modified,
-        "document": saved(Document, record.document).model_dump(mode="json"),
+        "document": saved(Document, record.document).model_dump(mode="json", context=FOR_PAGE),
         "parent": record.ancestors[-1] if record.ancestors else None,
         "decisions": saved(build.Decisions, record.build or {}).model_dump(),
     }
@@ -410,12 +413,14 @@ async def save(number: int, body: Save, db: DB) -> dict[str, Any]:
     calculate(body.document)
     record = await find(db, number, body.generation)
     await approvals.recheck(db, body)
-    # Only the chat and an accept change whether the quote waits for the owner, never a page.
+    # Otherwise only the chat and an accept change whether the quote waits for the owner.
     before = saved(Document, record.document)
     doc = body.document.tidied().without_outdated(before)
     if any(line.usual_markup for line in doc.lines):
         doc = doc.without_typed_marks(before, (await preferences(db)).markup_percent)
-    doc = doc.model_copy(update={"needs_acceptance": before.needs_acceptance})
+    # The one change that asks for a new yes: a line went into the total, or out of it.
+    waits = before.needs_acceptance or doc.moves_a_line(before)
+    doc = doc.model_copy(update={"needs_acceptance": waits})
     await build.identities(db, record, doc)
     if body.decisions is not None:
         record.build = body.decisions.model_dump()

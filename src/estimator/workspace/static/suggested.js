@@ -3,6 +3,15 @@
 // Whether the PDF waits for the owner to accept the quote.
 export const waits = (doc) => !!doc.needs_acceptance || doc.lines.some((line) => line.suggested);
 
+// Whether the line is in the total. An "if needed" line has a price and is counted nowhere.
+export const counts = (line) => !line.if_needed || line.kind === "customer_supplied";
+
+// The "if needed" lines with their amounts, to show apart from the total.
+export const linesApart = (lines, priced) =>
+  lines.flatMap((line, i) =>
+    counts(line) ? [] : [{ number: i + 1, name: line.description, amount: priced?.[i]?.amount ?? null }],
+  );
+
 export const quantityOf = (line) => line.quantity ?? line.suggested?.quantity ?? null;
 
 // The owner's own value replaces a suggested one for good, also if they clear it again.

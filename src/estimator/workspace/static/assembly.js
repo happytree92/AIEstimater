@@ -78,6 +78,7 @@ export function assemblyTools({
               esc(row.code) +
               " " +
               esc(p ? p.description || p.name : row.description) +
+              (row.if_needed ? " · if needed, not in the total" : "") +
               "<br><small>" +
               note +
               "</small></span></label>"
@@ -106,6 +107,7 @@ export function assemblyTools({
         items.push({
           kind,
           quantity,
+          ...(rows[i].if_needed ? { if_needed: {} } : {}),
           ...(p ? product(p) : { description, code, taxable, unit }),
           concern: unresolved
             ? "Verify changed or missing catalogue item and unit."

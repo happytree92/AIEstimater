@@ -36,6 +36,7 @@ class NewLine(Record):
     quantity: Annotated[str, Field(max_length=16)]
     part_id: Short
     hours_words: Annotated[str, Field(max_length=200)]
+    if_needed_words: Annotated[str, Field(max_length=4000)] = ""
 
 
 class AddLines(Record):
@@ -44,8 +45,9 @@ class AddLines(Record):
 
 class ChangeLine(Record):
     line: LineId
-    action: Literal["remove", "customer_supplies", "set_quantity"]
+    action: Literal["remove", "customer_supplies", "set_quantity", "if_needed", "include"]
     quantity: Annotated[str, Field(max_length=16)]
+    words: Annotated[str, Field(max_length=4000)] = ""
 
 
 class SetPrice(Record):
@@ -120,8 +122,20 @@ _NEW_LINE = {
         "quantity": _text("How many, such as 1 or 2.5. Empty for labor or if unknown."),
         "part_id": _text("The part_id from find_parts for exactly this part, else empty."),
         "hours_words": _text("Labor only: the user's exact words giving the hours, else empty."),
+        "if_needed_words": _text(
+            "The user's exact words saying that this line is only if needed, such as if needed, "
+            "resurface the flywheel. Such a line has a price and is not in the total. Empty for "
+            "every other line, also if you think that it may not be needed."
+        ),
     },
-    "required": ["kind", "description", "quantity", "part_id", "hours_words"],
+    "required": [
+        "kind",
+        "description",
+        "quantity",
+        "part_id",
+        "hours_words",
+        "if_needed_words",
+    ],
     "additionalProperties": False,
 }
 SCHEMAS: dict[str, dict[str, Any]] = {
@@ -161,10 +175,19 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         ),
         _tool(
             "change_line",
-            "Remove a line, mark that the customer supplies the part, or set a quantity.",
+            "Remove a line, mark that the customer supplies the part, or set a quantity. Or take a "
+            "line out of the total because the user says that it is only if needed, and include it "
+            "again when they say so.",
             line=_LINE,
-            action=_text("What to do.", enum=["remove", "customer_supplies", "set_quantity"]),
+            action=_text(
+                "What to do.",
+                enum=["remove", "customer_supplies", "set_quantity", "if_needed", "include"],
+            ),
             quantity=_text("The new quantity for set_quantity, else empty."),
+            words=_text(
+                "For if_needed and include: the exact words in the user's latest message that say "
+                "it and name the line. Else empty."
+            ),
         ),
         _tool(
             "set_price",

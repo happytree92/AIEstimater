@@ -158,6 +158,7 @@ def exported(row: Export) -> dict[str, Any]:
                 "amount": price["amount"],
             }
             for line, price in zip(snapshot["document"]["lines"], pricing["lines"], strict=True)
+            if line.get("if_needed") is None  # no part of the total, so it was not quoted as work
         ],
     }
 

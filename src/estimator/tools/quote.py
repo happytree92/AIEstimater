@@ -29,6 +29,7 @@ from estimator.tools.answers import (
     own_price,
 )
 from estimator.tools.held import has_value, hold
+from estimator.tools.if_needed_words import not_included, not_marked
 from estimator.tools.items import names, same_item
 from estimator.tools.left_out import (
     AlsoHad,
@@ -79,6 +80,7 @@ from estimator.workspace.documents import (
     Document,
     Entry,
     Held,
+    IfNeeded,
     Preferences,
     Said,
     Suggested,
@@ -129,6 +131,10 @@ def no_amounts(*texts: str) -> None:
 def _markup(doc: Document, prefs: Preferences) -> Decimal | None:
     """The markup for costs on this quote: its own, or else the shop's."""
     return prefs.markup_percent if doc.markup_percent is None else doc.markup_percent
+
+
+def _mark(words: str) -> IfNeeded:
+    return IfNeeded(words=clean(" ".join(words.split()))[:160].strip())
 
 
 def tidy(car: Car) -> Car:
@@ -418,6 +424,7 @@ class Toolbox:
                     "part_number": clean(line.code),
                     "quantity": None if count is None else f"{count:f}",
                     "status": "needs " + ", ".join(needs) if needs else settled,
+                    **({"if_needed": True} if line.if_needed else {}),
                 }
             )
         had = await self._also_had(db, record, doc) if may_name else None
@@ -573,6 +580,10 @@ class Toolbox:
             await self._line(db, f"L{first + offset}", new, doc, jobs)
             for offset, new in enumerate(body.lines)
         ]
+        for index, new in enumerate(body.lines):
+            if new.if_needed_words:
+                others = [*doc.lines, *(ln for ln in added if ln is not added[index])]
+                added[index] = self._if_needed(record, added[index], new, others)
         # What waited for the owner waits again, whatever the parts list or a past job says.
         left = list(doc.taken_off)
         for index, new in enumerate(body.lines):
@@ -624,6 +635,20 @@ class Toolbox:
         likely = line.suggested or Suggested()
         likely = likely.model_copy(update={"quantity": known.quantity})
         return line.model_copy(update={"quantity": None, "suggested": likely})
+
+    def _if_needed(
+        self, record: Estimate, line: Entry, new: NewLine, others: Sequence[Entry]
+    ) -> Entry:
+        """The new line with the mark, if the owner said so. Otherwise it is in the total."""
+        if line.kind == "customer_supplied":
+            return line
+        words, rest = new.if_needed_words, [other.description for other in others]
+        if self._answers.is_if_needed(record.id, words, line.description, rest):
+            return line.model_copy(update={"if_needed": _mark(words)})
+        self._doubts.append(
+            clean(not_marked("", "", line.description, ()) or "")  # says what to ask
+        )
+        return line
 
     @staticmethod
     async def _with_hours(
@@ -819,6 +844,8 @@ class Toolbox:
                 values["quantity"] = Decimal(1)
             supplied = self._replace(doc, line, Entry.model_validate(values))
             return await self._save(db, record, self._still_held(supplied, line))
+        if body.action in ("if_needed", "include"):
+            return await self._save(db, record, self._moved(doc, line, body))
         if line.kind == "labour":
             raise ToolError("Use set_hours for labor.")
         try:
@@ -831,6 +858,21 @@ class Toolbox:
             since = spot.message if spot else self._answers.latest
             changed = hold(changed, Held(message=since, price=line.unit_price is not None))
         return await self._save(db, record, self._replace(doc, line, changed.without_kept()))
+
+    def _moved(self, doc: Document, line: Entry, body: ChangeLine) -> Document:
+        """The quote with this line out of the total, or in it. Only the owner's words do that."""
+        marks = body.action == "if_needed"
+        if marks and line.kind == "customer_supplied":
+            raise ToolError("A part that the customer supplies costs nothing and is on the quote.")
+        if marks == (line.if_needed is not None):
+            return doc
+        check = not_marked if marks else not_included
+        rest = [other.description for other in doc.lines if other is not line]
+        prose = hide_quotes(self._reply, by_user=False)
+        if problem := check(body.words, self._answer, line.description, rest, prose):
+            raise ToolError(clean(problem))
+        mark = _mark(body.words) if marks else None
+        return self._replace(doc, line, line.model_copy(update={"if_needed": mark}))
 
     async def _set_price(self, db: AsyncSession, body: SetPrice) -> dict[str, Any]:
         record, doc = await self._open(db)

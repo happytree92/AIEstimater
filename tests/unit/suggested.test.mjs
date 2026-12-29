@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { stage } from "../../src/estimator/workspace/static/revisions.js";
 import {
+  counts,
   dropSetPrice,
   dropSuggested,
+  linesApart,
   quantityOf,
   suggestedNote,
   waits,
@@ -92,4 +94,28 @@ test("the price of a whole set goes away when the line is for more than one", ()
   const typed = line(accepted);
   dropSetPrice(typed);
   assert.equal(typed.unit_price, "96.00", "the owner's own price stays");
+});
+
+test("an if-needed line stands apart from the total, also without a price", () => {
+  const lines = [
+    { kind: "part", description: "Kit" },
+    { kind: "service", description: "Flywheel", if_needed: {} },
+    { kind: "part", description: "Seal", if_needed: { words: "if needed" } },
+    { kind: "customer_supplied", description: "Belt", if_needed: {} },
+  ];
+  assert.deepEqual(lines.map(counts), [true, false, false, true]);
+  const priced = [{ amount: "450.00" }, { amount: "85.00" }, null, { amount: "0.00" }];
+  assert.deepEqual(linesApart(lines, priced), [
+    { number: 2, name: "Flywheel", amount: "85.00" },
+    { number: 3, name: "Seal", amount: null },
+  ]);
+  assert.equal(linesApart(lines, undefined)[0].amount, null, "while the prices are checked");
+});
+
+test("a revised line keeps the mark, unless the customer supplies the part", () => {
+  const doc = { lines: [{ ...part(), if_needed: {} }] };
+  const [replaced] = stage(doc, [], [{ index: 0, action: "replace", replacement: "Seal" }]).lines;
+  assert.ok(replaced.if_needed);
+  const [supplied] = stage(doc, [], [{ index: 0, action: "supply" }]).lines;
+  assert.ok(!("if_needed" in supplied));
 });

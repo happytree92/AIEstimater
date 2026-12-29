@@ -43,6 +43,23 @@ def money(amount: Decimal) -> str:
     return f"${amount:,.2f}"
 
 
+def _table(rows: list[list[Paragraph]]) -> Table:
+    return Table(
+        rows,
+        colWidths=[25, 101, 164, 54, 86, 98],
+        repeatRows=1,
+        style=TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(INK)),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f6f5")]),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+            ]
+        ),
+    )
+
+
 def render(
     number: int, revision: int, day: date, doc: Document, pricing: Preview, shop: Preferences
 ) -> bytes:
@@ -85,14 +102,18 @@ def render(
         ),
     )
     labels = ["#", "Product / service", "Description", "Qty", "Rate", "Amount"]
-    rows = [[paragraph(label, 8, True, "#ffffff", i > 2) for i, label in enumerate(labels)]]
-    for i, (entry, price) in enumerate(zip(doc.lines, pricing.lines, strict=True), 1):
+    heading = [paragraph(label, 8, True, "#ffffff", i > 2) for i, label in enumerate(labels)]
+    rows, apart = [heading], [heading]
+    for entry, price in zip(doc.lines, pricing.lines, strict=True):
         if price.amount is None or price.unit_price is None:
+            if not entry.counts:
+                continue  # without a price it would read as free. The chat and the page say so.
             raise ValueError("Unpriced line")
         kind = "Labor" if entry.kind == "labour" else entry.kind.replace("_", " ").title()
-        rows.append(
+        group = rows if entry.counts else apart
+        group.append(
             [
-                paragraph(str(i), 8),
+                paragraph(str(len(group)), 8),
                 paragraph(entry.code or kind, 8, True),
                 paragraph(
                     entry.description
@@ -104,20 +125,7 @@ def render(
                 paragraph(money(price.amount), 8, True, right=True),
             ]
         )
-    items = Table(
-        rows,
-        colWidths=[25, 101, 164, 54, 86, 98],
-        repeatRows=1,
-        style=TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(INK)),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f6f5")]),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("TOPPADDING", (0, 0), (-1, -1), 8),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-            ]
-        ),
-    )
+    items = _table(rows)
     fee = []
     if doc.card_fee and total.card_fee is not None:
         label = f"Card fee ({doc.card_fee.percent}%)"
@@ -147,6 +155,13 @@ def render(
         colWidths=[318, 210],
     )
     story: list[Any] = [header, Spacer(1, 18), items, KeepTogether([Spacer(1, 12), sums])]
+    if len(apart) > 1:
+        title_apart = paragraph("If needed, not in the total", 11, True, GREEN)
+        note = paragraph(
+            "We would charge these only if the work turns out to be needed. Prices are before tax."
+        )
+        top = KeepTogether([Spacer(1, 18), title_apart, Spacer(1, 4), note, Spacer(1, 6)])
+        story.extend([top, _table(apart)])
     if doc.notes:
         story.extend([Spacer(1, 18), paragraph(doc.notes)])
     story.append(KeepTogether([Spacer(1, 32), signature]))

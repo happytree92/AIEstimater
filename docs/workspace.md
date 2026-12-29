@@ -146,6 +146,26 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
 - **“Nothing similar on record”** stands above a new quote when no approved job did such work on the
   same make and model. A past job with several labor rows lends no hours, but this isn't said then.
 
+### Work that may turn out to be needed
+
+Say “if needed, resurface the flywheel, 85” or “the tensioner only if it's worn”. The line gets its
+price like any other. It stands apart as “If needed, not in the total”, in the chat, here and in the
+PDF. It is in no subtotal, tax, card fee or total.
+
+- “Include the flywheel” puts it in the total, and “the flywheel only if needed” takes it out again.
+  Here, tick **If needed, not in the total** on the line. Either way the quote needs a new yes.
+- The AI can't decide this. Your words must name the line and hold a condition such as “if needed”,
+  “only if it's worn” or “optional”. If that is unclear, the line stays in the total and the chat asks.
+  After a list, as in “the flywheel and the seal if needed”, the condition counts for the last one,
+  and the chat asks about the others. Say “both only if needed” to mean both.
+- Without a price it stops nothing: the quote has a total and can be accepted. The line is left off
+  the PDF, and the chat and **Before export** say so.
+- A quote needs at least one line that is in the total.
+- A part that the customer supplies costs nothing, so it can't be “if needed”.
+- A copy and a template keep the mark. A comparison with an invoice doesn't count the line as quoted.
+- **Going back to 0.13.0:** it shows these lines without a price and asks for one. A price that you
+  enter there counts in the total.
+
 ### Accept a quote
 
 A quote from the chat can hold values that nobody typed: hours and prices from past
@@ -240,7 +260,7 @@ To accept:
   every line has a price. Type over a suggested value to use your own. Ticking **Hours
   confirmed** takes the suggested hours of that line.
 - A later change in the chat needs a new yes, except to the customer's name. Your own
-  edits here don't.
+  edits here don't, except when a line goes into the total or out of it as “if needed”.
 - **Save a copy**, a new job from history and a branch keep waiting if the quote does. Accepting
   a copy doesn't accept the quote it came from.
 - Quotes made in the chat before this version can be exported as before, until the chat

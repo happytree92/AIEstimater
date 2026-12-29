@@ -4,7 +4,16 @@ from collections.abc import Collection
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, StrictBool, ValidationInfo, field_validator
+from pydantic import (
+    Field,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    StrictBool,
+    ValidationInfo,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from estimator.engine.preview import (
     CardFee,
@@ -49,6 +58,9 @@ class Preferences(Record):
 
 LAST_CHARGED = "Last charged on"  # the start of the source of an accepted past price
 YOU_WROTE = "You wrote "  # the same for a price or hours in the owner's words
+
+
+NOTHING_COUNTS = "Every line is only “if needed”. Include one in the total first."
 
 
 class FitmentDecision(Record):
@@ -106,6 +118,22 @@ class Held(Record):
     # Only a price or "cost plus markup" settles it. Otherwise their cost does too.
     price: StrictBool = False
     kept: Kept | None = None
+
+
+class IfNeeded(Record):
+    """The mark of work that may turn out to be needed (ADR-0050). It has a price and no total.
+
+    In the app the line keeps its price in the usual fields. In the database they are empty, and
+    the values are in here, so that 0.13.0 finds no price instead of adding it to the total.
+    """
+
+    words: Short = ""  # the owner's, if the chat set the mark
+
+
+# What a saved "if needed" line has inside its mark. Of the quantity only hours, which 0.13.0 would
+# multiply by the labor rate.
+_SET_ASIDE = (*Kept.model_fields, "held")
+FOR_PAGE = {"page": True}  # the context to dump a document with for the browser
 
 
 def is_owners(source: str) -> bool:
@@ -166,6 +194,41 @@ class Entry(Record):
     suggested: Suggested | None = Field(default=None, exclude_if=lambda value: value is None)
     # The past price is for a whole set, such as "Spark plugs" or "Engine oil" billed as one.
     one_set: StrictBool = Field(default=False, exclude_if=lambda value: not value)
+    # Shown with its price and counted nowhere. An earlier version ignores it and finds no price.
+    if_needed: IfNeeded | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _take_back(cls, values: Any) -> Any:
+        """What a saved line has inside its mark goes back to the usual fields."""
+        mark = values.get("if_needed") if isinstance(values, dict) else None
+        if not isinstance(mark, dict):
+            return values
+        inside = {
+            key: mark[key] for key in _SET_ASIDE if key in mark and values.get(key) in (None, "")
+        }
+        left = {key: value for key, value in mark.items() if key not in _SET_ASIDE}
+        return values | inside | {"if_needed": left}
+
+    @model_serializer(mode="wrap")
+    def _set_aside(
+        self, dump: SerializerFunctionWrapHandler, info: SerializationInfo
+    ) -> dict[str, Any]:
+        """The other way round, for everything that is saved."""
+        values: dict[str, Any] = dump(self)
+        mark = values.get("if_needed")
+        if info.mode != "json" or mark is None or info.context == FOR_PAGE:
+            return values
+        moved = {key for key in _SET_ASIDE if key != "quantity" or self.kind == "labour"}
+        inside = {key: values.pop(key) for key in moved & values.keys()}
+        empty = dict.fromkeys(("quantity", "unit_price", "unit_cost", "markup_percent"))
+        inside = {key: value for key, value in inside.items() if value is not None}
+        return empty | values | {"if_needed": mark | inside}
+
+    @property
+    def counts(self) -> bool:
+        """Whether the line is in the total. What the customer brings costs nothing either way."""
+        return self.if_needed is None or self.kind == "customer_supplied"
 
     @property
     def effective_quantity(self) -> Decimal | None:
@@ -176,6 +239,8 @@ class Entry(Record):
 
     def tidied(self) -> Entry:
         """Without a suggested value that can't count: the real one is there, or no price fits."""
+        if self.if_needed and self.kind == "customer_supplied":  # it costs nothing either way
+            return self.model_copy(update={"if_needed": None}).tidied()
         if self.one_set and self.effective_quantity not in (None, 1):
             return self._without_set_price().tidied()
         if self.usual_markup and self.markup_percent is None:  # taken off on the page
@@ -239,6 +304,7 @@ class Entry(Record):
         values["description"] = self.description or "Pending"
         values["suggested_quantity"] = likely.quantity
         values["suggested_unit_price"] = likely.unit_price
+        values["if_needed"] = line.if_needed is not None
         return Line.model_validate(values)
 
     def needs_review(self, vehicle: str) -> bool:
@@ -302,20 +368,34 @@ class Document(Record):
     def calculate(self) -> Preview | None:
         if not self.lines:
             return None
-        if any(row.effective_quantity is None for row in self.lines):
+        known = [row for row in self.lines if row.effective_quantity is not None]
+        if not known or any(row.effective_quantity is None for row in self.counted()):
             return None
         result = preview(
             Draft(
-                lines=tuple(row.for_engine() for row in self.lines),
+                lines=tuple(row.for_engine() for row in known),
                 hourly_rate=self.hourly_rate,
                 tax_percent=self.tax_percent or Decimal(0),
                 card_fee=self.card_fee,
             )
         )
-        if self.tax_percent is None:
-            # The lines don't depend on the tax rate. The totals do, so there are none.
-            return result.model_copy(update={"totals": None})
+        priced = {line.line_id: line for line in result.lines}
+        # An "if needed" line without a quantity has no amount, and stops nothing.
+        open_line = PricedLine(line_id="", unit_price=None, amount=None, basis=None, issues=())
+        lines = [
+            priced.get(row.line_id, open_line.model_copy(update={"line_id": row.line_id}))
+            for row in self.lines
+        ]
+        result = result.model_copy(update={"lines": tuple(lines)})
+        if self.tax_percent is None or not self.counted():
+            # The lines don't depend on the tax rate. The totals do, so there are none. Nor is
+            # there a total of 0.00 for work that is all only "if needed".
+            return result.model_copy(update={"totals": None, "sections": ()})
         return result
+
+    def counted(self) -> tuple[Entry, ...]:
+        """The lines that are in the total: all but those that are only "if needed"."""
+        return tuple(row for row in self.lines if row.counts)
 
     def ready(self) -> bool:
         return bool(
@@ -398,6 +478,11 @@ class Document(Record):
         fields = ("vehicle", "lines", "tax_percent", "hourly_rate", "card_fee")
         return all(getattr(self, field) == getattr(other, field) for field in fields)
 
+    def moves_a_line(self, before: Document) -> bool:
+        """Whether a line of the quote went into the total or out of it, by its "if needed"."""
+        was = {line.line_id: line.counts for line in before.lines}
+        return any(was.get(line.line_id, line.counts) != line.counts for line in self.lines)
+
     def accepted(self) -> bool:
         """Whether the owner has seen and agreed to every value on the quote."""
         return not self.needs_acceptance and not any(line.suggested for line in self.lines)
@@ -419,6 +504,12 @@ class Document(Record):
             or line.line_id not in priced
             or priced[line.line_id].amount is None
         }
+        if not line_ids:  # an "if needed" line may stay open, and is not on the PDF then
+            unfinished = {
+                line.line_id: unfinished[line.line_id]
+                for line in self.lines
+                if line.line_id in unfinished and (line.counts or not line.description)
+            }
         chosen = set(line_ids) or set(lines)
         if waiting := [name for key, name in unfinished.items() if key in chosen]:
             raise ValueError(f"Finish {' and '.join(waiting)} first.")
@@ -426,6 +517,8 @@ class Document(Record):
             raise ValueError("Enter the sales tax rate first.")
         if not lines:
             raise ValueError("Add at least one line first.")
+        if not line_ids and not self.counted():
+            raise ValueError(NOTHING_COUNTS)
         after = tuple(line.accept() if line.line_id in chosen else line for line in self.lines)
         # A yes to some lines says nothing on the others, even if nothing is suggested there.
         waits = self.needs_acceptance and bool(line_ids)
@@ -441,6 +534,8 @@ class Document(Record):
                 raise ValueError(f"Line {position}: resolve the fitment conflict in Details.")
         if self.tax_percent is None:
             raise ValueError("Enter the sales tax rate before exporting.")
+        if self.lines and not self.counted():
+            raise ValueError(NOTHING_COUNTS)
         result = self.calculate()
         if not self.ready() or result is None or result.totals is None:
             raise ValueError("Complete the customer, vehicle, descriptions, pricing and hours.")
