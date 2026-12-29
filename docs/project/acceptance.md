@@ -18,3 +18,4 @@ The [roadmap](../ROADMAP.md) says when a milestone is done. This page says how t
 | **3.3** "If needed" lines | They show a price and are left out of the total. An older version finds no price on them, so it asks. |
 | **3.4** Prices in one message | Ten prices land on ten lines. An unclear one is asked about, and none lands on the wrong line. |
 | **3.5** Two versions and a budget | The second version keeps every price already given. What is left is the budget minus the total, including when it is overspent. |
+| **6** Pasted cart | Ten invented carts of 1 to 40 rows, as a page and as text, give no wrong number. One changed digit, two vehicles, a discount or another currency adds nothing. Other hosts, redirects, and links from the AI or a page are never opened. No request to the AI, and no stored call, holds a price, a link or a personal detail from a cart, also after a refusal and in later turns. A worked-out quantity waits for the owner. |

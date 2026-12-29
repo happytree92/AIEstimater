@@ -37,6 +37,8 @@ BELT = QUOTE._replace(items=frozenset({"alternator", "belt"}), parts=frozenset({
             "30 percentage points",
         ),
         *("the belt is 1.3 times cost", "one point three times cost", "thirty points over cost"),
+        *("cost divided by .7", "divide cost by 0.7", "divide my cost by 0.7", "1.3 markup"),
+        *("1.3 my cost", "1.35 multiplier on cost", "1.25 on cost", "belt x 1.3", "cost x 45"),
         *("1.5 times", "2 times cost", "two times my cost", "three x cost", "30 bucks over cost"),
     ],
 )
@@ -50,6 +52,13 @@ def test_a_number_beside_times_or_over_is_no_price(said: str) -> None:
     ("said", "words", "value"),
     [
         ("points 45", "45", 45),
+        ("45 over the counter", "45", 45),
+        ("45 over at the parts house", "45", 45),
+        ("belt x 45", "45", 45),
+        ("45 my cost", "45", 45),
+        ("$1.30 my cost", "$1.30", Decimal("1.30")),
+        ("4 plugs x $12 each", "$12 each", 12),
+        ("$12 each times 4", "$12 each", 12),
         ("4 plugs at 12 each", "12 each", 12),
         ("the overhaul kit is 450", "450", 450),
         ("valve cover 45", "45", 45),

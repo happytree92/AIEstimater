@@ -1141,7 +1141,13 @@ class Toolbox:
         rate = self._answers.rate(doc, body.which, body.words, is_set=old is not None)
         if not rate.is_step_from(old):
             raise ToolError("That goes the other way than the rate on the quote. Ask what it is.")
-        state = await self._save(db, record, doc.with_rate(body.which, rate.value))
+        doc = doc.with_rate(body.which, rate.value)
+        if body.which == "labor":
+            lines = tuple(
+                self._answers.with_rate(line, rate.value, doc.lines) for line in doc.lines
+            )
+            doc = doc.model_copy(update={"lines": lines})
+        state = await self._save(db, record, doc)
         self._rates[body.which] = rate.clause
         return state
 

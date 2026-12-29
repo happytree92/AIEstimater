@@ -151,7 +151,7 @@ This closes most of what the live tests found. One pull request each, in the wav
 
 ### Milestone 6: paste a parts supplier's cart
 
-The owner fills a cart as usual, copies the page and pastes it into the chat. It is faster than typing prices, and the owner confirms the brand and fit.
+The owner fills a cart as usual and pastes its link, or the page's text, into the chat. The owner confirms the brand and fit.
 
 1. Code reads the cart, not the AI: brand, part number, quantity, cost, core charge, shipping and vehicle.
 2. The rows must add up to the cart's own total to the cent. If they don't, nothing is added.
@@ -161,7 +161,7 @@ The owner fills a cart as usual, copies the page and pastes it into the chat. It
 
 **Done when** ten invented carts, from 1 to 40 rows, are read with no wrong number, a cart with one changed digit is refused, no request to the AI holds a price or personal detail from the cart, and three of the owner's own carts match.
 
-**Never** open the supplier's site from the app, scrape it or place orders.
+**Only** open a cart link that the owner pasted (ADR-0049). Never search the site or order.
 
 ### Milestone 7: read a repair-information PDF
 

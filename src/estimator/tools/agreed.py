@@ -212,7 +212,8 @@ _OF_QUOTE = word_set(
     "accepting approve approved approval confirm ready set go going ahead proceed continue "
     "move forward done complete final finalize finalise finish finished call wrap make create "
     "generate prepare produce get give send sent print export save pdf document customer "
-    "client quote estimate total totals number numbers amount amounts suggested suggestion "
+    "client quote estimate mark lock total totals number numbers amount amounts "
+    "suggested suggestion "
     "suggestions value values line lines hour hours time price prices quantity quantities "
     "labor say tell i'll we'll i'd we'd you'd you're "
 )
@@ -220,7 +221,13 @@ _OF_QUOTE = word_set(
 _OFFERS = re.compile(
     r"\b(?:(?:let|tell) (?:me|us)|if (?:you|i|we|it|they|this|that|these|those|all|everything)|want"
     r"|happy to|(?:just|please) say|say (?:the|so|yes)|you (?:may|might|could)"
-    r"|(?:i|we) (?:can|could|will|would|should|may|might)|(?:i|we)'(?:ll|d)"
+    r"|(?:i|we) (?:can|could|will|would|should|may|might)(?!'t| not\b)|(?:i|we)'(?:ll|d)"
+    r"|(?:would|should|shall|can|could|do) (?:i|we|you))\b"
+)
+# Those that offer to do something. Others don't count before a last question about the quote.
+_ACTS = re.compile(
+    r"\b(?:want|happy to|(?:i|we) (?:can|could|will|would|should|may|might)(?!'t| not\b)"
+    r"|(?:i|we)'(?:ll|d)|if you (?:like|need|prefer)"
     r"|(?:would|should|shall|can|could|do) (?:i|we|you))\b"
 )
 # From the start of its sentence. Trying each word as the start takes long with a long reply.
@@ -234,8 +241,10 @@ _ONLY_SAY = word_set("let tell me us know just please say so yes the word then")
 # Without one of these it is a question about something else: "Do you want labor on it?"
 _JUDGES = re.compile(
     r"\b(?:good|great|right|correct|fine|perfect|ok|okay|alright|works?|happy|comfortable|agree"
-    r"|accept(?:ed|ing)?|approv(?:e|ed|al)|confirm|ready|set|go|proceed|forward|done|finali[sz]e"
-    r"|finish(?:ed)?|complete|final|send|sent|print|export|pdf|(?:look|sound|seem)s?"
+    r"|accept(?:ed|ing)?|approv(?:e|ed|al)|confirm|ready|all set|go(?! (?:up|over|at|for|into)\b)"
+    r"|proceed|forward|done|finali[sz]e"
+    r"|finish(?:ed)?|complete|final|send|sent|print|export|pdf|(?:sound|seem)s?"
+    r"|looks?(?! (?:up|over|at|for|into)\b)|(?:lock|wrap) (?:it|this) (?:in|up)"
     r"|what you want)\b"
 )
 
@@ -260,9 +269,15 @@ def _asks_only(prose: str, about: re.Pattern[str], words: Set[str]) -> bool:
     """Whether every question and offer here is about this, and has no other word than these."""
     text = _plain(prose)
     questions = _QUESTION.findall(text)
-    offers = [one for one in _CLAUSES.split(_QUESTION.sub("\n", text)) if _OFFERS.search(one)]
+
+    def is_known(one: str) -> bool:
+        return bool(about.search(one)) and _words(one) <= words
+
+    closes = text.rstrip("*_ ").endswith("?") and is_known(questions[-1])
+    offer = _ACTS if closes else _OFFERS
+    offers = [one for one in _CLAUSES.split(_QUESTION.sub("\n", text)) if offer.search(one)]
     said_so = [one for one in offers if not _words(one) <= _ONLY_SAY]
-    return all(about.search(one) and _words(one) <= words for one in [*questions, *said_so])
+    return all(map(is_known, [*questions, *said_so]))
 
 
 def _words(text: str) -> set[str]:

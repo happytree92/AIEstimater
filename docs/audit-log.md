@@ -1202,3 +1202,12 @@ See ADR-0037 and D-078. No server deployment.
   past jobs, templates or a licensed labor guide. None of those found names open web search as its main source.
 - **Planned:** 3.0a and 3.0b in the roadmap, with their proof in `acceptance.md`. ADR-0047 (Proposed) says what a
   search may send, and what may come back.
+
+## 2026-12-28 — A cart link may be opened (agent)
+
+- **Owner decision:** the app opens cart links that the owner pastes, and reads pasted text too (D-108, ADR-0049).
+- **Looked at:** the Owner's own sample, as a file and once through its link, at the Owner's request. Nothing from it is
+  in this repository. For that visit the Owner allowed the site in the build environment. The site's robots.txt blocks the
+  AI vendor's crawler, so agents don't open the site again.
+- **Correction** to the entry before: the notes taken out of the roadmap were for changes 1.1 and 2.6, which are
+  built. Milestone 2 isn't finished, because 2.7 is still open.
