@@ -29,7 +29,7 @@ from estimator.tools.answers import (
     own_price,
 )
 from estimator.tools.held import has_value, hold
-from estimator.tools.if_needed_words import is_listed_choice, not_marked
+from estimator.tools.if_needed_words import is_listed_choice
 from estimator.tools.items import names, same_item
 from estimator.tools.left_out import (
     AlsoHad,
@@ -1053,9 +1053,8 @@ class Toolbox:
         called = self._called[line.line_id]
         if len(gone) == 1 and self._takes_the_place(gone[0], line, called):
             return line.model_copy(update={"if_needed": gone[0].if_needed})
-        self._doubts.append(
-            clean(not_marked("", "", line.description, ()) or "")  # says what to ask
-        )
+        asks = self._answers.moves("", line, others, marks=True)
+        self._doubts.append(clean(asks or ""))  # says what to ask
         return line
 
     def _takes_the_place(self, gone: Entry, line: Entry, called: str) -> bool:

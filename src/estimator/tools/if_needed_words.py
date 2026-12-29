@@ -4,7 +4,8 @@ The AI says which line and quotes the owner. This code decides, closed by defaul
 marked by mistake drops out of the total, and then the quote is too low.
 
 So a line moves only if this file understands every word around it: the names and prices of lines,
-hours, the vehicle, a plain yes, thanks, and the instructions in `_CLAUSES`. One word that is not
+hours, the vehicle, a plain yes, greetings, thanks, praise, a plain reason such as a small budget,
+and the instructions in `_CLAUSES`. One word that is not
 known here and the chat asks. A new wording is added as a pattern of a clause, never as an
 exception. No I/O.
 
@@ -13,8 +14,7 @@ How a message is read
 1. Each name of a line on the quote becomes one sign, and so do each number and the vehicle.
 2. A sentence is cut into clauses, and each clause has to fit one of `_CLAUSES` as a whole.
    One that fits none of them is unknown (kind "").
-3. To mark a line, the sentence with it, the one before and all after it have to be known. To put
-   it in the total, which costs the customer more, the whole message has to be.
+3. The whole message has to be known: "This is from the old quote" may be about all that follows.
 4. `_marked` and `_put_in` say which clause moves which line. A condition alone, as in "the
    flywheel, 85, if needed", goes to the item beside it. Later words may turn it around.
 """
@@ -59,29 +59,37 @@ _WORK = word_set(
 
 _STATE = (
     r"(?:needed|necessary|required|worn(?: out)?|bad|shot|toast|leaking|damaged|cracked|broken"
-    r"|scored|warped|glazed|failed|failing|seized|loose|noisy|rusted|burnt|out of spec)"
+    r"|scored|warped|glazed|failed|failing|seized|loose|noisy|rusted|rusty|burnt|out of spec"
+    r"|rough|leaky|frayed|torn|split|bent|stretched|squeaky|squeaking|whining|dry rotted"
+    r"|going bad|going out|on its way out)"
 )
 _VERY = r"(?:(?:actually|really|very|found|already|too) )*"
-_IS = r"(?:is|are|looks?)"
+_IS = r"(?:is|are|looks?|sounds?|feels?|seems?)"
 _NOT_GOOD = rf"{_IS} not (?:good|ok|okay|fine|usable|reusable|in spec)"
-_NEEDS = r"needs? (?:it|one|replacing|doing|to be (?:done|replaced))"
+_NEEDS = r"(?:really )?needs? (?:it|one|replacing|doing|to be (?:done|replaced))"
 _SO = rf"(?:{_IS} {_VERY}{_STATE}|leaks?|{_NEEDS})"
 _THEY = r"(?:it|they)"
 _WHEN = r"(?:(?:only|just) )*(?:if|when)"
 _IF = (
     rf"(?:{_WHEN} (?:(?:we find )?{_THEY} (?:{_SO}|{_NOT_GOOD})|{_VERY}{_STATE}|need be"
-    r"|(?:we|you) need (?:it|them|to)|we have to)"
+    r"|(?:we|you|he|she|they) (?:really )?needs? (?:it|them|to)|we have to)"
     r"|as needed|(?:as )?(?:an option|optional))"
 )
 _AS_IF = rf"(?:(?:as )?{_IF})"
+_OPTION = (
+    r"(?:(?:(?:as|only|just|as only) )(?:if )?(?:needed|necessary|required)"
+    r"|(?:as )?(?:an option|optional))"
+)
 _UNLESS = rf"unless (?:{_THEY} )?(?:{_SO}|{_STATE})"
 
 _OK = (
-    r"(?:(?:yes|yeah|yep|ok|okay|sure|please|actually|sorry|also|and|but|so|then|just|now|well)"
+    r"(?:(?:yes|yeah|yep|ok|okay|sure|please|pls|actually|sorry|also|and|but|so|then|just|now|well|oh|hey|hi|hello"
+    r"|awesome|great|perfect|cool)"
     r" )*"
 )
-_WE = r"(?:(?:we will|i will|we|let us|(?:can|could|would|will) you) )?"
-_AH = r"(?:(?:please|just|only|also|definitely) )*"
+_WE = r"(?:(?:we will|i will|we|let us|(?:can|could) you) )?"
+_MAY_WE = r"(?:(?:can|could) we )?"  # only for `_PUT`: "can we do it if it's bad?" asks
+_AH = r"(?:(?:please|pls|just|only|also|definitely) )*"
 _ANY = r"(?:(?:the|a|an|his|her|their|my|that|new|both|all) )*"
 _THE = rf"{_ANY}(?:{_N} (?:new )?)?"  # "4 bolts"
 _ALL = rf"{_ANY}(?:(?:(?<=the )|(?<=all )){_N} )?"  # "2 rotors if needed" may leave two others
@@ -89,14 +97,16 @@ _WORKS = rf"(?:{'|'.join(sorted(_WORK))})"
 _THING = rf"{_THE}{_ITEM}(?: {_WORKS})?"
 _WHOLE = rf"{_ALL}{_ITEM}(?: {_WORKS})?"
 _DO = rf"(?:do|replace|add|include|install|need|{_WORKS})"
-_PUT = r"(?:make|keep|list|show|put)"
+_PUT = r"(?:make|keep|list|show|put|leave)"
 _EACH = r"(?: (?:dollars|bucks|each|apiece))*"
 _COST = rf"(?:(?:for|at|is|are) )?{_N}{_EACH}"
 _HOURS = rf"{_N} (?:hours?|hrs?|h)"
-_PLEASE = r"(?: (?:please|pls|thanks|for now))*"
+_NICE = r"please|pls|and thank you|thanks|thx|for now|for him|for her|for them|though|tho|man"
+_PLEASE = rf"(?: (?:{_NICE}))*"
 _TOTAL = r"(?:the )?(?:total|quote|estimate)"
 _IN = rf"(?: (?:in|back|back in|to {_TOTAL}|in {_TOTAL}))*"
-_TOO = r"(?: (?:too|also|please|pls|then|now|after all|thanks))*"
+_TOO = rf"(?: (?:too|also|then|now|after all|{_NICE}))*"
+_HE = r"(?:(?:the )?customer|he|she|they)"
 
 _CLAUSES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     (kind, re.compile(rf"{_OK}(?:{pattern})"))
@@ -111,14 +121,31 @@ _CLAUSES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
             "if",
             rf"(?:{_WE}{_AH}{_DO} )?{_WHOLE} {_COST}(?: {_IS})?(?: each)? {_AS_IF}{_PLEASE}",
         ),
-        ("if", rf"{_WE}{_AH}{_PUT} {_WHOLE}(?: down)?(?: both| all| each)? {_AS_IF}{_PLEASE}"),
-        ("if", rf"{_WE}{_AH}(?:move|change|set|mark) {_WHOLE} (?:to|as) {_IF}{_PLEASE}"),
+        (
+            "if",
+            rf"{_WE}{_AH}(?:make|list|show|put) {_WHOLE}(?: down| on)?(?: both| all| each)?"
+            rf" {_AS_IF}{_PLEASE}",
+        ),
+        # "Leave the rotors if they are worn" can mean not to do them.
+        (
+            "if",
+            rf"{_MAY_WE}{_WE}{_AH}{_PUT} {_WHOLE}(?: down| on)?(?: both| all| each)?"
+            rf" {_OPTION}{_PLEASE}",
+        ),
+        ("if", rf"{_MAY_WE}{_AH}(?:make|list|show|put) {_WHOLE} if needed{_PLEASE}"),
+        ("if", rf"(?:i think )?{_WHOLE} should (?:just )?be (?:{_OPTION}|if needed){_PLEASE}"),
+        ("if", rf"{_HE} {_AH}wants? {_WHOLE} {_AS_IF}{_PLEASE}"),
+        ("if", rf"{_MAY_WE}{_WE}{_AH}(?:move|change|set|mark) {_WHOLE} (?:to|as) {_IF}{_PLEASE}"),
         ("if", rf"{_AS_IF} (?:(?:on|for) )?(?:{_WE}{_AH}{_DO} )?{_WHOLE}(?: {_COST})?"),
         (
             "if",
             rf"(?:{_WE}do not (?:do|replace|{_WORKS})|skip|hold|no) {_WHOLE} {_UNLESS}{_PLEASE}",
         ),
         ("if", rf"if {_WHOLE} (?:{_SO}|{_NOT_GOOD}) (?:do|replace|{_WORKS}) (?:it|them)"),
+        (
+            "if",
+            rf"if {_WHOLE} (?:{_SO}|{_NOT_GOOD}) {_WE}(?:do|replace) (?:it|them|that){_TOO}",
+        ),
         # "If the pump leaks" still needs "replace it".
         ("if it", rf"if {_WHOLE} (?:{_SO}|{_NOT_GOOD})"),
         # A condition alone.
@@ -136,7 +163,11 @@ _CLAUSES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
             "in",
             rf"{_WE}{_AH}(?:install|replace|{_WORKS}|go ahead with|go ahead and do) {_THING}{_TOO}",
         ),
-        ("in", rf"{_WE}{_AH}(?:put|count) {_THING}(?: back)? (?:back )?in(?: {_TOTAL})?{_TOO}"),
+        (
+            "in",
+            rf"{_MAY_WE}{_WE}{_AH}(?:put|count) {_THING}(?: back)? (?:back )?in"
+            rf"(?: {_TOTAL})?{_TOO}",
+        ),
         ("it is in", rf"{_THING} (?:(?:is|are) needed|{_NEEDS}){_TOO}"),
         ("it is in", rf"{_THING} goe?s? (?:back )?in(?: {_TOTAL})?{_TOO}"),
         (
@@ -145,8 +176,7 @@ _CLAUSES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ),
         (
             "it is in",
-            r"(?:(?:the )?customer|he|she|they) "
-            rf"(?:(?:approved|said yes to) {_THING}|wants {_THING} done){_TOO}",
+            rf"{_HE} (?:(?:approved|said yes to) {_THING}|wants {_THING} done){_TOO}",
         ),
         ("is bad", rf"{_THING} {_SO}"),
         (
@@ -156,7 +186,9 @@ _CLAUSES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         # The item alone, or with its price. Neither says whether it is in the total.
         ("item", rf"{_THING}"),
         ("item 1", rf"(?:{_WE}{_AH}{_DO} )?{_THING}(?: {_COST})?"),
-        ("item 1", rf"(?:take|leave|keep) {_THING} out of {_TOTAL}"),
+        ("out", rf"(?:take|leave|keep) {_THING} out of (?:the )?total"),
+        ("gone", rf"(?:take|leave|keep) {_THING} out of (?:the )?(?:quote|estimate)"),
+        ("maybe", rf"(?:{_WE}{_AH})?(?:might|may) (?:also )?need {_THING}"),
         ("item 1", rf"{_WE}{_AH}keep {_THING}"),
         ("item 1", rf"(?:{_WE}{_AH}{_DO} )?{_THING} (?:(?:is|at|for|takes?) )?{_HOURS}"),
         ("item 1", rf"(?:{_N}{_EACH}|{_HOURS}) (?:for|on) {_THING}"),
@@ -166,27 +198,65 @@ _CLAUSES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ("price", rf"{_N}{_EACH} my cost"),
         (
             "hours",
-            rf"(?:(?:it|that) (?:is|takes) )?{_HOURS}(?: (?:for|on) (?:it|them)| of labou?r)?",
+            rf"(?:(?:it|that) (?:is|takes) )?{_HOURS}(?: (?:for|on) (?:it|them)|(?: of)? labou?r)?",
         ),
         ("car", rf"(?:(?:it is|this is|for|on) )?{_ANY}{_CAR}"),
+        ("car", rf"(?:i )?(?:need|want) {_ANY}(?:quote|estimate) (?:on|for) {_ANY}{_CAR}"),
+        ("item", rf"{_ANY}{_CAR} (?:needs )?{_THING}"),
+        ("item", rf"{_WE}quote {_THING} (?:on|for) {_ANY}{_CAR}"),
+        ("hours", rf"{_HOURS} (?:on|for) {_ANY}{_CAR}"),
         ("rate", r"(?:sales )?tax (?:rate )?(?:is )?\d{1,2}(?:\.\d+)?%"),
         ("good", rf"{_THING} {_IS} (?:good|right|great|fine|ok|okay)"),
-        ("fine", r"(?:(?:that|it|this) )?(?:looks?|is) (?:good|right|great|fine)"),
-        ("thanks", r"thanks|thank you|please"),
+        (
+            "fine",
+            r"(?:(?:that|it|this|all|everything(?: else)?|the rest|(?:the )?quote) )?"
+            r"(?:looks?|is|sounds?) "
+            r"(?:all )?(?:good|right|great|fine|perfect|nice|ok|okay)",
+        ),
+        ("fine", r"(?:all |very )?good|(?:nice|good|great) (?:work|job)|awesome|cool"),
         ("fine", r"yes|yeah|yep|ok|okay|sure|actually|perfect|great"),
+        (
+            "thanks",
+            r"(?:thanks|thank you)(?: (?:so much|very much|a lot|again))?|thx|please|cheers",
+        ),
+        (
+            "thanks",
+            r"(?:hi|hey|hello)(?: (?:there|man|guys))?|(?:good )?(?:morning|afternoon|evening)",
+        ),
+        (
+            "bye",
+            r"(?:call me|talk to you|see you|talk)(?: (?:later|soon|today|tomorrow))?"
+            r"|let me know",
+        ),
+        ("thanks", r"no rush|have a (?:good|nice|great) (?:day|one|evening|weekend)"),
+        # Why the customer is careful. It never puts a line in the total.
+        (
+            "reason",
+            rf"{_HE} (?:is on {_ANY}(?:tight )?budget|called"
+            rf"|is not sure(?: yet)?(?: about (?:it|{_THING}))?"
+            r"|wants? to (?:think about it|keep it cheap|save (?:some )?money))"
+            r"|(?:money|(?:the )?budget) is tight|otherwise (?:no|not|leave it|skip it)",
+        ),
         ("not", rf"not {_THING}"),
         ("no", r"no|nope"),
     )
 )
-_ITEMS = {"item", "item 1", "in"}  # a condition beside it can be for it
+_ITEMS = {"item", "item 1", "in"}
+_BESIDE = {*_ITEMS, "out", "maybe"}  # a condition beside it can be for it
 _GOES_IN = {"in", "it is in"}
-_JOINS = re.compile(r"(?:\s*(?:,(?!\d)|[()&+/:]|(?<!\S)-(?!\S)|\b(?:and|but|then|plus|so)\b))+\s*")
-_LEADS = re.compile(rf"{_OK}(?:can|could|would|will) you\b")  # "can you add it?" is no question
+_JOINS = re.compile(
+    r"(?:\s*(?:,(?!\d)|[()&+/:]|(?<!\S)-(?!\S)"
+    r"|\b(?:and|but|then|plus|so(?! much)|because|cause|since)\b))+\s*"
+)
+# "Can you add it?" is no question. "Would you add it?" may be one.
+_LEADS = re.compile(rf"{_OK}(?:can|could) (?:you|we {_AH}(?:{_PUT}|move|change|set|mark))\b")
 _SHORT = (
     (re.compile(r"\blet's\b"), "let us"),
     (re.compile(r"\b(\w+)n't\b"), r"\1 not"),
     (re.compile(r"\b(\w+)'ll\b"), r"\1 will"),
     (re.compile(r"\b(\w+)'re\b"), r"\1 are"),
+    (re.compile(r"\b(he|she|customer|everything|money|budget)'s\b"), r"\1 is"),
+    (re.compile(r"\b(it|this|that)'s(?= (?:all )?(?:good|great|fine|perfect)\b)"), r"\1 is"),
     (re.compile(r"\b(it|this|that)'s(?= (?:\$|\d|an?\b))"), r"\1 is"),
     (
         re.compile(rf"\b(\w+)'s(?= (?:only|just|not|if|optional|an option|{_VERY}{_STATE})\b)"),
@@ -211,7 +281,10 @@ class _Sentence(NamedTuple):
 
     @property
     def is_known(self) -> bool:
-        return not self.is_question and all(one.kind for one in self.clauses)
+        kinds = {one.kind for one in self.clauses}
+        # "The belt, if needed, call me tomorrow": when to call, and not when to replace it.
+        may_be_when = "bye" in kinds and not kinds.isdisjoint({"if", "if it", "when"})
+        return not self.is_question and all(kinds) and not may_be_when
 
 
 class Shown(NamedTuple):
@@ -244,8 +317,7 @@ def not_marked(
     """
     no = (
         f"The user's words don't say plainly that \u201c{line}\u201d is only if needed, so it is "
-        "in the total. Ask that as your only question, with the name of the line: \u201cIs it "
-        "only if needed?\u201d"
+        f"in the total. Ask only this, in these words: {to_ask('marks', line, others, shown)}"
     )
     return None if _moves("marks", words, message, (line, *others), reply, shown) else no
 
@@ -261,9 +333,24 @@ def not_included(
     """Why the words don't put this "if needed" line in the total, or None if they do."""
     no = (
         f"The user's words don't say plainly that \u201c{line}\u201d goes in the total, so nothing "
-        "changed. Ask that as your only question, with the name of the line."
+        f"changed. Ask only this, in these words: {to_ask('includes', line, others, shown)}"
     )
     return None if _moves("includes", words, message, (line, *others), reply, shown) else no
+
+
+def to_ask(way: str, line: str, others: Sequence[str], shown: Shown) -> str:
+    """The question with the name of the line that a plain yes settles.
+
+    Another line may have the name too, or the app can't read it. Then its number is asked about.
+    """
+    asks = "Is {} only if needed?" if way == "marks" else "Should I include {} in the total?"
+    name = " ".join(re.sub(r"[?!;\u201c\u201d]|\.(?!\d)", " ", line).split())
+    question = asks.format(f"\u201c{name}\u201d")
+    lines = _Lines(line, others, shown)
+    if shown.number and _asked(way, _only_question(question), lines.names()) != {lines.key}:
+        at = f"line {shown.number}"
+        return f"\u201c{name}\u201d is {at}. {asks.format(at)}"
+    return question
 
 
 def speaks_of(message: str, line: str, others: Sequence[str], reply: str = "") -> bool:
@@ -288,7 +375,7 @@ def leaves_alone(
     lines = _Lines(line, others, shown)
     if speaks_of(message, line, others, reply):
         return False
-    known = {"thanks", "price", "hours", "car", "rate", "item", "item 1", "good"}
+    known = {"thanks", "bye", "price", "hours", "car", "rate", "good", "reason", *_BESIDE} - {"in"}
     if "?" not in reply:
         known.add("fine")  # otherwise it is a yes to something
     read = lines.read(message)
@@ -336,7 +423,9 @@ def _moves(
     read = lines.read(message)
     about: tuple[frozenset[str], ...] = ()
     if not any(_all_names(one) for one in read):
-        about = _asked_about(question, lines.names())
+        # "Do it" is a yes to what the chat asked. "Only if needed" is about the line in it.
+        asks = _asked(way, question, lines.names()) if way == "includes" else frozenset()
+        about = (asks,) if asks else _asked_about(question, lines.names()) if way == "marks" else ()
     return any(
         _says(way, read, at, lines.key, about)
         for at, one in enumerate(read)
@@ -352,8 +441,14 @@ def _says(
     about: tuple[frozenset[str], ...],
 ) -> bool:
     """Whether this sentence moves the line, and nothing around it may mean something else."""
-    around = read[max(at - 1, 0) :] if way == "marks" else read
-    if not all(one.is_known for one in around):
+    if not all(one.is_known for one in read):
+        return False
+    said = [clause for one in read for clause in one.clauses]
+    if any(one.kind == "gone" and _names_it(one, line) for one in said):
+        return False
+    if way == "includes" and any(
+        one.kind == "reason" or (one.kind == "out" and _names_it(one, line)) for one in said
+    ):
         return False
     if any(_may_undo(one.clauses, line, way) for one in read[at + 1 :]):
         return False
@@ -408,7 +503,7 @@ def _read(
         if not (text := text.strip(" .!?;")):
             continue
         clauses = tuple(_clauses(text, found))
-        is_question = sentence.rstrip().endswith("?") and not _LEADS.match(text)
+        is_question = sentence.rstrip().endswith("?") and not _LEADS.match(text.replace(",", ""))
         read.append(_Sentence(start, start + len(sentence), is_question, clauses))
     return tuple(read)
 
@@ -633,9 +728,9 @@ def _target(clauses: Sequence[_Clause], at: int, about: tuple[frozenset[str], ..
     before = at - 1
     if before > 0 and clauses[before].kind in ("price", "hours"):
         before -= 1
-    left = clauses[before] if before >= 0 and clauses[before].kind in _ITEMS else None
+    left = clauses[before] if before >= 0 and clauses[before].kind in _BESIDE else None
     right = clauses[at + 1] if at + 1 < len(clauses) else None
-    if right and (right.kind not in _ITEMS or clause.text.startswith(("it ", "they ", "that "))):
+    if right and (right.kind not in _BESIDE or clause.text.startswith(("it ", "they ", "that "))):
         right = None
     if left and right:
         if re.search(r"\b(?:and|plus)\b", clause.joined) and not clause.text.startswith("only"):
@@ -730,7 +825,7 @@ def _names_it(clause: _Clause, line: str) -> bool:
 
 def _may_undo(clauses: Sequence[_Clause], line: str, way: str) -> bool:
     """Whether later words may take it back: "Actually, do it"."""
-    same = {"if", "when", "item", "item 1"} if way == "marks" else {*_GOES_IN, *_ITEMS}
+    same = {"if", "when", "item", "item 1", "out"} if way == "marks" else {*_GOES_IN, *_ITEMS}
     for one in clauses:
         if re.search(r"\b(?:actually|sorry)\b", one.text):
             undoes = True  # "Sorry, the seal" can mean that one instead
@@ -748,7 +843,8 @@ def _may_undo(clauses: Sequence[_Clause], line: str, way: str) -> bool:
 _LIST = rf"(?:{_THING}(?:(?: ?, ?| and | ?, and ){_THING})*)"
 _ASKS = {
     "marks": re.compile(
-        rf"{_OK}(?:is|are|should) {_LIST}(?: both| all| each)?(?: be)? {_AS_IF}(?: now)?"
+        rf"{_OK}(?:(?:is|are|should) {_LIST}(?: both| all| each)?(?: be)?|should i make {_LIST})"
+        rf" {_AS_IF}(?: now)?"
     ),
     "includes": re.compile(
         rf"{_OK}(?:(?:should|shall) i|do you want me to) (?:include|add|put|do) {_LIST}{_IN}"
@@ -780,6 +876,8 @@ def _asked(way: str, question: str, names_of: _Names) -> frozenset[str]:
 def _asked_about(question: str, names_of: _Names) -> tuple[frozenset[str], ...]:
     """The one line that the question is about, for an answer such as "only if needed"."""
     text, found = names_of.encoded(question)
+    if re.search(r"\b(?:out|off|remove|drop|skip|without)\b", text):
+        return ()  # "leave it out only if needed"?
     if len(found) != 1 or not re.search(rf"\b(?:include|{_TOTAL}|if needed|optional)\b", text):
         return ()
     fits = _with_its_work(text, *found[0])

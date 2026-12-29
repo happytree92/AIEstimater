@@ -12,6 +12,7 @@ from tests.integration.test_if_needed import (
     FIRST,
     FLYWHEEL,
     IF,
+    ask,
     begin,
     flywheel,
     include,
@@ -198,3 +199,45 @@ def test_words_from_before_the_quote_mark_no_later_line(shop: Garage, said: str)
     start(shop, f"{FIRST} {SHORT}", [job(OUTBACK, WORK), lines, sell("L1", "450 for it")])
     tell(shop, said, [OLD])
     assert "if_needed" not in stored(shop)["lines"][2]
+
+
+@pytest.mark.parametrize("is_marked", [True, False])
+def test_the_question_that_the_app_words_is_settled_by_a_yes(shop: Garage, is_marked: bool) -> None:
+    begin(
+        shop,
+        f"{ASK}. {SHORT}" if is_marked else ASK,
+        *([] if is_marked else [new("service", FLYWHEEL)]),
+    )
+    said = "hmm, that flywheel"
+    move = include if is_marked else mark
+    result, _ = ask(shop, said, move("L3", said))
+    question = result["error"].rpartition("in these words: ")[2]
+    assert FLYWHEEL in question
+    assert question.endswith("?")
+    shop.say(said, question, chat=shop.name)
+    tell(shop, "yes", [move("L3", "yes")])
+    assert ("if_needed" in stored(shop)["lines"][2]) is not is_marked
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Looks good! Can you make the flywheel only if needed though?",
+        "Perfect, just make the flywheel optional",
+        "Everything looks great. Flywheel only if needed, thanks",
+    ],
+)
+@pytest.mark.parametrize("is_first", [True, False])
+def test_praise_beside_a_change_is_no_yes_to_the_quote(
+    shop: Garage, said: str, is_first: bool
+) -> None:
+    begin(shop, ASK, new("service", FLYWHEEL))
+    before = stored(shop)
+    praise = said.partition("!")[0].partition(",")[0].partition(".")[0]
+    yes: Call = ("accept", {"lines": [], "words": praise})
+    change = mark("L3", said)
+    tell(shop, said, [yes, change] if is_first else [change, yes])
+    after = stored(shop)
+    assert "if_needed" in after["lines"][2]
+    assert before["needs_acceptance"]
+    assert after["needs_acceptance"]
