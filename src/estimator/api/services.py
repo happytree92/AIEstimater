@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from estimator.api.health import ReadinessCheck
 from estimator.db.session import Database
+from estimator.ingest.cart_page import open_cart
 from estimator.observability.llm_calls import LlmCallRecorder, SqlLlmCallRecorder
 from estimator.orchestrator.llm import AnthropicLlmClient, LlmClient, LlmEvent, LlmRequest
 from estimator.orchestrator.openai_llm import OpenAIChatClient
@@ -26,6 +27,8 @@ class Services:
     openai: LlmClient | None = None
     # The model for every chat profile when OpenAI runs the chat. None: the profile's own.
     chat_model: str | None = None
+    # Opens the supplier's page for a cart ID. None: links are off.
+    open_cart: Callable[[str], Awaitable[str]] | None = None
 
 
 class DisabledClient:
@@ -46,6 +49,7 @@ def build_services(settings: Settings) -> Services:
         chat_model = settings.openai_model
     return Services(
         chat_model=chat_model,
+        open_cart=open_cart if settings.open_cart_links else None,
         openai=OpenAIClient(settings.openai_key.get_secret_value())
         if settings.openai_key and not settings.local_only
         else None,

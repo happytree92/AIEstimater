@@ -40,6 +40,7 @@ def make_settings(**overrides: Any) -> Settings:
         "config_dir": REPO_ROOT,
         "database_url": TEST_DATABASE_URL,
         "ANTHROPIC_API_KEY": TEST_ANTHROPIC_KEY,  # the field's only accepted name
+        "open_cart_links": False,  # no test opens the supplier's page
     }
     values.update(overrides)
     return Settings(**values)

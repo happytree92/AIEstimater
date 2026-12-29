@@ -66,6 +66,9 @@ def configure_logging(level: str) -> None:
     root.handlers = [handler]
     root.setLevel(level)
 
+    # If a line can't be written, Python would print the error it was about, with its message.
+    logging.raiseExceptions = False
+
     # Uvicorn installs its own handlers; send its records through ours instead.
     # Its access log is replaced by the request-log middleware.
     for name in ("uvicorn", "uvicorn.error"):
@@ -75,6 +78,11 @@ def configure_logging(level: str) -> None:
     access = logging.getLogger("uvicorn.access")
     access.handlers = []
     access.propagate = False
+
+    # The HTTP client logs each address at INFO, and more at DEBUG. A cart's address opens the cart
+    # for anyone who has it (ADR-0049).
+    for name in ("httpx2", "httpcore2"):
+        logging.getLogger(name).setLevel(max(root.level, logging.WARNING))
 
 
 def get_logger(name: str) -> structlog.stdlib.BoundLogger:

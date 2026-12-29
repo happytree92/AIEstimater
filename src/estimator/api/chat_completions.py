@@ -27,7 +27,7 @@ from estimator.api.middleware import internal_error_body
 from estimator.api.services import Services
 from estimator.observability.llm_calls import CallPurpose, CallStatus, LlmCallRecord
 from estimator.observability.logging import get_logger
-from estimator.orchestrator import openai_llm
+from estimator.orchestrator import openai_llm, pasted
 from estimator.orchestrator.chat import ChatCompletionRequest, NoUserMessageError, build_request
 from estimator.orchestrator.llm import (
     LlmEvent,
@@ -355,6 +355,11 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Res
         raise OpenAIError(
             404, f"The model '{body.model}' does not exist.", param="model", code="model_not_found"
         )
+    # Before anything is built or kept: carts and cart links stay out of it (ADR-0049). In a
+    # thread, because a paste can be long.
+    found = await asyncio.to_thread(pasted.find, body.messages) if profile.spec.tools else None
+    hidden = await asyncio.to_thread(pasted.hide, body.messages)
+    body = body.model_copy(update={"messages": hidden})
     try:
         llm_request = build_request(profile, body.messages)
     except NoUserMessageError as exc:
@@ -365,10 +370,10 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Res
     # Imported here because it builds on ChatRun.
     from estimator.api.quote_chat import QuoteRun
 
-    kind = QuoteRun if profile.spec.tools else ChatRun
-    run = kind(
-        request=request, body=body, profile=profile, llm_request=llm_request, services=services
-    )
+    run: ChatRun
+    values: dict[str, Any] = {"request": request, "body": body, "profile": profile}
+    values |= {"llm_request": llm_request, "services": services}
+    run = QuoteRun(pasted=found, **values) if profile.spec.tools else ChatRun(**values)
     deltas = run.text_deltas()
     try:
         first = await anext(deltas, None)

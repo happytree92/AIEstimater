@@ -44,7 +44,7 @@ class NoUserMessageError(ValueError):
     """Nothing the user wrote is left after dropping what the server owns."""
 
 
-def _text_of(content: str | list[dict[str, Any]] | None) -> str:
+def text_of(content: str | list[dict[str, Any]] | None) -> str:
     if content is None:
         return ""
     if isinstance(content, str):
@@ -64,7 +64,7 @@ def _turns(messages: list[ChatMessage]) -> list[tuple[str, str, str]]:
         if message.role not in ("user", "assistant"):
             continue  # system, developer, tool, function: the server owns these
         # Quotes shown earlier hold the shop's prices, which the model must not see.
-        whole = _text_of(message.content)
+        whole = text_of(message.content)
         text = hide_quotes(whole, by_user=message.role == "user")
         if not text:
             continue  # e.g. an assistant turn that only carried tool_calls
@@ -101,7 +101,7 @@ def last_exchange(messages: list[ChatMessage]) -> tuple[str, str]:
     A reply that failed before it said anything doesn't count. If a reply comes after the user's
     words ("Continue response"), those words were not about what is on screen now.
     """
-    turns = [(message.role, _text_of(message.content)) for message in messages]
+    turns = [(message.role, text_of(message.content)) for message in messages]
     turns = [turn for turn in turns if turn[1] and turn[0] in ("user", "assistant")]
     last = next((at for at in reversed(range(len(turns))) if turns[at][0] == "user"), None)
     if last is None or last != len(turns) - 1:
