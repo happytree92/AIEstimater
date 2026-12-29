@@ -164,21 +164,23 @@ say that it fits. The app asks when:
 
 - the part comes from a past job on another year, engine or model, and no job on this car had it. A part that
   the AI picked from the parts list isn't asked about, unless the app doubts that it is that part. Neither
-  is a part number that you wrote yourself. “Not PB-77” doesn't count as writing it;
-- you change the car in the chat and the part stays on the quote. Filling in a missing engine is no change,
+  is a part number that you chose yourself. “Not PB-77” and “PB-77 was the wrong one” don't choose it;
+- you change the car in the chat and the part stays on the quote. Adding an engine or a trim is no change,
   unless the job that had the part was on another engine;
 - the AI sees something to check. It then says “The assistant says”.
 
-Say “it fits”, or name the part: “the pilot bearing fits”. With several parts in doubt, name each one. A
-question, a “no” or the name of another line settles nothing. Neither does a bare “yes” while another line is
-still open, because it may answer another question. If you take the part off and add it again, the app still asks. A yes to the whole quote counts for the fit too, so there is no second
-question. Here, give a reason under **Details**, **Fitment check**. **Accept this quote** works after that.
+Name the part: “the pilot bearing fits”, or “line 2 fits”. The app writes words that work below the quote. Say
+“all parts fit” for all parts from past jobs where nobody entered the car. Name the others one by one, unless
+the app just asked about all of them. “It fits” and “yes” work if the last reply asked only about that part. A
+question, a “no” or the name of another line settles nothing. If you take the part off and add it again, the
+app still asks. “Looks good” counts for the fit too, if the last reply showed the doubt and said nothing else
+about a part. Otherwise the app asks once more. Here, give a reason under **Details**, **Fitment check**. **Accept this quote** works after that.
 Another car, part number or name on the line asks again.
 
 - **Known limits.** A car that you change here, and not in the chat, raises no doubt by itself. Fluids and
   other materials are never asked about, unless a past job had it as a part. Neither is a part that the customer
-  brings. An invoice from QuickBooks on another model counts only if the part number is in its item column. A number that you
-  turn down without “not”, “no”, “never” or “without”, such as “PB-77 was the wrong one”, still counts as yours.
+  brings. An invoice from QuickBooks on another model counts only if the part number is in its item column. A year range
+  in the name of a part, such as “2012-2020 F-150”, doesn't settle its fit.
 
 ### Accept a quote
 

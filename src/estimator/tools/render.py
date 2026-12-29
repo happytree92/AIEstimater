@@ -44,6 +44,11 @@ def hide_quotes(text: str, *, by_user: bool) -> str:
     return (_TABLE if by_user else _REST).sub(SHOWN, text)
 
 
+def own_prose(reply: str) -> str:
+    """What the AI itself wrote in an earlier reply, without what the app put there."""
+    return hide_quotes(reply, by_user=False).replace(SHOWN, "").replace(NOTHING_SIMILAR, "")
+
+
 def number_shown(reply: str) -> int | None:
     """The number of the quote that the app drew in a reply."""
     found = re.findall(re.escape(START) + r"(\d{1,18})\b", reply)

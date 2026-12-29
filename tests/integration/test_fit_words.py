@@ -388,8 +388,7 @@ def test_ten_digits_on_a_labor_row_are_no_part_number(shop: Garage) -> None:
 
 
 def test_the_reply_says_how_to_answer(shop: Garage) -> None:
-    assert "say “it fits”" in clutch(shop, OLDER)
+    assert "If it fits, say “the pilot bearing fits”" in clutch(shop, OLDER)
     two_doubts(shop)
     reply = tell(shop, "Show it", [SHOW])
-    assert "say “it fits”" not in reply
-    assert "name each part, such as “the clutch kit fits”" in reply
+    assert "Name each part that fits, such as “the clutch kit fits”" in reply

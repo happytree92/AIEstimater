@@ -346,7 +346,7 @@ def test_other_changes_keep_the_confirmed_fit(shop: Garage) -> None:
 # --- What confirms it ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("words", ["Yes", "Yes, it fits", "yes they fit"])
+@pytest.mark.parametrize("words", ["Yes, it fits", "yes they fit"])
 def test_a_yes_to_the_part_alone_settles_only_the_fit(shop: Garage, words: str) -> None:
     clutch(shop, OLDER)
     found, reply = answer(shop, "The hours are fine", accept("The hours are fine", "L4"))

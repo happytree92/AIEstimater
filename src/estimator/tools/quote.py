@@ -73,8 +73,8 @@ from estimator.tools.render import (
     PLUS_MARKUP,
     block,
     from_a_job,
-    hide_quotes,
     missing,
+    own_prose,
     price,
     shows,
 )
@@ -1191,7 +1191,6 @@ class Toolbox:
         in_doubt = [line for line in doc.lines if line.needs_review(doc.vehicle)]
         if any(line.line_id in body.lines for line in in_doubt):
             return await self._accept_fit(db, record, doc, body)
-        all_open = body.model_copy(update={"lines": [line.line_id for line in in_doubt]})
         names, known = self._about(doc, body.lines)
         if problem := doubt(
             body.words,
@@ -1202,7 +1201,7 @@ class Toolbox:
             whole=not body.lines,
         ):
             if in_doubt and not body.lines:
-                return await self._accept_fit(db, record, doc, all_open)
+                return await self._accept_fit(db, record, doc, body)
             raise ToolError(
                 f"{problem} Nothing is accepted. Make the change they ask for, if there is one. "
                 "Then ask them to check the quote and to say “looks good”."
@@ -1219,9 +1218,9 @@ class Toolbox:
         is_named = bool(body.lines) and bool(
             names & set(re.findall(r"[\w']+", body.words.casefold()))
         )
-        prose = hide_quotes(self._reply, by_user=False)
+        prose = own_prose(self._reply)
         if in_doubt and not body.lines and not self._says_no_more(prose, doc, in_doubt):
-            return await self._accept_fit(db, record, doc, all_open)
+            return await self._accept_fit(db, record, doc, body)
         # "Is the quote for the 2015 Mustang ready for Demo Shop?"
         about |= {*f"{doc.vehicle} {doc.customer}".casefold().split()}
         if not is_named and is_for_something_else(self._answer, prose, names=about):
@@ -1324,9 +1323,10 @@ class Toolbox:
     ) -> set[str]:
         """The `waiting` lines of the quote on screen that this answer settles.
 
-        `chosen` are those that the AI takes it for. That can only leave some out.
+        `chosen` are those that the AI takes it for. That can only leave some out. None means
+        the whole quote.
         """
-        reply = hide_quotes(self._reply, by_user=False)
+        reply = own_prose(self._reply)
         in_doubt, vehicle = {line.line_id for line in waiting}, called(seen.vehicle)
         names = vehicle.union(*(lines[key] for key in in_doubt))
         asked = part_asked(reply, lines, in_doubt, vehicle)
@@ -1336,9 +1336,11 @@ class Toolbox:
         if said.is_bare:
             fits |= asked & sure
         elif said.is_it:
-            only = asked or (in_doubt if is_about_it(reply, names=names) else set())
+            # Without a line, the AI took it for a yes to something else.
+            is_clear = bool(chosen) and is_about_it(reply, names=names)
+            only = asked or (in_doubt if is_clear else set())
             fits |= only if len(only) == 1 else set()
-        fits &= chosen
+        fits &= chosen or in_doubt
         if said.is_all and not (said.is_both and len(in_doubt) != 2):
             is_clear = is_about_it(reply, names=names)
             fits |= {

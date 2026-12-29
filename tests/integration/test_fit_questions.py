@@ -56,7 +56,7 @@ def test_a_yes_to_the_part_only_changes_that_line(shop: Garage) -> None:
     waits_for_the_fit(newest(shop))
 
 
-@pytest.mark.parametrize("words", ["Yes, it fits", "the pilot bearing is fine"])
+@pytest.mark.parametrize("words", ["Yes, it fits", "yes, that part fits"])
 def test_a_yes_to_the_fit_is_none_to_the_part_or_the_quote(shop: Garage, words: str) -> None:
     both_questions(shop)
     for call in (accept(words), accept(words, "L1")):

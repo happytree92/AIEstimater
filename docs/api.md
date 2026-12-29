@@ -338,7 +338,7 @@ counts as such a no only if the user's message says so.
 A line in `add_lines` may have a `concern`: what the AI wants the user to check about the fit. It can't
 hold a number that nobody gave.
 
-A profile that lists `set_rate`, `leave_out` or `check_fit` works only with a version that has these
+A profile that lists `set_rate` or `leave_out` works only with a version that has these
 tools. 0.13.0 refuses to load it. So going back to 0.13.0 needs the version 4 profile and prompt as well.
 
 The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It
@@ -348,7 +348,14 @@ client must send that message back unchanged, as Open WebUI does. The spacing ma
 offered nothing else, such as "Let me know if you want the belt".
 After "Do you want me to add the drive belt?" it accepts nothing, but "looks good" does.
 
-A yes to the whole quote also settles the open doubts about the fit, if that message showed them.
-"It fits" settles a doubt only if the user's own words name that part, or if exactly one doubt is open and
-the last message showed it and asked about nothing else. A question, a "no", the name of another line,
-or one word that the app doesn't know settles nothing. It accepts no price and no hours.
+While a part in doubt is open, a yes to the whole quote settles that too, but only if the last message showed
+the doubt and said nothing else of a part than that it is on the quote. After "So the bearing doesn't
+fit. Correct?" the app asks again. About the fit alone:
+
+- "The pilot bearing fits" and "line 2 fits" settle that part.
+- "It fits" needs a last message that can only be about one open doubt, and "they all fit" or "both fit" one
+  that names no other part.
+- "Yes" and "the bearing is fine" need a last message that asked whether that part fits.
+- "All parts fit" settles all parts from past jobs without a vehicle at once.
+
+A question, a "no", the name of another line, or one word that the app doesn't know settles nothing. It accepts no price and no hours.

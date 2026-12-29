@@ -466,7 +466,9 @@ def is_about_it(prose: str, *, names: Set[str]) -> bool:
     """
     asks = re.compile(rf"{_JUDGES.pattern}|{_ASKS_FIT.pattern}")
     known = _REPORTS | _ABOUT_IT | _OF_FIT | _OF_QUOTE | names
-    return _words(_plain(prose)) <= known and _asks_only(prose, asks, _OF_FIT | _OF_QUOTE | names)
+    about = _OF_FIT | _OF_ALL_PARTS | _OF_QUOTE | names
+    said = " ".join(_SENTENCE.split(_plain(prose)))
+    return _words(said) <= known and _asks_only(prose, asks, about)
 
 
 def part_asked(

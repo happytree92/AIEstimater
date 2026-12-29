@@ -38,7 +38,9 @@ from tests.integration.test_suggested_quotes import accept, export, row
 shop = similar.shop
 
 ASKS_FIT = "Does the pilot bearing fit the 2014 Mustang GT?"
-SAYS = re.compile("\u201c([^\u201d]* fits)\u201d")  # what the app tells the owner to say
+SAYS = re.compile(
+    "(?:say|such as) \u201c([^\u201d]* fits?)\u201d"
+)  # what the app tells the owner to say
 
 
 def asked(shop: Garage, question: str) -> None:
@@ -310,8 +312,8 @@ def test_an_unfinished_line_does_not_stop_a_yes_to_the_fit(shop: Garage) -> None
 @pytest.mark.parametrize("words", ["it fits", "they fit", "they all fit", "yes"])
 def test_it_may_be_another_part_of_the_reply(shop: Garage, words: str) -> None:
     clutch(shop, OLDER)
-    asked(shop, "I found a flywheel. Let me know if it fits.")
     for lines in (("L2",), ()):
+        asked(shop, "I found a flywheel. Let me know if it fits.")
         assert "Pilot bearing" in doubts(answer(shop, words, accept(words, *lines))[1])
 
 
@@ -330,8 +332,8 @@ SAYS_IT_DOES_NOT = [
 def test_a_yes_never_covers_a_reply_that_says_it_does_not_fit(shop: Garage, words: str) -> None:
     clutch(shop, OLDER)
     for question in SAYS_IT_DOES_NOT:
-        asked(shop, question)
         for lines in ((), ("L2",)):
+            asked(shop, question)
             _, reply = answer(shop, words, accept(words, *lines))
             assert "Pilot bearing" in doubts(reply), question
     waits_for_the_fit(newest(shop))

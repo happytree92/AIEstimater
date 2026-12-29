@@ -227,8 +227,8 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             "accept",
             "Call this when the user says yes to the quote that your last reply showed, or to "
             "suggested values on it. A yes to another question of yours is not a yes to the quote. "
-            "Without it there is no PDF. A yes to the quote also settles `check_fit`. If they only "
-            "say that a part fits, give the ID of its line.",
+            "Without it there is no PDF. If they say that parts "
+            "in `check_fit` fit, give the IDs of those lines.",
             lines={
                 "type": "array",
                 "items": {"type": "string"},
