@@ -23,6 +23,7 @@ from estimator.tools import prose
 from estimator.tools.agreed import (
     LABOR_WORDS,
     FitAnswer,
+    asks_by_name,
     called,
     doubt,
     fit_answer,
@@ -1223,7 +1224,10 @@ class Toolbox:
             return await self._accept_fit(db, record, doc, body)
         # "Is the quote for the 2015 Mustang ready for Demo Shop?"
         about |= {*f"{doc.vehicle} {doc.customer}".casefold().split()}
-        if not is_named and is_for_something_else(self._answer, prose, names=about):
+        if not is_named and (
+            is_for_something_else(self._answer, prose, names=about)
+            or (in_doubt and body.lines and not self._says_no_more(prose, doc, in_doubt, names))
+        ):
             raise ToolError(
                 "That yes may answer your last question, which was about something else than the "
                 "quote. Nothing is accepted. Do what they agreed to, if your tools can. Then ask "
@@ -1248,14 +1252,25 @@ class Toolbox:
         self._answers.accepted |= known
         return state
 
-    def _says_no_more(self, prose: str, doc: Document, in_doubt: Sequence[Entry]) -> bool:
-        """Whether a yes to the quote can be about the open doubts too, after this reply."""
+    def _says_no_more(
+        self,
+        prose: str,
+        doc: Document,
+        in_doubt: Sequence[Entry],
+        about: Set[str] = frozenset(),
+    ) -> bool:
+        """Whether a yes to the quote can be about the open doubts too, after this reply.
+
+        With the words for other lines in `about`, whether a yes to those can't be about a doubt.
+        """
         asks = any(not is_ours(said) for line in in_doubt for said in line.concern.splitlines())
         if asks and is_for_something_else(self._answer, "", names=set(), concerns=True):
             return False  # "Yes" may answer what the AI wants checked
-        names = frozenset[str]().union(*called_lines(doc).values())
+        lines = called_lines(doc)
+        names = frozenset[str]().union(*lines.values())
         vehicle = called(f"{doc.vehicle} {doc.customer}")
-        return says_no_more(prose, names=names, vehicle=vehicle)
+        about = about - frozenset[str]().union(*(lines[line.line_id] for line in in_doubt))
+        return says_no_more(prose, names=names, vehicle=vehicle, about=about)
 
     async def _accept_fit(
         self, db: AsyncSession, record: Estimate, doc: Document, body: Accept
@@ -1330,8 +1345,10 @@ class Toolbox:
         in_doubt, vehicle = {line.line_id for line in waiting}, called(seen.vehicle)
         names = vehicle.union(*(lines[key] for key in in_doubt))
         asked = part_asked(reply, lines, in_doubt, vehicle)
-        # A plain yes may answer what the AI wants checked instead.
+        # A plain yes may answer what the AI wants checked, unless the question names the part.
         sure = {line.line_id for line in waiting if all(map(is_ours, line.concern.splitlines()))}
+        if len(asked) == 1 and asks_by_name(reply, lines[next(iter(asked))], vehicle):
+            sure |= asked
         fits = {*said.fits} | (said.fine & asked & sure)
         if said.is_bare:
             fits |= asked & sure

@@ -215,7 +215,11 @@ async function persist() {
       state.id = result.id;
       state.generation = result.generation;
       state.dirty = edits !== state.edits;
+      // Another vehicle takes back the yes to a quote from the chat. The server decides.
+      const waited = waits(state.document);
+      state.document.needs_acceptance = !!result.document.needs_acceptance;
       if (state === current) {
+        if (waits(state.document) !== waited) recalculate();
         headings();
         $("saved").textContent = state.dirty ? "Unsaved" : "Saved";
         refreshList().catch((err) => message(err.message));

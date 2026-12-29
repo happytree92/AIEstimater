@@ -166,7 +166,7 @@ say that it fits. The app asks when:
   the AI picked from the parts list isn't asked about, unless the app doubts that it is that part. Neither
   is a part number that you chose yourself. “Not PB-77” and “PB-77 was the wrong one” don't choose it;
 - you change the car in the chat and the part stays on the quote. Adding an engine or a trim is no change,
-  unless the job that had the part was on another engine;
+  unless the job that had the part was on another engine or trim. Premium, XLT, Lariat, SLT and SLE never ask;
 - the AI sees something to check. It then says “The assistant says”.
 
 Name the part: “the pilot bearing fits”, or “line 2 fits”. The app writes words that work below the quote. Say
@@ -177,7 +177,11 @@ app still asks. “Looks good” counts for the fit too, if the last reply showe
 about a part. Otherwise the app asks once more. Here, give a reason under **Details**, **Fitment check**. **Accept this quote** works after that.
 Another car, part number or name on the line asks again.
 
-- **Known limits.** A car that you change here, and not in the chat, raises no doubt by itself. Fluids and
+If you change the car here on a quote from the chat, or a copy of one, your yes no longer counts: accept it again
+before the PDF. Another spelling, or filling in an empty engine or trim, keeps your yes.
+
+- **Known limits.** A car that you change here, and not in the chat, asks for a new yes but checks no part by
+  itself, so check the parts before you accept. Fluids and
   other materials are never asked about, unless a past job had it as a part. Neither is a part that the customer
   brings. An invoice from QuickBooks on another model counts only if the part number is in its item column. A year range
   in the name of a part, such as “2012-2020 F-150”, doesn't settle its fit.

@@ -19,7 +19,7 @@ from estimator.engine.preview import (
     Record,
     preview,
 )
-from estimator.workspace.vehicle import Car, Entered
+from estimator.workspace.vehicle import Car, Entered, only_adds, same_fields
 
 Short = Annotated[str, Field(max_length=160)]
 Notes = Annotated[str, Field(max_length=1200)]
@@ -418,6 +418,16 @@ class Document(Record):
                 held = line.held.model_copy(update={"kept": kept})
                 lines[at] = line.model_copy(update={"held": held})
         return self.model_copy(update={"markup_percent": value, "lines": tuple(lines)})
+
+    def keeps_vehicle(self, before: Document) -> bool:
+        """Whether it is the vehicle of before, written another way or with a gap filled in."""
+        said, was = (doc.vehicle.casefold().split() for doc in (self, before))
+        if not was or said == was:
+            return True
+        old, new = before.car, self.car
+        if old is None or new is None:
+            return False
+        return same_fields(old, new) or only_adds(old, new)
 
     def same_offer(self, other: Document) -> bool:
         """Whether the customer gets and pays the same. The name on the quote may differ."""

@@ -410,12 +410,15 @@ async def save(number: int, body: Save, db: DB) -> dict[str, Any]:
     calculate(body.document)
     record = await find(db, number, body.generation)
     await approvals.recheck(db, body)
-    # Only the chat and an accept change whether the quote waits for the owner, never a page.
     before = saved(Document, record.document)
     doc = body.document.tidied().without_outdated(before)
     if any(line.usual_markup for line in doc.lines):
         doc = doc.without_typed_marks(before, (await preferences(db)).markup_percent)
-    doc = doc.model_copy(update={"needs_acceptance": before.needs_acceptance})
+    # What the page says about it never counts. A yes in the chat was for that vehicle, and so was
+    # one to the quote that this one is a copy of.
+    is_agreed = bool(record.chat_ref or record.ancestors)
+    waits = before.needs_acceptance or (is_agreed and not doc.keeps_vehicle(before))
+    doc = doc.model_copy(update={"needs_acceptance": waits})
     await build.identities(db, record, doc)
     if body.decisions is not None:
         record.build = body.decisions.model_dump()

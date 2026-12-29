@@ -12,10 +12,13 @@ from tests.integration import test_similar_jobs as similar
 from tests.integration.test_fit import (
     OLDER,
     SHOW,
+    V8,
     YES,
     answer,
     clutch,
     doubts,
+    finished,
+    press_accept,
     waits_for_the_fit,
 )
 from tests.integration.test_fit_words import REMOVE, two_doubts
@@ -33,7 +36,7 @@ from tests.integration.test_similar_jobs import (
     start,
     tell,
 )
-from tests.integration.test_suggested_quotes import accept, export, row
+from tests.integration.test_suggested_quotes import accept, export, refused, row
 
 shop = similar.shop
 
@@ -404,3 +407,91 @@ def test_a_part_from_the_list_asks_nothing(shop: Garage) -> None:
     unknown_cars(shop)
     known = [job(F150, "Fork boot"), add(new("part", "Fork boot", part_id="TEST-1"))]
     assert doubts(start(shop, "Fork boot, 2016 F-150", known)) == ""
+
+
+# --- Another vehicle, in the chat and on the page -----------------------------------------
+
+
+@pytest.mark.parametrize("model", ["Mustang GT", "Mustang 4WD", "Mustang GT Premium"])
+def test_a_trim_that_can_mean_another_engine_is_checked(shop: Garage, model: str) -> None:
+    small = {"year": 2015, "make": "Ford", "model": "Mustang", "engine": "2.3L"}
+    bill(shop, "ECO", "Clutch", small, [["CK-23", "Clutch disc", "1", "210.00", "part"]])
+    plain = MUSTANG | {"model": "Mustang"}
+    known = job(plain, "Clutch", customer="Demo Customer")
+    before = start(shop, "2015 Mustang", [known, add(new("part", "Clutch disc"))])
+    assert doubts(before) == ""
+    tell(shop, "looks good", [YES])
+    reply = tell(shop, "It's the GT", [job(plain | {"model": model}, "Clutch")])
+    assert "Clutch disc" in doubts(reply)
+
+
+@pytest.mark.parametrize(
+    ("car", "keeps"),
+    [
+        (V8 | {"make": "ford", "engine": "5.0"}, True),
+        (V8 | {"model": "Mustang GT Premium"}, True),
+        (V8 | {"year": "2016"}, False),
+        (V8 | {"make": "Lincoln"}, False),
+        (V8 | {"model": "Fusion"}, False),
+        (V8 | {"engine": "5.2L"}, False),
+        (V8 | {"engine": ""}, False),
+        (None, False),
+    ],
+    ids=["spelling", "trim", "year", "make", "model", "engine", "less", "text"],
+)
+def test_another_vehicle_on_the_page_needs_a_new_yes(
+    shop: Garage, car: dict[str, str] | None, keeps: bool
+) -> None:
+    quote = finished(shop, V8)
+    saved = quote.saved()
+    text = " ".join(filter(None, car.values())) if car else "2013 Ford Focus"
+    document = saved["document"] | {"vehicle": text, "car": car}
+    after = quote.send("PUT", quote.path, {"generation": saved["generation"], "document": document})
+    assert after["document"].get("needs_acceptance", False) is not keeps
+    if keeps:
+        assert export(quote)
+        return
+    assert "accept" in refused(quote).casefold()
+    press_accept(quote).raise_for_status()
+    assert export(quote)
+
+
+# --- The third review ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("words", ["yes", "looks good"])
+def test_a_yes_that_it_does_not_fit_accepts_no_hours(shop: Garage, words: str) -> None:
+    clutch(shop, OLDER)
+    for question in SAYS_IT_DOES_NOT:
+        asked(shop, question)
+        _, reply = answer(shop, words, accept(words, "L4"))
+        assert "Suggested from" in row(reply, 4), question
+
+
+def test_a_yes_to_the_hours_still_counts(shop: Garage) -> None:
+    clutch(shop, OLDER)
+    asked(shop, "I added the clutch kit. Are the hours right?")
+    _, reply = answer(shop, "yes", accept("yes", "L4"))
+    assert "Suggested from" not in row(reply, 4)
+    assert "Pilot bearing" in doubts(reply)
+
+
+@pytest.mark.parametrize("words", ["Yes it does", "it does", "Yes, it does."])
+def test_it_does_is_a_yes(shop: Garage, words: str) -> None:
+    two_doubts(shop)
+    asked(shop, "Does the clutch kit look right?")
+    assert "Clutch kit" in doubts(answer(shop, words, accept(words, "L1", "L2"))[1])
+    asked(shop, "Does the clutch kit fit?")
+    _, reply = answer(shop, words, accept(words, "L1", "L2"))
+    assert "Clutch kit" not in doubts(reply)
+    assert "Pilot bearing" in doubts(reply)
+
+
+def test_a_yes_settles_the_concern_of_the_ai_if_the_question_names_the_part(shop: Garage) -> None:
+    pads = listed("Front brake pads", "BPD-410") | {"concern": "Does it have heavy duty brakes?"}
+    start(shop, "2016 F-150, front pads", [job(F150, "Front pads"), add(pads)])
+    for question in ("Does it have heavy duty brakes?", "Does it fit?"):
+        asked(shop, question)
+        assert "Front brake pads" in doubts(answer(shop, "yes", accept("yes", "L1"))[1])
+    asked(shop, "Do the pads fit?")
+    assert doubts(answer(shop, "yes", accept("yes", "L1"))[1]) == ""

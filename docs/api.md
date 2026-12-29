@@ -298,7 +298,8 @@ A line of a document may carry `suggested`, with `quantity`, `unit_price`, `sour
 
 - `POST /estimates/{number}/accept` takes the `generation` and returns the accepted estimate.
   It answers 409 if another tab changed the estimate or a line isn't finished or may not fit, and names the line.
-- `PUT /estimates/{number}` ignores the `needs_acceptance` it is sent and keeps the stored one.
+- `PUT /estimates/{number}` ignores the `needs_acceptance` it is sent and keeps the stored one. Another vehicle on a quote
+  from the chat, or on a copy, sets it. Another spelling or a filled gap doesn't.
 - `POST /estimates/{number}/export` answers 409 until the quote is accepted.
 - `POST /progress` counts suggested values. The lines and totals that rest on one say `suggested`.
 
@@ -355,7 +356,7 @@ fit. Correct?" the app asks again. About the fit alone:
 - "The pilot bearing fits" and "line 2 fits" settle that part.
 - "It fits" needs a last message that can only be about one open doubt, and "they all fit" or "both fit" one
   that names no other part.
-- "Yes" and "the bearing is fine" need a last message that asked whether that part fits.
+- "Yes", "it does" and "the bearing is fine" need a last message that asked whether that part fits.
 - "All parts fit" settles all parts from past jobs without a vehicle at once.
 
 A question, a "no", the name of another line, or one word that the app doesn't know settles nothing. It accepts no price and no hours.

@@ -295,8 +295,9 @@ after the owner's yes, and a save clears that price if the quantity is not one.
 - `Entry.effective_quantity` is the only place that chooses between the two quantities.
   `Document.tidied` runs on every save. It drops a suggested value that can't count, because
   the real one is there or the kind of line has no price of its own.
-- `needs_acceptance` is set when the chat changes the lines, vehicle, rate, tax or card fee, and
-  left out otherwise. Saving in the workspace keeps the stored value, whatever the page sends.
+- `needs_acceptance` is set when the page changes the vehicle of a quote from the chat or of a copy, and
+  when the chat changes the lines, vehicle, rate, tax or card fee, and
+  left out otherwise. Any other save in the workspace keeps the stored value, whatever the page sends.
 - `Document.accept` moves suggested values into the real fields, and `source` then says where
   they came from. `Document.for_customer` is the gate before a PDF, so an export never holds a
   suggested value or a mark.

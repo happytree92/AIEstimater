@@ -148,6 +148,7 @@ def _clause_of(said: str, found: re.Match[str]) -> tuple[str, str]:
 
 _FITS = r"(?:(?:will|both|all|do|does) )?fits?(?: (?:too|also|fine|well))?"
 _IT_FITS = rf"(?:it|they|that|this|these|those) {_FITS}"
+_DOES = r"(?:it|they|that|this|these|those) (?:does|do|will)"  # a yes to "Does it fit?"
 _ALL_FIT = (
     r"(?:everything|(?:all|both)(?: of)? (?:(?:the|these|those|your|my) )?parts|they (?:all|both)"
     r"|(?:all|both) of (?:them|these|those)|all|both) (?:will )?fits?(?: (?:fine|well))?"
@@ -350,7 +351,8 @@ def fit_answer(
     )
     row = _phrases(
         said,
-        rf"(?P<all>{_ALL_FIT})|{fit}|(?P<it>{_IT_FITS})|{good}|(?P<money>{money})|{_YES}|{_BESIDE}",
+        rf"(?P<all>{_ALL_FIT})|{fit}|(?P<it>{_IT_FITS})|{good}|(?P<money>{money})|{_DOES}|{_YES}"
+        rf"|{_BESIDE}",
     )
     if row is None:
         return None
@@ -434,13 +436,17 @@ def _own(names: Set[str]) -> set[str]:
     return {word for word in names - risky if not word.isdigit()}
 
 
-def says_no_more(prose: str, *, names: Set[str], vehicle: Set[str]) -> bool:
+def says_no_more(
+    prose: str, *, names: Set[str], vehicle: Set[str], about: Set[str] = frozenset()
+) -> bool:
     """Whether a yes to the whole quote can also settle a doubt about the fit, after this reply.
+
+    With the words for some lines in `about`, whether a yes to those lines can't be about the doubt.
 
     The reply may list what is on the quote and ask whether that is right. If it says anything else
     of a part, a yes may be to that: "So the bearing doesn't fit. Correct?"
     """
-    if not _asks_only(prose, _JUDGES, _OF_QUOTE):
+    if not _asks_only(prose, _JUDGES, _OF_QUOTE | about):
         return False
     text = _plain(prose)
     own = _own(names)
@@ -455,7 +461,9 @@ def says_no_more(prose: str, *, names: Set[str], vehicle: Set[str]) -> bool:
             return False
         names_part = True
     offers = [one for one in says if _OFFERS.search(one)]
-    return not names_part or all(_OF_ALL.search(one) for one in [*questions, *offers])
+    return not names_part or all(
+        _OF_ALL.search(one) or _words(one) & about for one in [*questions, *offers]
+    )
 
 
 def is_about_it(prose: str, *, names: Set[str]) -> bool:
@@ -510,6 +518,12 @@ def part_asked(
         else:
             return set()
     return found
+
+
+def asks_by_name(prose: str, names: Set[str], vehicle: Set[str]) -> bool:
+    """Whether every question of the reply names this part, unlike "Does it fit?"."""
+    own = names - _OF_FIT - _OF_ALL_PARTS - vehicle
+    return all(_words(one) & own for one in _QUESTION.findall(_plain(prose)))
 
 
 # --- A part number that the owner chose -----------------------------------------------------------
