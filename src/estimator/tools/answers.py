@@ -29,6 +29,7 @@ from estimator.tools.owner_words import (
     Unused,
     VehicleError,
     clash,
+    message_of,
     number_at,
     numbers,
     quoted,
@@ -708,6 +709,29 @@ class Answers:
         if any(o.value not in later or o.changes or line.line_id in o.named for o in waits):
             return line
         return release(line) if waits else line
+
+    def with_rate(self, line: Entry, rate: Decimal, lines: Sequence[Entry]) -> Entry:
+        """The line without its hold, if that was only the labor rate: "labor 120".
+
+        What the message says of another line, as in "belt 45, labor 120", is not about this one.
+        """
+        held = line.held
+        if line.kind != "labour" or held is None or not held.numbers or not self._is_here(held):
+            return line
+        said = self.said[held.message]
+        amounts = message_of(said).amounts
+        others = {
+            place
+            for one in unused(said, set(), lines)
+            if one.named and line.line_id not in one.named
+            for place in one.places
+        }
+        left = {*held.numbers} - others
+        is_rate = all(at < len(amounts) and amounts[at].value == rate for at in left)
+        return release(line) if left and is_rate else line
+
+    def _is_here(self, held: Held) -> bool:
+        return held.message < len(self.said)
 
     def _still_refused(self, quote: int, line: Entry, lines: Sequence[Entry]) -> Entry:
         """The line, held for what this reply refused if any of it is still open."""
