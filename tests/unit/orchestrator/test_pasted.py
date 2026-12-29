@@ -1,5 +1,6 @@
 """What counts as a pasted cart, and what the AI gets instead. All carts are invented."""
 
+import json
 import re
 import time
 from decimal import Decimal
@@ -11,10 +12,11 @@ from hypothesis import strategies as st
 from estimator.ingest.cart import CartError, read_page
 from estimator.ingest.cart_text import read_text
 from estimator.orchestrator import pasted
+from estimator.orchestrator.cart_marks import LINK_NOTE, SITE_NOTE, is_cart
 from estimator.orchestrator.chat import ChatMessage, to_provider_messages
-from estimator.orchestrator.pasted import CART_NOTE, LINK_NOTE, SITE_NOTE, find, hide, is_cart
+from estimator.orchestrator.pasted import CART_NOTE, find, hide
 from tests.cart_pages import PASTED, TEN, cart, copied, html
-from tests.ordinary_messages import INVOICES, ORDINARY, QUOTES
+from tests.ordinary_messages import INVOICES, MORE, ORDINARY, QUOTES
 from tests.unit.test_cart_text import SHAPES
 
 ID = "0123456789abcdef" * 2
@@ -60,7 +62,7 @@ def test_there_are_enough_ordinary_messages() -> None:
     assert len(set(ORDINARY)) >= 60
 
 
-@pytest.mark.parametrize("text", [*ORDINARY, *INVOICES, *QUOTES])
+@pytest.mark.parametrize("text", [*ORDINARY, *MORE, *INVOICES, *QUOTES])
 def test_ordinary_messages_reach_the_ai_as_they_are(text: str) -> None:
     assert not is_cart(text)
     assert find(user(text)) is None
@@ -68,27 +70,76 @@ def test_ordinary_messages_reach_the_ai_as_they_are(text: str) -> None:
     assert kept.content == text
 
 
-def _amounts(text: str) -> int:
-    return len(re.findall(r"\$\d[\d,]*\.\d\d(?!\d)", text))
+MARKS = re.compile(r"[A-Z]{3}\S* (?:\S+ )*?\S*\d\S* (?:\S+ )*?Info\b|RemoveRemove|Shopping Cart")
+WRITTEN = {
+    "as it is": "{}",
+    "quoted": "> {}",
+    "quoted twice": "> > {}",
+    "bullets": "- {}",
+    "stars": "* {}",
+    "numbers": "12. {}",
+    "bars": "| {}",
+}
 
 
-def test_every_piece_of_a_cart_with_an_amount_is_noticed() -> None:
-    """A long cart may come in two messages, split between any two lines."""
+def _pieces() -> list[str]:
+    """Pieces of carts, cut between any two lines, that hold a mark of the supplier's page."""
     shapes = [text for name, text in SHAPES.items() if "/cart/" in name]
-    for text in (*COPIES, *shapes, html(cart(3)).split("</nav>")[1].split("</div>", 1)[1]):
-        lines = text.splitlines()
+    found = []
+    for text in (*COPIES, *shapes):
+        lines = [" ".join(line.split()) for line in text.splitlines()]
         for at in range(1, len(lines)):
-            for piece in ("\n".join(lines[:at]), "\n".join(lines[at:])):
-                if _amounts(piece):
-                    assert is_cart(piece), piece[:400]
+            found += ["\n".join(lines[:at]), "\n".join(lines[at:]), lines[at]]
+    return [piece for piece in found if MARKS.search(piece) and re.search(r"\d\.\d\d", piece)]
 
 
-def test_every_piece_with_two_amounts_is_noticed_wherever_it_is_cut() -> None:
-    for text in (*COPIES[:8], SHAPES["core/cart/rich"], SHAPES["core/cart/plain"]):
-        for at in range(1, len(text)):
-            for piece in (text[:at], text[at:]):
-                if _amounts(piece) > 1:
-                    assert is_cart(piece), piece[:400]
+@pytest.mark.parametrize("how", list(WRITTEN))
+def test_every_piece_with_a_mark_of_the_page_is_noticed(how: str) -> None:
+    """A long cart may come in several messages, or as a quote or a list."""
+    pieces = _pieces()
+    assert len(pieces) > 200
+    for piece in pieces:
+        text = "\n".join(WRITTEN[how].format(line) for line in piece.splitlines())
+        assert is_cart(text), text[:400]
+
+
+@pytest.mark.parametrize("sign", ["$ ", "USD ", "usd", "", "\\$"])
+def test_the_sign_of_the_amounts_does_not_matter(sign: str) -> None:
+    for text in COPIES[:6]:
+        for changed in (text, text.lower()):
+            assert is_cart(changed.replace("$", sign)), changed[:300]
+
+
+def test_a_piece_beside_the_tags_of_a_file_or_in_one_line() -> None:
+    for piece in _pieces()[::7]:
+        for text in (
+            f'<source id="1" name="cart.txt">{piece}</source>',
+            f"please: {piece}",
+            " ".join(piece.split()),
+            json.dumps(piece),
+        ):
+            assert is_cart(text), text[:400]
+
+
+def test_a_piece_cut_before_its_first_amount() -> None:
+    assert is_cart("Brake & Wheel Hub : Rotor\nBZORBLAX X1234 Coated Info\nFront")
+    assert is_cart("| K.V.P. 77104 Info<br>Front |")
+    assert not is_cart("BZORBLAX X1234 Coated")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "PO 1234 Info\nPads $42.50",
+        "2015 DEMOCAR ROADSTER Info\nPads $42.50",
+        "send me the F150 info, pads $42.50 $85.00",
+        "Shopping cart\nPads $42.50",
+        "Do you also need a hose?\n$42.50",
+        "Part Price Quantity Total\nPads\n$42.50\n2\n$85.00\nSubtotal $85.00",
+    ],
+)
+def test_words_that_only_look_like_a_mark(text: str) -> None:
+    assert not is_cart(text)
 
 
 @pytest.mark.parametrize("table", [True, False])
@@ -192,6 +243,35 @@ def test_a_link_cut_by_a_line_break_or_on_its_own() -> None:
     assert sent(f"see {SITE}{ID[:20]}\n{ID[20:]} ok") == f"see {LINK_NOTE}\n{LINK_NOTE} ok"
     assert sent(f"the ID is {ID.upper()}.") == f"the ID is {LINK_NOTE}."
     assert find(user(f"the ID is {ID}")) is None
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        f"{ID[:8]}-{ID[8:12]}-{ID[12:16]}-{ID[16:20]}-{ID[20:]}",
+        f"{ID}xyz",
+        f"_{ID}_",
+        f"id_{ID}",
+    ],
+)
+def test_an_id_with_dashes_or_letters_is_hidden(written: str) -> None:
+    said = sent(f"it is {written} ok")
+    assert LINK_NOTE in said
+    assert not any(ID[at : at + 8] in said for at in range(25))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Order 12345678901234567890123456789012 has shipped",
+        f"https://drive.example.com/file/d/{ID}/view",
+        f"docs.example.com/{ID}?x=1 for the torque",
+        f"[torque](https://www.example.com/?file={ID})",
+        "the hash is " + "0123456789abcdef" * 4,
+    ],
+)
+def test_other_long_numbers_and_links_stay(text: str) -> None:
+    assert sent(text) == text
 
 
 def test_another_page_of_the_supplier_stays_an_ordinary_message() -> None:

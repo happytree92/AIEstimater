@@ -13,11 +13,16 @@ from estimator.api.services import Services
 from estimator.db.models import AssistantEvent as Event
 from estimator.db.models import Part, Shop
 from estimator.engine.preview import Record
+from estimator.orchestrator.cart_marks import is_pasted
 from estimator.settings import Settings
 from estimator.workspace import evidence, history, references
 from estimator.workspace.catalogue import normalize
 from estimator.workspace.documents import Document, Notes, Preferences, saved
 from estimator.workspace.suggest import IDENTIFIER, Brief, Suggestions, research
+
+PASTED = (
+    "This looks like a pasted parts cart. Take it out here. Only the chat window can read a cart."
+)
 
 
 class Public(Brief):
@@ -63,6 +68,12 @@ async def used(db: AsyncSession) -> int:
     )
 
 
+def refuse_cart(*texts: str) -> None:
+    """A supplier's cart or its link goes to no provider and isn't stored (ADR-0049)."""
+    if any(map(is_pasted, texts)):
+        raise HTTPException(400, PASTED)
+
+
 async def investigate(
     request: Request,
     brief: Brief,
@@ -95,6 +106,7 @@ async def investigate(
         if approved and (provider != approved.provider or guidance != approved.guidance):
             raise HTTPException(409, "Settings changed. Reopen the assistant and review again.")
         context = approved.context if approved else ""
+        refuse_cart(brief.vehicle, brief.brief, context, guidance)
         if any(
             IDENTIFIER.search(value) for value in (brief.vehicle, brief.brief, context, guidance)
         ):

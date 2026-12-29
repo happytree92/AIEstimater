@@ -64,6 +64,8 @@ async def _page(response: httpx2.Response) -> str:
         body += unpacker.decompress(chunk, MOST_BYTES + 1 - len(body)) if unpacker else chunk
         if len(body) > MOST_BYTES:
             raise _NoPageError
+        if unpacker and unpacker.eof:
+            break  # the page is whole, and nothing after it is read
     if unpacker and not unpacker.eof:
         raise _NoPageError  # cut short
     named = _CHARSET.search(kind) or _CHARSET.search(body[:2048].decode("ascii", "ignore").lower())

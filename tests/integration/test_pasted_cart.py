@@ -19,6 +19,7 @@ from estimator.api.services import build_services
 from estimator.ingest.cart import DOES_NOT_ADD_UP, CartError
 from estimator.ingest.cart_page import DID_NOT_OPEN
 from estimator.orchestrator import pasted
+from estimator.orchestrator.cart_marks import LINK_NOTE
 from estimator.orchestrator.llm import ProviderError, ProviderErrorKind
 from tests.cart_pages import LINK, cart, copied, html
 from tests.conftest import REPO_ROOT, MemoryRecorder, auth_headers, make_settings
@@ -200,7 +201,7 @@ def test_nothing_of_a_cart_leaves_the_app(chat: Watched, name: str) -> None:
     chat.background()
     chat.nothing_left()
     said = json.dumps(chat.script.requests[-4].messages)
-    note = pasted.LINK_NOTE if "carti" in message else pasted.CART_NOTE
+    note = LINK_NOTE if "carti" in message else pasted.CART_NOTE
     assert note in said
     # Each message kept its place: the first one still gives the price of the pads.
     assert "they cost me $40" in said

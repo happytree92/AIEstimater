@@ -364,8 +364,9 @@ Check evidence yourself. Search results may be missing or incomplete.
 
 A parts cart that you paste into the chat isn't sent to the model provider: a note takes its place, without
 prices, link or address. The chat window keeps your paste, and whoever has the link can see the cart. Delete
-the chat when the quote is done. The quote stays. The estimating assistant page here has no such filter, so
-don't paste a cart there.
+the chat when the quote is done. The quote stays. The estimating assistant here refuses a pasted cart or its
+link, also with **Local check only**, and stores nothing of it. A few lines cut out of a cart look like your
+own list and are sent as one.
 
 Private drafts, inventory, settings and exports live in the application database.
 Keep them and all backups outside Git. Customer share links are unavailable.

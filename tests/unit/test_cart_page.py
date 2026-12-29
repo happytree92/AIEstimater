@@ -135,6 +135,17 @@ async def test_a_packed_page_and_one_that_unpacks_without_end() -> None:
         )
     taken = 0
 
+    async def longer() -> AsyncIterator[bytes]:
+        nonlocal taken
+        yield data
+        while True:
+            taken += 1
+            assert taken < 5
+            yield b"x" * 1_000_000
+
+    assert await opened(lambda _: httpx2.Response(200, headers=packed, content=longer())) == PAGE
+    taken = 0
+
     async def bomb() -> AsyncIterator[bytes]:
         nonlocal taken
         packer = zlib.compressobj(9, wbits=31)
