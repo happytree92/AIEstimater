@@ -42,7 +42,7 @@ from estimator.tools.left_out import (
     turned_down,
     work_on_record,
 )
-from estimator.tools.owner_words import numbers
+from estimator.tools.owner_words import numbers, spelled
 from estimator.tools.price_words import What
 from estimator.tools.render import (
     ALSO_HAD,
@@ -70,6 +70,7 @@ from estimator.tools.schemas import (
     SetJob,
     SetPrice,
     SetRate,
+    SetSection,
     ShowQuote,
 )
 from estimator.workspace import approvals, build, history
@@ -88,6 +89,7 @@ from estimator.workspace.documents import (
     Suggested,
     TakenOff,
     saved,
+    section_name,
     with_markup,
 )
 from estimator.workspace.similar import (
@@ -128,6 +130,19 @@ def no_amounts(*texts: str) -> None:
     """The model names things. It can't put a price or hours into the quote as a name."""
     if any(_AMOUNT.search(text) for text in texts):
         raise ToolError("Leave prices and hours out of names. Use set_price or set_hours.")
+
+
+def _section(name: str, said: Sequence[str]) -> str:
+    """The name of a section. A number in it has to be the user's own: "Stage 3"."""
+    no_amounts(name)
+    name = clean(section_name(name))
+    has_number = any(char.isnumeric() for char in name) or any(
+        spelled(word) for word in name.casefold().split()
+    )
+    own = re.compile(rf"(?<![\w.,]){re.escape(name)}(?![\w%]|[.,]\d)", re.I)
+    if has_number and not any(own.search(section_name(text)) for text in said):
+        raise ToolError("Leave numbers out of a section's name, unless the user wrote it so.")
+    return name
 
 
 def _markup(doc: Document, prefs: Preferences) -> Decimal | None:
@@ -242,6 +257,7 @@ class Toolbox:
             "set_job": (SetJob, self._set_job),
             "add_lines": (AddLines, self._add_lines),
             "change_line": (ChangeLine, self._change_line),
+            "set_section": (SetSection, self._set_section),
             "set_price": (SetPrice, self._set_price),
             "set_hours": (SetHours, self._set_hours),
             "set_rate": (SetRate, self._set_rate),
@@ -418,7 +434,10 @@ class Toolbox:
             if ln.kind == "labour" and (count := counts[ln.line_id])
         }
         self.has_quote = True
-        self.names += [doc.vehicle, *(line.description for line in doc.lines)]
+        self.names += [
+            doc.vehicle,
+            *(text for ln in doc.lines for text in (ln.description, ln.section)),
+        ]
         self.counts |= {
             (f"{count:f}", word)
             for line in doc.lines
@@ -441,6 +460,7 @@ class Toolbox:
                     "status": "needs " + ", ".join(needs) if needs else settled,
                     **({"if_needed": True} if line.if_needed else {}),
                     **({"own_markup": True} if line.markup_said else {}),
+                    **({"section": clean(line.section)} if line.section else {}),
                 }
             )
         had = await self._also_had(db, record, doc) if may_name else None
@@ -632,6 +652,7 @@ class Toolbox:
             "kind": new.kind,
             "description": new.description,
             "taxable": True,
+            "section": _section(new.section, self._said),
         }
         if new.kind == "labour":
             values["unit"] = "hr"
@@ -876,7 +897,7 @@ class Toolbox:
             if line.kind not in ("part", "material", "customer_supplied"):
                 raise ToolError("Only a part or material can be customer supplied.")
             kept = {"line_id", "description", "code", "unit", "taxable", "quantity", "suggested"}
-            values = line.model_dump(include=kept) | {"kind": "customer_supplied"}
+            values = line.model_dump(include=kept | {"section"}) | {"kind": "customer_supplied"}
             if line.effective_quantity is None:
                 values["quantity"] = Decimal(1)
             supplied = self._replace(doc, line, Entry.model_validate(values))
@@ -908,6 +929,13 @@ class Toolbox:
             raise ToolError(clean(problem))
         mark = _mark(body.words) if marks else None
         return self._replace(doc, line, line.model_copy(update={"if_needed": mark}))
+
+    async def _set_section(self, db: AsyncSession, body: SetSection) -> dict[str, Any]:
+        record, doc = await self._open(db)
+        chosen = {self._find(doc, line_id).line_id for line_id in body.lines}
+        update = {"section": _section(body.section, self._said)}
+        lines = [ln.model_copy(update=update) if ln.line_id in chosen else ln for ln in doc.lines]
+        return await self._save(db, record, doc.model_copy(update={"lines": tuple(lines)}))
 
     async def _set_price(self, db: AsyncSession, body: SetPrice) -> dict[str, Any]:
         record, doc = await self._open(db)

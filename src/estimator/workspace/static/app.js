@@ -292,6 +292,11 @@ function renderTotals(pricing, error) {
   if (d.card_fee) $("feelabel").textContent = "Card fee (" + d.card_fee.percent + "%)";
   $("taxlabel").textContent = "Sales tax (" + (d.tax_percent || "—") + "%)";
   $("rests").hidden = !total?.suggested;
+  const sections = (total && pricing.sections) || [];
+  $("sections").hidden = !sections.length;
+  $("sections").innerHTML = sections
+    .map((one) => "<div><span>" + esc(one.name) + "</span><b>" + money(one.subtotal) + "</b></div>")
+    .join("");
   const apart = linesApart(d.lines, pricing?.lines);
   $("apart").hidden = !apart.length;
   $("apartLines").innerHTML = apart
@@ -460,6 +465,11 @@ function draw() {
           : '<label class="inline"><input type="checkbox" data-key="if_needed" ' +
             (l.if_needed ? "checked" : "") +
             ">If needed, not in the total</label>") +
+        "<input " +
+        attr("Section", "section") +
+        ' value="' +
+        esc(l.section ?? "") +
+        '" placeholder="Section" maxlength="160">' +
         (l.markup_percent != null
           ? "<small data-basis>Cost + " + esc(l.markup_percent) + "% markup" + (l.markup_said?.percent === l.markup_percent ? ", this line only" : "") + "</small>"
           : "") +
@@ -521,7 +531,7 @@ $("app").addEventListener("input", (e) => {
       draw();
     } else {
       l[key] =
-        el.type === "checkbox" ? el.checked : key === "description" ? el.value : el.value || null;
+        el.type === "checkbox" ? el.checked : ["description", "section"].includes(key) ? el.value : el.value || null;
       if (l.suggested?.[key] != null) {
         dropSuggested(l, key);
         el.classList.remove("suggested");

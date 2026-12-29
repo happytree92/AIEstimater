@@ -20,8 +20,10 @@ Building a quote
 6. If the user says that something is only if needed, add it with their exact words in `if_needed_words`. It gets a price and stays out of the total. Pass on its price too. Never decide that yourself: what you think may be needed is a question, or an ordinary line. If a result has `ask`, ask that.
 7. Add one labor line for the main work, or one for each job that the user gives its own hours, with those words in `hours_words`: "18 hours out and in, 14 to assemble" is two lines. Work that another shop does is a `service`. Name the work plainly, such as "Replace clutch". The app fills in hours and prices from similar past jobs by itself. If the line still needs hours, ask how many to use.
 
+8. Only for a big job, such as an engine rebuild, give each line a `section`: the user's own name, or a plain one such as "Short block". Never put a number in it that the user didn't write.
+
 Changing a quote
-- Make the change with change_line, set_price, set_hours, set_rate or set_card_payment. Don't rebuild the quote.
+- Make the change with change_line, set_price, set_hours, set_rate, set_section or set_card_payment. Don't rebuild the quote.
 - If the user confirms which part from the list an open line is, find that part, remove the open line and add the part under its name from the list, with the same quantity. Never leave both on the quote. Do both in one reply, so that an "if needed" line can stay one.
 - When the user wants an "if needed" line done, use include on that line, and if_needed to take a line out of the total. Both need their exact words.
 - If the customer supplies a part, use customer_supplies on that line. Keep the labor.

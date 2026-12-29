@@ -1,5 +1,6 @@
 """Persist incomplete drafts, but only export fully priced documents."""
 
+import unicodedata
 from collections.abc import Collection
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -16,6 +17,7 @@ from pydantic import (
 )
 
 from estimator.engine.preview import (
+    OTHER,
     CardFee,
     Draft,
     Kind,
@@ -32,6 +34,28 @@ from estimator.workspace.vehicle import Car, Entered
 
 Short = Annotated[str, Field(max_length=160)]
 Notes = Annotated[str, Field(max_length=1200)]
+
+
+def section_name(text: str) -> str:
+    """A section's name on one line, without control characters. "Other" is no section."""
+    plain = "".join(" " if unicodedata.category(sign)[0] == "C" else sign for sign in text)
+    name = " ".join(plain.split())
+    return "" if name.casefold() == OTHER.casefold() else name
+
+
+def _spelled_once(lines: tuple[Entry, ...]) -> tuple[Entry, ...]:
+    """ "Short block" and "short block" are one section, written as the first line has it."""
+    first: dict[str, str] = {}
+    for line in lines:
+        first.setdefault(line.section.casefold(), line.section)
+    return tuple(
+        line
+        if line.section == (name := first[line.section.casefold()])
+        else line.model_copy(update={"section": name})
+        for line in lines
+    )
+
+
 Tax = Annotated[Percent, Field(le=100)]
 
 
@@ -214,6 +238,13 @@ class Entry(Record):
     one_set: StrictBool = Field(default=False, exclude_if=lambda value: not value)
     # Shown with its price and counted nowhere. An earlier version ignores it and finds no price.
     if_needed: IfNeeded | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Lines with one name have a subtotal together. Left out when empty. 0.13.0 ignores it.
+    section: Short = Field(default="", exclude_if=lambda value: not value)
+
+    @field_validator("section", mode="before")
+    @classmethod
+    def _one_line_name(cls, value: Any) -> Any:
+        return section_name(value) if isinstance(value, str) else value
 
     @model_validator(mode="before")
     @classmethod
@@ -385,6 +416,11 @@ class Document(Record):
     # Set when the chat changes the quote, until the owner accepts it. Left out when not set.
     needs_acceptance: StrictBool = Field(default=False, exclude_if=lambda value: not value)
 
+    @field_validator("lines")
+    @classmethod
+    def _one_spelling(cls, lines: tuple[Entry, ...]) -> tuple[Entry, ...]:
+        return _spelled_once(lines)
+
     @field_validator("car")
     @classmethod
     def match_vehicle(cls, car: Car | None, info: ValidationInfo) -> Car | None:
@@ -423,6 +459,18 @@ class Document(Record):
         """The lines that are in the total: all but those that are only "if needed"."""
         return tuple(row for row in self.lines if row.counts)
 
+    def by_section(self) -> list[tuple[str, list[tuple[int, Entry]]]]:
+        """The lines in the total with their numbers, by section, in the order of the engine.
+
+        One group without a name if there are no sections.
+        """
+        groups: dict[str, list[tuple[int, Entry]]] = {}
+        other = OTHER if any(line.section for line in self.counted()) else ""
+        for at, line in enumerate(self.lines, 1):
+            if line.counts:
+                groups.setdefault(line.section or other, []).append((at, line))
+        return list(groups.items())
+
     def ready(self) -> bool:
         return bool(
             self.customer
@@ -439,7 +487,8 @@ class Document(Record):
 
     def tidied(self) -> Document:
         """Without suggested values that can no longer count. Done on every save."""
-        return self.model_copy(update={"lines": tuple(line.tidied() for line in self.lines)})
+        lines = _spelled_once(tuple(line.tidied() for line in self.lines))
+        return self.model_copy(update={"lines": lines})
 
     def without_outdated(self, before: Document) -> Document:
         """Without what a waiting line kept aside, if that was for another item or quantity.
@@ -502,9 +551,14 @@ class Document(Record):
         return self.model_copy(update={"markup_percent": value, "lines": tuple(lines)})
 
     def same_offer(self, other: Document) -> bool:
-        """Whether the customer gets and pays the same. The name on the quote may differ."""
-        fields = ("vehicle", "lines", "tax_percent", "hourly_rate", "card_fee")
-        return all(getattr(self, field) == getattr(other, field) for field in fields)
+        """Whether the customer gets and pays the same. The name and the sections may differ."""
+
+        def lines(doc: Document) -> list[Entry]:
+            return [line.model_copy(update={"section": ""}) for line in doc.lines]
+
+        fields = ("vehicle", "tax_percent", "hourly_rate", "card_fee")
+        same = all(getattr(self, field) == getattr(other, field) for field in fields)
+        return same and lines(self) == lines(other)
 
     def moves_a_line(self, before: Document) -> bool:
         """Whether a line of the quote went into the total or out of it, by its "if needed".

@@ -303,6 +303,7 @@ async def assembly(number: int, revision: int, db: DB) -> list[dict[str, Any]]:
                 "unresolved": bool(line.catalogue_id and not item),
                 "review": bool(line.reference or line.expected_code or line.concern or line.code),
                 "if_needed": line.if_needed is not None,
+                "section": line.section,
             }
         )
     return result

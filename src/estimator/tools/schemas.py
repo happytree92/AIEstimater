@@ -37,6 +37,7 @@ class NewLine(Record):
     part_id: Short
     hours_words: Annotated[str, Field(max_length=200)]
     if_needed_words: Annotated[str, Field(max_length=4000)] = ""
+    section: Short = ""
 
 
 class AddLines(Record):
@@ -48,6 +49,11 @@ class ChangeLine(Record):
     action: Literal["remove", "customer_supplies", "set_quantity", "if_needed", "include"]
     quantity: Annotated[str, Field(max_length=16)]
     words: Annotated[str, Field(max_length=4000)] = ""
+
+
+class SetSection(Record):
+    lines: list[LineId] = Field(min_length=1, max_length=200)
+    section: Short
 
 
 class SetPrice(Record):
@@ -128,6 +134,10 @@ _NEW_LINE = {
             "resurface the flywheel. Such a line has a price and is not in the total. Empty for "
             "every other line, also if you think that it may not be needed."
         ),
+        "section": _text(
+            "The part of a big job that this line belongs to: the user's own name for it, or a "
+            "plain one such as Short block. No numbers. Empty if the quote needs no sections."
+        ),
     },
     "required": [
         "kind",
@@ -136,6 +146,7 @@ _NEW_LINE = {
         "part_id",
         "hours_words",
         "if_needed_words",
+        "section",
     ],
     "additionalProperties": False,
 }
@@ -188,6 +199,20 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             words=_text(
                 "For if_needed and include: the exact words in the user's latest message that say "
                 "it and name the line. Else empty."
+            ),
+        ),
+        _tool(
+            "set_section",
+            "Put lines under a section of the quote, or take them out of it. Each section has its "
+            "own subtotal. No price changes.",
+            lines={
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "The IDs of the lines, such as L2.",
+            },
+            section=_text(
+                "The user's own name for the section, or a plain one such as Short block. No "
+                "numbers of your own. Empty for no section."
             ),
         ),
         _tool(

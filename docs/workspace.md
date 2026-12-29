@@ -146,6 +146,17 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
 - **“Nothing similar on record”** stands above a new quote when no approved job did such work on the
   same make and model. A past job with several labor rows lends no hours, but this isn't said then.
 
+### Sections
+
+- For a big job, say “put the rings and the bearings under Short block”. Or fill in **Section** on a line
+  here. Each section has its own subtotal in the chat, here and on the PDF. They add up to the subtotal.
+- Lines without a section stand under “Other”. If no line has one, the quote looks as it always did.
+- The AI may group a big job by itself, with a plain name. A number in a name must be yours, as in “Stage 3”.
+- “Short block” and “SHORT BLOCK” are one section, spelled as on its first line.
+- Lines keep their numbers in the chat when they are grouped. The PDF numbers them as printed.
+- Moving a line to another section changes no price and needs no new yes.
+- An “if needed” line is in no section's subtotal. It stands apart, as before.
+
 ### Outside work and several labor lines
 
 - **Outside work** is what another shop does for you. Say “machine shop charges me 1400”, and the line

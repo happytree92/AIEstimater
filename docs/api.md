@@ -343,6 +343,10 @@ lacks, never with a price. `leave_out` takes those names and the user's exact wo
 only parts that the user named, or that the last reply asked about or showed. `change_line` with `remove`
 counts as such a no only if the user's message says so.
 
+`add_lines` takes a `section` for a line. `set_section` takes line IDs and a name, empty for none. A name with
+an amount is refused, and so is one with a number that the user didn't write. A line in the result has
+its `section`. The template of a revision has it too.
+
 `add_lines` takes `if_needed_words` for a line, and `change_line` takes `if_needed` or `include` with
 `words`: the user's exact words for taking a line out of the total, or putting it in. The app reads the
 condition and the name of the line from them. It has to know every word of that sentence, of the one before
@@ -351,7 +355,7 @@ line is added in the same reply, the new one has the mark. So has the listed par
 "use the one from the list". Any other line that may be the removed one is in the total, and the result
 has `ask`. So it does if the words for a new line are unclear. `change_line` is refused then. A marked line has `if_needed` in the result.
 
-A profile that lists `set_rate` or `leave_out` works only with a version that has these tools. 0.13.0
+A profile that lists `set_rate`, `set_section` or `leave_out` works only with a version that has these tools. 0.13.0
 refuses to load it. So going back to 0.13.0 needs the version 4 profile and prompt as well.
 
 The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It

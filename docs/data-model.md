@@ -303,6 +303,9 @@ after the owner's yes, and a save clears that price if the quantity is not one.
   are inside `if_needed`, and so are the hours of a labor line. The usual fields are empty, so 0.13.0
   finds no price and asks. `Entry` moves them at every read and write, and the app itself sees them in
   the usual place. A comparison with an invoice doesn't count such a line as quoted.
+- A line may have a `section`, without control characters. Names that differ only in case or spaces are
+  stored as the first line spells them, and "Other" is stored as none. It is left out when empty. 0.13.0
+  ignores it, shows the same total, and drops it when it saves. It is no part of what a yes is about.
 - `removed` on a document lists the names of "if needed" lines that the chat took off. If one like it
   comes back, the chat asks whether it is only if needed, and the name leaves the list. It is left out
   when empty, and 0.13.0 ignores it.

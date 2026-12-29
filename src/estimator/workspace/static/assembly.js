@@ -107,6 +107,7 @@ export function assemblyTools({
           kind,
           quantity,
           ...(rows[i].if_needed ? { if_needed: {} } : {}),
+          ...(rows[i].section ? { section: rows[i].section } : {}),
           ...(p ? product(p) : { description, code, taxable, unit }),
           concern: unresolved
             ? "Verify changed or missing catalogue item and unit."

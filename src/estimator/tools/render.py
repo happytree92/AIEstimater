@@ -185,16 +185,23 @@ def _drawn(number: int, doc: Document) -> list[str]:
     ]
     waiting = []
     lines_apart = [(at, line) for at, line in enumerate(doc.lines, 1) if not line.counts]
-    in_total = [(at, line) for at, line in enumerate(doc.lines, 1) if line.counts]
+    grouped = doc.by_section()
+    in_total = [line for _, lines in grouped for line in lines]
+    starts = {lines[0][0]: name for name, lines in grouped if name}
+    result = doc.calculate() if starts else None
+    subtotals = {each.name: money(each.subtotal) for each in result.sections} if result else {}
     for position, line in in_total + lines_apart:
+        if section := starts.get(position):
+            amount = f"**{subtotals[section]}**" if section in subtotals else ""
+            rows.append(f"| | **{cell(section)}** | | | {amount} | |")
         if lines_apart and (position, line) == lines_apart[0]:
             rows.append(f"| | {APART} | | | | |")
-        result = priced.get(line.line_id)
-        needs = missing(line, result)
+        one = priced.get(line.line_id)
+        needs = missing(line, one)
         name = cell(line.description) + (f" ({cell(line.code)})" if line.code else "")
         count = line.effective_quantity
         quantity = "" if count is None else f"{count.normalize():f}"
-        rate = money(result.unit_price) if result else ""
+        rate = money(one.unit_price) if one else ""
         if line.kind == "labour":
             quantity = f"{quantity} hr" if quantity else ""
             rate = f"{rate}/hr" if rate else ""
@@ -202,7 +209,7 @@ def _drawn(number: int, doc: Document) -> list[str]:
             amount = "**needs " + " and ".join(NEEDS[need] for need in needs) + "**"
             waiting += [position] if line.counts else []
         else:
-            amount = money(result.amount if result else None)
+            amount = money(one.amount if one else None)
         source = cell(_source(line, rate=rate))
         rows.append(f"| {position} | {name} | {cell(quantity)} | {rate} | {amount} | {source} |")
     if not doc.lines:
