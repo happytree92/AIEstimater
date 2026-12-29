@@ -220,8 +220,11 @@ def _closed(*lists: str) -> frozenset[str]:
 
 
 _ALIASES = " ".join(ALIASES)
-_WORK = _closed(_SMALL, _DOING, _PARTS, _ENGINES, _TRADE, _CODES, _NAMED, _ALIASES)
+_PLAIN_WORK = _closed(_SMALL, _DOING, _PARTS, _ENGINES, _TRADE, _CODES, _ALIASES)
 _NAMES = _closed(MAKES, MODELS)
+# Without the names of engines and trims: "Allison" can be a customer, and "ZF-123" a part.
+_PLAIN = _PLAIN_WORK | _closed(MAKES, MODELS, _VEHICLE)
+_WORK = _PLAIN_WORK | _closed(_NAMED)
 _CARS = _closed(MAKES, MODELS, _VEHICLE, _TRIMS, _ENGINES, _CODES, _NAMED, _TRADE)
 _LINKING = _closed(_SMALL)
 _OF_AN_ENGINE = frozenset(_SIZES.split())
@@ -250,7 +253,7 @@ _COUNTED = _closed(_MANY, _ENGINES)
 _COUNTS, _RATIOS = frozenset(_FEW.split()), frozenset(_GEARS.split())
 _NUMBER_WORDS = _COUNTS | {*_AMOUNTS.split()}
 SMALL_WORDS = frozenset(_SMALL.split())
-TRADE_WORDS = _WORK - _LINKING
+TRADE_WORDS = _PLAIN_WORK - _LINKING
 _ORDINARY = _WORK | {*_SPOKEN.split()}
 
 _ALLOWED = re.compile(r"[a-z0-9 .,;:&+'\"()/-]*")
@@ -478,7 +481,7 @@ def matches_name(text: str, name: str) -> bool:
             return True
         if _forms(word).isdisjoint(_forms(name)) and not _is_like(word, name):
             continue
-        if not _known(word, _WORK | _CARS):  # "heat shield" doesn't name Pat Shields
+        if not _known(word, _PLAIN):  # "heat shield" doesn't name Pat Shields
             return True
     for start in range(len(pieces)):
         joined = ""
@@ -518,7 +521,7 @@ _TIRE = re.compile(r"(?:p|lt)?\d{3}/\d\dz?r\d\d[a-z]?")
 def is_everyday(code: str) -> bool:
     """Whether this is no part number, though it has a digit or a dash."""
     code = code.casefold().strip()
-    bare, usual = re.sub(r"[\W_]", "", code), _WORK | _CARS | _EVERYDAY
+    bare, usual = re.sub(r"[\W_]", "", code), _PLAIN | _EVERYDAY
     numbers = re.findall(r"\d+", code)
     if not numbers:  # CLT-GAL, and not "Clutch kit" or O-ring
         parts = code.split("-")

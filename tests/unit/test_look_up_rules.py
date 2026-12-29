@@ -150,6 +150,9 @@ def test_a_last_name_elsewhere_in_the_vehicle_stops_it() -> None:
         ("Example Brakes", "Example Brakes, brakes", "brakes for Example Brakes", False),
         # Any other word can be a person's name, whoever wrote it.
         (NAME, "Quillfeather clutch", "do the Quillfeather clutch", False),
+        # Also one that is the name of a transmission.
+        ("Allison Example", "Replace clutch for Allison", "a clutch for Allison", False),
+        ("Allison Example", "Replace Allison's clutch", "a clutch for Allison", False),
     ],
 )
 def test_a_business_named_after_the_work(customer: str, work: str, said: str, goes: bool) -> None:
