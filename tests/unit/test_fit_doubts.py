@@ -1,11 +1,23 @@
 """When the app doubts that a part fits, and what settles it (change 2.7, part c)."""
 
 from decimal import Decimal
+from time import perf_counter
 from typing import Any
 
 import pytest
 
-from estimator.tools.agreed import FitAnswer, called, doubt, fit_answer
+from estimator.tools.agreed import (
+    FitAnswer,
+    called,
+    doubt,
+    fit_answer,
+    is_about_it,
+    is_for_something_else,
+    no_doubt,
+    numbers_chosen,
+    part_asked,
+    says_no_more,
+)
 from estimator.tools.fit import Records, after_a_change, noted, numbers_on, why
 from estimator.workspace.documents import Document, Entry
 from estimator.workspace.similar import PastJob
@@ -205,6 +217,36 @@ def test_the_same_part_on_two_lines_has_one_name() -> None:
     answer = fit_answer("the pilot bearing fits", other, {"L1", "L2"})
     assert answer
     assert not answer.fits
+
+
+LONG = 299
+ROWS = (
+    *("it fits fine ", "yes ", "no thanks ", "good ", "ok ", "the pilot bearing fits fine "),
+    *("pilot ", "pilot bearing ", "the pilot, ", "pilot and ", "the ", "line 1 and ", "all parts "),
+    *("sell the bearing at $30 ", "it is $30 ", "take the belt off ", "no belt ", "belt and "),
+    *("looks good to me ", "no, looks good ", "please ", ".", "- ", "PB-77 ", "1,", "make it "),
+    *("fits ", "the pilot bearing is fine too ", "they all fit ", "leave the belt out "),
+)
+
+
+@pytest.mark.parametrize("row", ROWS)
+@pytest.mark.parametrize("end", ["", "x", "?", "fits"])
+def test_a_long_message_takes_no_time(row: str, end: str) -> None:
+    """One plain row of phrases can be split in many ways. It used to try them all."""
+    said = (row * LONG)[: LONG - len(end)] + end
+    long = (row * 9999)[:20_000] + end
+    began = perf_counter()
+    for text in (said, long):
+        fit_answer(text, LINES, {"L1", "L2"})
+        doubt(text, text)
+        doubt(row, text, names={"pilot", "bearing"}, whole=False)
+        no_doubt(row, text, items={"belt"}, lines={"pilot", "bearing"}, asked=True)
+        is_for_something_else("Yes", text, names={"pilot"})
+        is_about_it(text, names={"pilot"})
+        says_no_more(text, names={"pilot"}, vehicle=set())
+        part_asked(text + "?", LINES, {"L1", "L2"}, set())
+        numbers_chosen(text, {"pilot"})
+    assert perf_counter() - began < 1
 
 
 def test_a_yes_to_the_fit_is_none_to_the_quote() -> None:

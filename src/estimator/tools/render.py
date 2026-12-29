@@ -5,7 +5,8 @@ from collections.abc import Iterator, Mapping, Sequence, Set
 from decimal import Decimal
 
 from estimator.engine.preview import PricedLine, Totals
-from estimator.tools.fit import FROM_A_JOB, doubts
+from estimator.tools.agreed import how_to_name
+from estimator.tools.fit import FROM_A_JOB, NO_VEHICLE, called_lines, doubts, has_no_vehicle
 from estimator.workspace.documents import YOU_WROTE, Document, Entry
 from estimator.workspace.vehicle import Car, compare, differs
 
@@ -106,7 +107,9 @@ def _other_vehicles(doc: Document) -> Iterator[str]:
     ours = doc.car or Car()
     found: dict[str, list[str]] = {}  # the lines, by what differs on them
     for position, line in enumerate(doc.lines, 1):
-        if line.needs_review(doc.vehicle) and FROM_A_JOB in line.concern:
+        if line.needs_review(doc.vehicle) and (
+            FROM_A_JOB in line.concern or NO_VEHICLE in line.concern
+        ):
             continue  # the doubt about its fit says so
         notes: list[str] = []
         for car in line.suggested.cars if line.suggested and from_a_job(line) else ():
@@ -236,13 +239,26 @@ def _rate(doc: Document, which: str) -> str:
 
 
 def _how_to_settle(doc: Document) -> str:
-    """With several parts in doubt, "it fits" doesn't say which one."""
+    """What the owner can write. Each of these is one that the app takes."""
     waiting = [line for line in doc.lines if line.needs_review(doc.vehicle)]
-    if len(waiting) == 1:
-        return "If it fits, say “it fits”."
-    named = [re.findall(r"[A-Za-z]{3,}", line.description.split(",")[0]) for line in waiting]
-    called = next((" ".join(words).lower() for words in named if words), "part")
-    return f"To say that they fit, name each part, such as “the {called} fits”."
+    unknown = [line for line in waiting if has_no_vehicle(line)]
+    others = [line for line in waiting if line not in unknown]
+    said = []
+    if len(unknown) > 1:
+        which = " for the ones without a vehicle" if others else ""
+        said.append(f"If they fit, say “all parts fit”{which}.")
+    elif unknown:
+        others = waiting
+    if others:
+        lines, open_ones = called_lines(doc), {line.line_id for line in waiting}
+        first = others[0]
+        words = how_to_name(first.line_id, lines, open_ones, first.description)
+        if len(others) == 1:
+            also = f" For {cell(first.description)}," if said else " If it fits,"
+            said.append(f"{also.strip()} say “{words}”.")
+        else:
+            said.append(f"Name each {'other ' if said else ''}part that fits, such as “{words}”.")
+    return " ".join(said)
 
 
 def _own_markups(doc: Document) -> Iterator[str]:
@@ -274,8 +290,7 @@ def block(
     for note in (checks := _to_check(doc)):
         rows += ["", note]
     if checks:
-        too = " A yes to the whole quote says so too." if finished else ""
-        rows += ["", f"{_how_to_settle(doc)}{too}"]
+        rows += ["", _how_to_settle(doc)]
     if any(line.suggested for line in doc.lines):
         amount = "total" if finished else "amount"
         rows += ["", f"This {amount} includes suggested values. Check the lines that say so."]

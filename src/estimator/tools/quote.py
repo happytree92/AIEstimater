@@ -6,7 +6,7 @@ model can't repeat or change one. The quote itself is drawn by `render.block`.
 
 import json
 import re
-from collections.abc import Callable, Collection, Coroutine, Sequence, Set
+from collections.abc import Callable, Collection, Coroutine, Mapping, Sequence, Set
 from decimal import Decimal
 from typing import Any
 
@@ -21,11 +21,15 @@ from estimator.engine.preview import Record
 from estimator.observability.logging import get_logger
 from estimator.tools import prose
 from estimator.tools.agreed import (
+    LABOR_WORDS,
+    FitAnswer,
     called,
     doubt,
     fit_answer,
-    is_about_the_fit,
+    is_about_it,
     is_for_something_else,
+    part_asked,
+    says_no_more,
 )
 from estimator.tools.answers import (
     AND,
@@ -40,7 +44,10 @@ from estimator.tools.fit import (
     BY_THE_AI,
     Records,
     after_a_change,
+    called_lines,
     doubts,
+    has_no_vehicle,
+    is_ours,
     noted,
     numbers_on,
     taken_over,
@@ -122,6 +129,7 @@ from estimator.workspace.similar import (
 from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import (
     Car,
+    adds_a_trim,
     compare,
     differs,
     numbers_written,
@@ -136,7 +144,6 @@ __all__ = ["SCHEMAS", "Accept", "SetPrice", "Toolbox"]
 # What the owner may call a line when they agree to it.
 _NUMBERED = ("part", "material", "customer_supplied")
 _ENGINE = re.compile(r"\b(?:engines?|motors?|liters?|litres?|cylinders?|v\d+|\d\.\d ?l?)\b")
-LABOR_WORDS = {"hour", "hours", "hr", "hrs", "labor", "time"}
 PART_WORDS = {"part", "parts", "price", "one", "ones"}
 
 
@@ -591,7 +598,7 @@ class Toolbox:
             doc = doc.without_outdated(old)
             await build.identities(db, record, doc)
             is_other = not same_fields(car, old.car) or not same_request(old.brief, doc.brief, car)
-            if doc.lines and (is_other or old.vehicle != doc.vehicle):
+            if (doc.lines or doc.doubted) and (is_other or old.vehicle != doc.vehicle):
                 jobs = await self._jobs_for(db, old, doc)
                 if is_other:
                     # Otherwise a value that the owner cleared would come back with a name.
@@ -718,7 +725,7 @@ class Toolbox:
         lines = []
         theirs, ours = old.car or Car(), doc.car or Car()
         for before, line in zip(old.lines, doc.lines, strict=True):
-            stays = same_fields(old.car, doc.car)
+            stays = same_fields(old.car, doc.car) or adds_a_trim(theirs, ours)
             if line.kind in ("part", "material") and (old.vehicle != doc.vehicle or line != before):
                 records = self._records(before, before.description, old, jobs)
                 stays = stays or (only_adds(theirs, ours) and records.says_the_same(theirs, ours))
@@ -730,7 +737,15 @@ class Toolbox:
             if decision and decision.vehicle == old.vehicle and stays:
                 decision = decision.model_copy(update={"vehicle": doc.vehicle})
             lines.append(line.model_copy(update={"decision": decision}))
-        return doc.model_copy(update={"lines": tuple(lines)})
+        # With a gap filled in it is the same vehicle, so what was taken off is still in doubt.
+        is_same = same_fields(old.car, doc.car) or only_adds(theirs, ours)
+        gone = tuple(
+            off.model_copy(update={"vehicle": doc.vehicle})
+            if is_same and off.vehicle == old.vehicle
+            else off
+            for off in doc.doubted
+        )
+        return doc.model_copy(update={"lines": tuple(lines), "doubted": gone})
 
     async def _with_engine(self, db: AsyncSession, car: Car, body: SetJob) -> Car:
         """The vehicle with the engine that it has on the quote, if the AI only left that out.
@@ -1167,9 +1182,10 @@ class Toolbox:
         """The owner says yes. It counts only for the quote that they had in front of them."""
         record, doc = await self._open(db)
         self._show = True  # also after a refusal, so that the next yes is about what is on screen
-        in_doubt = {line.line_id for line in doc.lines if line.needs_review(doc.vehicle)}
-        if not in_doubt.isdisjoint(body.lines):
-            return await self._accept_fit(db, record, doc, body, in_doubt)
+        in_doubt = [line for line in doc.lines if line.needs_review(doc.vehicle)]
+        if any(line.line_id in body.lines for line in in_doubt):
+            return await self._accept_fit(db, record, doc, body)
+        all_open = body.model_copy(update={"lines": [line.line_id for line in in_doubt]})
         names, known = self._about(doc, body.lines)
         if problem := doubt(
             body.words,
@@ -1179,6 +1195,8 @@ class Toolbox:
             numbers=known,
             whole=not body.lines,
         ):
+            if in_doubt and not body.lines:
+                return await self._accept_fit(db, record, doc, all_open)
             raise ToolError(
                 f"{problem} Nothing is accepted. Make the change they ask for, if there is one. "
                 "Then ask them to check the quote and to say “looks good”."
@@ -1196,6 +1214,8 @@ class Toolbox:
             names & set(re.findall(r"[\w']+", body.words.casefold()))
         )
         prose = hide_quotes(self._reply, by_user=False)
+        if in_doubt and not body.lines and not self._says_no_more(prose, doc, in_doubt):
+            return await self._accept_fit(db, record, doc, all_open)
         # "Is the quote for the 2015 Mustang ready for Demo Shop?"
         about |= {*f"{doc.vehicle} {doc.customer}".casefold().split()}
         if not is_named and is_for_something_else(self._answer, prose, names=about):
@@ -1223,61 +1243,104 @@ class Toolbox:
         self._answers.accepted |= known
         return state
 
+    def _says_no_more(self, prose: str, doc: Document, in_doubt: Sequence[Entry]) -> bool:
+        """Whether a yes to the quote can be about the open doubts too, after this reply."""
+        asks = any(not is_ours(said) for line in in_doubt for said in line.concern.splitlines())
+        if asks and is_for_something_else(self._answer, "", names=set(), concerns=True):
+            return False  # "Yes" may answer what the AI wants checked
+        names = frozenset[str]().union(*called_lines(doc).values())
+        vehicle = called(f"{doc.vehicle} {doc.customer}")
+        return says_no_more(prose, names=names, vehicle=vehicle)
+
     async def _accept_fit(
-        self, db: AsyncSession, record: Estimate, doc: Document, body: Accept, in_doubt: Set[str]
+        self, db: AsyncSession, record: Estimate, doc: Document, body: Accept
     ) -> dict[str, Any]:
         """The owner says that a part fits. It says nothing about the price or another line.
 
         It counts for the doubts that their words name. Without a name it counts only if one doubt
-        is open, and the last reply showed it and asked about nothing else.
+        was open, and the last reply showed it and asked about nothing else. All of this is about
+        the quote that they had on screen: an earlier call for the same message, or a line that
+        this one took off, changes nothing. "All parts fit" counts for those of past jobs without a
+        vehicle, whatever lines the AI names. It counts for the others only if the last reply can
+        have been about nothing else.
         """
-        words = {
-            line.line_id: called(line.description, line.code)
-            | (LABOR_WORDS if line.kind == "labour" else set())
-            for line in doc.lines
-        }
-        said = fit_answer(self._answer, words, in_doubt)
+        seen = self._seen[1] if self._seen and self._seen[0] == record.id else None
+        lines = called_lines(seen) if seen else {}
+        waiting = [line for line in seen.lines if line.needs_review(seen.vehicle)] if seen else []
+        in_doubt = {line.line_id for line in waiting}
+        said = fit_answer(self._answer, lines, in_doubt)
         if said is None:
             raise ToolError(
                 "That is not a plain yes to the fit: it asks, changes or leaves out something. "
                 "Nothing is accepted. Do what they ask for, and ask again which part fits."
             )
         fits = {*said.fits}
-        waiting = [line for line in doc.lines if line.line_id in in_doubt]
-        if not fits and len(in_doubt) == 1 and (said.is_it or said.is_bare):
-            reply = hide_quotes(self._reply, by_user=False)
-            if said.is_bare:  # it may answer what the AI asks in its concern
-                reply = "\n".join([reply, *waiting[0].concern.splitlines()])
-            names = words[waiting[0].line_id] | called(doc.vehicle)
-            is_whole = price(doc)[1] is not None  # else the chat may have asked "is it that part?"
-            if is_about_the_fit(reply, names=names, is_bare=said.is_bare) and (
-                is_whole or not said.is_bare
-            ):
-                fits = {*in_doubt}
+        if seen:
+            fits = self._fits(said, seen, lines, waiting, {*body.lines})
         fits = {
             line.line_id
-            for line in waiting
-            if line.line_id in fits & {*body.lines} and self._doubt_was_shown(record, doc, line)
+            for line in doc.lines
+            if line.line_id in fits
+            and line.needs_review(doc.vehicle)
+            and self._doubt_was_shown(record, doc, line)
         }
         if not fits:
             raise ToolError(
                 "Those words don't say which part fits, or the user has not seen that doubt yet. "
                 "Nothing is accepted. Ask about each part in check_fit by its name."
             )
-        good = [key for key in body.lines if said.is_bare or key in said.good]
-        shown = [key for key in good if self._were_shown(record, doc, [key])]
+        # "The bearing fits and the hours are fine". What is fine on a line in doubt is its fit.
+        shown = [
+            key
+            for key in body.lines
+            if key in said.good - in_doubt and self._were_shown(record, doc, [key])
+        ]
         after = doc.with_fit(fits, self._answer)
         for key in shown:
             try:
                 after = after.accept([key])
             except ValueError:
-                continue  # it isn't finished, or its own fit is still open
+                continue  # it isn't finished
         was_shown = self._was_shown(record, doc)
         state = await self._save(db, record, after, agreed=True)
         if was_shown:
             self._agreed = (record.id, record.generation)
         self._answers.accepted |= self._about(doc, shown)[1] if shown else set()
         return state
+
+    def _fits(
+        self,
+        said: FitAnswer,
+        seen: Document,
+        lines: Mapping[str, Set[str]],
+        waiting: Sequence[Entry],
+        chosen: Set[str],
+    ) -> set[str]:
+        """The `waiting` lines of the quote on screen that this answer settles.
+
+        `chosen` are those that the AI takes it for. That can only leave some out.
+        """
+        reply = hide_quotes(self._reply, by_user=False)
+        in_doubt, vehicle = {line.line_id for line in waiting}, called(seen.vehicle)
+        names = vehicle.union(*(lines[key] for key in in_doubt))
+        asked = part_asked(reply, lines, in_doubt, vehicle)
+        # A plain yes may answer what the AI wants checked instead.
+        sure = {line.line_id for line in waiting if all(map(is_ours, line.concern.splitlines()))}
+        fits = {*said.fits} | (said.fine & asked & sure)
+        if said.is_bare:
+            fits |= asked & sure
+        elif said.is_it:
+            only = asked or (in_doubt if is_about_it(reply, names=names) else set())
+            fits |= only if len(only) == 1 else set()
+        fits &= chosen
+        if said.is_all and not (said.is_both and len(in_doubt) != 2):
+            is_clear = is_about_it(reply, names=names)
+            fits |= {
+                line.line_id
+                for line in waiting
+                if is_clear or (has_no_vehicle(line) and not said.is_they)
+            }
+        return fits
 
     def _doubt_was_shown(self, record: Estimate, doc: Document, line: Entry) -> bool:
         """Whether the last reply named this doubt, whatever else changed on the line since."""

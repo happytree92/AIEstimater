@@ -220,6 +220,13 @@ def only_adds(old: Car, new: Car) -> bool:
     return compare(old, new) == "same" and kept and (not old.year or bool(new.year))
 
 
+def adds_a_trim(old: Car, new: Car) -> bool:
+    """Whether the second is the first with only a trim added: "Mustang GT Premium"."""
+    ours, theirs = _read(old), _read(new)
+    same = old.year == new.year and ours._replace(trims=theirs.trims) == theirs
+    return same and ours.trims < theirs.trims
+
+
 def differs(quote: Car, job: Car) -> str:
     """What to know about the past job's vehicle, such as "2014, not 2016". Empty if nothing."""
     ours, theirs = _read(quote), _read(job)
