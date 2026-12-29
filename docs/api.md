@@ -334,7 +334,10 @@ rate to 140" names the new rate. Other words for more or less, such as "plus 10 
 10", are refused: they may not be the whole rate. Only "add 6% tax" counts, on a quote that has no tax yet. A number beside
 "times", "points" or "over" is no price of a line either. Each number has
 one use, so a rate is never also a price or hours, in either order and in later messages. Anything
-else is refused, and nothing changes. The reply shows each rate as the app read it, and the lines that keep a
+else is refused, and nothing changes. With `line`, the ID of a line, `set_rate` sets the markup of that
+line only. The message, or the question it answers, must name exactly that line. The usual markup is given
+back the same way. The line then has `own_markup` in the result, without the number. A number is never
+taken for a line and for the quote. The reply shows each rate as the app read it, and the lines that keep a
 markup of their own. A tool result has `ask_for` while a rate is missing. `past_job_also_had` names the parts and materials that the similar past job had and the quote
 lacks, never with a price. `leave_out` takes those names and the user's exact words, and works only for a plain no. It leaves out
 only parts that the user named, or that the last reply asked about or showed. `change_line` with `remove`

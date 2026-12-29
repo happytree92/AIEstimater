@@ -108,8 +108,8 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
   again. “400 for labor” is no rate per hour. Say “130 an hour”.
 - **Give the whole rate, not the change.** “Plus 10 an hour” or “2% more tax” is asked about. Say “the labor
   rate is 130”.
-- **A markup is for the whole quote.** “30% markup on that one” is asked about. So is “our markup is 30%”
-  after a question about one line. Then say “30% markup on all parts”. A line with a markup that you
+- **“30% markup on all parts” is for the whole quote.** After a question about one line, “our markup is 30%”
+  counts for that line. A line with a markup that you
   typed in the workspace keeps it, and the reply says which line.
 - What you said for another car earlier in the chat doesn't count for the current quote.
 - **After a discount, a bare number is asked about.** You say “knock 40 off the kit” and then “make it 30”. That can be
@@ -145,6 +145,23 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
   also ends it for the parts that it named.
 - **“Nothing similar on record”** stands above a new quote when no approved job did such work on the
   same make and model. A past job with several labor rows lends no hours, but this isn't said then.
+
+### Outside work and several labor lines
+
+- **Outside work** is what another shop does for you. Say “machine shop charges me 1400”, and the line
+  gets the usual markup. The line says which markup it has.
+- **A markup for one line:** “machine shop charges me 1400, mark it up 10%”, “10% markup on the machine
+  shop”, or “10%” when the chat asks “What markup on the machine shop?”. The rest of the quote keeps its
+  own. It works for parts too, and the line shows your words.
+- That markup stays when you change the one for the quote, or the cost. “Usual markup on the machine shop”
+  takes it back. So does another markup that you type in **Details**.
+- The words must name one line. After “belt 20, machine shop 1400, mark it up 10%” the chat asks which one.
+  “10% off”, “plus 10%” and “no markup” are asked about too. For none, say “0% markup”.
+- **Say whose price it is.** “Charges me” is your cost, “bill him” is your price. “Machine shop 1400” can be
+  both, so look at the line before you accept.
+- **Each job has its own labor line and hours:** “18 hours out and in, 14 to assemble”. A number counts once.
+  Later “15 to assemble” changes that line only. “Engine 18 hours” fits both, so the chat asks.
+- The PDF shows no cost and no markup.
 
 ### Work that may turn out to be needed
 

@@ -227,7 +227,8 @@ def test_the_ai_cannot_supply_a_rate(shop: Garage, said: str, call: Call) -> Non
 
 def test_the_tool_takes_words_and_no_number() -> None:
     schema = SCHEMAS["set_rate"]["input_schema"]
-    assert set(schema["properties"]) == {"which", "words"}
+    assert set(schema["properties"]) == {"which", "words", "line"}
+    assert {each["type"] for each in schema["properties"].values()} == {"string"}
     assert set(schema["properties"]["which"]["enum"]) == set(EVERY)
 
 

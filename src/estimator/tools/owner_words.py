@@ -1068,4 +1068,26 @@ def _fitting(
             for line in one.lines
         }
         found.append(told if len(best) > 1 == len(told) else best)
+    if hours and len(labor) > 1 and (does := _with_task(about.own, labor)):
+        # "18 hours to pull the engine" isn't for the line that assembles it.
+        found = [lines & does or lines for lines in found]
+        return found or ([does] if len(does) < len(labor) else [])
     return found
+
+
+# "Out and in" and "remove and reinstall" are the same work.
+_TASKS = (
+    re.compile(r"\b(?:out|pull(?:ed|ing)?|remov(?:e|al|ing)|r ?& ?r|tear ?down)\b"),
+    re.compile(r"\b(?:(?:re)?install(?:ing|ation)?|r ?& ?r)\b"),
+    re.compile(r"\b(?:(?:re)?assembl(?:e|y|ing))\b"),
+)
+
+
+def _with_task(text: str, labor: Mapping[str, str]) -> set[str]:
+    """The labor lines that do the kind of work in these words. None if the words don't say."""
+
+    def tasks(words: str) -> set[int]:
+        return {at for at, task in enumerate(_TASKS) if task.search(words.casefold())}
+
+    said = tasks(text)
+    return {line for line, name in labor.items() if said <= tasks(name)} if said else set()

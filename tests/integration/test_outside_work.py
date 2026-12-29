@@ -114,10 +114,11 @@ def test_the_answer_to_a_question_about_one_line(shop: Garage) -> None:
         price("L1", "Head gasket set costs me $100"),
         price("L2", "Machine shop 1400"),
     ]
+    shop.name = "first"
     shop.say(said, calls, question, chat=shop.name)
     told, _ = ask(shop, "10%", rate("markup", "10%"))
     assert "error" in told, "it is no markup for the whole quote"
-    shop.name = f"{shop.name} again"
+    shop.name = "second"
     shop.history.clear()
     shop.say(said, calls, question, chat=shop.name)
     assert TOTAL in tell(shop, "10%", [own("L2", "10%")])
@@ -298,6 +299,13 @@ def test_a_markup_never_goes_on_a_selling_price(shop: Garage) -> None:
     assert stored(shop)["lines"][1].get("markup_said") is None
 
 
+def test_a_tax_rate_beside_it_is_read_too(shop: Garage) -> None:
+    begin(shop, ASK.removesuffix(f", {MARKUP}"), ("show_quote", {}))
+    said = "tax is 8%, 10% markup on the machine shop"
+    calls = [own("L2", "10% markup on the machine shop"), rate("tax", "tax is 8%")]
+    assert "**Total $1,798.20**" in tell(shop, said, calls)  # 1665.00 and 133.20
+
+
 # --- Several labor lines ----------------------------------------------------------------------
 
 TIMES = "Rebuild the engine on a 2010 Outback, 18 hours out and in, 14 to assemble"
@@ -335,6 +343,27 @@ def test_hours_are_used_once_and_on_their_own_line(shop: Garage, first: str, sec
     times = [line["quantity"] for line in lines]
     assert times != ["18", "18"]
     assert times != ["14", "18"]
+
+
+@pytest.mark.parametrize(
+    ("said", "line", "other"),
+    [
+        ("make the assembly 15 hours", "L2", "L1"),
+        ("assembly 15 hours", "L2", "L1"),
+        ("15 to assemble", "L2", "L1"),
+        ("15 out and in", "L1", "L2"),
+    ],
+)
+def test_later_hours_change_only_the_line_of_that_work(
+    shop: Garage, said: str, line: str, other: str
+) -> None:
+    start(shop, TIMES, two_jobs())
+    before = stored(shop)["lines"]
+    tell(shop, said, [hours(other, said), hours(line, said)])  # the AI tries the wrong one first
+    after = {one["line_id"]: one["quantity"] for one in stored(shop)["lines"]}
+    kept = {one["line_id"]: one["quantity"] for one in before}
+    assert after[line] == "15"
+    assert after[other] == kept[other]
 
 
 def shop_has_quote(shop: Garage) -> bool:

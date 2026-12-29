@@ -14,7 +14,7 @@ from typing import NamedTuple
 
 from estimator.tools.items import WORD, known_as, word_set
 from estimator.tools.owner_words import RefusedError, message_of, where
-from estimator.tools.render import START
+from estimator.tools.render import NOTHING_SIMILAR, START
 from estimator.workspace.documents import Entry
 
 _SIGN = "\0"  # each number is written as this sign, once for each letter of it
@@ -36,7 +36,7 @@ _ITEM = r"(?P<item>[a-z][a-z0-9' /-]*?)"
 _ON = rf"(?: (?:on|for) {_ITEM})?"
 _COST = r"(?:my |our )?cost"
 _START = (
-    r"(?:(?:yes|yeah|yea|yep|ok|okay|sure|please|just|actually|no|sorry"
+    r"(?:(?:yes|yeah|yea|yep|ok|okay|sure|please|just|actually|sorry"
     r"|(?:can|could|will|would) you) )*"
 )
 _END = r"(?: (?:please|pls|thanks|thank you|thx|then|too|instead))*"
@@ -53,7 +53,7 @@ _WITH_MARKUP = _patterns(
     rf"{_CHANGE}{_OWN}{_ON} (?:to|at) {_SIZE}",
     rf"mark {_ITEM} up (?:by )?{_SIZE}",
     rf"mark up {_ITEM} (?:by )?{_SIZE}",
-    rf"{_GIVE}{_ITEM} (?:(?:gets?|has|at|is|with|needs|takes) )?{_SIZE} {_OWN}",
+    rf"{_GIVE}{_ITEM}(?: ?:)? (?:(?:gets?|has|at|is|with|needs|takes) )?{_SIZE} {_OWN}",
     rf"(?:{_CHANGE})?{_ITEM} {_MARKUP}{_IS}{_SIZE}",
 )
 _WITH_PERCENT = _patterns(
@@ -69,7 +69,9 @@ _BACK_TO_USUAL = _patterns(
     rf"mark {_ITEM} up as usual",
 )
 # Only as the whole answer to a question about the markup of one line.
-_ALONE = _patterns(rf"{_GIVE}(?P<number>{_N})(?:{_P})?", rf"{_GIVE}{_BY}{_USUAL}(?: one)?")
+_ALONE = _patterns(
+    rf"(?:(?:make|call) it )?{_GIVE}(?P<number>{_N})(?:{_P})?", rf"{_GIVE}{_BY}{_USUAL}(?: one)?"
+)
 
 _SENTENCE = re.compile(r"[.!?;]+")
 _CUT = re.compile(
@@ -89,6 +91,8 @@ _TURNS = re.compile(
 _CORRECTED = re.compile(
     r"\s*(?:no|nope|wait|actually|sorry|scratch|never|unless|only if|if|but|make that|or|i mean)\b"
 )
+# "Machine shop 1540, that has 10% markup" says that it is in there already.
+_HAS_IT = re.compile(r"(?:it|that|this)(?:'s| is| has| was| comes)\b")
 _IT = {"it", "that", "this", "that one", "this one", "that line", "this line"}
 # Beside an item: what it costs. They name no other item.
 _OF_PRICE = word_set(
@@ -293,6 +297,8 @@ class _Reader:
         if not before:
             return None
         own, last = self.statements[at], before[-1]
+        if _HAS_IT.match(self.signs, own.start, own.end):
+            return None
         if own.sentence - last.sentence > (1 if is_it else 0):
             return None
         if not is_it and re.search(rf"\b{_MARKUP}\b", self.reply.casefold()):
@@ -357,7 +363,8 @@ def _asked_line(reply: str, names: _Names) -> tuple[str | None, bool]:
 
     It must be the last thing that the reply says, and the only question.
     """
-    prose = reply.replace("\u2019", "'").casefold().partition(START.casefold())[0]
+    prose = reply.replace("\u2019", "'").replace(NOTHING_SIMILAR, "")
+    prose = prose.casefold().partition(START.casefold())[0]
     said = [one.strip() for one in re.split(r"(?<=[.!?])\s|\n", prose) if one.strip()]
     if not said:
         return None, False

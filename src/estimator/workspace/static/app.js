@@ -461,7 +461,7 @@ function draw() {
             (l.if_needed ? "checked" : "") +
             ">If needed, not in the total</label>") +
         (l.markup_percent != null
-          ? "<small data-basis>Cost + " + esc(l.markup_percent) + "% markup</small>"
+          ? "<small data-basis>Cost + " + esc(l.markup_percent) + "% markup" + (l.markup_said?.percent === l.markup_percent ? ", this line only" : "") + "</small>"
           : "") +
         "</div></div>"
       );

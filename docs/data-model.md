@@ -333,6 +333,12 @@ quote reaches such a line, also while it waits (`held.kept`). One that the owner
 It is left out when not set, and 0.10.1 to 0.13.0 drop it. In a draft without it, a line with a `source`
 follows the quote, because the chat set its markup. Any other line keeps its markup, and the reply says so.
 
+`markup_said` on a line is a markup that the owner gave for that line alone: `percent`, their `words`, and
+the `message` and `number` it stands at. While the line has a cost and no price, `markup_percent` has the
+same number. It stays while the line waits, and goes when another markup is typed in the workspace. It is
+left out when not set. 0.13.0 ignores it and still reads `markup_percent`, so the total is the same. It
+drops the field when it saves, and gives the line the usual markup if the cost comes only there.
+
 `estimates.shown_generation` is the version of the quote that the chat drew last, written in the
 same transaction. It is null for a quote that the chat hasn't shown since the upgrade.
 
