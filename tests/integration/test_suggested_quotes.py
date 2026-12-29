@@ -326,7 +326,7 @@ def test_from_the_first_reply_to_the_pdf(quote: Quote) -> None:
     for snapshot in snapshots:
         assert "suggested" not in json.dumps(snapshot)
         assert "needs_acceptance" not in json.dumps(snapshot)
-        assert snapshot["pricing"]["engine_version"] == "manual-3"
+        assert snapshot["pricing"]["engine_version"] == "manual-4"
         kit, bearing, labor = snapshot["document"]["lines"]
         assert (kit["unit_price"], bearing["unit_price"]) == ("680.00", "10.00")
         assert (labor["quantity"], labor["hours_confirmed"]) == ("11", True)

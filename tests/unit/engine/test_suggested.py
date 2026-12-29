@@ -186,7 +186,7 @@ def test_without_suggestions_the_stored_result_is_that_of_manual_2() -> None:
         ("e", "40.00", "40.00", "owner", []),
     ]
     assert dumped(result) == {
-        "engine_version": "manual-3",
+        "engine_version": "manual-4",
         "lines": [dict(zip(keys, row, strict=True)) for row in rows],
         "totals": {
             "subtotal": "149.09",
@@ -318,4 +318,5 @@ def test_the_engine_stays_pure() -> None:
     assert used <= {"re", "decimal", "typing", "pydantic"}
     known = {"line_id", "description", "kind", "quantity", "taxable", "unit_price", "unit_cost"}
     known |= {"markup_percent", "hours_confirmed", "suggested_quantity", "suggested_unit_price"}
+    known |= {"section", "if_needed"}
     assert set(Line.model_fields) == known, "no names, jobs or notes"

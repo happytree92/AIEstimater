@@ -6,7 +6,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, model_validator
 
-ENGINE_VERSION = "manual-3"
+ENGINE_VERSION = "manual-4"
+OTHER = "Other"  # the section of lines without one, if another line has one
 CENT = Decimal("0.01")
 HUNDRED = Decimal(100)
 
@@ -51,6 +52,9 @@ class Line(Record):
     # Likely values that nobody accepted yet. Each one counts only where the real one is missing.
     suggested_quantity: Quantity | None = None
     suggested_unit_price: Money | None = None
+    section: str = Field(default="", max_length=160)
+    # Work that may turn out to be needed. It has a price and is counted nowhere.
+    if_needed: StrictBool = False
 
     @model_validator(mode="after")
     def consistent_pricing(self) -> Line:
@@ -78,6 +82,7 @@ class Draft(Record):
     tax_percent: Annotated[Percent, Field(le=100)]
     hourly_rate: Money | None = None
     card_fee: CardFee | None = None
+    budget: Money | None = None  # what the customer wants to spend. It changes no price.
     lines: tuple[Line, ...] = Field(min_length=1, max_length=500)
 
     @model_validator(mode="after")
@@ -105,12 +110,21 @@ class Totals(Record):
     total: Decimal
     # Whether any amount in here rests on a suggested value.
     suggested: bool = Field(default=False, exclude_if=lambda value: not value)
+    # The budget minus the total. Below zero if the total is over it.
+    budget_left: Decimal | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class SectionTotal(Record):
+    name: str
+    subtotal: Decimal  # without tax and card fee
 
 
 class Preview(Record):
     engine_version: str = ENGINE_VERSION
     lines: tuple[PricedLine, ...]
     totals: Totals | None
+    # In the order of their first counted line. They add up to the subtotal. Empty without totals.
+    sections: tuple[SectionTotal, ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
 def _money(value: Decimal) -> Decimal:
@@ -160,14 +174,30 @@ def _price(line: Line, hourly_rate: Decimal | None) -> PricedLine:
     )
 
 
+def _sections(counted: list[tuple[Line, Decimal]]) -> tuple[SectionTotal, ...]:
+    if not any(line.section for line, _ in counted):
+        return ()
+    subtotals: dict[str, Decimal] = {}
+    for line, amount in counted:
+        name = line.section or OTHER
+        subtotals[name] = subtotals.get(name, Decimal("0.00")) + amount
+    return tuple(SectionTotal(name=name, subtotal=value) for name, value in subtotals.items())
+
+
 def preview(draft: Draft) -> Preview:
     """Return line decisions even when the estimate is not ready to total."""
     with localcontext(Context(prec=38, rounding=ROUND_HALF_UP)):
         lines = tuple(_price(line, draft.hourly_rate) for line in draft.lines)
         subtotal = taxable = Decimal("0.00")
+        counted: list[tuple[Line, Decimal]] = []
+        suggested = False
         for source, result in zip(draft.lines, lines, strict=True):
+            if source.if_needed:
+                continue
             if result.amount is None:
                 return Preview(lines=lines, totals=None)
+            counted.append((source, result.amount))
+            suggested = suggested or result.suggested
             subtotal += result.amount
             if source.taxable:
                 taxable += result.amount
@@ -180,12 +210,14 @@ def preview(draft: Draft) -> Preview:
             if draft.card_fee.taxable:
                 taxable += fee
                 tax = _money(taxable * draft.tax_percent / HUNDRED)
+        total = _money(subtotal + (fee or 0) + tax)
         totals = Totals(
             subtotal=subtotal,
             taxable_subtotal=taxable,
             card_fee=fee,
             tax=tax,
-            total=_money(subtotal + (fee or 0) + tax),
-            suggested=any(line.suggested for line in lines),
+            total=total,
+            suggested=suggested,
+            budget_left=None if draft.budget is None else _money(draft.budget - total),
         )
-        return Preview(lines=lines, totals=totals)
+        return Preview(lines=lines, totals=totals, sections=_sections(counted))
