@@ -296,7 +296,7 @@ async def assembly(number: int, revision: int, db: DB) -> list[dict[str, Any]]:
                 "kind": line.kind,
                 "description": line.description,
                 "code": line.code,
-                "quantity": str(line.quantity),
+                "quantity": None if line.quantity is None else str(line.quantity),
                 "unit": line.unit,
                 "taxable": line.taxable,
                 "product": item,

@@ -29,7 +29,7 @@ from estimator.tools.answers import (
     own_price,
 )
 from estimator.tools.held import has_value, hold
-from estimator.tools.if_needed_words import not_included, not_marked
+from estimator.tools.if_needed_words import not_marked
 from estimator.tools.items import names, same_item
 from estimator.tools.left_out import (
     AlsoHad,
@@ -82,6 +82,7 @@ from estimator.workspace.documents import (
     Held,
     IfNeeded,
     Preferences,
+    Removed,
     Said,
     Suggested,
     TakenOff,
@@ -210,6 +211,7 @@ class Toolbox:
         # The quote that this reply took a yes to, as it was right after that.
         self._agreed: tuple[int, int] | None = None
         self._show = False
+        self._new_lines: set[str] = set()  # the lines that this reply added
         self._starts = False  # whether this reply has started the quote
         # The past jobs that a quote may learn from, and whose own invoices are not among them.
         self._past: tuple[tuple[str | None, Car], Sequence[PastJob]] | None = None
@@ -580,10 +582,12 @@ class Toolbox:
             await self._line(db, f"L{first + offset}", new, doc, jobs)
             for offset, new in enumerate(body.lines)
         ]
+        doc, added = self._marked_again(doc, added, [new.description for new in body.lines])
         for index, new in enumerate(body.lines):
-            if new.if_needed_words:
+            if new.if_needed_words and added[index].if_needed is None:
                 others = [*doc.lines, *(ln for ln in added if ln is not added[index])]
                 added[index] = self._if_needed(record, added[index], new, others)
+        self._new_lines |= {line.line_id for line in added}
         # What waited for the owner waits again, whatever the parts list or a past job says.
         left = list(doc.taken_off)
         for index, new in enumerate(body.lines):
@@ -643,7 +647,9 @@ class Toolbox:
         if line.kind == "customer_supplied":
             return line
         words, rest = new.if_needed_words, [other.description for other in others]
-        if self._answers.is_if_needed(record.id, words, line.description, rest):
+        if self._answers.is_if_needed(
+            record.id, words, line.description, rest, is_first=self._starts
+        ):
             return line.model_copy(update={"if_needed": _mark(words)})
         self._doubts.append(
             clean(not_marked("", "", line.description, ()) or "")  # says what to ask
@@ -830,6 +836,7 @@ class Toolbox:
         line = self._find(doc, body.line)
         if body.action == "remove":
             left = self._still_held(self._replace(doc, line, None), line)
+            left = self._still_if_needed(left, line)
             # "Take the belt off" is a no, so the app doesn't name it again. The AI alone says none.
             if line.kind != "labour" and is_turned_down(line.description, self._answer):
                 off = Declined(code=line.code, description=line.description)
@@ -866,10 +873,8 @@ class Toolbox:
             raise ToolError("A part that the customer supplies costs nothing and is on the quote.")
         if marks == (line.if_needed is not None):
             return doc
-        check = not_marked if marks else not_included
         rest = [other.description for other in doc.lines if other is not line]
-        prose = hide_quotes(self._reply, by_user=False)
-        if problem := check(body.words, self._answer, line.description, rest, prose):
+        if problem := self._answers.moves(body.words, line.description, rest, marks=marks):
             raise ToolError(clean(problem))
         mark = _mark(body.words) if marks else None
         return self._replace(doc, line, line.model_copy(update={"if_needed": mark}))
@@ -997,8 +1002,46 @@ class Toolbox:
                 return doc if said else self._replace(doc, other, hold(other, line.held))
         return doc.model_copy(update={"taken_off": (*doc.taken_off, off)})
 
+    def _still_if_needed(self, doc: Document, line: Entry) -> Document:
+        """The quote after an "if needed" line went. The one that takes its place has its mark."""
+        if line.if_needed is None:
+            return doc
+        off = Removed(
+            description=line.description,
+            labor=line.kind == "labour",
+            words=line.if_needed.words,
+            message=self._answers.latest,
+        )
+        for other in doc.lines:
+            if other.line_id in self._new_lines and self._is_same(off, other):
+                return self._replace(doc, other, self._marked_as(off, other, doc.lines))
+        return doc.model_copy(update={"removed": (*doc.removed, off)})
+
+    def _marked_again(
+        self, doc: Document, added: Sequence[Entry], called: Sequence[str]
+    ) -> tuple[Document, list[Entry]]:
+        """The new lines, with the mark of an "if needed" line that they bring back."""
+        left, lines = list(doc.removed), list(added)
+        for index, name in enumerate(called):
+            again = [off for off in left if self._is_same(off, lines[index], name)]
+            left = [off for off in left if off not in again]
+            if again:
+                lines[index] = self._marked_as(again[-1], lines[index], [*doc.lines, *lines])
+        return doc.model_copy(update={"removed": tuple(left)}), lines
+
+    def _marked_as(self, off: Removed, line: Entry, every: Sequence[Entry]) -> Entry:
+        """The line with that mark, unless the owner has put it in the total or asks for it now."""
+        rest = [other.description for other in every if other.line_id != line.line_id]
+        name = line.description
+        is_swap = off.message == self._answers.latest
+        if not is_swap and self._answers.names_line(name, rest):
+            return line
+        if self._answers.moves(self._answer, name, rest, marks=False) is None:
+            return line
+        return line.model_copy(update={"if_needed": line.if_needed or IfNeeded(words=off.words)})
+
     @staticmethod
-    def _is_same(off: TakenOff, line: Entry, called: str = "") -> bool:
+    def _is_same(off: TakenOff | Removed, line: Entry, called: str = "") -> bool:
         kind = line.kind == "labour" if off.labor else own_price(line)
         return kind and same_item(off.description, line.description, line.code, called)
 

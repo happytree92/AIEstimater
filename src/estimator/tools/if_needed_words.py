@@ -1,137 +1,277 @@
 """Whether the owner's words make a line "if needed", or put it back in the total (ADR-0050).
 
 The AI says which line and quotes the owner. This code decides, closed by default. A line that is
-marked by mistake drops out of the total, and then the quote is too low. So the words must have a
-condition that the app knows, and name this line and nothing else beside it. Anything else is a
-reason to ask. No I/O.
+marked by mistake drops out of the total, and then the quote is too low.
+
+So a line moves only if this file understands the whole clause: the item, its own work, its price
+and the condition, and nothing else. One word that is not known here and the chat asks. A new
+wording is added as a pattern of a clause, never as an exception. No I/O.
+
+How a message is read
+---------------------
+1. Each name of a line on the quote becomes one sign, and each number another (`_encoded`).
+2. A sentence is cut into clauses, and each clause has to fit one of `_CLAUSES` as a whole.
+   One that fits none of them is unknown (kind "").
+3. `_marked` and `_put_in` say which clause moves which line. A condition alone, as in "the
+   flywheel, 85, if needed", goes to the item beside it. An unknown clause beside it, or later
+   words on the same line, may turn it around. Then nothing moves.
 """
 
 import re
-from collections.abc import Iterator, Sequence
-from itertools import pairwise
+from collections.abc import Iterator, Mapping, Sequence
+from functools import lru_cache
 from typing import NamedTuple
 
 from estimator.tools.agreed import doubt
-from estimator.tools.items import names, same_item, word_set
+from estimator.tools.items import known_as, names, same_item, word_set
 from estimator.tools.owner_words import plain
 
 _LONGEST = 20_000  # of a message. A longer one is asked about.
+_LONGEST_CLAUSE = 200
+_LONGEST_NAME = 7  # words
 _SENTENCES = re.compile(r"(?<=[.!?;])(?!\d)")
-_JOINS = re.compile(
-    r"(?:\s*(?:[,()&+/:]|(?<!\S)-(?!\S)"
-    r"|\b(?:and|but|then|plus|with|so|or|also|while|because|since)\b))+\s*"
-)
-_STATE = (
-    r"(?:needed|necessary|required|worn(?: out)?|bad|shot|toast|leaking|leaks|damaged|cracked"
-    r"|broken|scored|warped|glazed|failed|failing|seized|loose|noisy|rusted|burnt|out of spec)"
-)
-_BE = r"(?:'s|'re| is| are| looks?| was| were| has| have)?"
-_NOT_GOOD = r"(?:not|isn't|aren't) (?:good|ok|okay|fine|usable|reusable|in spec)"
-_CONDITION = re.compile(
-    r"\b(?:(?:only|just) )*(?P<if>if|when|in case|unless) "
-    r"(?:(?:it|they|that|those|we|you|i|(?:the|that) (?P<subject>[a-z]+(?: [a-z]+){0,3}?))"
-    rf"{_BE} (?:(?:actually|really|very|still|found|already|too) )*)?"
-    rf"(?:{_STATE}|need be|{_NOT_GOOD}|needs? (?:it|one|to(?: be \w+)?|replacing|doing))\b"
-    r"|\b(?:as )?an option\b|\boptional\b"
-)
-# Beside a condition these can turn it around, or leave it open.
-_UNSURE = re.compile(
-    r"\b(?:not|never|\w+n't|cannot|no|whether|either|anyway|regardless|even|definitely|always"
-    r"|what|why|how|maybe|might|may|without|leave|skip|forget|drop|remove|or)\b"
-)
-_DONT = re.compile(r"\b(?:don't|do not|not|no need|leave|skip)\b")  # before "unless it's worn"
-_GROUP = re.compile(r"\b(?:both|all|each)\b")
-_ASKS_US = re.compile(r"\b(?:can|could|would|will) you\b")  # "can you add it?" is no question
-_PUTS_IN = re.compile(
-    r"\b(?:include|add(?! \$?\d)|do|replace|put|needs?|needed|want|go ahead|definitely"
-    rf"|(?:is|are|it's|was|were) {_STATE})\b"
-)
-_KEEPS_OUT = re.compile(
-    r"\b(?:not|never|\w+n't|cannot|no|leave|out|skip|without|remove|drop|off|forget|instead)\b"
-)
-_OPEN = re.compile(
-    r"\b(?:if|unless|when|should|maybe|might|may|whether|what|how|why|or|prices?|costs?|cheaper)\b"
-)
-_TAKES_BACK = re.compile(r"\b(?:wait|never ?mind|scratch that|on second thought)\b")
+_WORD = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
 
-# What is done to an item. "Resurface flywheel" is the flywheel, and so is "flywheel resurfacing".
+# --- Names and numbers ------------------------------------------------------------------------
+
+_ITEM = "[\ue000-\uf8ff]"  # one sign for each name in a message
+_FIRST = 0xE000
+_MOST = 0xF8FF - _FIRST
+_N = "\0"
+_NUMBER = re.compile(r"(?:\$ ?|(?<![\w.,/-]))\d+(?:,\d{3})*(?:\.\d+)?(?![\w%/-]|[.,]\d)")
+_NUMBERED = re.compile(r"(?:\b(?:line|item|number|no\.?) ?#?|#)(\d{1,3})\b(?![.,]\d)")
+_HOLDERS = {"kit", "set", "assembly", "pack"}  # a clutch kit is a clutch
+_SAME = {"rear main": "rear main seal"}  # said without its last word
+
+# Work that is not simply "replace it". It has to be the line's own: to resurface a flywheel is
+# not to replace it, and nobody asked for a line when they say "check the flywheel".
 _WORK = word_set(
     "resurface resurfaced resurfacing machine machined machining turn turned turning grind clean "
-    "cleaned cleaning inspect check adjust adjusted tighten loosen free rebuild swap bleed flush "
-    "do done doing fit fitted"
-)
-# Words that name nothing. One that is missing here only makes the app ask.
-_SAYS_NOTHING = word_set(
-    "also too add added include included please want need needs needed put make only just both "
-    "you can could would will should shall let lets then again back total quote estimate extra "
-    "dollar dollars bucks about around them they there here okay yes yeah sure thanks ahead "
-    "actually really still though however well was were been being have has had like get "
-    "call said one ones old used worn bad shot definitely now when what which who how why "
-    "but don't can't won't isn't it's that's while they're we'll i'll line under out leave into"
+    "cleaned cleaning inspect adjust adjusted tighten rebuild rebuilt bleed flush"
 )
 
+# --- Clauses ----------------------------------------------------------------------------------
 
-_HOLDERS = {"kit", "set", "assembly", "pack"}  # a clutch kit is a clutch
+_STATE = (
+    r"(?:needed|necessary|required|worn(?: out)?|bad|shot|toast|leaking|damaged|cracked|broken"
+    r"|scored|warped|glazed|failed|failing|seized|loose|noisy|rusted|burnt|out of spec)"
+)
+_VERY = r"(?:(?:actually|really|very|found|already|too) )*"
+_IS = r"(?:is|are|looks?)"
+_NOT_GOOD = rf"{_IS} not (?:good|ok|okay|fine|usable|reusable|in spec)"
+_NEEDS = r"needs? (?:it|one|replacing|doing|to be (?:done|replaced))"
+_SO = rf"(?:{_IS} {_VERY}{_STATE}|leaks?|{_NEEDS})"
+_THEY = r"(?:it|they)"
+_WHEN = r"(?:(?:only|just) )*(?:if|when)"
+_IF = (
+    rf"(?:{_WHEN} (?:(?:we find )?{_THEY} (?:{_SO}|{_NOT_GOOD})|{_VERY}{_STATE}|need be"
+    r"|(?:we|you) (?:need|have) (?:it|them|to))"
+    r"|as needed|(?:as )?(?:an option|optional))"
+)
+_AS_IF = rf"(?:(?:as )?{_IF})"
+_UNLESS = rf"unless (?:{_THEY} )?(?:{_SO}|{_STATE})"
+
+_OK = r"(?:(?:yes|yeah|yep|ok|okay|sure|please|actually|also|and|but|so|then|just|now|well) )*"
+_WE = r"(?:(?:we will|i will|we|let us|(?:can|could|would|will) you) )?"
+_AH = r"(?:(?:please|just|only|also|definitely) )*"
+_THE = rf"(?:(?:the|a|an|his|her|their|my|that|new|both|all|{_N}) )*"
+_WORKS = rf"(?:{'|'.join(sorted(_WORK))})"
+_THING = rf"{_THE}{_ITEM}(?: {_WORKS})?"
+_DO = rf"(?:do|replace|add|include|install|need|{_WORKS})"
+_PUT = r"(?:make|keep|list|show|put)"
+_EACH = r"(?: (?:dollars|bucks|each|apiece|hours?|hrs?|h))*"
+_COST = rf"(?:(?:for|at|is) )?{_N}{_EACH}"
+_PLEASE = r"(?: (?:please|pls|thanks|for now))*"
+_TOTAL = r"(?:the )?(?:total|quote|estimate)"
+_IN = rf"(?: (?:in|back|back in|to {_TOTAL}|in {_TOTAL}))*"
+_TOO = r"(?: (?:too|also|please|pls|then|now|after all|thanks))*"
+
+_CLAUSES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+    (kind, re.compile(rf"{_OK}(?:{pattern})"))
+    for kind, pattern in (
+        # A line and its condition: "resurface the flywheel if needed 85".
+        (
+            "if",
+            rf"(?:{_WE}{_AH}{_DO} )?{_THING}(?: {_COST})?(?: {_IS})?(?: both| all| each)?"
+            rf" {_AS_IF}(?: {_COST})?{_PLEASE}",
+        ),
+        ("if", rf"{_WE}{_AH}{_PUT} {_THING}(?: down)?(?: both| all| each)? {_AS_IF}{_PLEASE}"),
+        ("if", rf"{_AS_IF} (?:(?:on|for) )?(?:{_WE}{_AH}{_DO} )?{_THING}(?: {_COST})?"),
+        (
+            "if",
+            rf"(?:{_WE}do not (?:do|replace|{_WORKS})|skip|hold|no) {_THING} {_UNLESS}{_PLEASE}",
+        ),
+        ("if", rf"if {_THING} (?:{_SO}|{_NOT_GOOD}) (?:do|replace|{_WORKS}) (?:it|them)"),
+        # "If the pump leaks" still needs "replace it".
+        ("if it", rf"if {_THING} (?:{_SO}|{_NOT_GOOD})"),
+        # A condition alone.
+        (
+            "when",
+            rf"(?:(?:it|they|that) {_IS} |make (?:it|them) )?(?:both |all |each )?{_AS_IF}"
+            rf"(?: {_COST})?{_PLEASE}",
+        ),
+        # It goes in the total.
+        (
+            "in",
+            rf"{_WE}{_AH}(?:include|add|do|need) {_THING}(?: (?:for|at) {_N}{_EACH})?{_IN}{_TOO}",
+        ),
+        (
+            "in",
+            rf"{_WE}{_AH}(?:install|replace|{_WORKS}|go ahead with|go ahead and do) {_THING}{_TOO}",
+        ),
+        ("in", rf"{_WE}{_AH}(?:put|count) {_THING}(?: back)? (?:back )?in(?: {_TOTAL})?{_TOO}"),
+        ("it is in", rf"{_THING} (?:(?:is|are) needed|{_NEEDS}){_TOO}"),
+        (
+            "it is in",
+            rf"{_THING} (?:is|are) not (?:(?:just|only) )?(?:optional|an option|if needed){_TOO}",
+        ),
+        (
+            "it is in",
+            r"(?:(?:the )?customer|he|she|they) "
+            rf"(?:(?:approved|said yes to) {_THING}|wants {_THING} done){_TOO}",
+        ),
+        ("is bad", rf"{_THING} {_SO}"),
+        (
+            "do it",
+            rf"{_WE}{_AH}(?:do|include|add|replace|{_WORKS}) (?:it|them){_IN}{_TOO}(?: {_COST})?",
+        ),
+        # The item alone, or with its price. Neither says whether it is in the total.
+        ("item", rf"{_THING}"),
+        ("item 1", rf"(?:{_WE}{_AH}{_DO} )?{_THING}(?: {_COST})?"),
+        ("item 1", rf"(?:take|leave|keep) {_THING} out of {_TOTAL}"),
+        ("item 1", rf"{_WE}{_AH}keep {_THING}"),
+        ("price", _COST),
+        ("fine", r"(?:(?:that|it|this) )?(?:looks?|is) (?:good|right|great|fine)|thanks|thank you"),
+        ("fine", r"yes|yeah|yep|ok|okay|sure|please|actually|perfect|great"),
+        ("no", r"no|nope"),
+    )
+)
+_ITEMS = {"item", "item 1", "in"}  # a condition beside it can be for it
+_GOES_IN = {"in", "it is in"}
+_KNOWN_ALONE = {"price", "fine"}
+_JOINS = re.compile(r"(?:\s*(?:,(?!\d)|[()&+/:]|(?<!\S)-(?!\S)|\b(?:and|but|then|plus|so)\b))+\s*")
+_OTHER_ITEM = re.compile(rf"(?:[a-z]{{3,}} ){{1,4}}(?:for |at )?{_N}{_EACH}")  # "brake fluid 12"
+_LEADS = re.compile(rf"{_OK}(?:can|could|would|will) you\b")  # "can you add it?" is no question
+# In a later sentence without a name these may be about the line, whatever they say.
+_BACK = re.compile(
+    r"\b(?:it|its|them|that|this|those|these|no|not|never|wait|actually|instead|scratch|forget|cancel"
+    r"|hold|skip|leave|total|changed?|mind|thought|everything|all|both|included?|add|do|done|ahead"
+    rf"|approved?|agreed?|wants?|needs?|replace|{_STATE})\b"
+)
+_SHORT = (
+    (re.compile(r"\blet's\b"), "let us"),
+    (re.compile(r"\b(\w+)n't\b"), r"\1 not"),
+    (re.compile(r"\b(\w+)'ll\b"), r"\1 will"),
+    (re.compile(r"\b(\w+)'re\b"), r"\1 are"),
+    (
+        re.compile(rf"\b(\w+)'s(?= (?:only|just|not|if|optional|an option|{_VERY}{_STATE})\b)"),
+        r"\1 is",
+    ),
+)
 
 
-class _Piece(NamedTuple):
+class _Clause(NamedTuple):
     text: str
     joined: str  # what stands before it
-    items: tuple[str, ...]
+    kind: str  # of `_CLAUSES`, or nothing
+    lines: tuple[frozenset[str], ...]  # what each name in it can be
+
+
+class _Sentence(NamedTuple):
+    start: int
+    end: int
+    is_question: bool
+    clauses: tuple[_Clause, ...]
+
+
+def _all_names(sentence: _Sentence) -> list[frozenset[str]]:
+    return [name for one in sentence.clauses for name in one.lines]
+
+
+# --- The two questions ------------------------------------------------------------------------
 
 
 def not_marked(
-    words: str, message: str, line: str, others: Sequence[str], reply: str = ""
+    words: str,
+    message: str,
+    line: str,
+    others: Sequence[str],
+    reply: str = "",
+    shown: Mapping[int, str] | None = None,
 ) -> str | None:
     """Why the words don't make this line "if needed", or None if they do.
 
     `line` and `others` are the names on the quote. `reply` is what the chat said before the
-    message, without a quote in it.
+    message, without a quote in it, and `shown` has the names by their number in that quote.
     """
     no = (
         f"The user's words don't say plainly that \u201c{line}\u201d is only if needed, so it is "
         "in the total. Ask that as your only question, with the name of the line: \u201cIs it "
         "only if needed?\u201d"
     )
-    said = plain(message)
-    found = _quoted(words, said)
-    if found is None:
-        return no
-    question = _only_question(reply)
-    if doubt(words, message) is None:
-        return None if question and _marks(question, line, others, asked=True) else no
-    after = False
-    about = question if not _items(said) else ""
-    for start, sentence in _sentences(said):
-        this = line if after and not _items(sentence) else ""  # "Actually, do it"
-        if after and (_TAKES_BACK.search(sentence) or _puts_in(sentence, line, others, about=this)):
-            return no  # "Flywheel if needed. Actually, include the flywheel"
-        if start < found[1] and start + len(sentence) > found[0]:
-            after = _marks(sentence, line, others, about=about) or after
-    return None if after else no
+    is_so = _moves("marks", words, message, (line, *others), reply, shown)
+    return None if is_so else no
 
 
 def not_included(
-    words: str, message: str, line: str, others: Sequence[str], reply: str = ""
+    words: str,
+    message: str,
+    line: str,
+    others: Sequence[str],
+    reply: str = "",
+    shown: Mapping[int, str] | None = None,
 ) -> str | None:
     """Why the words don't put this "if needed" line in the total, or None if they do."""
     no = (
         f"The user's words don't say plainly that \u201c{line}\u201d goes in the total, so nothing "
         "changed. Ask that as your only question, with the name of the line."
     )
-    said = plain(message)
-    if (found := _quoted(words, said)) is None:
-        return no
-    question = _only_question(reply)
-    if doubt(words, message) is None:
-        return None if question and _puts_in(question, line, others, asked=True) else no
-    about = question if not _items(said) else ""
-    is_in = any(
-        _puts_in(sentence, line, others, about=about)
-        for start, sentence in _sentences(said)
-        if start < found[1] and start + len(sentence) > found[0]
+    is_so = _moves("includes", words, message, (line, *others), reply, shown)
+    return None if is_so else no
+
+
+def speaks_of(message: str, line: str, others: Sequence[str], reply: str = "") -> bool:
+    """Whether a message names this line, or answers a question that does."""
+    lines = _sorted(line, *others)
+    return any(
+        line in found
+        for text in (message, _only_question(reply))
+        for sentence in _read(text, lines, ())
+        for found in _all_names(sentence)
     )
-    return None if is_in else no
+
+
+def _moves(
+    way: str,
+    words: str,
+    message: str,
+    every: tuple[str, ...],
+    reply: str,
+    shown: Mapping[int, str] | None,
+) -> bool:
+    line, lines = every[0], _sorted(*every)
+    if (found := _quoted(words, plain(message))) is None:
+        return False
+    numbers = tuple((shown or {}).items())
+    question = _only_question(reply)
+    if doubt(words, message) is None:  # a plain yes
+        return line in _asked(way, question, lines, numbers)
+    sentences = _read(message, lines, numbers)
+    about: tuple[frozenset[str], ...] = ()
+    if not any(_all_names(one) for one in sentences):
+        about = _asked_about(question, lines, numbers)
+    is_so = False
+    for one in sentences:
+        if is_so and _may_undo(one.clauses, line, way):
+            return False
+        if one.start < found[1] and one.end > found[0] and not one.is_question:
+            decide = _marked if way == "marks" else _put_in
+            is_so = decide(one.clauses, line, about) or is_so
+    return is_so
+
+
+def _sorted(*lines: str) -> tuple[str, ...]:
+    return tuple(sorted(set(lines)))  # the same for each line, so that a message is read once
 
 
 def _quoted(words: str, said: str) -> tuple[int, int] | None:
@@ -143,179 +283,345 @@ def _quoted(words: str, said: str) -> tuple[int, int] | None:
     return found.span() if found else None
 
 
-def _sentences(said: str) -> Iterator[tuple[int, str]]:
+# --- Reading ----------------------------------------------------------------------------------
+
+
+def _split(said: str) -> Iterator[tuple[int, str]]:
     start = 0
     for sentence in _SENTENCES.split(said):
         yield start, sentence
         start += len(sentence)
 
 
-def _only_question(reply: str) -> str:
-    """The question that a short answer is for. Nothing if the reply asks two."""
-    asked = [text for _, text in _sentences(plain(reply)) if text.endswith("?")]
-    return asked[0] if len(asked) == 1 else ""
+@lru_cache(maxsize=64)
+def _read(
+    message: str, lines: tuple[str, ...], shown: tuple[tuple[int, str], ...]
+) -> tuple[_Sentence, ...]:
+    said = plain(message)
+    if len(said) > _LONGEST:
+        return ()
+    read = []
+    names_of = _Names(lines, dict(shown))
+    for start, sentence in _split(said):
+        text, found = names_of.encoded(sentence)
+        text = text.strip(" .!?;")
+        clauses = tuple(_clauses(text, found))
+        is_question = sentence.rstrip().endswith("?") and not _LEADS.match(text)
+        read.append(_Sentence(start, start + len(sentence), is_question, clauses))
+    return tuple(read)
 
 
-# --- What the words name -----------------------------------------------------------------------
+def _clauses(text: str, found: Sequence[tuple[str, frozenset[str]]]) -> Iterator[_Clause]:
+    at, joined = 0, ""
+    for match in [*_JOINS.finditer(text), None]:
+        clause = text[at : match.start() if match else len(text)].strip()
+        if clause:
+            named = [found[ord(sign) - _FIRST] for sign in re.findall(_ITEM, clause)]
+            lines = tuple(fits for _, fits in named)
+            if kind := _kind(clause):
+                own = tuple(_with_its_work(clause, name, fits) for name, fits in named)
+                # If the work on it is not the line's, the clause is about something else.
+                kind, lines = (kind, own) if all(own) else ("", lines)
+            yield _Clause(clause, joined, kind, lines)
+        if match:
+            joined = match[0].strip() if clause else f"{joined} {match[0].strip()}"
+            at = match.end()
 
 
-def _items(text: str) -> tuple[str, ...]:
-    """The things that a text names: "resurface the flywheel, 85" names the flywheel."""
-    found: list[list[str]] = [[]]
-    for word in re.findall(r"[a-z0-9]+(?:'[a-z]+)?|[^\sa-z0-9]", text.casefold()):
-        if word in _WORK:
-            continue
-        if word in _SAYS_NOTHING or not names(word):
-            found.append([])
-        else:
-            found[-1].append(word)
-    return tuple(" ".join(run) for run in found if run)
+@lru_cache(maxsize=1024)
+def _kind(clause: str) -> str:
+    if len(clause) > _LONGEST_CLAUSE:
+        return ""
+    return next((kind for kind, pattern in _CLAUSES if pattern.fullmatch(clause)), "")
 
 
-def _pieces(sentence: str) -> list[_Piece]:
-    breaks = [(0, 0), *(match.span() for match in _JOINS.finditer(sentence))]
-    breaks.append((len(sentence), len(sentence)))
-    found = [
-        (sentence[before[1] : after[0]], sentence[before[0] : before[1]])
-        for before, after in pairwise(breaks)
-    ]
-    return [_Piece(text, joined, _items(text)) for text, joined in found if text.strip()]
+def _with_its_work(clause: str, name: str, fits: frozenset[str]) -> frozenset[str]:
+    """Of the lines with this name, those that the work in the clause is for. None if unclear."""
+
+    def works(text: str) -> set[str]:
+        return {word[:5] for word in _WORD.findall(text) if word in _WORK}
+
+    said = works(f"{clause} {name}")
+    if said:
+        return frozenset(line for line in fits if said <= works(line.casefold()))
+    simple = frozenset(line for line in fits if not works(line.casefold()))
+    if re.search(r"\b(?:new|replace|install)\b", clause):  # that is not to resurface it
+        return simple
+    return simple or fits
 
 
-def _own_name(line: str) -> str:
-    """The item itself. "Clutch kit with release bearing" is no bearing."""
-    first = re.split(r"[,;()]|\b(?:with|includes|for)\b", line.casefold())[0]
-    return " ".join(_items(first))
+class _Names:
+    """Finds the lines of the quote in a sentence."""
 
+    def __init__(self, lines: Sequence[str], shown: Mapping[int, str]) -> None:
+        self._shown = {at: name for at, name in shown.items() if name in lines}
+        self._item = {line: _own_part(line) for line in lines}
+        self._own = {line: _called(item) for line, item in self._item.items()}
+        self._words = {line: _words(item) for line, item in self._item.items()}
+        self._any = set().union(*self._words.values()) if lines else set()
+        self._found: dict[str, frozenset[str]] = {}
 
-def _fits(item: str, said: str, line: str, others: Sequence[str]) -> bool:
-    """Whether the item is this line, and not as well another one of the quote."""
+    def encoded(self, text: str) -> tuple[str, list[tuple[str, frozenset[str]]]]:
+        """The text with a sign for each name, and what each of them can be."""
+        text = re.sub(r"[\0\ue000-\uf8ff\"\u201c\u201d]", " ", text)
+        for pattern, long in _SHORT:
+            text = pattern.sub(long, text)
+        found: list[tuple[str, frozenset[str]]] = []
 
-    def is_it(name: str) -> bool:
-        if not (own := _own_name(name)) or not same_item(item, own):
-            return False
-        # A timing belt tensioner is no drive belt tensioner.
-        called = names(item) - _HOLDERS
-        return called <= own_words(name) or own_words(name) <= called
+        def sign(name: str, fits: frozenset[str]) -> str:
+            found.append((name, fits))
+            return f" {chr(_FIRST + len(found) - 1)} "
 
-    def work(text: str) -> set[str]:
-        return {word[:6] for word in re.findall(r"[a-z]+", text.casefold()) if word in _WORK}
-
-    def own_words(name: str) -> set[str]:
-        return names(_own_name(name)) - _HOLDERS
-
-    def is_other(name: str) -> bool:
-        """Whether the words may mean that line. "New flywheel if needed" is no resurfacing."""
-        return own_words(name) != own_words(line) or (
-            work(name) != work(line)
-            and (not work(line) <= work(said) or bool(work(said) & work(name) - work(line)))
-        )
-
-    return is_it(line) and not any(is_it(other) and is_other(other) for other in others)
-
-
-# --- What the words say -----------------------------------------------------------------------
-
-
-def _marks(
-    sentence: str, line: str, others: Sequence[str], *, asked: bool = False, about: str = ""
-) -> bool:
-    """Whether this sentence says that the line is only "if needed".
-
-    `asked` is for a question of the chat that got a yes. `about` is a question that this sentence
-    answers without a name.
-    """
-    if sentence.endswith("?") and not (asked or _ASKS_US.search(sentence)):
-        return False
-    if asked and re.search(r"\bor\b", sentence):
-        return False
-    pieces = _pieces(sentence)
-    for at, piece in enumerate(pieces):
-        if condition := _CONDITION.search(piece.text):
-            tail = [piece.text[condition.end() :], *(one.text for one in pieces[at + 1 :])]
-            if any(_TAKES_BACK.search(text) for text in tail):
-                return False
-            target = _target(pieces, at, condition, about)
-            if target is None:
+        words = list(_WORD.finditer(text))
+        numbered = {
+            m.start(): (m.end(), self._shown.get(int(m[1]))) for m in _NUMBERED.finditer(text)
+        }
+        out, at, index = [], 0, 0
+        while index < len(words) and len(found) < _MOST:
+            begin = words[index].start()
+            if numbered and (hit := numbered.get(begin) or numbered.get(begin - 1)):
+                end, line = hit
+                if line:
+                    out += [text[at : min(begin, end)].rstrip("#"), sign("", frozenset({line}))]
+                    at = end
+                while index < len(words) and words[index].start() < end:
+                    index += 1
                 continue
-            items, said, is_group = target
-            every = [line, *others]
-            known = all(
-                any(_fits(item, said, one, [o for o in every if o != one]) for one in every)
-                for item in items
-            )
-            own = [_fits(item, said, line, others) for item in items]
-            if items and known and (any(own) if is_group else all(own)):
-                return True
+            size, fits = self._at(text, words, index)
+            if size:
+                end = words[index + size - 1].end()
+                out += [text[at:begin], sign(text[begin:end], fits)]
+                at = end
+            index += size or 1
+        text = _NUMBER.sub(_N, "".join([*out, text[at:]]))
+        return " ".join(text.split()), found
+
+    def _at(
+        self, text: str, words: Sequence[re.Match[str]], first: int
+    ) -> tuple[int, frozenset[str]]:
+        """The longest name that begins here, and the lines that it can be."""
+        size = 0
+        for word in words[first : first + _LONGEST_NAME]:
+            gap = text[words[first + size - 1].end() : word.start()] if size else " "
+            if gap not in (" ", "-") or not self._can_be_in_a_name(word[0], size):
+                break
+            size += 1
+        for length in range(size, 0, -1):
+            name = text[words[first].start() : words[first + length - 1].end()]
+            if name not in self._found:
+                self._found[name] = self._lines(name)
+            if fits := self._found[name]:
+                return length, fits
+        return 0, frozenset()
+
+    def _can_be_in_a_name(self, word: str, at: int) -> bool:
+        return known_as(word) in self._any or (at > 0 and word in ("for", "of", "the"))
+
+    def _lines(self, name: str) -> frozenset[str]:
+        if re.search(r"^(?:replace|install)\b|\b(?:for|of|the)$", name):
+            return frozenset()  # that is a verb of `_CLAUSES`, for the part and the labor alike
+        verb, _, rest = name.partition(" ")
+        if verb in _WORK and rest and self._lines(rest.removeprefix("the ")):
+            return frozenset()  # the work is read by `_CLAUSES` too. "Machine shop" is no work.
+        name = _SAME.get(name, name)
+        said, called = _words(name) - {"for", "of", "the"}, _called(name)
+        # "Free up the bolts" is the whole name of a line. Otherwise a "the" begins another one.
+        is_whole = re.search(r"(?<!for )(?<!of )\bthe\b", name) is not None
+        fits = {
+            line
+            for line, own in self._own.items()
+            if (said == self._words[line] if is_whole else said <= self._words[line])
+            and same_item(name, self._item[line])
+            # "Machine shop" has no word but its work. Then all of it has to be there.
+            if _names_more(self._item[line]) or called == own
+        }
+        exact = {line for line in fits if self._own[line] == called}
+        # Two lines with other names, such as two tensioners: it can be either.
+        if not exact and len({frozenset(self._own[line]) for line in fits}) > 1:
+            return frozenset({""})
+        return frozenset(exact or fits)
+
+
+def _own_part(line: str) -> str:
+    """The item itself. "Clutch kit with release bearing" is no bearing."""
+    return re.split(r"\b(?:with|includes|for)\b", line.casefold())[0]
+
+
+def _words(text: str) -> set[str]:
+    return {known_as(word) for word in _WORD.findall(text)}
+
+
+def _names_more(text: str) -> set[str]:
+    """The words of a name but for the work on it."""
+    return names(text) - _WORK - _HOLDERS
+
+
+def _called(text: str) -> set[str]:
+    return _names_more(text) or _words(text)
+
+
+# --- What the clauses say ---------------------------------------------------------------------
+
+
+def _marked(clauses: Sequence[_Clause], line: str, about: tuple[frozenset[str], ...]) -> bool:
+    """Whether this sentence says that the line is only "if needed"."""
+    for at in range(len(clauses)):
+        target = _target(clauses, at, about)
+        if target and _is_one_of(line, target[0]) and _stands(clauses, *target[1:], line):
+            return True
     return False
 
 
 def _target(
-    pieces: Sequence[_Piece], at: int, condition: re.Match[str], about: str
-) -> tuple[list[str], str, bool] | None:
-    """What a condition is for: the items, the words around them, and whether it is for several."""
-    piece = pieces[at]
-    rest = f"{piece.text[: condition.start()]} , {piece.text[condition.end() :]}"
-    if condition["if"] == "unless":
-        if not _DONT.search(rest) or re.search(_NOT_GOOD, condition[0]):
-            return None
-        rest = _DONT.sub(" ", rest)
-    subject = list(_items(condition["subject"] or ""))
-    items, said = list(_items(rest)), rest
-    is_group = False
-    if group := _GROUP.search(rest):
-        items = [item for one in pieces for item in (one.items if one is not piece else items)]
-        said, is_group = " , ".join(one.text for one in pieces if one is not piece) + rest, True
-        if group[0] == "both" and len(items) != 2:
-            return None
-    elif not items:
-        beside = _beside(pieces, at, has_subject=bool(subject))
-        if beside is None:
-            return None
-        items, said = list(beside.items), f"{rest} , {beside.text}"
-        if not items and not subject:
-            items, said = list(_items(about)), rest
-    if _UNSURE.search(said):
+    clauses: Sequence[_Clause], at: int, about: tuple[frozenset[str], ...]
+) -> tuple[tuple[frozenset[str], ...], int, int] | None:
+    """What the condition in this clause is for, and the first and last clause that say so."""
+    clause = clauses[at]
+    before, after = clauses[:at], clauses[at + 1 : at + 2]
+    if clause.kind == "if it":
+        return (clause.lines, at, at + 1) if after and after[0].kind == "do it" else None
+    if clause.kind not in ("if", "when"):
         return None
-    return items + subject, f"{said} {condition[0]}", is_group
+    run = 0
+    while run < at and clauses[at - run - 1].kind in _ITEMS | {"price"}:
+        run += 1
+    group = re.search(r"\b(both|all)\b", clause.text)
+    if clause.kind == "if" and at and clauses[at - 1].kind in _ITEMS:
+        # "Both the flywheel and the seal if needed"
+        group = group or re.match(rf"{_OK}(both)\b", clauses[at - 1].text)
+    if group:
+        items = [found for one in clauses[at - run : at + 1] for found in one.lines]
+        is_enough = len(items) == 2 if group[1] == "both" else len(items) > 1
+        return (tuple(items), at - run, at) if is_enough else None
+    if clause.kind == "if":
+        return clause.lines, at, at
+    if any(not one.kind for one in (*before[-1:], *after)):
+        return None
+    left = next((one for one in reversed(before[at - run :]) if one.kind in _ITEMS), None)
+    right = after[0] if after and after[0].kind in _ITEMS else None
+    if left and right:
+        if re.search(r"\b(?:and|plus)\b", clause.joined) and not clause.text.startswith("only"):
+            left = None  # "kit 450, and if needed, the flywheel"
+        elif "but" in clause.joined.split() and clause.text.startswith("only"):
+            right = None  # "flywheel 85 but only if needed, and the seal"
+        else:
+            return None
+    if left and clause.text.startswith(("it ", "they ", "that ")):
+        right = None
+    if one := left or right:
+        return (one.lines, at - run, at) if one is left else (one.lines, at, at + 1)
+    is_alone = all(other.kind in {"when", "price", "fine", "no"} for other in clauses)
+    return (about, at, at) if about and is_alone else None
 
 
-_NOTHING = _Piece("", "", ())
-
-
-def _beside(pieces: Sequence[_Piece], at: int, *, has_subject: bool) -> _Piece | None:
-    """The piece that a condition on its own belongs to. None if that can be either of two."""
-    piece = pieces[at]
-    if has_subject:  # "if the tensioner is worn, replace it, belt 60"
-        return pieces[at + 1] if at + 1 < len(pieces) else _NOTHING
-    after = next((one for one in pieces[at + 1 :] if one.items), None)
-    before = next((one for one in reversed(pieces[:at]) if one.items), None)
-    if after is None or before is None:
-        return after or before or _NOTHING
-    if re.search(r"\b(?:and|also|plus)\b", piece.joined) and not piece.text.startswith("only"):
-        return after  # "kit 450, and if needed, the flywheel"
-    if re.search(r"\bbut\b", piece.joined) and piece.text.startswith("only"):
-        return before  # "flywheel 85 but only if needed, and the seal"
-    return None
-
-
-def _puts_in(
-    sentence: str, line: str, others: Sequence[str], *, asked: bool = False, about: str = ""
-) -> bool:
+def _put_in(clauses: Sequence[_Clause], line: str, about: tuple[frozenset[str], ...]) -> bool:
     """Whether this sentence puts the line in the total: "include the flywheel"."""
-    is_question = sentence.endswith("?") and not _ASKS_US.search(sentence)
-    if _CONDITION.search(sentence) or (is_question and not asked):
+    if any(one.kind in ("if", "if it", "when") for one in clauses):
         return False
-    if _OPEN.search(re.sub(r"\bshould\b", "", sentence) if asked else sentence):
-        return False
-    says = False
-    for piece in _pieces(sentence):
-        if _KEEPS_OUT.search(piece.text):
-            says = False
-            continue
-        says = says or bool(_PUTS_IN.search(piece.text))
-        items = piece.items or _items(about)
-        fits = [_fits(item, piece.text, line, others) for item in items]
-        if says and (any(fits) if piece.items else bool(fits) and all(fits)):
+    goes_in = False
+    for at, clause in enumerate(clauses):
+        items = clause.lines
+        first = at
+        if clause.kind == "do it":
+            before = clauses[at - 1] if at else None
+            if before and before.kind in ("is bad", *_ITEMS):
+                items, first = before.lines, at - 1
+            elif not any(one.lines for one in clauses):
+                items = about
+            goes_in = True
+        elif clause.kind in _GOES_IN:
+            goes_in = True
+        elif clause.kind != "item" or "but" in clause.joined.split():
+            goes_in = False
+        if goes_in and _is_one_of(line, items) and _stands(clauses, first, at, line):
             return True
     return False
+
+
+def _is_one_of(line: str, items: Sequence[frozenset[str]]) -> bool:
+    return any(line in item for item in items) and all("" not in item for item in items)
+
+
+def _stands(clauses: Sequence[_Clause], first: int, last: int, line: str) -> bool:
+    """Whether nothing around these clauses in the sentence may turn them around."""
+    if first and not clauses[first - 1].kind and not clauses[first - 1].lines:
+        return False  # "he said, flywheel if needed"
+    if any(not one.kind and _names_it(one, line) for one in clauses):
+        return False
+    return not any(
+        _names_it(one, line) if one.lines else not _is_harmless(one) for one in clauses[last + 1 :]
+    )
+
+
+def _is_harmless(clause: _Clause) -> bool:
+    """Whether a clause without a line of the quote takes nothing back: "brake fluid 12"."""
+    if clause.kind:
+        return clause.kind in _KNOWN_ALONE
+    is_other = _OTHER_ITEM.fullmatch(clause.text) is not None
+    return is_other and not _BACK.search(clause.text)
+
+
+def _names_it(clause: _Clause, line: str) -> bool:
+    return any(line in item or "" in item for item in clause.lines)
+
+
+def _may_undo(clauses: Sequence[_Clause], line: str, way: str) -> bool:
+    """Whether a later sentence may take it back: "Actually, do it"."""
+    same = {"if", "when", "item", "item 1"} if way == "marks" else {*_GOES_IN, *_ITEMS}
+    for one in clauses:
+        if one.lines:
+            undoes = _names_it(one, line) and one.kind not in same
+        elif one.kind:
+            undoes = one.kind in ("do it", "no") or (way != "marks" and one.kind == "when")
+        else:
+            undoes = _BACK.search(one.text) is not None
+        if undoes:
+            return True
+    return False
+
+
+# --- What the chat asked ----------------------------------------------------------------------
+
+_LIST = rf"(?:{_THING}(?:(?: ?, ?| and | ?, and ){_THING})*)"
+_ASKS = {
+    "marks": re.compile(
+        rf"{_OK}(?:is|are|should) {_LIST}(?: both| all| each)?(?: be)? {_AS_IF}(?: now)?"
+    ),
+    "includes": re.compile(
+        rf"{_OK}(?:(?:should|shall) i|do you want me to) (?:include|add|put|do) {_LIST}{_IN}"
+        r"(?: now)?"
+        rf"|{_OK}(?:should|does|do) {_LIST}(?: be| go)? "
+        rf"(?:included|in {_TOTAL})(?: now)?"
+    ),
+}
+
+
+def _only_question(reply: str) -> str:
+    """The question that a short answer is for. Nothing if the reply asks two."""
+    asked = [text for _, text in _split(plain(reply)) if text.endswith("?")]
+    return asked[0].strip() if len(asked) == 1 else ""
+
+
+def _asked(
+    way: str, question: str, lines: tuple[str, ...], shown: tuple[tuple[int, str], ...]
+) -> frozenset[str]:
+    """The lines that a yes to this question moves."""
+    text, found = _Names(lines, dict(shown)).encoded(question)
+    text = text.strip(" ?")
+    if len(text) > _LONGEST_CLAUSE or _ASKS[way].fullmatch(text) is None:
+        return frozenset()
+    items = [_with_its_work(text, name, fits) for name, fits in found]
+    if not all(items) or any("" in item for item in items):
+        return frozenset()
+    return frozenset().union(*items)
+
+
+def _asked_about(
+    question: str, lines: tuple[str, ...], shown: tuple[tuple[int, str], ...]
+) -> tuple[frozenset[str], ...]:
+    """The one line that the question is about, for an answer such as "only if needed"."""
+    text, found = _Names(lines, dict(shown)).encoded(question)
+    if len(found) != 1 or not re.search(rf"\b(?:include|{_TOTAL}|if needed|optional)\b", text):
+        return ()
+    fits = _with_its_work(text, *found[0])
+    return (fits,) if fits and "" not in fits else ()

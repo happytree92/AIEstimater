@@ -73,8 +73,7 @@ export function assemblyTools({
               '<label class="choice"><input type="checkbox" data-reuse><span>' +
               esc(types[row.kind]) +
               " · " +
-              esc(row.quantity) +
-              " × " +
+              (row.quantity == null ? "" : esc(row.quantity) + " × ") +
               esc(row.code) +
               " " +
               esc(p ? p.description || p.name : row.description) +

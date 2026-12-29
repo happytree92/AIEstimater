@@ -154,14 +154,20 @@ PDF. It is in no subtotal, tax, card fee or total.
 
 - “Include the flywheel” puts it in the total, and “the flywheel only if needed” takes it out again.
   Here, tick **If needed, not in the total** on the line. Either way the quote needs a new yes.
-- The AI can't decide this. Your words must name the line and hold a condition such as “if needed”,
-  “only if it's worn” or “optional”. If that is unclear, the line stays in the total and the chat asks.
+- The AI can't decide this. Your words must name the line, or say its number as in “line 3”, and hold
+  a condition such as “if needed”, “only if it's worn” or “optional”. The app has to understand every
+  word beside them. With “check the flywheel price if needed” the line stays where it is, and the chat
+  asks. A word spelled wrong makes it ask too.
+- Only your latest message counts. What you wrote before the quote was there counts as well, until you
+  write about that line again.
+- If the chat replaces such a line by a part from the list, the new line is “if needed” too.
   After a list, as in “the flywheel and the seal if needed”, the condition counts for the last one,
   and the chat asks about the others. Say “both only if needed” to mean both.
 - Without a price it stops nothing: the quote has a total and can be accepted. The line is left off
   the PDF, and the chat and **Before export** say so.
 - A quote needs at least one line that is in the total.
 - A part that the customer supplies costs nothing, so it can't be “if needed”.
+- A doubt about whether it fits stops the PDF only if the line is on it.
 - A copy and a template keep the mark. A comparison with an invoice doesn't count the line as quoted.
 - **Going back to 0.13.0:** it shows these lines without a price and asks for one. A price that you
   enter there counts in the total.

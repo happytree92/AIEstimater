@@ -303,6 +303,8 @@ after the owner's yes, and a save clears that price if the quantity is not one.
   are inside `if_needed`, and so are the hours of a labor line. The usual fields are empty, so 0.13.0
   finds no price and asks. `Entry` moves them at every read and write, and the app itself sees them in
   the usual place. A comparison with an invoice doesn't count such a line as quoted.
+- `removed` on a document holds the name and the mark of an "if needed" line that the chat took off,
+  until the same item comes back. It is left out when empty, and 0.13.0 ignores it.
 - `Document.accept` moves suggested values into the real fields, and `source` then says where
   they came from. `Document.for_customer` is the gate before a PDF, so an export never holds a
   suggested value or a mark.

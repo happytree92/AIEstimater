@@ -328,6 +328,15 @@ class TakenOff(Record):
     held: Held
 
 
+class Removed(Record):
+    """An "if needed" line that the chat took off. If it comes back, it has its mark again."""
+
+    description: str = Field(max_length=500)
+    labor: StrictBool = False
+    words: Short = ""  # of the mark
+    message: int = Field(default=0, ge=0)  # the owner's, when it went
+
+
 class Declined(Record):
     """A part of the similar past job that the owner doesn't want on this quote."""
 
@@ -354,6 +363,8 @@ class Document(Record):
     lines: tuple[Entry, ...] = Field(default=(), max_length=500)
     # Lines that the chat took off while they waited. They wait again if they come back.
     taken_off: tuple[TakenOff, ...] = Field(default=(), exclude_if=lambda value: not value)
+    # An earlier version ignores them, and those declined too.
+    removed: tuple[Removed, ...] = Field(default=(), exclude_if=lambda value: not value)
     # The app doesn't name these again below the quote. An earlier version ignores them.
     declined: tuple[Declined, ...] = Field(default=(), exclude_if=lambda value: not value)
     # Set when the chat changes the quote, until the owner accepts it. Left out when not set.
@@ -479,9 +490,28 @@ class Document(Record):
         return all(getattr(self, field) == getattr(other, field) for field in fields)
 
     def moves_a_line(self, before: Document) -> bool:
-        """Whether a line of the quote went into the total or out of it, by its "if needed"."""
+        """Whether a line of the quote went into the total or out of it, by its "if needed".
+
+        A line that comes back under another ID is the same one if its name or its code is.
+        """
         was = {line.line_id: line.counts for line in before.lines}
-        return any(was.get(line.line_id, line.counts) != line.counts for line in self.lines)
+        ids = {line.line_id for line in self.lines}
+        gone = [line for line in before.lines if line.line_id not in ids]
+
+        def is_back(line: Entry) -> bool:
+            return line.line_id not in was and any(
+                line.counts != old.counts
+                and (
+                    (line.code != "" and line.code.casefold() == old.code.casefold())
+                    or line.description.casefold().split() == old.description.casefold().split()
+                )
+                for old in gone
+            )
+
+        return any(
+            was.get(line.line_id, line.counts) != line.counts or is_back(line)
+            for line in self.lines
+        )
 
     def accepted(self) -> bool:
         """Whether the owner has seen and agreed to every value on the quote."""
@@ -529,8 +559,11 @@ class Document(Record):
 
         Raises ValueError with the first thing that the owner still has to do.
         """
+        priced = self.priced()
         for position, line in enumerate(self.lines, 1):
-            if line.needs_review(self.vehicle):
+            alone = priced.get(line.line_id)  # an "if needed" line without a price isn't shown
+            is_shown = line.counts or (alone is not None and alone.amount is not None)
+            if is_shown and line.needs_review(self.vehicle):
                 raise ValueError(f"Line {position}: resolve the fitment conflict in Details.")
         if self.tax_percent is None:
             raise ValueError("Enter the sales tax rate before exporting.")

@@ -294,7 +294,8 @@ own `card_fee`. Totals then include `card_fee`. The model never sets either.
 A line may carry `if_needed`, with the owner's `words` or empty. It has a price and is in no total.
 `GET /estimates/{id}` gives its price in the usual fields. A document that is sent may have it there,
 or inside `if_needed` as in a saved draft. If a `PUT` changes the mark of a line that was there, the
-quote needs a new yes. `POST /progress` gives the totals also while such a line has no price.
+quote needs a new yes. A line that comes back under another ID, with the same name or code, is the
+same line. In `GET /templates/{id}/{revision}` the `quantity` is null if the line had none. `POST /progress` gives the totals also while such a line has no price.
 
 A line of a document may carry `suggested`, with `quantity`, `unit_price`, `source`, `jobs`,
 `differs` and `cars`, the vehicles of those past jobs, and `one_set`, if a past price is for a whole set. A document may carry `needs_acceptance`. All are left out when unused
@@ -338,7 +339,8 @@ counts as such a no only if the user's message says so.
 
 `add_lines` takes `if_needed_words` for a line, and `change_line` takes `if_needed` or `include` with
 `words`: the user's exact words for taking a line out of the total, or putting it in. The app reads the
-condition and the name of the line from them. If that is unclear, a new line is in the total and the
+condition and the name of the line from them, and has to know every word of that clause. If a marked
+line is removed and the same item is added, the new line has the mark. If the words are unclear, a new line is in the total and the
 result has `ask`, and `change_line` is refused. A marked line has `if_needed` in the result.
 
 A profile that lists `set_rate` or `leave_out` works only with a version that has these tools. 0.13.0
