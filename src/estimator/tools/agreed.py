@@ -160,8 +160,21 @@ _OF_QUOTE = word_set(
     "generate prepare produce get give send sent print export save pdf document customer "
     "client quote estimate total totals number numbers amount amounts suggested suggestion "
     "suggestions value values line lines hour hours time price prices quantity quantities "
-    "labor "
+    "labor say tell i'll we'll i'd we'd you'd you're "
 )
+# "Let me know if you want the belt." It waits for an answer without a question mark.
+_OFFERS = re.compile(
+    r"\b(?:(?:let|tell) (?:me|us)|if (?:you|i|we|it|they|this|that|these|those|all|everything)|want"
+    r"|happy to|(?:just|please) say|say (?:the|so|yes)|you (?:may|might|could)"
+    r"|(?:i|we) (?:can|could|will|would|should|may|might)|(?:i|we)'(?:ll|d)"
+    r"|(?:would|should|shall|can|could|do) (?:i|we|you))\b"
+)
+_QUESTION = re.compile(r"(?:[^.!?\n]|\.(?=\d))*\?")
+_CLAUSES = re.compile(
+    r"[.!?\n](?!\d)|[,;:()\u2014\u2013]|\band (?=(?:i|we|you|let|tell|say|just)\b)"
+)
+# These only say how to answer. What they are about stands beside them.
+_ONLY_SAY = word_set("let tell me us know just please say so yes the word then")
 # Without one of these it is a question about something else: "Do you want labor on it?"
 _JUDGES = re.compile(
     r"\b(?:good|great|right|correct|fine|perfect|ok|okay|alright|works?|happy|comfortable|agree"
@@ -176,17 +189,23 @@ def is_for_something_else(message: str, prose: str, *, names: Set[str]) -> bool:
 
     `prose` is that reply without the quote, and `names` are the words for the lines that the yes
     may be about. A yes to "Do you want me to add the drive belt?" accepts nothing. Closed by
-    default: every question of the reply must be one about the quote.
+    default: every question of the reply, and every offer, must be one about the quote.
     """
     said = _written_out(_plain(message), frozenset())
     if _NAMES_QUOTE.search(said):
         return False
-    questions = re.findall(r"(?:[^.!?\n]|\.(?=\d))*\?", _plain(prose))
+    text = _plain(prose)
+    questions = _QUESTION.findall(text)
+    offers = [one for one in _CLAUSES.split(_QUESTION.sub("\n", text)) if _OFFERS.search(one)]
+    said_so = [one for one in offers if not _words(one) <= _ONLY_SAY]
     return not all(
-        _JUDGES.search(one)
-        and {*re.findall(r"[^\s,;:?*\"()\u201c\u201d]+", one)} <= _OF_QUOTE | names
-        for one in questions
+        _JUDGES.search(one) and _words(one) <= _OF_QUOTE | names for one in [*questions, *said_so]
     )
+
+
+def _words(text: str) -> set[str]:
+    found = re.findall(r"[^\s,;:?*\"()\u201c\u201d]+", text)
+    return {word for word in found if re.search(r"\w", word)}
 
 
 # --- A no to a part ------------------------------------------------------------------------

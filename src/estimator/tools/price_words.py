@@ -40,15 +40,28 @@ _CHANGED_AFTER = re.compile(
     r" (?:costs?|pay|paid|invoice|wholesale|list|retail|book|quote|usual|said|that)\b"
 )
 HALF_PRICE = re.compile(r" (?:off|price)\b")
+# "1.3 times cost" and "30 points over cost" say how much to add to a price, and are none.
+_FACTOR_BEFORE = re.compile(r"(?:\b(?:times|multipl(?:y|ied) by|x)|[*\u00d7]) ?$")
+_FACTOR_AFTER = re.compile(
+    r" ?(?:times\b|x\b(?! ?[$\d])|[*\u00d7]|multiplied\b|(?:percentage )?(?:points?|pts?)\b)"
+)
+_OVER_BEFORE = re.compile(r"\b(?:over|above|on top of) $")
+_OVER_AFTER = re.compile(rf"(?:{PERCENT.pattern})? (?:over|above|on top)\b")
 OFF = re.compile(rf"(?:{PERCENT.pattern})? ?off\b")
+
+
+def is_factor(head: str, tail: str) -> bool:
+    """Whether the words right beside a number make it a factor or points."""
+    return bool(_FACTOR_BEFORE.search(head) or _FACTOR_AFTER.match(tail))
 
 
 def changes(head: str, tail: str, *, hours: bool) -> bool:
     """Whether the words before and after a number make it a change, and no price or time."""
+    over = _OVER_BEFORE.search(head) or _OVER_AFTER.match(tail)
     if percent := PERCENT.match(tail):
         tail = tail[percent.end() :]
     return bool(
-        (not hours and _CHANGED_MONEY.search(head))
+        (not hours and (over or _CHANGED_MONEY.search(head)))
         or head.endswith(" -")
         or (percent and _CHANGED_PERCENT.search(head))
         or _CHANGED_BEFORE.search(head)

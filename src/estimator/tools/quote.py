@@ -985,8 +985,10 @@ class Toolbox:
         record, doc = await self._open(db)
         rates = {"tax": doc.tax_percent, "labor": doc.hourly_rate}
         rates["markup"] = _markup(doc, await preferences(db))
-        is_set = rates[body.which] is not None
-        rate = self._answers.rate(doc, body.which, body.words, is_set=is_set)
+        old = rates[body.which]
+        rate = self._answers.rate(doc, body.which, body.words, is_set=old is not None)
+        if not rate.is_step_from(old):
+            raise ToolError("That goes the other way than the rate on the quote. Ask what it is.")
         state = await self._save(db, record, doc.with_rate(body.which, rate.value))
         self._rates[body.which] = rate.clause
         return state
