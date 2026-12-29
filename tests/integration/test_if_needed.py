@@ -378,6 +378,10 @@ def test_the_page_shows_the_total_while_one_has_no_price(shop: Garage) -> None:
 
 def exported(shop: Garage) -> Quote:
     begin(shop)
+    return sent(shop)
+
+
+def sent(shop: Garage) -> Quote:
     tell(shop, "looks good", [accept("looks good")])
     quote = newest(shop)
     quote.send("POST", quote.path + "/export", {"generation": quote.saved()["generation"]})
@@ -415,6 +419,146 @@ def test_a_past_job_and_a_template_do_not_take_it_for_done_work(shop: Garage) ->
     reply = start(shop, "Flywheel on a 2010 Outback", calls)
     assert "85" not in reply
     assert "**needs your price**" in row(reply, 1)
+
+
+# --- Old words, a swap and a number ---------------------------------------------------------
+
+
+def remove(line: str) -> Call:
+    return "change_line", {"line": line, "action": "remove", "quantity": ""}
+
+
+def marks(shop: Garage) -> dict[str, bool]:
+    return {line["description"]: "if_needed" in line for line in stored(shop)["lines"]}
+
+
+def test_the_words_before_the_quote_still_count(shop: Garage) -> None:
+    """The chat had to ask for the car first."""
+    shop.history.clear()
+    shop.say("Alternator, 450. " + IF, "What car is it?", chat="car")
+    shop.name = "car"
+    tell(shop, "2010 Outback", [job(OUTBACK, WORK), add(new("part", "Alternator"), flywheel())])
+    assert marks(shop) == {"Alternator": False, "Resurface flywheel": True}
+
+
+def test_later_words_on_the_line_end_the_old_ones(shop: Garage) -> None:
+    shop.history.clear()
+    shop.say("Alternator, 450. " + IF, "What car is it?", chat="car")
+    shop.name = "car"
+    said = "2010 Outback. How much is a flywheel?"
+    told, _ = ask(shop, said, job(OUTBACK, WORK), add(flywheel()))
+    assert "Resurface flywheel" in told["ask"][0]
+    assert marks(shop) == {"Resurface flywheel": False}
+
+
+@pytest.mark.parametrize("on_page", [True, False])
+def test_old_words_are_dead_once_the_line_is_in_the_total(shop: Garage, on_page: bool) -> None:
+    begin(shop)
+    if on_page:
+        quote = newest(shop)
+        opened = quote.send("GET", quote.path)
+        opened["document"]["lines"][2]["if_needed"] = None
+        quote.send("PUT", quote.path, editable(opened))
+    else:
+        said = "flywheel is not optional"
+        assert WITH in tell(shop, said, [include("L3", said)])
+    told, _ = ask(shop, "thanks", mark("L3", IF))
+    assert "error" in told
+    tell(shop, "thanks", [remove("L3"), add(flywheel())])
+    assert marks(shop)["Resurface flywheel"] is False
+
+
+@pytest.mark.parametrize("remove_first", [True, False])
+def test_a_line_that_is_swapped_stays_if_needed(shop: Garage, remove_first: bool) -> None:
+    """Otherwise its price would go into the total."""
+    begin(shop)
+    part = add(new("service", "Resurface flywheel, both sides"))
+    calls = [remove("L3"), part] if remove_first else [part, remove("L3")]
+    tell(shop, "yes, that one", calls)
+    assert marks(shop)["Resurface flywheel, both sides"] is True
+    assert stored(shop)["lines"][2]["if_needed"]["words"] == IF
+    assert "removed" not in stored(shop)
+
+
+def test_a_line_that_the_owner_adds_again_is_in_the_total(shop: Garage) -> None:
+    begin(shop)
+    tell(shop, "no flywheel", [remove("L3")])
+    tell(shop, "add the flywheel", [add(new("service", "Resurface flywheel"))])
+    assert marks(shop)["Resurface flywheel"] is False
+
+
+def test_a_line_that_comes_back_without_a_word_stays_if_needed(shop: Garage) -> None:
+    begin(shop)
+    tell(shop, "thanks", [remove("L3")])
+    tell(shop, "ok", [add(new("service", "Resurface flywheel"))])
+    assert marks(shop)["Resurface flywheel"] is True
+
+
+def test_the_owner_may_say_the_number_of_a_line(shop: Garage) -> None:
+    begin(shop)
+    told, _ = ask(shop, "line 1 only if needed", mark("L2", "line 1 only if needed"))
+    assert "error" in told
+    assert WITH in tell(shop, "include line 3", [include("L3", "include line 3")])
+
+
+# --- The page and the API -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("into_total", [True, False])
+def test_a_line_sent_again_under_a_new_id_needs_a_new_yes(shop: Garage, into_total: bool) -> None:
+    begin(shop)
+    if not into_total:
+        tell(shop, "include the flywheel", [include("L3", "include the flywheel")])
+    tell(shop, "looks good", [accept("looks good")])
+    quote = newest(shop)
+    opened = quote.send("GET", quote.path)
+    line = opened["document"]["lines"][2]
+    line["line_id"] = "other"
+    line["if_needed"] = None if into_total else {}
+    answer = quote.send("PUT", quote.path, editable(opened))
+    assert answer["document"]["needs_acceptance"] is True
+
+
+def test_a_new_line_on_the_page_asks_for_no_new_yes(shop: Garage) -> None:
+    begin(shop)
+    tell(shop, "looks good", [accept("looks good")])
+    quote = newest(shop)
+    opened = quote.send("GET", quote.path)
+    lines = opened["document"]["lines"]
+    del lines[2]
+    lines.append(lines[0] | {"line_id": "other", "description": "Belt"})
+    answer = quote.send("PUT", quote.path, editable(opened))
+    assert "needs_acceptance" not in answer["document"]
+
+
+@pytest.mark.parametrize("price", [None, "85"])
+def test_a_doubt_about_a_line_that_is_not_on_the_pdf_blocks_nothing(
+    shop: Garage, price: str | None
+) -> None:
+    begin(shop)
+    quote = newest(shop)
+    opened = quote.send("GET", quote.path)
+    opened["document"]["lines"][2] |= {"concern": "May not fit.", "unit_price": price}
+    quote.send("PUT", quote.path, editable(opened))
+    tell(shop, "show it", [("show_quote", {})])
+    tell(shop, "looks good", [accept("looks good")])
+    if price is None:
+        assert "lywheel" not in export(newest(shop))
+    else:
+        assert "fitment" in try_export(newest(shop)).text
+
+
+def test_a_template_with_an_open_quantity_leaves_it_blank(shop: Garage) -> None:
+    said = "Alternator on a 2010 Outback, 450 for it, 2 hours. Resurface the flywheel if needed"
+    begin(shop, said, labor("Resurface flywheel", if_needed_words=said), priced=False)
+    quote = sent(shop)
+    bill: dict[str, Any] = {"estimate_id": quote.number, "revision": 1}
+    bill["invoice"] = sample_pdf("Invoice", "I-NOW", "45.00")
+    parsed = quote.send("POST", "/pairs", bill)
+    quote.pair = quote.send("POST", "/pairs", bill | checked(parsed, "Demo job"))["id"]
+    decide(shop.client, quote.pair, "approve_pair")
+    rows = quote.send("GET", f"/templates/{quote.number}/1")
+    assert [line["quantity"] for line in rows] == ["1", "2", None]
 
 
 # --- Going back to 0.13.0 -------------------------------------------------------------------

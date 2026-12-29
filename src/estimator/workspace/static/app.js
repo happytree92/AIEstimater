@@ -345,7 +345,8 @@ function renderTotals(pricing, error) {
     row.querySelector(".money").textContent = money(p?.amount);
     const label = "Line " + (i + 1) + " · ";
     if (!line.description.trim()) issues.push(label + "Add a description");
-    if (conflict(context(line)) && !line.decision)
+    // An "if needed" line without a price isn't on the PDF, so a doubt about it stops nothing.
+    if ((counts(line) || p?.amount != null) && conflict(context(line)) && !line.decision)
       issues.push(label + "Resolve fitment in Details");
     if (!counts(line)) {
       // It stops neither the total nor the PDF.
@@ -1068,8 +1069,11 @@ async function perform(action, b) {
       return;
     }
     case "duplicate": {
-      if (current.saving) await current.saving;
-      const doc = structuredClone(d);
+      // What was just typed is saved first, so that the server sees what changed.
+      const previous = current;
+      await flush();
+      if (current !== previous) return;
+      const doc = structuredClone(previous.document);
       for (const line of doc.lines) line.decision = null;
       openDraft({ document: doc });
       changed();

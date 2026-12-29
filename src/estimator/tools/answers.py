@@ -20,7 +20,7 @@ from estimator.tools.held import (
     stays,
     values,
 )
-from estimator.tools.if_needed_words import not_included, not_marked
+from estimator.tools.if_needed_words import not_included, not_marked, speaks_of
 from estimator.tools.items import names
 from estimator.tools.line_markup import LineMarkup, line_markups, read_line_markup
 from estimator.tools.owner_words import (
@@ -264,16 +264,42 @@ class Answers:
         """Whether a line waits for nothing but the markup that it has by now."""
         return bool(held.numbers) and self._markup_places(held.message, lines) >= {*held.numbers}
 
-    def is_if_needed(self, quote: int, words: str, line: str, others: Sequence[str]) -> bool:
-        """Whether the owner said that a new line is only if needed, and didn't take it back."""
-        is_marked = False
-        for at in range(self._since(quote), len(self.said)):
+    def is_if_needed(
+        self, quote: int, words: str, line: str, others: Sequence[str], *, is_first: bool
+    ) -> bool:
+        """Whether the owner said that a new line is only if needed.
+
+        The latest message says so. When the quote `is_first` made, the message that named the line
+        first may say so too, if no later one names it: the chat had to ask for the car. After that
+        old words don't count, because the owner may have put the line in the total since.
+        """
+        first = self._since(quote) if is_first else self.latest
+        for at in range(first, len(self.said)):
             said, reply = self.said[at], hide_quotes(self._asked[at], by_user=False)
-            if not_marked(words, said, line, others, reply) is None:
-                is_marked = True
-            elif is_marked and not_included(said, said, line, others, reply) is None:
-                is_marked = False
-        return is_marked
+            if at == self.latest or speaks_of(said, line, others, reply):
+                if not_marked(words, said, line, others, reply, self._shown()) is not None:
+                    return False
+                later = range(at + 1, len(self.said))
+                return not any(self.names_line(line, others, other) for other in later)
+        return False
+
+    def names_line(self, line: str, others: Sequence[str], at: int | None = None) -> bool:
+        """Whether a message, or else the latest, names this line or answers a question on it."""
+        at = self.latest if at is None else at
+        reply = hide_quotes(self._asked[at], by_user=False)
+        return bool(self.said) and speaks_of(self.said[at], line, others, reply)
+
+    def moves(self, words: str, line: str, others: Sequence[str], *, marks: bool) -> str | None:
+        """Why the latest message doesn't mark this line, or put it in the total. None if so."""
+        check = not_marked if marks else not_included
+        reply = hide_quotes(self._asked[self.latest], by_user=False) if self._asked else ""
+        said = self.said[self.latest] if self.said else ""
+        return check(words, said, line, others, reply, self._shown())
+
+    def _shown(self) -> dict[int, str]:
+        """The names of the lines by their number, as the owner last saw them."""
+        lines = self.before.lines if self.before else ()
+        return {at: line.description for at, line in enumerate(lines, 1)}
 
     # --- One use for each number ------------------------------------------------------
 

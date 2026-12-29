@@ -118,6 +118,7 @@ def test_the_answer_to_a_question_about_one_line(shop: Garage) -> None:
     told, _ = ask(shop, "10%", rate("markup", "10%"))
     assert "error" in told, "it is no markup for the whole quote"
     shop.name = f"{shop.name} again"
+    shop.history.clear()
     shop.say(said, calls, question, chat=shop.name)
     assert TOTAL in tell(shop, "10%", [own("L2", "10%")])
 
