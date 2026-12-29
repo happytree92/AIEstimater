@@ -13,7 +13,14 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from estimator.workspace.similar import Likely, PastJob, last_charge, likely_hours, same_work
+from estimator.workspace.similar import (
+    Likely,
+    PastJob,
+    PastJobs,
+    last_charge,
+    likely_hours,
+    same_work,
+)
 from estimator.workspace.vehicle import Car
 
 type Row = tuple[str, str, str, str, str]  # item, description, quantity, amount, kind
@@ -470,3 +477,13 @@ def test_a_job_is_never_compared_with_every_other_one() -> None:
     (newest,) = same_work(["Replace clutch"], "Clutch", MUSTANG, jobs).newest
     assert newest is jobs[500]
     assert Counted.compared < 5000
+
+
+def test_one_reply_compares_the_same_work_only_once() -> None:
+    """With thousands of invoices on one model, each time costs a tenth of a second."""
+    jobs = PastJobs(FEW)
+    first = same_work(["Replace clutch"], "Clutch", MUSTANG, jobs)
+    assert names(first.newest) == ["clutch"]
+    assert first == same_work(["Replace clutch"], "Clutch", MUSTANG, FEW)
+    assert same_work(["Replace clutch"], "Clutch", MUSTANG, jobs) is first
+    assert not same_work(["Replace radiator"], "Radiator", MUSTANG, jobs).newest

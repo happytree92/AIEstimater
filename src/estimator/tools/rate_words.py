@@ -17,16 +17,19 @@ is 10%" may answer "What markup on the machine shop?" So it counts only if one o
 3. The last reply asked for this rate for the whole quote (`_for_quote`), and asked nothing else
    that an amount could answer (`_HARMLESS`).
 4. The last reply said nothing that could be about one line: it was empty, or had only words that
-   this file knows (`_SAYS`).
+   this file knows (`_SAYS`). Nor may a line in the table below it wait for its price. Then only
+   "labor is 120 an hour" counts, and only if the table asks for a labor rate too, or if every such
+   line is a part.
 
 For 3 and 4 no item may stand beside the rate: "the alternator costs me $180, 30% markup". Only
-"labor rate" may, because an item has none. A bare number needs more than 3: the reply asked for
+"labor rate" may, because an item has none, and "markup is 30%" after a question for the markup of
+"this quote". A bare number needs more than 3: the reply asked for
 that one rate alone. `_is_for_all` decides it, and the table in test_rate_findings.py checks it.
 
-A rate is always the whole rate. "Plus 10 an hour" may be 10 more, so no word for more or less is
-known here, and "and" joins only rates that each say which one they are. The one exception is "add
-6% tax" on a quote that has no tax yet. It counts only if no question about a line is open, and no
-item stands beside it.
+A rate is always the whole rate. "Raise it to 140" names it, and "raise it by 10" doesn't. "Plus 10
+an hour" may be 10 more, so no other word for more or less is known here, and "and" joins only rates
+that each say which one they are. The one exception is "add 6% tax" on a quote that has no tax yet.
+It counts only if no question about a line is open, and no item stands beside it.
 """
 
 import re
@@ -98,8 +101,6 @@ _HOUR = r"(?: ?/ ?| (?:an?|per) )(?:hour|hr|h)\b| hourly\b"
 _MONEY = rf"(?:\$ ?)?{_N}(?: ?(?:bucks|dollars)\b)?"
 _MY = r"(?:(?:the|my|our|your) )?(?:(?:usual|normal|regular|standard) )?"
 _IS = r"(?: ?[:=] ?|'s | (?:(?:is|are|at|of|should be|will be) )?)"
-_TO = r" (?:back )?(?:to|at) "
-_CHANGE = r"(?:change|set|put|make) "
 _GIVE = (
     r"(?:(?:use|set|put|make|charge|say|go with|let's (?:use|do|say)|(?:we|i) (?:charge|use)"
     r"|it'?s|it is|should be)(?: (?:him|her|them|the customer))? )?"
@@ -120,6 +121,15 @@ _ON_ALL = rf"(?: (?:on|for) (?:{_PARTS_OF_IT}|everything))?"
 _MARKUP = rf"{_MY}(?:parts )?mark[ -]?up(?: rate)?"
 
 
+def _changed(name: str) -> str:
+    """ "Raise the labor rate to". The "to" names all of the new rate. "By" and nothing don't."""
+    moves = r"(?:raise|increase|bump|lower|reduce|decrease|drop|cut|bring|take|move)"
+    return (
+        rf"(?:(?:change|set|put|make) {name} (?:back )?(?:to|at)"
+        rf"|{moves} {name} (?:(?:up|down|back) )?to) "
+    )
+
+
 def _patterns(*patterns: str) -> re.Pattern[str]:
     return re.compile("|".join(f"(?:{_START}{pattern}{_END})" for pattern in patterns))
 
@@ -132,22 +142,22 @@ _ONLY_PERCENT = rf"{_GIVE}{_N}{_PERCENT} (?:on|for) (?:{_PARTS_OF_IT}|everything
 _RATE: dict[Which, re.Pattern[str]] = {
     "tax": _patterns(
         rf"{_GIVE}{_TAX}{_IS}{_N}(?:{_PERCENT})?",  # "tax is 8.25", "tax 8.25%"
-        rf"{_CHANGE}{_TAX}{_TO}{_N}(?:{_PERCENT})?",
+        rf"{_changed(_TAX)}{_N}(?:{_PERCENT})?",
         _ADDED_TAX,
         rf"{_GIVE}{_N}(?:{_PERCENT})? (?:for )?{_TAX}",  # "charge him 0 percent tax"
     ),
     # Only with "an hour" or "rate". "Labor is 400" is the price of a job.
     "labor": _patterns(
         rf"{_GIVE}{_LABOR_RATE}{_IS}{_MONEY}(?:{_HOUR})?{_FOR_IT}",
-        rf"{_CHANGE}{_LABOR_RATE}{_TO}{_MONEY}(?:{_HOUR})?{_FOR_IT}",
+        rf"{_changed(_LABOR_RATE)}{_MONEY}(?:{_HOUR})?{_FOR_IT}",
         rf"{_GIVE}{_LABOR}{_IS}{_MONEY}(?:{_HOUR}){_FOR_IT}",
-        rf"{_CHANGE}{_LABOR}{_TO}{_MONEY}(?:{_HOUR}){_FOR_IT}",
+        rf"{_changed(_LABOR)}{_MONEY}(?:{_HOUR}){_FOR_IT}",
         rf"{_GIVE}{_MONEY}(?:{_HOUR})(?: (?:for )?{_LABOR})?{_FOR_IT}",
         _ONLY_RATE,
     ),
     "markup": _patterns(
         rf"{_GIVE}{_MARKUP}{_ON_ALL}{_IS}{_N}(?:{_PERCENT})?{_ON_ALL}",
-        rf"{_CHANGE}{_MARKUP}{_ON_ALL}{_TO}{_N}(?:{_PERCENT})?",
+        rf"{_changed(_MARKUP + _ON_ALL)}{_N}(?:{_PERCENT})?",
         rf"{_GIVE}{_N}(?:{_PERCENT})? {_MARKUP}{_ON_ALL}",
         rf"mark (?:{_PARTS_OF_IT}|everything) up {_N}{_PERCENT}",
         rf"mark up (?:{_PARTS_OF_IT}|everything) {_N}{_PERCENT}",
@@ -158,7 +168,17 @@ _RATE: dict[Which, re.Pattern[str]] = {
 }
 # "Labor 130" in a list. It is about labor, and may be a price as well.
 _LABOR_ONLY = _patterns(rf"{_LABOR}{_IS}{_MONEY}")
-_ALONE = _patterns(rf"(?:(?:it'?s|it is|should be|use|say|go with) )?{_N}(?:{_PERCENT})?")
+_ALONE = _patterns(
+    rf"(?:(?:it'?s|it is|should be|use|say|go with) )?{_N}(?:{_PERCENT})?",
+    rf"{_MONEY}(?:{_PERCENT})? is what (?:i|we) charge",
+)
+_IS_THE = r"(?: ?[:=] ?|'s | (?:(?:is|should be|will be) ))"
+# With the name first. "6% tax" beside something else may be on top of it.
+_TAX_IS = _patterns(rf"{_TAX}{_IS_THE}{_N}{_PERCENT}")
+_LABOR_RATE_IS = _patterns(rf"{_LABOR_RATE}{_IS}{_MONEY}(?:{_HOUR})?")
+_MARKUP_IS = _patterns(rf"{_MARKUP}{_IS}{_N}{_PERCENT}")
+_UP = re.compile(r"\b(?:raise|increase|bump|up)\b")
+_DOWN = re.compile(r"\b(?:lower|reduce|decrease|drop|cut|down)\b")
 # "Tax 6 labor 130 markup 30" is a list too, if each number comes after its name.
 _LISTED = rf"(?:{_TAX}|{_LABOR_RATE}|{_LABOR}|{_MARKUP}){_IS}{_MONEY}(?:{_PERCENT}|{_HOUR})?"
 _LIST = re.compile(rf"{_LISTED}(?: {_LISTED}){{1,2}}")
@@ -179,6 +199,7 @@ _NO_PART = re.compile(
     r"(?:no|skip|without|leave (?:out|off))(?: the)? (?P<part>[a-z' -]+?)(?: needed)?"
 )
 
+_LONGEST_TIME = 24  # hours, as in `owner_words`
 _LARGEST: dict[Which, int] = {"tax": 28, "labor": 1000, "markup": 1000}
 # Without a unit, "tax is 1.06" and "markup is 1.4" are factors, "labor rate" 1.5 can be hours, and
 # 400 a price.
@@ -191,6 +212,16 @@ class Rate(NamedTuple):
     value: Decimal
     places: frozenset[int]  # which numbers in the latest message
     clause: str  # the whole statement around it, for the owner to see
+    said: str = ""  # only the words for this rate
+
+    def is_step_from(self, old: Decimal | None) -> bool:
+        """Whether it goes from the `old` one the way that the owner said: "raise it to 140"."""
+        if old is None:
+            return True
+        return not (
+            (_UP.search(self.said) and self.value <= old)
+            or (_DOWN.search(self.said) and self.value >= old)
+        )
 
 
 class Known(NamedTuple):
@@ -198,6 +229,7 @@ class Known(NamedTuple):
 
     places: frozenset[int] = frozenset()  # the prices and times that lines of the quote have
     items: frozenset[str] = frozenset()  # the words that name those lines
+    parts: frozenset[str] = frozenset()  # those of them that name a part, which has no labor rate
     work: frozenset[str] = frozenset()  # the words that name the work of the quote
     offered: frozenset[str] = frozenset()  # those for the parts that the last reply offered
     car: Car | None = None
@@ -233,7 +265,8 @@ _SAYS = _ASKS | word_set(
 
 
 _ASKS_COST = re.compile(
-    r"(?:and )?(?:what|how much) (?:do|does|did) [a-z' -]{1,80} cost(?: (?:you|us|the shop))?\?"
+    r"(?:and )?(?:what|how much) (?:do|does|did) (?P<item>[a-z' -]{1,80}) cost"
+    r"(?: (?:you|us|the shop))?\?"
 )
 
 
@@ -245,6 +278,8 @@ class _Asked(NamedTuple):
     is_only: bool  # whether it surely asks for nothing else
     is_only_percent: bool  # the same, or else only what a part costs. That is no percentage.
     counts: frozenset[Which]  # the rates that count for the whole quote with their name or unit
+    is_open: bool = False  # whether a line below waits for its price, and nothing else was asked
+    is_for_quote: bool = False  # whether every question for a rate says "for this quote"
 
 
 # A markup or an hourly rate can be asked for one line: "What markup on the machine shop?" These
@@ -297,12 +332,23 @@ def _is_offer(question: str, offered: Set[str]) -> bool:
     return bool(words) and _are_names(words, offered)
 
 
-def _asked(reply: str, offered: Set[str] = frozenset()) -> _Asked:
+def _is_cost_of(question: str, parts: Set[str]) -> bool:
+    """Whether it asks what a part costs: "What does the belt cost you?" """
+    found = _ASKS_COST.fullmatch(question)
+    words = {*found["item"].split()} - _OF_JOB if found else set[str]()
+    return bool(words) and _are_names(words, parts)
+
+
+def _asked(reply: str, known: Known) -> _Asked:
     """What a reply asks for. The quote below it counts only if the reply itself asks nothing."""
     text = reply.replace("\u2019", "'").replace(NOTHING_SIMILAR, "").casefold()
     prose, _, quote = text.partition(START.casefold())
+    needs = set(re.findall(r"\bneeds ([^*.|]+)", quote))
+    # A markup or an hourly rate may be for a line that waits for its price, wherever that is said.
+    # An hourly rate is no answer to "needs the hours".
+    is_open = any("price" in need for need in needs)
     said = [one.strip() for one in re.split(r"(?<=[.!?\n])", prose) if one.strip()]
-    sentences = [part for one in said for part in _parted(one, offered)]
+    sentences = [part for one in said for part in _parted(one, known.offered)]
     questions = [one for one in sentences if one.endswith("?")]
 
     def is_from(text: str, words: Set[str]) -> bool:
@@ -313,11 +359,11 @@ def _asked(reply: str, offered: Set[str] = frozenset()) -> _Asked:
         clear = [one for one in questions if one not in others]
         only = len(questions) == 1 and not others and sentences[-1] == questions[0]
         percent = only or (len(questions) > 1 and all(map(_ASKS_COST.fullmatch, others)))
-        offers = [one for one in others if _is_offer(one, offered)]
+        offers = [one for one in others if _is_offer(one, known.offered)]
         beside = [one for one in sentences if one not in clear]
-        # An offered part has no labor rate, so "What labor rate should I use?" is not about it.
-        # It can have a markup.
-        named = [one for one in beside if one not in offers]
+        # A part has no labor rate, so "What labor rate should I use?" is not about one that was
+        # offered, or whose cost was asked. It can have a markup.
+        named = [one for one in beside if one not in offers and not _is_cost_of(one, known.parts)]
 
         def for_quote(one: str) -> frozenset[Which]:
             return _for_quote(one, beside) | (_for_quote(one, named) - {"markup"})
@@ -326,12 +372,20 @@ def _asked(reply: str, offered: Set[str] = frozenset()) -> _Asked:
         is_sure = all(for_quote(one) == _rates_named(one) for one in clear) and all(
             one in offers or (_HARMLESS.fullmatch(one) and not _rates_named(one)) for one in others
         )
-        return _Asked(rates, only, percent, rates if is_sure else frozenset())
-    needs = set(re.findall(r"\bneeds ([^*.|]+)", quote))
+        is_for_quote = is_sure and all(map(_FOR_QUOTE.search, clear))
+        counts = rates if is_sure else frozenset[Which]()
+        return _Asked(rates, only, percent, counts, is_for_quote=is_for_quote)
     rates = _rates_named(" ; ".join(needs))
     is_plain = is_from(prose, _SAYS)
     only = len(needs) == len(rates) and is_plain
-    return _Asked(rates, only, only, frozenset(RATES) if is_plain else frozenset())
+    # "Labor is 120 an hour" answers "needs a labor rate", whatever else is open. And a part has no
+    # labor rate, so it also counts if only parts are open.
+    waiting = re.findall(r"^\|[^|\n]*\|([^|\n]*)\|.*\bneeds [^|\n]*price", quote, re.M)
+    are_parts = all(names(one) and _are_names({*one.split()}, known.parts) for one in waiting)
+    counts = frozenset[Which](RATES)
+    if is_open:
+        counts = frozenset({"labor"}) if waiting and are_parts else rates & {"labor"}
+    return _Asked(rates, only, only, counts if is_plain else frozenset(), is_open)
 
 
 # --- Reading the message ------------------------------------------------------------------------
@@ -339,9 +393,10 @@ def _asked(reply: str, offered: Set[str] = frozenset()) -> _Asked:
 # Beside a price that a line has: "the alternator costs me $180", "sell it at 300".
 _OF_PRICE = word_set(
     "a an the my is are it it's for of at to will be should takes take cost costs price "
-    "charge sell pay paid i me us we him her them each hour hours labor"
+    "charge sell pay paid i me us we him her them each hour hours labor too"
 ) | {"labour"}
 _OF_JOB = word_set("a an the my his her their for on need needs i we he she it's is")
+_NEVER_PRICE = re.compile(r"%|\b(?:percent|pct|per|an|hours?|hrs?|h|labou?r|tax)\b|/")
 _TIME = re.compile(r"\b(?:hours?|hrs?|h|min\w*)\b")
 
 
@@ -381,11 +436,29 @@ def _known(text: str, start: int, end: int, known: Known, spans: Sequence[tuple[
     return "known" if is_time and not words else "an item"
 
 
+def _is_price(text: str, reply_asks: Set[str], known: Known) -> bool:
+    """Whether this can only be the price of a line, before the app has put it there.
+
+    "$45" and "belt 45" in an answer to "The belt needs your price. What sales tax rate?" It can be
+    no tax: it has a dollar sign, names a line, or is too large.
+    """
+    numbers = [*_NUMBER.finditer(text)]
+    if len(numbers) != 1 or _NEVER_PRICE.search(text) or reply_asks & {"labor", "markup"}:
+        return False
+    value = _value(numbers[0][0])[0]
+    left = f"{text[: numbers[0].start()]} {text[numbers[0].end() :]}".replace("$", " $ ").split()
+    words = {word for word in left if word not in _OF_PRICE and word != "$"}
+    is_sure = "$" in left or bool(words) or (value is not None and value > _LARGEST["tax"])
+    return is_sure and value is not None and _are_names(words, known.items)
+
+
 def _signs(text: str) -> str:
     return _NUMBER.sub(lambda found: _SIGN * len(found[0]), text)
 
 
-def _statements(text: str, known: Known, spans: Sequence[tuple[int, int]]) -> list[_Statement]:
+def _statements(
+    text: str, known: Known, spans: Sequence[tuple[int, int]], asked: Set[Which]
+) -> list[_Statement]:
     """Every statement of the message. Raises RefusedError if one of them is not understood."""
     signs = _signs(text)
     cut = _LIST_CUT if _LIST.fullmatch(signs) else _CUT
@@ -400,6 +473,9 @@ def _statements(text: str, known: Known, spans: Sequence[tuple[int, int]]) -> li
             link = link or ends_joined  # "and 10 an hour" has nothing before it
             continue
         kind = _kind(signs[begin:stop]) or _known(text, begin, stop, known, spans)
+        may_be_price = not kind or (kind == "alone" and _CUT.search(signs))
+        if may_be_price and _is_price(text[begin:stop], asked, known):
+            kind = "an item"
         is_joined, link = link, ends_joined
         if not kind:
             raise RefusedError(
@@ -431,6 +507,7 @@ class _Found(NamedTuple):
     value: Decimal
     problem: str  # why it can't count for the quote, or empty
     may_be_more: bool  # of a rate that the quote has: it says "add", or has no name
+    said: str  # the statement
 
 
 def _all_rates(
@@ -439,17 +516,25 @@ def _all_rates(
     """Every number of a message, and what it is. Raises RefusedError if any words are unclear."""
     if "?" in text:
         raise RefusedError("The user asks something there. Answer it, or ask what the rate is.")
-    statements = _statements(text, known, spans)
+    asked = _asked(reply, known)
+    statements = _statements(text, known, spans, asked.rates)
     kinds = [one.kind for one in statements if one.kind != "polite"]
     given = ["labor" if kind == "labor only" else kind for kind in kinds]
     rates = {which for which in RATES if which in given}
     is_twice = any(given.count(which) > 1 for which in rates)
     is_corrected = "corrects" in kinds[1:]  # "6 percent tax, no, 7"
-    if is_twice or is_corrected or ("alone" in kinds and len(kinds) > 1):
+    # "45 and 6%" after "The belt needs your price. What sales tax rate should I use?"
+    is_beside_price = asked.rates == {"tax"} and sorted({*kinds}) == ["alone", "an item"]
+    if is_beside_price:  # "6, 60 for the belt" may be two numbers for the belt
+        one = next(one for one in statements if one.kind == "alone")
+        is_beside_price = re.search(_PERCENT, text[one.start : one.end]) is not None
+    is_mixed = "alone" in kinds and len(kinds) > 1 and not is_beside_price
+    if is_twice or is_corrected or is_mixed or given.count("alone") > 1:
         raise RefusedError("That is more than one number for a rate. Ask what the rate is.")
-    asked = _asked(reply, known.offered)
     for at, one in enumerate(statements):
-        if one.is_joined and not (at and _says_which(text, statements[at - 1 : at + 1], asked)):
+        if not one.is_joined or _is_after_yes(text, statements[: at + 1]):
+            continue
+        if not (at and _says_which(text, statements[at - 1 : at + 1], asked, known.parts)):
             raise RefusedError("That may be more of a rate, and not all of it. Ask what it is.")
     found = list[_Found]()
     for own in statements:
@@ -479,15 +564,44 @@ def _all_rates(
                 problem = "That is not one clear rate for the whole quote. Ask what it is."
             elif value is None:
                 problem = f"That number can't be the {_CALLED[which]}. Ask what it is."
-            may_be_more = _IS_ADDED.fullmatch(_signs(said)) is not None or (
-                which not in asked.rates and not _is_named(own.kind, said)
+            may_be_more = (
+                (own.is_joined and statements[0].kind == "polite")
+                or _IS_ADDED.fullmatch(_signs(said)) is not None
+                or (which not in asked.rates and not _is_named(own.kind, said))
             )
-            found.append(_Found(*number.span(), which, value or Decimal(0), problem, may_be_more))
+            found.append(
+                _Found(*number.span(), which, value or Decimal(0), problem, may_be_more, said)
+            )
     return found
 
 
-def _says_which(text: str, joined: Sequence[_Statement], asked: _Asked) -> bool:
+def _is_after_yes(text: str, statements: Sequence[_Statement]) -> bool:
+    """ "Yes, and tax is 6%", after "Do you want the belt?" """
+    *before, last = statements
+    said = _signs(text[last.start : last.end])
+    is_yes = bool(before) and all(one.kind == "polite" for one in before)
+    return is_yes and _TAX_IS.fullmatch(said) is not None
+
+
+def _says_which(text: str, joined: Sequence[_Statement], asked: _Asked, parts: Set[str]) -> bool:
     """Whether each of these is a rate with its name, or one that the last reply asked for."""
+    kinds = [one.kind for one in joined]
+    if sorted(kinds) == ["an item", "labor"]:
+        # "The belt costs me 40 and the labor rate is 130": a part has no labor rate.
+        item, rate = (
+            text[joined[kinds.index(k)].start : joined[kinds.index(k)].end]
+            for k in ("an item", "labor")
+        )
+        words = {
+            *re.findall(r"\S+", _signs(item).replace("$", " ").replace(_SIGN, " "))
+        } - _OF_PRICE
+        is_part = bool(words) and _are_names(words, parts)
+        return is_part and _LABOR_RATE_IS.fullmatch(_signs(rate)) is not None
+    if joined[0].kind == "an item" or joined[-1].kind == "an item":
+        # "$45 and tax 6%": a tax is never more of a price. A markup or a labor rate can be.
+        return {one.kind for one in joined} <= {"an item", "tax"} | (
+            {"alone"} if asked.rates == {"tax"} else set()
+        )
     return all(
         one.kind == "labor only"
         or (one.kind in RATES and _is_named(one.kind, text[one.start : one.end]))
@@ -534,7 +648,30 @@ def rate_places(message: str, reply: str, known: Known = Known()) -> frozenset[i
     return frozenset().union(*(_places(one, spans) for one in found if not one.problem))
 
 
-def is_said_as_rate(message: str, reply: str, place: int) -> bool:
+def may_be_labor_rate(message: str, reply: str) -> frozenset[int]:
+    """Which numbers may answer a question for the labor rate, if the app can't be sure.
+
+    "Labor 120, the belt is 120 too": 120 is too much for hours, so the hours of the line stay.
+    """
+    read = message_of(message)
+    if "labor" not in _asked(reply, Known()).rates:
+        return frozenset()
+    signs, start = _signs(read.text), 0
+    found = set[int]()
+    for left, right in [*(cut.span() for cut in _CUT.finditer(signs)), (len(signs), len(signs))]:
+        if _LABOR_ONLY.fullmatch(signs[start:left].strip()):
+            found |= {
+                at
+                for at, one in enumerate(read.amounts)
+                if start <= one.start < left
+                and one.value is not None
+                and _LONGEST_TIME < one.value <= _BARE["labor"][1]
+            }
+        start = right
+    return frozenset(found)
+
+
+def is_said_as_rate(message: str, reply: str, place: int, *, items: Set[str] = frozenset()) -> bool:
     """Whether a number that is no price can only be a rate, also if the app takes it for none.
 
     "Tax is 60" is no price of a part. Nor is any number, by itself, an answer to a question that
@@ -550,8 +687,13 @@ def is_said_as_rate(message: str, reply: str, place: int) -> bool:
     kind = _kind(signs[start:end].strip())
     if kind in RATES and _is_named(kind, read.text[start:end].strip()):
         return True
-    asked = _asked(reply)
-    return bool(asked.rates) and asked.is_only
+    asked = _asked(reply, Known())
+    if "labor" not in asked.rates and "$" in read.text[max(amount.start - 2, 0) : amount.end]:
+        return False
+    known = Known(items=frozenset(items))
+    others = rate_places(message, reply, known)
+    # "45 and 6%": the 6 has answered that question.
+    return bool(asked.rates) and asked.is_only and (place in others or not others)
 
 
 def _places(found: _Found, spans: Sequence[tuple[int, int]]) -> frozenset[int]:
@@ -598,7 +740,7 @@ def read_rate(
         raise RefusedError("The quote has a rate already. Ask whether this is the whole new one.")
     if not (places := _places(own, spans)):  # "one percent tax": "one" is no number elsewhere
         raise RefusedError(f"That number can't be the {_CALLED[which]}. Ask what it is.")
-    return Rate(own.value, places, _sentence(message.text, own))
+    return Rate(own.value, places, _sentence(message.text, own), own.said)
 
 
 def _sentence(text: str, own: _Found) -> str:
@@ -620,9 +762,12 @@ def _is_for_all(
     at = statements.index(own)
     is_beside_item = any(one.kind == "an item" for one in statements[max(at - 1, 0) : at + 2])
     if _IS_ADDED.fullmatch(_signs(said)):
-        return bool(asked.counts) and not is_beside_item
+        return bool(asked.counts) and not (is_beside_item or asked.is_open)
     if which == "tax" or _WHOLE.search(said):
         return True
-    if is_beside_item and not (which == "labor" and _NAMES_LABOR.search(said)):
+    if is_beside_item and which == "markup":
+        # "The belt costs me 30, markup is 30%", after "What markup should I use for this quote?"
+        return asked.is_for_quote and _MARKUP_IS.fullmatch(_signs(said)) is not None
+    if (is_beside_item or asked.is_open) and not (which == "labor" and _NAMES_LABOR.search(said)):
         return False
     return which in asked.counts
