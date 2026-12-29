@@ -442,12 +442,11 @@ def test_a_note_between_fits_and_or_must_be_one_of_these() -> None:
     assert refusal(text.replace(">or</span>", ">not</span>")) == reader.unreadable(2)
 
 
-@pytest.mark.parametrize(
-    "note",
-    ["3", "Quantity: 3", "Qty 3", "Quantity 3 only", "3 pcs", "x3", "3 x", "Pieces: 3", "-5.00"],
-)
-def test_refuses_a_quantity_among_the_words(note: str) -> None:
-    assert refusal(_item(notes=("Front", note))) == reader.no_quantity(2)
+def test_a_count_among_the_words_is_fine_beside_a_quantity() -> None:
+    """The page always tells the quantity itself."""
+    for words in ("2 Piece", "4 Pieces", "Qty 2 Required"):
+        assert read_page(_item(notes=(words,))).lines[1].notes == (words,)
+        assert read_page(_item(name=words)).lines[1].name == words
 
 
 def test_a_size_equal_to_an_amount_is_fine() -> None:
@@ -490,7 +489,15 @@ def _hostile() -> dict[str, Callable[[], str]]:
         "references": lambda: start + "&#" * (BIG // 2),
         "spaces": lambda: start + " " * BIG,
         "shipping below": lambda: page.replace("Payment", "shipping " * (BIG // 10), 1),
-        "menu words": lambda: page.replace("<nav>", "<nav>Rebates " + "Rebates " * (BIG // 9), 1),
+        "many short lines below": lambda: page.replace(
+            "Payment", "<p>" + "</p><p>".join(["tax " * 499] * 900) + "</p>1%", 1
+        ),
+        "many menu lines": lambda: page.replace(
+            "<nav>", "<nav><p>" + "</p><p>".join(["Rebates " * 249 + "1"] * 900), 1
+        ),
+        "menu words": lambda: page.replace(
+            "<nav>", "<nav>Rebates " + "Rebates " * (BIG // 9) + "1", 1
+        ),
         "prices around": lambda: page.replace(
             "<nav>", "<nav>" + "price in " * (BIG // 10) + "CAD", 1
         ),

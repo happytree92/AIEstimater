@@ -26,6 +26,10 @@ MOST_IN_THE_NOTES = 2_000
 
 NOTHING = " Nothing was added."
 COLUMNS = "I don't know the columns of this cart." + NOTHING
+AROUND = (
+    "Something around the cart could change its sum. Paste only the cart, without other words. "
+    "If the cart has a discount or shipping, enter its parts by hand." + NOTHING
+)
 TOO_LONG = "That is too long for a cart." + NOTHING
 NO_CART = "I couldn't read a cart in this." + NOTHING
 TOO_MANY = "The cart has too many rows." + NOTHING
@@ -128,8 +132,15 @@ _COUNT = re.compile(
     r"|\W*(?:x\s?\d+|\d+\s?x|(?:count|pieces|pcs|units|ordered)\W+\d+)\W*",
     re.IGNORECASE,
 )
+_ONE_TO_TWELVE = (
+    r"(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
+    r"|(?:an? )?(?:pair|couple|dozen)|both)"
+)
 _QUANTITY_WORD = re.compile(
-    r"\b(?:qty|quantity)\b(?!\W{0,5}(?:per|required|needed)\b)", re.IGNORECASE
+    r"\b(?:qty|quantity)\b(?!\W{0,5}(?:per|required|needed)\b)"
+    rf"|\b(?:need|want|order|buy|get) (?:\w{{1,20}} ){{0,2}}?{_ONE_TO_TWELVE}\b"
+    rf"|\b{_ONE_TO_TWELVE} of (?:these|them|those|this|each)\b|\A\W*{_ONE_TO_TWELVE}\W*\Z",
+    re.IGNORECASE,
 )
 _DISCOUNT = re.compile(
     r"\bdiscounted\b|\bget \w{1,20} free\b|\bsaved?\W*\d"
@@ -139,12 +150,13 @@ _DISCOUNT = re.compile(
 )
 # Outside the rows, and in a row, where "Total Length 10 in." is a fine note.
 _SUMS = re.compile(
-    r"\b(?:shipping|handling|tax|total|fees?|surcharge|core charge|deposit|balance)\b.*\d"
-    r"|\d\s?%|(?<!\S)[-\u2212]\s?\d",
+    r"\b(?:shipping|handling|tax|total|fees?|surcharge|core charge|deposit|balance)\b",
     re.IGNORECASE,
 )
+_CUT = re.compile(r"\d\s?%|(?<!\S)[-\u2212]\d")
 # Two entries of the site's own menu, bare: a copy of the whole page holds them.
-_MENU_WORDS = re.compile(r"\b(?:Promotions|Rebates)\b(?=[^\d$%]*\Z)")
+_MENU_WORDS = re.compile(r"\b(?:Promotions|Rebates)\b")
+_HOURS = re.compile(r"\s?(?:hours?|hrs?)\b", re.IGNORECASE)
 _SUMS_IN_A_ROW = re.compile(
     r"\b(?:shipping|handling|tax|order total|fees?|surcharge|core charge|deposit)\b\W*\d",
     re.IGNORECASE,
@@ -193,20 +205,21 @@ def is_vehicle(text: str) -> bool:
 
 def changes_the_sum(text: str) -> bool:
     """Whether words outside the cart's rows hold an amount, a discount or another sum."""
-    # Nothing that long is a line of the page, and some of these patterns get slow on it.
+    # Nothing that long is a line of the page.
     return len(text) > MOST_IN_THE_NOTES or bool(
         has_currency(text)
         or _names_a_discount(text)
-        or _SUMS.search(text)
-        or _CENTS.search(text)
+        or _CUT.search(text)
+        or ((sums := _SUMS.search(text)) and re.search(r"\d", text[sums.end() :]))
+        or any(not _HOURS.match(text, found.end()) for found in _CENTS.finditer(text))
         or "subtotal" in text.casefold()
     )
 
 
 def _names_a_discount(text: str) -> bool:
     """Whether words outside the rows name a discount, other than the entries of the site's menu."""
-    menu = len(text) <= MOST_IN_THE_NOTES  # the pattern for the menu gets slow on a long text
-    return bool(_DISCOUNT.search(_MENU_WORDS.sub("", text) if menu else text))
+    bare = not re.search(r"[\d$%]", text)
+    return bool(_DISCOUNT.search(_MENU_WORDS.sub("", text) if bare else text))
 
 
 def _is_quantity(text: str) -> bool:
@@ -372,7 +385,7 @@ def _words(at: int, row: RawRow, amounts: frozenset[Decimal]) -> RawRow:
         refuse(VEHICLES)
     if any(_DISCOUNT.search(text) or _SUMS_IN_A_ROW.search(text) for text in everything):
         refuse(UNKNOWN_ROW)
-    if any(map(_is_quantity, (name, *notes))):
+    if row.quantity is None and any(map(_is_quantity, (name, *notes))):
         refuse(no_quantity(at))
     if any(_PACKS.search(text) for text in everything):
         refuse(packs(at))
