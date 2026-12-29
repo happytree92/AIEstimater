@@ -82,7 +82,7 @@ Then read `GOAL.md`, this page and `CLAUDE.md`. Open the plan or an ADR only whe
 
 ## 5. Rules that are easy to miss
 
-- **The Owner merges.** An agent merges only a PR the Owner names in writing (D-047), or during an unattended run that the Owner turned on ([`team.md`](project/team.md), D-096). For the build of milestone 3 the Owner gave the lead leave to merge and release (D-107). The lead reads that as covering 6 too (D-109), under the same conditions.
+- **The Owner merges.** An agent merges only a PR the Owner names in writing (D-047), or during an unattended run that the Owner turned on ([`team.md`](project/team.md), D-096). For the build of milestone 3 and the pasted cart (6) the Owner gave the lead leave to merge and release (D-107, D-109), under the same conditions.
 - **The Owner has only an OpenAI key and deploys with Portainer.** Test any stack change with that key alone (D-088). Agents never use a live key or ask for one (D-086).
 - **Real records stay out** of this repository, its issues and coding sessions ([`privacy.md`](privacy.md)).
 - **`AIEstimater-archive` must never be made public** (ADR-0028). PR numbers and SHAs in records before audit log part 24 refer to it.
