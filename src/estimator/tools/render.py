@@ -235,6 +235,16 @@ def _rate(doc: Document, which: str) -> str:
     return f"markup {_percent(doc.markup_percent)}"
 
 
+def _how_to_settle(doc: Document) -> str:
+    """With several parts in doubt, "it fits" doesn't say which one."""
+    waiting = [line for line in doc.lines if line.needs_review(doc.vehicle)]
+    if len(waiting) == 1:
+        return "If it fits, say “it fits”."
+    named = [re.findall(r"[A-Za-z]{3,}", line.description.split(",")[0]) for line in waiting]
+    called = next((words[-1].lower() for words in named if words), "part")
+    return f"To say that they fit, name each part, such as “the {called} fits”."
+
+
 def _own_markups(doc: Document) -> Iterator[str]:
     """The lines that the markup of this quote doesn't change, because they have their own."""
     ours = doc.markup_percent
@@ -265,7 +275,7 @@ def block(
         rows += ["", note]
     if checks:
         too = " A yes to the whole quote says so too." if finished else ""
-        rows += ["", f"If it fits, say “it fits”.{too}"]
+        rows += ["", f"{_how_to_settle(doc)}{too}"]
     if any(line.suggested for line in doc.lines):
         amount = "total" if finished else "amount"
         rows += ["", f"This {amount} includes suggested values. Check the lines that say so."]

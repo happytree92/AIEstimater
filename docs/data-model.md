@@ -320,7 +320,10 @@ every version reaches the same one. A save of the settings in 0.10.1 or 0.11.0 d
 
 `concern` on a line holds one sentence on each line of text. The chat writes its own, about a past job or
 the vehicle before, in front of what the AI or the owner wrote. The owner's yes in the chat is an ordinary
-`decision`, with their words as the reason. So 0.10.1 and 0.11.0 hold back the PDF as well. Only a yes
+`decision`, with their words as the reason. `doubted` on the draft lists parts that were taken off
+while a doubt was open, so that they are asked about again if they come back. It is left out when empty, and
+older versions ignore it. A sentence from elsewhere, such as "check that it fits" for a part number found on the
+web, is one more line of text in `concern`. So 0.10.1 and 0.11.0 hold back the PDF as well. Only a yes
 in the chat or a reason on the page settles a concern: the page's accept button gets a 409 while one is open.
 
 `markup_percent` on the draft is the markup that the owner gave in the chat for this quote only. Without

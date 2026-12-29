@@ -1,6 +1,6 @@
 import "./suggested.test.mjs"; // CI runs only this file
 import "./quickbooks.test.mjs";
-import { loadTemplate } from "../../src/estimator/workspace/static/assembly.js";
+import { loadTemplate, rowOf } from "../../src/estimator/workspace/static/assembly.js";
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { draftKeys, draftNames, hoursText, lineKey } from "../../src/estimator/workspace/static/history.js";
@@ -291,4 +291,13 @@ test("closing the window ends the question without saving", async (t) => {
   await settled();
   assert.deepEqual(page.answers, [false]);
   assert.deepEqual([page.press("Escape"), page.cancel()], [false, false]);
+});
+
+test("labor from a job template is taxed as the setting says", () => {
+  const row = { kind: "labour", quantity: "2", description: "Clutch", code: "", unit: "hr" };
+  const labor = rowOf({ ...row, taxable: true, review: true });
+  assert.ok(!("taxable" in labor));
+  const added = stage({ lines: [] }, [labor], [], { tax_labor: false });
+  assert.equal(added.lines[0].taxable, false);
+  assert.equal(rowOf({ ...row, kind: "part", taxable: false }).taxable, false);
 });

@@ -340,7 +340,11 @@ tools. 0.13.0 refuses to load it. So going back to 0.13.0 needs the version 4 pr
 
 The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It
 works only if the last assistant message in the request holds the quote as the app drew it. So the
-client must send that message back unchanged, as Open WebUI does. A yes also confirms the fit of those
-lines, if the message named the doubt. The spacing may differ
+client must send that message back unchanged, as Open WebUI does. The spacing may differ
 ([ADR-0044](adr/0044-accepting-a-quote.md)). A bare "yes" also needs a reply that asked nothing else.
 After "Do you want me to add the drive belt?" it accepts nothing, but "looks good" does.
+
+A yes to the whole quote also settles the open doubts about the fit, if that message showed them.
+"It fits" settles a doubt only if the user's own words name that part, or if exactly one doubt is open and
+the last message showed it and asked about nothing else. A question, a "no", the name of another line,
+or one word that the app doesn't know settles nothing. It accepts no price and no hours.

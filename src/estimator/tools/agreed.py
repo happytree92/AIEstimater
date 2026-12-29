@@ -7,8 +7,13 @@ the next yes counts. Adding a phrase is safe only if it can mean nothing else.
 """
 
 import re
-from collections.abc import Set
+from collections.abc import Collection, Iterable, Mapping, Set
 from decimal import Decimal
+from typing import NamedTuple
+
+from estimator.tools.items import names as item_words
+from estimator.tools.items import stem, word_set
+from estimator.workspace.similar import part_numbers
 
 _LONGEST = 300  # a plain yes is short
 
@@ -48,7 +53,6 @@ _BESIDE = "|".join(
 _SIGNS = r"[ \n.,;:!()\u2014\u2013-]"
 _BETWEEN = rf"{_SIGNS}+(?:(?:and|so|then) )?"
 _CLAUSE = re.compile(r"[;!?\n()\u2014]|[.,:](?!\d)|\s[-\u2013]\s|\bbut\b")
-_NO = re.compile(r"\b(?:no|not|never|without)\b|n't\b")
 _NUMBER = re.compile(r"(?<![\w$.,-])(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?![\w%]|[.,]\d)")
 _SHORT = {
     r"\b(that|it)'?s\b": r"\1 is",
@@ -88,14 +92,13 @@ def _is_yes(text: str, *, beside: str, more: str, numbers: Set[Decimal]) -> bool
     return re.search(rf"(?<!\w)(?:{yes})(?!\w)", spoken) is not None
 
 
-def _line(names: Set[str], *, fits: bool) -> str:
+def _line(names: Set[str]) -> str:
     """The yes phrases that name one line: "the hours are fine", "11 works", "bearing too"."""
     words = "|".join(sorted(map(re.escape, names | {"N"}), key=len, reverse=True))
     line = rf"(?:(?:the|these|those|that|your) )?(?:{words})(?: (?:{words})){{0,9}}"
-    fit = rf"|(?:{line}|it|they|that|this|these|those|both|all of them) (?:will )?fits?"
     return (
         rf"{line} (?:{_IS} {_GOOD}|works|too|also)|{line} it is"
-        rf"|(?:use|do|go with) (?:the )?N(?: (?:{words}))?{fit if fits else ''}"
+        rf"|(?:use|do|go with) (?:the )?N(?: (?:{words}))?"
     )
 
 
@@ -108,9 +111,8 @@ def _clause_of(said: str, found: re.Match[str]) -> tuple[str, str]:
     return said[start:end].strip() + ("?" if said[end : end + 1] == "?" else ""), said[end:]
 
 
-def without_nos(message: str) -> str:
-    """The clauses of a message that have no "not" or the like: "not PB-77" gives nothing."""
-    return "\n".join(part for part in _CLAUSE.split(_plain(message)) if not _NO.search(part))
+_FITS = r"(?:(?:will|both|all|do|does) )?fits?(?: (?:too|also|fine|well))?"
+_IT_FITS = rf"(?:it|they|that|this|these|those) {_FITS}"
 
 
 def doubt(
@@ -121,17 +123,13 @@ def doubt(
     names: Set[str] = frozenset(),
     numbers: Set[Decimal] = frozenset(),
     whole: bool = True,
-    fits: bool = False,
-    named: bool = False,
 ) -> str | None:
     """Why the latest message is no plain yes, or None if it is one.
 
     `whole` means a yes to the whole quote. Then all of the message counts, and it may name the
     `customer`. Otherwise only the clause around the quoted words counts, and it may use the
     `names` of the lines. If it uses none of them, all of the message counts here too.
-    `numbers` are the total, or the quantities of those lines. `fits` means that the yes also says
-    that a part fits. Then all of the message counts: "it fits" may follow an "if". `named` means
-    that a yes to some lines has to say so or name them. A bare "yes" may answer another question.
+    `numbers` are the total, or the quantities of those lines.
     """
     said, words = _plain(message), _plain(quoted).strip(" .,;:!?\"'\n")
     found = re.search(rf"(?<!\w){re.escape(words)}(?!\w)", said) if words else None
@@ -141,13 +139,13 @@ def doubt(
     about = said
     if customer:
         beside = rf"(?:(?:it|that|this|the quote) is )?for {re.escape(_plain(customer))}"
+    if whole and _NAMES_QUOTE.search(said):  # "It fits. Looks good"
+        beside = "|".join(filter(None, (beside, _IT_FITS)))
     if not whole:
         clause, _ = _clause_of(said, found)
-        more = _line(names, fits=fits)
-        if named and not re.search(rf"(?<!\w)(?:{more})(?!\w)", _written_out(said, numbers)):
-            return "That yes doesn't say what it is for."
+        more = _line(names)
         # The AI chose the lines. A bare "yes" doesn't say which, so then nothing else may follow.
-        if not fits and re.search(rf"(?<!\w)(?:{more})(?!\w)", _written_out(clause, numbers)):
+        if re.search(rf"(?<!\w)(?:{more})(?!\w)", _written_out(clause, numbers)):
             about, beside = clause, ""
     if _is_yes(about, beside=beside, more=more, numbers=numbers):
         return None
@@ -242,11 +240,152 @@ def is_for_something_else(message: str, prose: str, *, names: Set[str]) -> bool:
     said = _written_out(_plain(message), frozenset())
     if _NAMES_QUOTE.search(said):
         return False
-    questions = re.findall(r"[^.!?\n]*\?", _plain(prose))
-    return not all(
-        _JUDGES.search(one) and {*re.findall(r"[^\s,;:?*\"()]+", one)} <= _OF_QUOTE | names
+    return not _asks_only(prose, _JUDGES, _OF_QUOTE | names)
+
+
+def _asks_only(prose: str, about: re.Pattern[str], words: Set[str]) -> bool:
+    """Whether every question here is about this, and has no other word than these."""
+    questions = re.findall(r"(?:[^.!?\n]|\.(?=\d))*\?", _plain(prose))
+    return all(
+        about.search(one) and {*re.findall(r"[^\s,;:?*\"()\u201c\u201d]+", one)} <= words
         for one in questions
     )
+
+
+# --- A yes to the fit of a part ----------------------------------------------------------------
+
+_POINTS = frozenset(["the", "these", "those", "that", "this", "your", "my", "and"])
+_GENERIC = frozenset(["part", "parts", "price", "number", "one", "ones"])
+# They never name a line, whatever its description says: "Gasket, if not included".
+_NO_NAMES = word_set(
+    "it they fit fits if unless when only maybe no not never without or but than don't "
+    "doesn't won't isn't"
+)
+_ASKS_FIT = re.compile(r"\bfits?\b")
+_OF_FIT = word_set(
+    "fit fits does do will it they that this the a an on part your his her car truck vehicle "
+    "can you confirm and"
+)
+_MONEY = r"\d[\d,]*(?:\.\d\d?)?(?: each)?"
+
+
+class FitAnswer(NamedTuple):
+    """What a message says about the lines of a quote, if it is nothing but plain phrases."""
+
+    fits: frozenset[str]  # the open doubts that it names
+    good: frozenset[str]  # the lines that it calls good, by name or by "the hours"
+    is_it: bool  # "it fits", without a name
+    is_bare: bool  # only a yes, which may answer anything
+
+
+def called(*texts: str) -> frozenset[str]:
+    """The words that may name a line, one or several of it: "bearing" and "bearings"."""
+    text = " ".join(texts).casefold()
+    words = {*re.findall(r"[\w']+", text), *(word.strip("()[],.;:#") for word in text.split())}
+    words = {word for word in words if word}
+    return frozenset(words | {stem(word) for word in words} | {f"{stem(word)}s" for word in words})
+
+
+def fit_answer(
+    message: str, lines: Mapping[str, Set[str]], open_ones: Set[str]
+) -> FitAnswer | None:
+    """What the owner's message says about the fit, or None if it has any other phrase.
+
+    `lines` are the words that name each line, `open_ones` the lines in doubt. A name
+    counts only if it is that of one line in doubt. "The price is fine" and "that one is right" say
+    nothing about a fit.
+    """
+    said = _written_out(_plain(message), frozenset())
+    if len(said) > _LONGEST:
+        return None
+    known = frozenset[str]().union(*lines.values(), _GENERIC) - _NO_NAMES
+    word = "|".join(sorted(map(re.escape, known), key=len, reverse=True))
+    item = rf"(?:(?:the|these|those|that|this|your|my) )?(?:{word})(?: (?:{word})){{0,9}}"
+    several = rf"{item}(?:(?:,? and |, ){item}){{0,5}}"
+    fit = rf"(?P<fit>{several}) {_FITS}"
+    good = rf"(?P<good>{item}) (?:{_IS} {_GOOD}|works|too|also)"
+    money = (
+        rf"(?:sell|charge|price|make) (?:(?:him|her|them) )?(?:(?:for )?(?:{item}|it|them|that) )?"
+        rf"(?:(?:at|for) )?\$?{_MONEY}"
+        rf"|(?:{item}|it|they|that) (?:costs?(?: me| us)? \$?|(?:is|are) \$){_MONEY}"
+    )
+    plain = rf"{fit}|(?P<it>{_IT_FITS})|{good}|(?P<money>{money})|{_YES}|{_BESIDE}"
+    unnamed = re.sub(r"\?P<\w+>", "?:", plain)
+    if not re.fullmatch(rf"{_SIGNS}*(?:{unnamed})(?:{_BETWEEN}(?:{unnamed}))*{_SIGNS}*", said):
+        return None
+    fits, called_good, is_it, is_bare = set[str](), set[str](), False, True
+    for found in re.finditer(rf"(?<![\w-])(?:{plain})(?![\w-])", said):
+        is_bare = is_bare and not (found["fit"] or found["it"] or found["good"] or found["money"])
+        is_it = is_it or bool(found["it"])
+        if text := found["fit"]:
+            which = _named(text, lines, open_ones)
+            parts = [text] if which else re.split(r",? and |, ", text)
+            for part in parts:
+                fits |= _named(part, lines, open_ones)
+                is_it = is_it or {*part.split()} <= _POINTS | _GENERIC
+        if text := found["good"]:
+            fits |= _named(text, lines, open_ones)
+            words = {*text.split()} - _POINTS
+            called_good |= {key for key, own in lines.items() if words <= own}
+    # With a name in the message, "it" is that part.
+    return FitAnswer(frozenset(fits), frozenset(called_good), is_it and not fits, is_bare)
+
+
+def _named(text: str, lines: Mapping[str, Set[str]], open_ones: Set[str]) -> set[str]:
+    """The one line in doubt with every word of this name, or nothing."""
+    words = {*text.split()} - _POINTS
+    if not item_words(" ".join(words)) and not part_numbers(" ".join(words)):
+        return set()  # such as "the price" or "that one"
+    found = {key for key in open_ones if words <= lines[key]}
+    return found if len(found) == 1 else set()
+
+
+def is_about_the_fit(prose: str, *, names: Set[str], is_bare: bool) -> bool:
+    """Whether a yes without a name can only be about the fit, after a reply with this `prose`.
+
+    "It fits" can also follow a question about the quote. A bare yes would answer that one.
+    """
+    if _asks_only(prose, _ASKS_FIT, _OF_FIT | names):
+        return True
+    return not is_bare and _asks_only(
+        prose, re.compile(rf"{_JUDGES.pattern}|{_ASKS_FIT.pattern}"), _OF_FIT | _OF_QUOTE | names
+    )
+
+
+# --- A part number that the owner chose -----------------------------------------------------------
+
+_NO = re.compile(r"\b(?:no|not|never|without)\b|n't\b")
+_CHOOSES = word_set(
+    "a an the and with for on in to of them it is i we my his her this that use put get "
+    "order want need needs please part number one go replace install new quote yes ok p/n pn "
+    "at each hour hours just thanks sell add costs me"
+)
+_COUNT = re.compile(r"\$?\d{1,3}(?:\.\d\d?)?x?|\$[\d,]+(?:\.\d\d?)?")
+
+
+def without_nos(message: str) -> str:
+    """The clauses of a message that have no "not" or the like: "not PB-77" gives nothing."""
+    return "\n".join(part for part in _CLAUSE.split(_plain(message)) if not _NO.search(part))
+
+
+def numbers_chosen(message: str, words: Collection[str]) -> set[str]:
+    """The part numbers that a message chooses, and doesn't only talk about.
+
+    Closed by default: beside the number, its clause has only `words` for the vehicle and the work,
+    and those for ordering a part. A message with a question chooses nothing.
+    """
+    if "?" in message:
+        return set()
+    known = _CHOOSES | {*words}
+
+    def is_plain(clause: str, numbers: Iterable[str]) -> bool:
+        said = (word.strip("()[],.;:#") for word in clause.split())
+        return all(
+            word in known or word in numbers or not word or _COUNT.fullmatch(word) for word in said
+        )
+
+    clauses = [(part, part_numbers(part)) for part in without_nos(message).splitlines()]
+    return {number for part, found in clauses if is_plain(part, found) for number in found}
 
 
 # --- A no to a part ------------------------------------------------------------------------

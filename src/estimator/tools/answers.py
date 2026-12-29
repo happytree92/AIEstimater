@@ -12,7 +12,7 @@ import re
 from collections.abc import Sequence, Set
 from decimal import Decimal
 
-from estimator.tools.agreed import doubt, without_nos
+from estimator.tools.agreed import doubt, numbers_chosen
 from estimator.tools.held import (
     drops_change,
     had_value,
@@ -106,6 +106,9 @@ def clean_number(text: str) -> str:
     )
 
 
+_THAT_PART = "itself"
+
+
 def own_price(line: Entry) -> bool:
     """Whether this kind of line has a price of its own. Labor and customer parts don't."""
     return line.kind not in ("labour", "customer_supplied")
@@ -163,10 +166,13 @@ class Answers:
 
     # --- Reading ---------------------------------------------------------------------
 
-    def wrote(self, part: Set[str], quote: int) -> bool:
-        """Whether the owner gave all of these part numbers for this quote. "Not PB-77" doesn't."""
-        said = map(without_nos, self.said[self._since(quote) :])
-        return part <= set().union(*map(part_numbers, said))
+    def wrote(self, part: Set[str], quote: int, words: Set[str]) -> bool:
+        """Whether the owner chose all of these part numbers for this quote.
+
+        "Not PB-77" and "Does PB-77 fit?" don't. `words` may stand beside a number.
+        """
+        said = (numbers_chosen(message, words) for message in self.said[self._since(quote) :])
+        return bool(part) and part <= set().union(*said)
 
     def _since(self, quote: int) -> int:
         """The first message that counts for this quote. What was said for the car before doesn't.
@@ -731,8 +737,9 @@ class Answers:
         codes = {line.code.casefold() for line in doc.lines if part_numbers(line.code)}
 
         def is_known(one: Unused) -> bool:
-            words = [word for word in one.split() if word.strip("()[],.;:#") not in codes]
-            if len(words) < len(one.split()) and not unused(" ".join(words), set(), doc.lines):
+            # A word in its place, or "part number CFB-2 is 45" would leave "part number is 45".
+            words = [_THAT_PART if w.strip("()[],.;:#") in codes else w for w in one.split()]
+            if _THAT_PART in words and not unused(" ".join(words), set(), doc.lines):
                 return True  # "Fork boot CFB-2, 2015 Mustang": only the part number
             if one.value is None or one.value in self.accepted:
                 return one.value is not None

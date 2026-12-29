@@ -6,7 +6,7 @@ model can't repeat or change one. The quote itself is drawn by `render.block`.
 
 import json
 import re
-from collections.abc import Callable, Collection, Coroutine, Sequence
+from collections.abc import Callable, Collection, Coroutine, Sequence, Set
 from decimal import Decimal
 from typing import Any
 
@@ -20,7 +20,13 @@ from estimator.db.models import Estimate, Part
 from estimator.engine.preview import Record
 from estimator.observability.logging import get_logger
 from estimator.tools import prose
-from estimator.tools.agreed import doubt, is_for_something_else
+from estimator.tools.agreed import (
+    called,
+    doubt,
+    fit_answer,
+    is_about_the_fit,
+    is_for_something_else,
+)
 from estimator.tools.answers import (
     AND,
     Answers,
@@ -32,12 +38,12 @@ from estimator.tools.answers import (
 )
 from estimator.tools.fit import (
     BY_THE_AI,
+    Records,
     after_a_change,
     doubts,
     noted,
     numbers_on,
-    on_record,
-    other_vehicle,
+    taken_over,
 )
 from estimator.tools.held import has_value, hold
 from estimator.tools.items import names, same_item
@@ -88,6 +94,7 @@ from estimator.workspace.documents import (
     YOU_WROTE,
     Declined,
     Document,
+    Doubted,
     Entry,
     Held,
     Preferences,
@@ -113,13 +120,22 @@ from estimator.workspace.similar import (
     same_size,
 )
 from estimator.workspace.suggest import IDENTIFIER
-from estimator.workspace.vehicle import Car, compare, differs, numbers_written, same_fields
+from estimator.workspace.vehicle import (
+    Car,
+    compare,
+    differs,
+    numbers_written,
+    only_adds,
+    same_fields,
+)
 
 log = get_logger(__name__)
 
 __all__ = ["SCHEMAS", "Accept", "SetPrice", "Toolbox"]
 
 # What the owner may call a line when they agree to it.
+_NUMBERED = ("part", "material", "customer_supplied")
+_ENGINE = re.compile(r"\b(?:engines?|motors?|liters?|litres?|cylinders?|v\d+|\d\.\d ?l?)\b")
 LABOR_WORDS = {"hour", "hours", "hr", "hrs", "labor", "time"}
 PART_WORDS = {"part", "parts", "price", "one", "ones"}
 
@@ -135,6 +151,11 @@ def no_amounts(*texts: str) -> None:
     """The model names things. It can't put a price or hours into the quote as a name."""
     if any(_AMOUNT.search(text) for text in texts):
         raise ToolError("Leave prices and hours out of names. Use set_price or set_hours.")
+
+
+def _item(text: str, kind: str) -> str:
+    """A row's item. Ten digits are a part number only on a part. Elsewhere they can be a phone."""
+    return clean_number(text) if kind in _NUMBERED else clean(text)
 
 
 def _markup(doc: Document, prefs: Preferences) -> Decimal | None:
@@ -426,7 +447,7 @@ class Toolbox:
                     "line": line.line_id,
                     "kind": line.kind,
                     "description": clean(line.description),
-                    "part_number": clean_number(line.code),
+                    "part_number": _item(line.code, line.kind),
                     "quantity": None if count is None else f"{count:f}",
                     "status": "needs " + ", ".join(needs) if needs else settled,
                 }
@@ -498,7 +519,7 @@ class Toolbox:
                 items = [
                     {
                         "kind": kind,
-                        "item": clean_number(line.get("item", "")),
+                        "item": _item(line.get("item", ""), kind),
                         "description": clean(line["description"]),
                         "quantity": line["quantity"],
                     }
@@ -524,7 +545,9 @@ class Toolbox:
     # --- Changes -------------------------------------------------------------------
 
     async def _set_job(self, db: AsyncSession, body: SetJob) -> dict[str, Any]:
-        car = Car(year=body.year, make=body.make, model=body.model, engine=body.engine)
+        car = await self._with_engine(
+            db, Car(year=body.year, make=body.make, model=body.model, engine=body.engine), body
+        )
         no_amounts(car.text(), body.work, body.customer)
         if not car.text():
             raise ToolError("Ask the user for the year, make and model first.")
@@ -573,7 +596,7 @@ class Toolbox:
                 if is_other:
                     # Otherwise a value that the owner cleared would come back with a name.
                     doc = await self._picked_again(db, old, doc, jobs)
-                doc = self._checked_again(record.id, old, doc, jobs)
+                doc = await run_in_threadpool(self._checked_again, record.id, old, doc, jobs)
         self._answers.about(car, doc.brief)
         return await self._save(db, record, doc)
 
@@ -594,7 +617,7 @@ class Toolbox:
             for offset, new in enumerate(body.lines)
         ]
         added = [
-            self._with_concern(record.id, new, line, doc, jobs)
+            await run_in_threadpool(self._with_concern, record.id, new, line, doc, jobs)
             for new, line in zip(body.lines, added, strict=True)
         ]
         # What waited for the owner waits again, whatever the parts list or a past job says.
@@ -646,46 +669,82 @@ class Toolbox:
     ) -> Entry:
         """The new line with what to check about its fit: what code knows, and what the AI says."""
         said = " ".join(new.concern.split())
-        known = prose.known(
-            [*self._said, *self.names, doc.vehicle, line.description], codes=[line.code]
-        )
-        if said and prose.checked(said, known, price="")[0] != said:
+        given = " ".join([*self._said, *self.names, doc.vehicle, line.code])
+        known = prose.known([given], codes=[line.code])
+        if numbers([said]) - numbers([given]) or prose.checked(said, known, price="")[0] != said:
             raise ToolError("Leave numbers that nobody gave out of `concern`.")
         concern = f"{BY_THE_AI}{said}" if said else ""
         # A pick from the parts list was found for this vehicle, but not one that is in doubt.
-        if line.kind == "part" and not (new.part_id and line.catalogue_id):
+        if line.kind in ("part", "material") and not (new.part_id and line.catalogue_id):
             concern = noted(concern, self._from_a_job(quote, line, new.description, doc, jobs))
-        return line.model_copy(update={"concern": concern})
+        gone = [(off.line, off.vehicle) for off in doc.doubted]
+        # The AI may add the part again before it takes the first one off.
+        gone += [(old, doc.vehicle) for old in doc.lines if old.needs_review(doc.vehicle)]
+        if self._answers.wrote(own_numbers(line.code), quote, self._words_of(doc, line)):
+            gone = []  # the owner chose this one
+        return taken_over(line.model_copy(update={"concern": concern}), gone, doc.vehicle)
+
+    @staticmethod
+    def _words_of(doc: Document, line: Entry) -> frozenset[str]:
+        """The words that may stand beside a part number that the owner chooses."""
+        names = [entry.description for entry in (*doc.lines, line)]
+        return called(doc.vehicle, doc.customer, doc.brief, *names)
+
+    def _records(self, line: Entry, item: str, doc: Document, jobs: Sequence[PastJob]) -> Records:
+        """What the past jobs say about this part on the vehicle of this document."""
+        charge = last_charge(item, doc.brief, doc.car or Car(), jobs)
+        return Records(jobs, numbers_on(line, item), f"{line.description} {item}", charge)
 
     def _from_a_job(
         self, quote: int, line: Entry, item: str, doc: Document, jobs: Sequence[PastJob]
     ) -> str:
         """What to check about a part that nobody picked from the parts list."""
-        car, numbers = doc.car or Car(), numbers_on(line, item)
-        known = on_record(numbers, jobs).keys()
-        if known and self._answers.wrote(known, quote):
+        records = self._records(line, item, doc, jobs)
+        if line.kind == "material" and not records.is_part():
+            return ""  # a fluid
+        words = self._words_of(doc, line) | called(item)
+        if records.numbers and self._answers.wrote(records.numbers, quote, words):
             return ""  # the owner's own number
-        charge = last_charge(item, doc.brief, car, jobs)
-        return clean(other_vehicle(numbers, charge, car, jobs))
+        return clean(records.other_vehicle(doc.car or Car()))
 
     def _checked_again(
         self, quote: int, old: Document, doc: Document, jobs: Sequence[PastJob]
     ) -> Document:
         """The quote with what to check about its parts now, after a change of the vehicle or work.
 
-        The owner's decisions name the vehicle. Another way to write it asks nothing again.
+        The owner's decisions name the vehicle. Another way to write it asks nothing again, and
+        neither does a gap that is filled in, if the past jobs say the same about both.
         """
         lines = []
+        theirs, ours = old.car or Car(), doc.car or Car()
         for before, line in zip(old.lines, doc.lines, strict=True):
-            if line.kind == "part" and (old.vehicle != doc.vehicle or line != before):
-                found = self._from_a_job(quote, line, line.description, doc, jobs)
-                note = clean(after_a_change(before, line, old, doc, jobs, found))
-                line = line.model_copy(update={"concern": noted(line.concern, note)})
+            stays = same_fields(old.car, doc.car)
+            if line.kind in ("part", "material") and (old.vehicle != doc.vehicle or line != before):
+                records = self._records(before, before.description, old, jobs)
+                stays = stays or (only_adds(theirs, ours) and records.says_the_same(theirs, ours))
+                if line.kind == "part" or records.is_part():
+                    found = self._from_a_job(quote, line, line.description, doc, jobs)
+                    note = clean(after_a_change(before, line, old, doc, records, found))
+                    line = line.model_copy(update={"concern": noted(line.concern, note)})
             decision = line.decision
-            if decision and decision.vehicle == old.vehicle and same_fields(old.car, doc.car):
+            if decision and decision.vehicle == old.vehicle and stays:
                 decision = decision.model_copy(update={"vehicle": doc.vehicle})
             lines.append(line.model_copy(update={"decision": decision}))
         return doc.model_copy(update={"lines": tuple(lines)})
+
+    async def _with_engine(self, db: AsyncSession, car: Car, body: SetJob) -> Car:
+        """The vehicle with the engine that it has on the quote, if the AI only left that out.
+
+        If the latest message says anything about an engine, the AI may mean what it says.
+        """
+        before = None if body.new_quote else await self._current(db, lock=True)
+        old = saved(Document, before.document).car if before else None
+        said = self._answer.casefold()
+        if car.engine or old is None or not old.engine or _ENGINE.search(said):
+            return car
+        if any(word in said for word in old.engine.casefold().split()):
+            return car
+        return car.model_copy(update={"engine": old.engine}) if only_adds(car, old) else car
 
     def _counted(self, line: Entry, quantity: str | None) -> Entry:
         """The line with this many. A number that the user never wrote is only suggested."""
@@ -880,10 +939,13 @@ class Toolbox:
         line = self._find(doc, body.line)
         if body.action == "remove":
             left = self._still_held(self._replace(doc, line, None), line)
+            if line.needs_review(doc.vehicle):
+                off = Doubted(line=line, vehicle=doc.vehicle)
+                left = left.model_copy(update={"doubted": (*left.doubted, off)})
             # "Take the belt off" is a no, so the app doesn't name it again. The AI alone says none.
             if line.kind != "labour" and is_turned_down(line.description, self._answer):
-                off = Declined(code=line.code, description=line.description)
-                left = left.model_copy(update={"declined": (*left.declined, off)})
+                no = Declined(code=line.code, description=line.description)
+                left = left.model_copy(update={"declined": (*left.declined, no)})
             return await self._save(db, record, left)
         if body.action == "customer_supplies":
             if line.kind not in ("part", "material", "customer_supplied"):
@@ -1103,9 +1165,10 @@ class Toolbox:
         """The owner says yes. It counts only for the quote that they had in front of them."""
         record, doc = await self._open(db)
         self._show = True  # also after a refusal, so that the next yes is about what is on screen
+        in_doubt = {line.line_id for line in doc.lines if line.needs_review(doc.vehicle)}
+        if not in_doubt.isdisjoint(body.lines):
+            return await self._accept_fit(db, record, doc, body, in_doubt)
         names, known = self._about(doc, body.lines)
-        chosen = [ln for ln in doc.lines if not body.lines or ln.line_id in body.lines]
-        unsure = any(line.needs_review(doc.vehicle) for line in chosen)
         if problem := doubt(
             body.words,
             self._answer,
@@ -1113,9 +1176,6 @@ class Toolbox:
             names=names,
             numbers=known,
             whole=not body.lines,
-            fits=unsure,
-            # Beside an open line the chat may have asked "is it that part?" as well.
-            named=unsure and ((found := doc.calculate()) is None or found.totals is None),
         ):
             raise ToolError(
                 f"{problem} Nothing is accepted. Make the change they ask for, if there is one. "
@@ -1123,7 +1183,7 @@ class Toolbox:
             )
         stored = saved(Document, record.document)
         was_shown = self._was_shown(record, doc) or self._were_shown(record, doc, body.lines)
-        if doc != stored or not (was_shown or (doc.accepted() and not unsure)):
+        if doc != stored or not (was_shown or (doc.accepted() and not in_doubt)):
             raise ToolError(
                 "The user has not seen the quote as it is now. Call show_quote, and ask them "
                 "to check it and accept it."
@@ -1154,9 +1214,77 @@ class Toolbox:
             if after == stored
             else await self._save(db, record, after, agreed=True)
         )
-        self._agreed = (record.id, record.generation)
+        if was_shown:
+            self._agreed = (record.id, record.generation)
         self._answers.accepted |= known
         return state
+
+    async def _accept_fit(
+        self, db: AsyncSession, record: Estimate, doc: Document, body: Accept, in_doubt: Set[str]
+    ) -> dict[str, Any]:
+        """The owner says that a part fits. It says nothing about the price or another line.
+
+        It counts for the doubts that their words name. Without a name it counts only if one doubt
+        is open, and the last reply showed it and asked about nothing else.
+        """
+        words = {
+            line.line_id: called(line.description, line.code)
+            | (LABOR_WORDS if line.kind == "labour" else set())
+            for line in doc.lines
+        }
+        said = fit_answer(self._answer, words, in_doubt)
+        if said is None:
+            raise ToolError(
+                "That is not a plain yes to the fit: it asks, changes or leaves out something. "
+                "Nothing is accepted. Do what they ask for, and ask again which part fits."
+            )
+        fits = {*said.fits}
+        waiting = [line for line in doc.lines if line.line_id in in_doubt]
+        if not fits and len(in_doubt) == 1 and (said.is_it or said.is_bare):
+            reply = hide_quotes(self._reply, by_user=False)
+            if said.is_bare:  # it may answer what the AI asks in its concern
+                reply = "\n".join([reply, *waiting[0].concern.splitlines()])
+            names = words[waiting[0].line_id] | called(doc.vehicle)
+            is_whole = price(doc)[1] is not None  # else the chat may have asked "is it that part?"
+            if is_about_the_fit(reply, names=names, is_bare=said.is_bare) and (
+                is_whole or not said.is_bare
+            ):
+                fits = {*in_doubt}
+        fits = {
+            line.line_id
+            for line in waiting
+            if line.line_id in fits & {*body.lines} and self._doubt_was_shown(record, doc, line)
+        }
+        if not fits:
+            raise ToolError(
+                "Those words don't say which part fits, or the user has not seen that doubt yet. "
+                "Nothing is accepted. Ask about each part in check_fit by its name."
+            )
+        good = [key for key in body.lines if said.is_bare or key in said.good]
+        shown = [key for key in good if self._were_shown(record, doc, [key])]
+        after = doc.with_fit(fits, self._answer)
+        for key in shown:
+            try:
+                after = after.accept([key])
+            except ValueError:
+                continue  # it isn't finished, or its own fit is still open
+        was_shown = self._was_shown(record, doc)
+        state = await self._save(db, record, after, agreed=True)
+        if was_shown:
+            self._agreed = (record.id, record.generation)
+        self._answers.accepted |= self._about(doc, shown)[1] if shown else set()
+        return state
+
+    def _doubt_was_shown(self, record: Estimate, doc: Document, line: Entry) -> bool:
+        """Whether the last reply named this doubt, whatever else changed on the line since."""
+        if self._seen is None or self._seen[0] != record.id:
+            return False
+        seen = self._seen[1]
+        return seen.vehicle == doc.vehicle and any(
+            old.line_id == line.line_id and old.about_fit() == line.about_fit()
+            for old in seen.lines
+            if old.needs_review(seen.vehicle)
+        )
 
     def _were_shown(self, record: Estimate, doc: Document, line_ids: Collection[str]) -> bool:
         """Whether these lines are as the last reply showed them, whatever else this one changed.
@@ -1168,10 +1296,7 @@ class Toolbox:
         seen = self._seen[1]
         before = {line.line_id: line for line in seen.lines}
         return all(
-            before.get(line.line_id) == line
-            and (seen.vehicle == doc.vehicle or not line.needs_review(doc.vehicle))
-            for line in doc.lines
-            if line.line_id in line_ids
+            before.get(line.line_id) == line for line in doc.lines if line.line_id in line_ids
         )
 
     @staticmethod

@@ -14,6 +14,13 @@ export async function loadTemplate(api, doc, row) {
   }
 }
 
+// A row of a past job for this estimate, without its price. Labor has no tax choice of its own here:
+// it is taxed like the labor on the estimate, or as the shop's setting says.
+export function rowOf({ kind, quantity, description, code, taxable, unit }) {
+  const row = { kind, quantity, description, code, unit };
+  return kind === "labour" ? row : { ...row, taxable };
+}
+
 // Selections stay in this dialog until the estimator explicitly adds them.
 export function assemblyTools({
   api,
@@ -92,21 +99,9 @@ export function assemblyTools({
       const items = [];
       document.querySelectorAll("[data-reuse]").forEach((box, i) => {
         if (!box.checked) return;
-        const {
-          kind,
-          description,
-          quantity,
-          code,
-          taxable,
-          unit,
-          product: p,
-          unresolved,
-          review,
-        } = rows[i];
+        const { kind, quantity, product: p, unresolved, review } = rows[i];
         items.push({
-          kind,
-          quantity,
-          ...(p ? product(p) : { description, code, taxable, unit }),
+          ...(p ? { kind, quantity, ...product(p) } : rowOf(rows[i])),
           concern: unresolved
             ? "Verify changed or missing catalogue item and unit."
             : review

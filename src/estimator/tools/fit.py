@@ -7,8 +7,9 @@ line, beside what the owner or the AI wrote there. No I/O.
 
 from collections.abc import Collection, Iterable, Iterator, Sequence
 
-from estimator.workspace.documents import Document, Entry
-from estimator.workspace.similar import Charge, PastJob, job_cars, part_numbers
+from estimator.tools.items import same_item
+from estimator.workspace.documents import Document, Entry, is_owners
+from estimator.workspace.similar import Charge, PastJob, PastJobs, part_number, part_numbers
 from estimator.workspace.vehicle import Car, compare, only_adds
 
 # How the app's own sentences begin. Each names a vehicle, and nothing that can get out of date.
@@ -17,38 +18,80 @@ PICKED_FOR = "It was picked for another vehicle"
 BY_THE_AI = "The assistant says: "
 
 
+class Records:
+    """What the past jobs say about one part: its numbers, and the job that its name finds."""
+
+    def __init__(
+        self, jobs: Sequence[PastJob], numbers: Collection[str], name: str, charge: Charge | None
+    ) -> None:
+        past = jobs if isinstance(jobs, PastJobs) else PastJobs(jobs)
+        rows = {number: past.mentions(number) for number in sorted(numbers)}
+        self._rows = {number: found for number, found in rows.items() if found}
+        self._name, self.charge = name, charge
+
+    @property
+    def numbers(self) -> set[str]:
+        """The numbers that any past job had."""
+        return {*self._rows}
+
+    def is_part(self) -> bool:
+        """Whether a past job had it as a part, and not as a fluid. The AI may call it either."""
+        rows = [row for found in self._rows.values() for row in found]
+        if self.charge:
+            rows.append((self.charge.job, self.charge.line))
+        return any(
+            kind in ("part", "unknown")
+            for job, row in rows
+            for line, kind in zip(job.lines, job.kinds, strict=True)
+            if line is row
+        )
+
+    def was_on(self, car: Car) -> bool:
+        """Whether jobs on this vehicle had the part. With two numbers on the line, both count."""
+        return bool(self._rows) and all(
+            any(
+                compare(car, job.car) == "same" and self._is_own(number, line)
+                for job, line in found
+            )
+            for number, found in self._rows.items()
+        )
+
+    def _is_own(self, number: str, line: dict[str, object]) -> bool:
+        """Whether the row is surely for the part with this number. "Clips, fit BP-501" is not."""
+        said = _words(f"{line.get('item', '')} {line['description']}")
+        return part_number(line) == number or said <= _words(self._name) | {number, *_LABELS}
+
+    def other_vehicle(self, car: Car) -> str:
+        """What to check about the part on this vehicle, or nothing."""
+        if self.was_on(car):
+            return ""
+        others = [had for had in self.cars() if compare(car, had) != "same"]
+        return f"{FROM_A_JOB}: {others[0].text() or 'nobody entered which'}." if others else ""
+
+    def cars(self) -> list[Car]:
+        """The vehicles that the part was for, first that of the job that its name finds."""
+        cars = [self.charge.car] if self.charge and self.charge.car else []
+        return cars + [job.car for found in self._rows.values() for job, _ in found]
+
+    def says_the_same(self, old: Car, new: Car) -> bool:
+        """Whether these jobs are as close to the second vehicle as to the first."""
+        ours, theirs = (car.model_copy(update={"year": None}) for car in (old, new))
+        return all(
+            compare(old, car) == compare(new, car) and compare(ours, car) == compare(theirs, car)
+            for car in self.cars()
+        )
+
+
+_LABELS = ("part", "parts", "pn", "p/n", "")
+
+
+def _words(text: str) -> set[str]:
+    return {word.strip("()[],.;:#") for word in text.casefold().split()}
+
+
 def numbers_on(line: Entry, item: str = "") -> set[str]:
     """What can be a part number on this line, or in the words that the AI used for it."""
     return part_numbers(f"{line.code} {line.description} {item}")
-
-
-def on_record(numbers: Collection[str], jobs: Sequence[PastJob]) -> dict[str, list[Car]]:
-    """The numbers that a past job had, with the vehicles of those jobs, the newest first."""
-    found = {number: job_cars(number, jobs) for number in sorted(numbers)}
-    return {number: cars for number, cars in found.items() if cars}
-
-
-def was_on(numbers: Collection[str], car: Car, jobs: Sequence[PastJob]) -> bool:
-    """Whether jobs on this vehicle had the part. With two numbers on the line, both count."""
-    known = on_record(numbers, jobs).values()
-    return bool(known) and all(_has(cars, car) for cars in known)
-
-
-def _has(cars: Sequence[Car], car: Car) -> bool:
-    return any(compare(car, other) == "same" for other in cars)
-
-
-def other_vehicle(
-    numbers: Collection[str], charge: Charge | None, car: Car, jobs: Sequence[PastJob]
-) -> str:
-    """What to check about a part with one of these numbers, or one that `charge` found by name."""
-    if was_on(numbers, car, jobs):
-        return ""
-    cars = [charge.car] if charge and charge.car and not _has([charge.car], car) else []
-    cars += [had[0] for had in on_record(numbers, jobs).values() if not _has(had, car)]
-    if not cars:
-        return ""
-    return f"{FROM_A_JOB}: {cars[0].text() or 'nobody entered which'}."
 
 
 def noted(concern: str, note: str) -> str:
@@ -62,15 +105,16 @@ def _is_ours(sentence: str) -> bool:
 
 
 def after_a_change(
-    before: Entry, line: Entry, old: Document, doc: Document, jobs: Sequence[PastJob], found: str
+    before: Entry, line: Entry, old: Document, doc: Document, records: Records, found: str
 ) -> str:
     """The app's sentence for a part when the vehicle or the work of its quote has changed.
 
-    `found` is what to check if the app has just picked the part again for the new vehicle.
+    `records` are those for the old vehicle, and `found` is what to check if the app has just picked
+    the part again for the new one.
     """
     ours, theirs = doc.car or Car(), old.car or Car()
     now = next(filter(_is_ours, before.concern.splitlines()), "")
-    numbers, picked = numbers_on(line), f"{PICKED_FOR}: {old.vehicle}."
+    picked = f"{PICKED_FOR}: {old.vehicle}."
     is_filled = only_adds(theirs, ours) if old.car else old.vehicle in ("", doc.vehicle)
     is_open = line.unit_price is None and line.unit_cost is None and line.held is None
     if is_open and not line.catalogue_id:
@@ -79,10 +123,35 @@ def after_a_change(
         now = found or (now if is_filled else picked) if stays else found
     elif not is_filled:
         now = now or picked
-    elif was_on(numbers, theirs, jobs):  # such as a 5.0L job, and now it is the 5.2L
-        now = now or other_vehicle(numbers, None, ours, jobs)
+    elif not records.says_the_same(theirs, ours) or (
+        # Found by its name alone. A name with a price of the owner's own came from no job.
+        not records.numbers and (line.code or line.catalogue_id or not is_owners(line.source))
+    ):
+        now = now or records.other_vehicle(ours)  # such as a 5.0L job, and now it is the 5.2L
     is_back = now == f"{PICKED_FOR}: {doc.vehicle}."
-    return "" if is_back or was_on(numbers, ours, jobs) else now
+    return "" if is_back or records.was_on(ours) else now
+
+
+def taken_over(line: Entry, gone: Sequence[tuple[Entry, str]], vehicle: str) -> Entry:
+    """The line with the open doubts about the same part that went, unless it has them already.
+
+    Taking a part off and adding it again settles nothing.
+    """
+    for old, of_vehicle in gone:
+        if of_vehicle != vehicle or not _is_same_part(old, line):
+            continue
+        now = next(filter(_is_ours, line.concern.splitlines()), "")
+        note = now or next(filter(_is_ours, old.concern.splitlines()), "")
+        said = [*line.concern.splitlines(), *old.concern.splitlines()]
+        concern = noted("\n".join(dict.fromkeys(said)), note)
+        line = line.model_copy(update={"concern": concern})
+    return line
+
+
+def _is_same_part(old: Entry, line: Entry) -> bool:
+    if old.code and line.code:
+        return old.code.casefold() == line.code.casefold()
+    return same_item(old.description, line.description, line.code)
 
 
 def doubts(doc: Document) -> Iterator[tuple[str, list[tuple[int, Entry]]]]:

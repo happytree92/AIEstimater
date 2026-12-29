@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
-from estimator.tools.agreed import doubt
-from estimator.tools.fit import after_a_change, noted, other_vehicle, was_on, why
+from estimator.tools.agreed import FitAnswer, called, doubt, fit_answer
+from estimator.tools.fit import Records, after_a_change, noted, numbers_on, why
 from estimator.workspace.documents import Document, Entry
 from estimator.workspace.similar import PastJob
 from estimator.workspace.vehicle import Car, only_adds
@@ -19,6 +19,10 @@ OLDER = GT.model_copy(update={"year": 2014})
 def had(number: str, car: Car, kind: str = "part") -> PastJob:
     row = {"item": number, "description": "Bearing", "quantity": "1", "amount": "23.00"}
     return PastJob("Some job", car, [row], [kind])
+
+
+def records(jobs: list[PastJob], *numbers: str, name: str = "Bearing") -> Records:
+    return Records(jobs, numbers, name, None)
 
 
 def part(**values: Any) -> Entry:
@@ -58,19 +62,19 @@ def test_only_a_filled_gap_is_no_change(old: Car, new: Car, same: bool) -> None:
 
 def test_one_job_on_this_vehicle_is_enough() -> None:
     jobs = [had("PB-77", OLDER), had("PB-77", V8)]
-    assert other_vehicle({"pb-77"}, None, GT, jobs) == ""
-    assert "2014 Ford Mustang GT" in other_vehicle({"pb-77"}, None, GT, jobs[:1])
-    assert other_vehicle({"pb-78"}, None, GT, jobs) == "", "no job had it"
+    assert records(jobs, "pb-77").other_vehicle(GT) == ""
+    assert "2014 Ford Mustang GT" in records(jobs[:1], "pb-77").other_vehicle(GT)
+    assert records(jobs, "pb-78").other_vehicle(GT) == "", "no job had it"
 
 
 def test_each_number_on_the_line_has_to_be_known_here() -> None:
     jobs = [had("PB-76", V8), had("PB-77", OLDER)]
-    assert not was_on({"pb-76", "pb-77"}, GT, jobs)
-    assert "2014" in other_vehicle({"pb-76", "pb-77"}, None, GT, jobs)
+    assert not records(jobs, "pb-76", "pb-77").was_on(GT)
+    assert "2014" in records(jobs, "pb-76", "pb-77").other_vehicle(GT)
 
 
 def test_a_job_without_a_vehicle_proves_nothing() -> None:
-    assert "nobody entered" in other_vehicle({"pb-77"}, None, GT, [had("PB-77", Car())])
+    assert "nobody entered" in records([had("PB-77", Car())], "pb-77").other_vehicle(GT)
 
 
 # --- A change of the vehicle ------------------------------------------------------------------
@@ -80,7 +84,8 @@ PRICED = {"unit_price": "23.00", "code": "PB-77"}
 
 def after(old: Car, new: Car, *jobs: PastJob, found: str = "", **values: Any) -> str:
     line = part(**values)
-    return after_a_change(line, line, on(old, line), on(new, line), jobs, found)
+    known = records([*jobs], *numbers_on(line))
+    return after_a_change(line, line, on(old, line), on(new, line), known, found)
 
 
 def test_a_part_that_stays_was_picked_for_the_old_vehicle() -> None:
@@ -112,7 +117,7 @@ def test_an_older_record_without_fields_is_compared_as_text() -> None:
     line = part(**PRICED)
     for vehicle, asks in (("", False), (GT.text(), False), ("2015 Mustang", True)):
         old = Document(vehicle=vehicle, lines=(line,))
-        assert bool(after_a_change(line, line, old, on(GT, line), [], "")) is asks, vehicle
+        assert bool(after_a_change(line, line, old, on(GT, line), records([]), "")) is asks, vehicle
 
 
 def test_the_words_of_others_stay_beside_the_apps_own() -> None:
@@ -140,43 +145,57 @@ def test_a_yes_from_the_page_does_not_settle_the_fit() -> None:
     assert settled.needs_review(OLDER.text())
 
 
-def says_yes(said: str, words: str = "", *, whole: bool = False, fits: bool = True) -> bool:
-    names = set() if whole else {"pilot", "bearing"}
-    return doubt(words or said, said, names=names, whole=whole, fits=fits) is None
+LINES = {"L1": called("Pilot bearing"), "L2": called("Clutch kit")}
+
+
+def said_of_the_fit(said: str) -> FitAnswer | None:
+    return fit_answer(said, LINES, {"L1"})
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["it fits", "Yes, it fits.", "the pilot bearing fits", "they fit, thanks", "it will fit"],
+)
+def test_a_plain_yes_to_the_fit(said: str) -> None:
+    answer = said_of_the_fit(said)
+    assert answer
+    assert answer.is_it or answer.fits == {"L1"}
+    assert not answer.is_bare
+
+
+def test_a_bare_yes_is_known_as_one() -> None:
+    answer = said_of_the_fit("Yes")
+    assert answer
+    assert answer.is_bare
+    assert not answer.is_it
+    assert not answer.fits
 
 
 @pytest.mark.parametrize(
     "said",
     [
-        "it fits",
-        "Yes, it fits.",
-        "the pilot bearing fits",
-        "they fit, thanks",
-        "it will fit",
-        "Yes",
+        "If it has the 5.0, it fits",
+        "Not sure. It fits the 2015",
+        "the bearing is fine if the year matches",
+        "the bearing is fine, but does the kit fit?",
+        "it fits?",
+        "it doesn't fit",
+        "nothing fits",
     ],
 )
-def test_a_plain_yes_to_the_fit(said: str) -> None:
-    assert says_yes(said)
+def test_all_of_the_message_counts_for_the_fit(said: str) -> None:
+    assert said_of_the_fit(said) is None
 
 
-@pytest.mark.parametrize(
-    ("said", "words"),
-    [
-        ("If it has the 5.0, it fits", "it fits"),
-        ("Not sure. It fits the 2015", "It fits"),
-        ("the bearing is fine if the year matches", "the bearing is fine"),
-        ("the bearing is fine, but does the kit fit?", "the bearing is fine"),
-        ("it fits?", "it fits"),
-        ("it doesn't fit", "it doesn't fit"),
-        ("nothing fits", "fits"),
-    ],
-)
-def test_all_of_the_message_counts_for_the_fit(said: str, words: str) -> None:
-    assert not says_yes(said, words)
+@pytest.mark.parametrize("said", ["the clutch kit fits", "the clutch kit is fine"])
+def test_the_name_of_another_line_settles_nothing(said: str) -> None:
+    answer = said_of_the_fit(said)
+    assert answer
+    assert not answer.fits
+    assert not answer.is_it
 
 
 def test_a_yes_to_the_fit_is_none_to_the_quote() -> None:
-    assert not says_yes("Yes, it fits", whole=True)
-    assert not says_yes("it fits", fits=False)
-    assert says_yes("looks good", whole=True)
+    assert doubt("Yes, it fits", "Yes, it fits")
+    assert doubt("it fits", "it fits", names={"pilot", "bearing"}, whole=False)
+    assert doubt("looks good", "looks good") is None

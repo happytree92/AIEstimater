@@ -247,10 +247,8 @@ class Entry(Record):
         """The line after the owner's yes to its fit, if there was a doubt."""
         if not self.needs_review(vehicle):
             return self
-        about = ("kind", "code", "description", "reference", "expected_code", "concern")
-        values = {key: getattr(self, key) for key in about}
         reason = f"{YOU_WROTE}\u201c{words[:400]}\u201d in the chat"
-        decision = FitmentDecision(vehicle=vehicle, reason=reason, **values)
+        decision = FitmentDecision(vehicle=vehicle, reason=reason, **self.about_fit())
         return self.model_copy(update={"decision": decision})
 
     def needs_review(self, vehicle: str) -> bool:
@@ -261,17 +259,26 @@ class Entry(Record):
         return (
             decision is None
             or decision.vehicle != vehicle
-            or any(
-                getattr(self, key) != getattr(decision, key)
-                for key in ("kind", "code", "description", "reference", "expected_code", "concern")
-            )
+            or any(getattr(decision, key) != value for key, value in self.about_fit().items())
         )
+
+    def about_fit(self) -> dict[str, Any]:
+        """What the owner's decision on the fit is about."""
+        about = ("kind", "code", "description", "reference", "expected_code", "concern")
+        return {key: getattr(self, key) for key in about}
 
 
 class TakenOff(Record):
     description: str = Field(max_length=500)
     labor: StrictBool = False
     held: Held
+
+
+class Doubted(Record):
+    """A line that the chat took off while it was in doubt whether the part fits."""
+
+    line: Entry
+    vehicle: Short = ""
 
 
 class Declined(Record):
@@ -300,6 +307,8 @@ class Document(Record):
     lines: tuple[Entry, ...] = Field(default=(), max_length=500)
     # Lines that the chat took off while they waited. They wait again if they come back.
     taken_off: tuple[TakenOff, ...] = Field(default=(), exclude_if=lambda value: not value)
+    # The same for a doubt about the fit. An earlier version ignores it.
+    doubted: tuple[Doubted, ...] = Field(default=(), exclude_if=lambda value: not value)
     # The app doesn't name these again below the quote. An earlier version ignores them.
     declined: tuple[Declined, ...] = Field(default=(), exclude_if=lambda value: not value)
     # Set when the chat changes the quote, until the owner accepts it. Left out when not set.
@@ -418,6 +427,14 @@ class Document(Record):
     def accepted(self) -> bool:
         """Whether the owner has seen and agreed to every value on the quote."""
         return not self.needs_acceptance and not any(line.suggested for line in self.lines)
+
+    def with_fit(self, line_ids: Collection[str], words: str) -> Document:
+        """The owner says that the parts on these lines fit. Everything else stays as it is."""
+        lines = (
+            line.confirmed(self.vehicle, words) if line.line_id in line_ids else line
+            for line in self.lines
+        )
+        return self.model_copy(update={"lines": tuple(lines)})
 
     def accept(self, line_ids: Collection[str] = (), *, words: str = "") -> Document:
         """The owner says yes, to the whole quote or to these lines.

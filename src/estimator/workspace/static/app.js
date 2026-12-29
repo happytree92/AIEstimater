@@ -5,7 +5,14 @@ import { draftKeys, jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
 import { pastInvoices } from "./quickbooks.js";
 import { cardFee, feeSetting, feeTyped, laborTaxed, percentage, startingMarkup } from "./pricing.js";
-import { dropSetPrice, dropSuggested, quantityOf, suggestedNote, waits } from "./suggested.js";
+import {
+  acceptNote,
+  dropSetPrice,
+  dropSuggested,
+  quantityOf,
+  suggestedNote,
+  waits,
+} from "./suggested.js";
 import { carBoxes, carText, typedCar, yearProblem } from "./vehicle.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -288,16 +295,11 @@ function renderTotals(pricing, error) {
   $("rests").hidden = !total?.suggested;
   const waiting = waits(d);
   $("accept").hidden = !waiting;
-  $("accept").querySelector("button").disabled = !total;
+  const inDoubt = d.lines.flatMap((l, i) => (conflict(context(l)) && !l.decision ? [i + 1] : []));
+  $("accept").querySelector("button").disabled = !total || inDoubt.length > 0;
   // While the prices are checked, the note keeps what it says.
   if (pricing || error)
-    $("acceptNote").textContent =
-      "No PDF yet. " +
-      (!total
-        ? "Finish the quote first. “Before export” says what is missing."
-        : total.suggested
-          ? "Check the lines marked “Suggested”, then accept this quote."
-          : "Check this quote, then accept it.");
+    $("acceptNote").textContent = acceptNote(total, inDoubt);
   const issues = [];
   if (!d.customer.trim()) issues.push("Enter the customer name");
   if (!d.vehicle.trim()) issues.push("Add vehicle details");
@@ -325,7 +327,7 @@ function renderTotals(pricing, error) {
     const label = "Line " + (i + 1) + " · ";
     if (!line.description.trim()) issues.push(label + "Add a description");
     if (conflict(context(line)) && !line.decision)
-      issues.push(label + "Resolve fitment in Details");
+      issues.push(label + "Check that this part fits, in Details");
     if (!quantityOf(line)) issues.push(label + "Enter quantity");
     if (line.code && seen.has(line.code.trim().toLowerCase()))
       issues.push(label + "Check duplicate part number");
