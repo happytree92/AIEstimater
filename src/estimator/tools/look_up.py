@@ -17,7 +17,15 @@ from estimator.engine.preview import Record
 from estimator.tools.prose import NOT_CHECKED
 from estimator.tools.render import START as QUOTE
 from estimator.tools.schemas import Topic
-from estimator.tools.shop_words import LONGEST, SMALL_WORDS, TRADE_WORDS, Told, matches_name
+from estimator.tools.shop_words import (
+    LONGEST,
+    MAKES,
+    MODELS,
+    SMALL_WORDS,
+    TRADE_WORDS,
+    Told,
+    matches_name,
+)
 from estimator.workspace.vehicle import Car
 
 type Reason = Literal[
@@ -101,6 +109,7 @@ _TRADE = (
     "truck trucks tune wheel wheels"
 )
 _SHOP_WORDS = TRADE_WORDS | {*_TRADE.split()}
+_MAKES, _MODELS = frozenset(MAKES.split()), frozenset(MODELS.split())
 _NO_SURNAME = {"jr", "sr", "ii", "iii", "iv"}
 
 
@@ -151,8 +160,9 @@ def _holds_name(text: str, customer: str, car: Car | None, said: Iterable[str]) 
     """Whether any word of the customer's name is in the text, however it is spelled.
 
     One that is also the vehicle's make or the start of its model tells nothing: a customer named
-    Ford may well drive one. Nor does a word of the trade that the owner wrote themselves besides
-    the name: "brakes, for Example Brakes". The whole name always counts.
+    Ford may well drive one. The AI writes both, so only a make or model that we know counts. Nor
+    does a word of the trade that the owner wrote themselves besides the name: "brakes, for Example
+    Brakes". The whole name always counts, and so does "Ford's".
     """
     text = text.replace("'", "")
     family, _, first = _plain(customer).partition(",")  # "Quillfeather, Zeb"
@@ -165,11 +175,15 @@ def _holds_name(text: str, customer: str, car: Car | None, said: Iterable[str]) 
         return True
     vehicle: set[str] = set()
     if car is not None:
-        vehicle = {*_pieces(_plain(car.make)), *_pieces(_plain(car.model))[:1]}
+        vehicle = set(_MAKES.intersection(_pieces(_plain(car.make))))
+        vehicle |= _MODELS.intersection(_pieces(_plain(car.model))[:1])
     told = _plain("\n".join(said))
     for name in names:
         told = _named(name).sub(" ", told)
     words = {*whole, *("".join(part) for part in parts)}
+    owned = {f"{word}s" for word in words - _NO_SURNAME if len(word) > 1 and not word.isdigit()}
+    if not owned.isdisjoint(_pieces(text)):
+        return True
     for word in words - vehicle - _NO_SURNAME - SMALL_WORDS:
         # A single letter or a number is no name that anybody would know.
         if len(word) < 2 or word.isdigit() or not matches_name(text, word):

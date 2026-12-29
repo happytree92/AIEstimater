@@ -164,6 +164,40 @@ def test_a_business_named_after_the_work(customer: str, work: str, said: str, go
         search_text(CAR.text(), work, "parts", **values)
 
 
+@pytest.mark.parametrize(
+    ("customer", "make", "work"),
+    [
+        ("Pat King", "Ford", "Replace clutch, King's Civic"),
+        ("Pat King", "Ford", "Replace clutch, Kings Civic"),
+        ("Pat King", "Ford", "Replace clutch, KING\u2019S car"),
+        ("Pat Bell", "Ford", "Replace clutch, Bell's car"),
+        ("Pat Bell", "Ford", "Replace bell housing, Bells car"),
+        ("Pat Ford", "Honda", "Replace clutch, Ford's car"),
+        ("Pat Ford", "Ford", "Replace clutch, Ford's car"),
+        ("Cam Example", "Ford", "Replace clutch, Cam's car"),
+        ("Pat Rod", "Ford", "Replace clutch, Rods car"),
+    ],
+)
+def test_a_name_that_is_a_car_or_shop_word(customer: str, make: str, work: str) -> None:
+    car = CAR.model_copy(update={"make": make})
+    with pytest.raises(PrivateError):
+        written(work, customer, car)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"make": "Quillfeather", "model": "Mustang"},
+        {"make": "Ford", "model": "Quillfeather Mustang"},
+        {"make": "Zeb", "model": "Quillfeather"},
+        {"make": "Mustang Quillfeather"},
+    ],
+)
+def test_the_ai_cannot_make_a_name_the_vehicle(values: dict[str, str]) -> None:
+    with pytest.raises(PrivateError):
+        written("Replace clutch", car=CAR.model_copy(update=values))
+
+
 # --- Money and time --------------------------------------------------------------------
 
 

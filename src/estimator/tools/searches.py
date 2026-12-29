@@ -31,7 +31,7 @@ from estimator.tools.look_up import (
     search_text,
 )
 from estimator.tools.schemas import LookUp
-from estimator.tools.shop_words import is_begun, is_everyday, is_named, words_of
+from estimator.tools.shop_words import is_begun, is_everyday, is_named, is_part_number, words_of
 from estimator.workspace.assistant import may_look_up, preferences, used
 from estimator.workspace.documents import Document, Entry, bare_code
 from estimator.workspace.similar import PastJob, part_numbers
@@ -89,13 +89,16 @@ def _names(texts: Iterable[str], code: str) -> bool:
 def _codes(line: Entry) -> set[str]:
     """What can be a part number on this line, without its dashes and gaps."""
     text = line.description
-    codes = {line.code, *part_numbers(text)}
+    codes = set(part_numbers(text))
     # "12 499 225", "QVX 30110" and "CLT-GAL"
     spaced = re.findall(r"(?<![\w.])(?:[A-Za-z]{1,5}[ -])?\d{2,}(?:[ -]\d{2,})+(?![\w.])", text)
     codes |= {code for code in spaced if len(bare_code(code)) > 5}
     codes |= set(re.findall(r"(?<!\w)[A-Za-z]{1,5} \d{3,}(?![\w.])", text))
     codes |= set(re.findall(r"(?<![\w-])[A-Z]{2,}-[A-Z]{2,}(?![\w-])", text))
-    bare = {bare_code(code) for code in codes if code and not is_everyday(code)}
+    codes = {code for code in codes if not is_everyday(code)}
+    if is_part_number(line.code):
+        codes.add(line.code)
+    bare = set(map(bare_code, codes))
     return {code for code in bare if _SHORTEST <= len(code) <= _LONGEST}
 
 

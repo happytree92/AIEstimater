@@ -37,6 +37,7 @@ from tests.integration.test_look_up import (
 )
 from tests.integration.test_quote_chat import Call, Script, add, job, new
 from tests.integration.test_workspace import API
+from tests.unit.test_shop_documents import parts_csv
 
 web = base.web
 KIT = add(new("part", "Clutch kit", part_id="7001"))
@@ -499,3 +500,26 @@ def test_a_real_number_keeps_its_mark(web: Web, line: str, words: str) -> None:
     web.search.answer = found((words, PAGE))
     web.start()
     assert FROM_THE_WEB in line_with(web.ask("What else?", [add(new("part", line))]), "| 2 |")
+
+
+@pytest.mark.parametrize("number", ["PH8A", "6205", "PH 8A", "51 5180", "H11", "CLT-GAL"])
+def test_a_number_from_the_parts_list_keeps_its_mark(web: Web, number: str) -> None:
+    """Its description says nothing of the number, and the number looks like an everyday one."""
+    body = {"content": parts_csv().replace("QVX-30110", number), "confirm": True}
+    web.shop.client.post(API + "/inventory", json=body).raise_for_status()
+    web.search.answer = found((f"Use the {number} here", PAGE))
+    web.start()
+    assert FROM_THE_WEB in line_with(web.ask("What else?", [KIT]), "| 2 |")
+
+
+@pytest.mark.parametrize(
+    "name", ["Clutch kit", "Thermostat", "DOT 4 fluid", "O-ring", "Bolt 10 mm"]
+)
+def test_a_part_without_a_number_has_no_mark(web: Web, name: str) -> None:
+    body = {"content": parts_csv().replace("QVX-30110", name), "confirm": True}
+    web.shop.client.post(API + "/inventory", json=body).raise_for_status()
+    web.search.answer = found((f"Use the {name} here", PAGE))
+    web.start()
+    reply = web.ask("What else?", [KIT])
+    assert name in line_with(reply, "| 2 |")
+    assert FROM_THE_WEB not in reply

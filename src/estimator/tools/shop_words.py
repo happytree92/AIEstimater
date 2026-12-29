@@ -311,6 +311,9 @@ class Told:
         self._charged: set[str] = set()
         for message in messages:
             said = _PRICE.sub(" ; ", message)
+            for price in _PRICE.findall(message):
+                for number in re.findall(r"\d[\d,]*(?:\.\d+)?", price):
+                    self._charged |= {*_tokens(number), number.replace(",", "")}
             self._charged |= {
                 token
                 for match in _CHARGED.finditer(said)
@@ -373,7 +376,11 @@ class Told:
         liters = {Decimal(word) for word in words if _LITERS.fullmatch(word)}
         engines = 0
         for before, word, after in zip(["", *words], words, [*words[1:], ""], strict=False):
-            if _YEAR.fullmatch(word) or _LITERS.fullmatch(word):
+            if _YEAR.fullmatch(word):
+                continue
+            if word in self._charged and not self.has(word):  # only a price of the owner's
+                return False
+            if _LITERS.fullmatch(word):
                 continue
             if word.isdigit():
                 if self._is_model(before, word):
@@ -397,7 +404,7 @@ class Told:
 
     def _is_engine(self, size: str, before: str, after: str, liters: set[Decimal]) -> bool:
         """An engine in cubic inches, which has to be the same as the one in liters."""
-        if size not in _OF_AN_ENGINE or (size in self._charged and not self.has(size)):
+        if size not in _OF_AN_ENGINE:
             return False
         if self.has(size) and after in _ENGINE_WORDS:  # a 408 stroker that was a 5.7
             return True
@@ -518,8 +525,20 @@ _COMMON = _closed(_CODES, MODELS, _SIZES)
 _TIRE = re.compile(r"(?:p|lt)?\d{3}/\d\dz?r\d\d[a-z]?")
 
 
+def is_part_number(code: str) -> bool:
+    """Whether the number of an item in the parts list is one, and not only its name.
+
+    "6205" and "PH 8A" are, however everyday they look. "DOT 4 fluid" and "Thermostat" aren't.
+    """
+    words = re.findall(r"[a-z]+", code.casefold())
+    is_name = " " in code.strip() and any(
+        len(word) > 1 and _known(word, _PLAIN | _EVERYDAY) for word in words
+    )
+    return (bool(re.search(r"\d", code)) and not is_name) or not is_everyday(code)
+
+
 def is_everyday(code: str) -> bool:
-    """Whether this is no part number, though it has a digit or a dash."""
+    """Whether this text in a description is no part number, though it has a digit or a dash."""
     code = code.casefold().strip()
     bare, usual = re.sub(r"[\W_]", "", code), _PLAIN | _EVERYDAY
     numbers = re.findall(r"\d+", code)
