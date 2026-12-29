@@ -37,6 +37,7 @@ from estimator.ingest.cart import (
 )
 
 _HEADINGS = frozenset({"shopping", "cart", "part", "price", "core", "quantity", "total"})
+_ENGINE = re.compile(r"[^a-z]{1,100}\d\.\dL\b", re.ASCII)
 _ORDER = re.compile(r"(?:shopping cart )?(?:part )?price (?:core )?quantity total")
 _MENU = "Related Parts"
 _CELL = re.compile(r"(?<!\\)\|")
@@ -92,12 +93,20 @@ def _belongs_to_a_cart(line: str) -> bool:
     cells = [_words(cell) for cell in _cells(line) if cell] if line.startswith("|") else [line]
     return changes_the_sum(line) or any(
         CATEGORY.fullmatch(cell)
-        or is_vehicle(cell)
+        or _is_a_heading(cell)
         or cell in (_MENU, "Shopping Cart")
         or re.search(r"\bInfo(?:<br>|$)|RemoveRemove$", cell)
         or len(_headings(cell)) > 1
         for cell in cells
     )
+
+
+def _is_a_heading(line: str) -> bool:
+    """Whether a vehicle stands here as the site writes it. The owner types "2015 GMC Sierra".
+
+    The site writes capitals, or an engine right after them.
+    """
+    return is_vehicle(line) and (line == line.upper() or bool(_ENGINE.match(line)))
 
 
 def _is_subtotal(line: str) -> bool:

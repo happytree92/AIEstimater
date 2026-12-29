@@ -351,3 +351,10 @@ def test_long_messages_take_bounded_time(unit: str) -> None:
 def test_amounts_are_checked_against_the_carts() -> None:
     """The invented prices really are in the copies that these tests hide."""
     assert f"${Decimal(PASTED['three'].items[0].price)}" in SHAPES["three/cart/rich"]
+
+
+def test_a_refusal_says_to_paste_the_cart_alone() -> None:
+    for links in (True, False):
+        said = pasted.reply("The cart has a row I don't know.", first=False, links=links)
+        assert "Paste the cart alone, without other words." in said
+    assert "alone" not in pasted.reply(None, first=True, links=True)

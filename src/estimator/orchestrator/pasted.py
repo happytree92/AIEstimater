@@ -31,8 +31,8 @@ READ = (
     "I read only the cart. Send anything else on its own."
 )
 NOT_READ = (
-    "I read nothing in this message. If it isn't a cart, write the prices in a sentence. "
-    "Send anything else on its own."
+    "I read nothing in this message. Paste the cart alone, without other words. "
+    "If it isn't a cart, write the prices in a sentence."
 )
 KEEPS = (
     "This chat keeps your paste. When the quote is done, delete the chat. "

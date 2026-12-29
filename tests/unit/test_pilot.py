@@ -115,3 +115,16 @@ def test_release_updates_every_first_start_version() -> None:
     block = guide.split("x-release-please-start-version")[1].split("x-release-please-end")[0]
     assert re.findall(r"--branch v(\S+)", guide) == [VERSION]
     assert f"--branch v{VERSION} " in block
+
+
+def test_opening_cart_links_can_be_switched_off_everywhere() -> None:
+    switches = {
+        "compose.yaml": ("estimator-api", "${ESTIMATOR_OPEN_CART_LINKS:-true}"),
+        "compose.pilot.yaml": ("api", "${PILOT_OPEN_CART_LINKS:-true}"),
+        "compose.first-start.yaml": ("api", "${PILOT_OPEN_CART_LINKS:-true}"),
+        "compose.portainer.yaml": ("api", "${PILOT_OPEN_CART_LINKS:-true}"),
+    }
+    for name, (service, value) in switches.items():
+        api = yaml.safe_load((ROOT / name).read_text())["services"][service]
+        assert api["environment"]["ESTIMATOR_OPEN_CART_LINKS"] == value, name
+    assert "ESTIMATOR_OPEN_CART_LINKS=true" in (ROOT / ".env.example").read_text()

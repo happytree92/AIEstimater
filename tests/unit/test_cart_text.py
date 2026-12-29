@@ -312,6 +312,32 @@ def test_other_words_around_the_cart_are_fine(table: bool) -> None:
 
 @both
 @pytest.mark.parametrize(
+    "typed",
+    [
+        "clutch job, 2015 Ford F-150:",
+        "2015 Ford F-150 clutch job",
+        "2015 ford f-150",
+        "2015 GMC Sierra, front brakes",
+        "2012 BMW 328i",
+        "Here is the cart for the 2015 Ford F-150 5.0L:",
+        "2015 Ford F-150 5.0L V8 brakes, 3 hours",
+        "can you quote this?",
+    ],
+)
+def test_a_request_typed_above_the_cart_is_fine(typed: str, table: bool) -> None:
+    text = copied(TWO, table=table)
+    same(read_text(f"{typed}\n{text}"), TWO, worked_out=table)
+    same(read_text(f"{typed}\n\n{text}\n\nthanks"), TWO, worked_out=table)
+
+
+@both
+@pytest.mark.parametrize("other", ["2001 MOCKMOBILE VAN", "2001 MOCKMOBILE VAN 2.0L L4 Diesel"])
+def test_another_vehicle_heading_around_the_cart_refuses(other: str, table: bool) -> None:
+    assert refusal(f"{other}\n{copied(TWO, table=table)}") == reader.UNKNOWN_ROW
+
+
+@both
+@pytest.mark.parametrize(
     "line",
     [
         "Discount -5.00",
