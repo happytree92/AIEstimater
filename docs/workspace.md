@@ -156,12 +156,17 @@ PDF. It is in no subtotal, tax, card fee or total.
   Here, tick **If needed, not in the total** on the line. Either way the quote needs a new yes.
 - The AI can't decide this. Your words must name the line, or say its number as in “line 3”, and hold
   a condition such as “if needed”, “only if it's worn” or “optional”. The app has to understand every
-  word beside them. With “check the flywheel price if needed” the line stays where it is, and the chat
+  word of that sentence, of the one before and of all after it. To put a line in the total, it has to
+  understand the whole message. With “check the flywheel price if needed” the line stays where it is, and the chat
   asks. A word spelled wrong makes it ask too.
-- Only your latest message counts. What you wrote before the quote was there counts as well, until you
-  write about that line again.
-- If the chat replaces such a line by a part from the list, the new line is “if needed” too.
-  After a list, as in “the flywheel and the seal if needed”, the condition counts for the last one,
+- Only your latest message counts. What you wrote before the quote was there counts as well, if the
+  app understands all that you wrote after it, and none of it is about that line.
+- If you say “use the one from the list”, the new line is “if needed” too. If the chat replaces such a line
+  in another way, the new line is in the total, and the chat asks about it.
+- A second number, or hours, beside the condition is asked about: “rotors 180, if needed 200”.
+- “Line 3 only if needed” works while the quote is as the chat showed it. If two lines have the same name,
+  only the number tells them apart.
+- After a list, as in “the flywheel and the seal if needed”, the condition counts for the last one,
   and the chat asks about the others. Say “both only if needed” to mean both.
 - Without a price it stops nothing: the quote has a total and can be accepted. The line is left off
   the PDF, and the chat and **Before export** say so.

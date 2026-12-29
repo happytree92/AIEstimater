@@ -8,6 +8,7 @@ readable or not, until the owner settles it. The only exceptions are words that 
 are about the vehicle or the shop's rate, or that the owner never wrote.
 """
 
+import re
 from collections.abc import Sequence, Set
 from decimal import Decimal
 
@@ -20,7 +21,13 @@ from estimator.tools.held import (
     stays,
     values,
 )
-from estimator.tools.if_needed_words import not_included, not_marked, speaks_of
+from estimator.tools.if_needed_words import (
+    Shown,
+    leaves_alone,
+    not_included,
+    not_marked,
+    speaks_of,
+)
 from estimator.tools.items import names
 from estimator.tools.owner_words import (
     Number,
@@ -65,6 +72,8 @@ from estimator.workspace.vehicle import Car, numbers_written
 
 AND = " · "  # between the user's words for a price and for the cost of the same line
 
+_CAR_WORD = re.compile(r"[a-z0-9][a-z0-9.-]*")
+
 
 class ToolError(Exception):
     """The model can fix this or tell the user. The message goes back to it."""
@@ -98,6 +107,10 @@ def own_price(line: Entry) -> bool:
     return line.kind not in ("labour", "customer_supplied")
 
 
+def _names(lines: Sequence[Entry]) -> list[str]:
+    return [line.description for line in lines]
+
+
 class Answers:
     """The owner's messages in one chat, and the reply before each as they saw it."""
 
@@ -113,11 +126,14 @@ class Answers:
         self._work: frozenset[str] = frozenset()  # the words that name the work of the quote
         self._rates: set[int] = set()  # the numbers in the latest message that are now a rate
         self.accepted: set[Decimal] = set()  # numbers in a yes, which are no new prices
+        self._car: frozenset[str] = frozenset()  # the words of its vehicle
+        self.numbered: Sequence[Entry] = ()  # the lines as the last reply showed them, if still so
         self.before: Document | None = None  # the quote as it was when this reply began
 
     def about(self, car: Car | None, work: str = "") -> None:
         """Read the messages for this vehicle and work. Numbers in the car's name are no prices."""
         self._work = frozenset(names(work))
+        self._car = frozenset(_CAR_WORD.findall(car.text().casefold())) if car else frozenset()
         told = [Told(said) for said in self.said]
         for said in told:
             said.car = car
@@ -245,41 +261,47 @@ class Answers:
         return rate
 
     def is_if_needed(
-        self, quote: int, words: str, line: str, others: Sequence[str], *, is_first: bool
+        self, quote: int, words: str, line: Entry, others: Sequence[Entry], *, is_first: bool
     ) -> bool:
         """Whether the owner said that a new line is only if needed.
 
         The latest message says so. When the quote `is_first` made, the message that named the line
-        first may say so too, if no later one names it: the chat had to ask for the car. After that
-        old words don't count, because the owner may have put the line in the total since.
+        first may say so too: the chat had to ask for the car. Then the app has to understand every
+        message after it, and none may be about the line. Once there is a quote, old words don't
+        count, because the owner may have put the line in the total since.
         """
+        name, rest, shown = line.description, _names(others), self._shown(line)
         first = self._since(quote) if is_first else self.latest
         for at in range(first, len(self.said)):
             said, reply = self.said[at], hide_quotes(self._asked[at], by_user=False)
-            if at == self.latest or speaks_of(said, line, others, reply):
-                if not_marked(words, said, line, others, reply, self._shown()) is not None:
-                    return False
-                later = range(at + 1, len(self.said))
-                return not any(self.names_line(line, others, other) for other in later)
+            if at == self.latest or speaks_of(said, name, rest, reply):
+                return not_marked(words, said, name, rest, reply, shown) is None and all(
+                    leaves_alone(
+                        self.said[later],
+                        name,
+                        rest,
+                        hide_quotes(self._asked[later], by_user=False),
+                        shown,
+                    )
+                    for later in range(at + 1, len(self.said))
+                )
         return False
 
-    def names_line(self, line: str, others: Sequence[str], at: int | None = None) -> bool:
-        """Whether a message, or else the latest, names this line or answers a question on it."""
-        at = self.latest if at is None else at
-        reply = hide_quotes(self._asked[at], by_user=False)
-        return bool(self.said) and speaks_of(self.said[at], line, others, reply)
-
-    def moves(self, words: str, line: str, others: Sequence[str], *, marks: bool) -> str | None:
+    def moves(self, words: str, line: Entry, others: Sequence[Entry], *, marks: bool) -> str | None:
         """Why the latest message doesn't mark this line, or put it in the total. None if so."""
         check = not_marked if marks else not_included
         reply = hide_quotes(self._asked[self.latest], by_user=False) if self._asked else ""
         said = self.said[self.latest] if self.said else ""
-        return check(words, said, line, others, reply, self._shown())
+        return check(words, said, line.description, _names(others), reply, self._shown(line))
 
-    def _shown(self) -> dict[int, str]:
-        """The names of the lines by their number, as the owner last saw them."""
-        lines = self.before.lines if self.before else ()
-        return {at: line.description for at, line in enumerate(lines, 1)}
+    def _shown(self, line: Entry) -> Shown:
+        """The lines by their number as the owner last saw them, and the number of this one.
+
+        There are no numbers if the quote has changed since, as on the page.
+        """
+        seen = self.numbered
+        number = next((at for at, one in enumerate(seen, 1) if one.line_id == line.line_id), None)
+        return Shown({at: one.description for at, one in enumerate(seen, 1)}, number, self._car)
 
     # --- One use for each number ------------------------------------------------------
 

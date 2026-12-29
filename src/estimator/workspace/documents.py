@@ -328,15 +328,6 @@ class TakenOff(Record):
     held: Held
 
 
-class Removed(Record):
-    """An "if needed" line that the chat took off. If it comes back, it has its mark again."""
-
-    description: str = Field(max_length=500)
-    labor: StrictBool = False
-    words: Short = ""  # of the mark
-    message: int = Field(default=0, ge=0)  # the owner's, when it went
-
-
 class Declined(Record):
     """A part of the similar past job that the owner doesn't want on this quote."""
 
@@ -364,7 +355,9 @@ class Document(Record):
     # Lines that the chat took off while they waited. They wait again if they come back.
     taken_off: tuple[TakenOff, ...] = Field(default=(), exclude_if=lambda value: not value)
     # An earlier version ignores them, and those declined too.
-    removed: tuple[Removed, ...] = Field(default=(), exclude_if=lambda value: not value)
+    removed: tuple[Annotated[str, Field(max_length=500)], ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
     # The app doesn't name these again below the quote. An earlier version ignores them.
     declined: tuple[Declined, ...] = Field(default=(), exclude_if=lambda value: not value)
     # Set when the chat changes the quote, until the owner accepts it. Left out when not set.
