@@ -26,7 +26,7 @@ from tests.integration.test_missing_rates import (
 from tests.integration.test_newer_drafts import editable
 from tests.integration.test_quote_chat import add, new, noting
 from tests.integration.test_similar_jobs import Garage, below, job, labor, newest, start, tell
-from tests.integration.test_suggested_quotes import row
+from tests.integration.test_suggested_quotes import accept, row
 
 shop = similar.shop
 
@@ -113,15 +113,15 @@ def test_a_number_alone_answers_the_question_and_is_no_price_later(shop: Garage)
     assert TOTAL in tell(shop, "never mind", [price("L1", "never mind")])
 
 
-def test_a_rate_beside_a_price_waits_until_the_price_is_on_the_quote(shop: Garage) -> None:
+def test_a_tax_beside_a_price_is_read_before_the_price_is_on_the_quote(shop: Garage) -> None:
     leave_unset(shop, ["tax"])
     lines = add(new("part", "Alternator"), labor(WORK, hours_words="1.5 hours"))
     start(shop, "Alternator on a 2010 Outback, 1.5 hours", [job(OUTBACK, WORK), lines])
     said = "The alternator costs me $180, tax is 6%"
-    wrong: list[dict[str, Any]] = []
-    first = noting(wrong, "What does it cost you?")
+    seen: list[dict[str, Any]] = []
+    first = noting(seen, "What does it cost you?")
     shop.say(said, [rate("tax", "tax is 6%")], first, chat=shop.name)
-    assert "set those first" in wrong[0]["error"]
+    assert "error" not in seen[0]
     cost = price("L1", "The alternator costs me $180")
     assert TOTAL in tell(shop, said, [cost, rate("tax", "tax is 6%")])
 
@@ -215,7 +215,9 @@ def test_a_correction_reaches_a_cost_that_waits(shop: Garage) -> None:
     tell(shop, "Markup is 52%", [rate("markup", "Markup is 52%")])
     unclear = "Knock 10 off the alternator"
     assert "$152.00 |" not in row(tell(shop, unclear, [price("L1", unclear)]), 1)
-    tell(shop, "Markup is 25%", [rate("markup", "Markup is 25%")])
+    # The alternator waits for its price, so "markup is 25%" alone could be for it.
+    said = "Markup is 25% for this quote"
+    tell(shop, said, [rate("markup", said)])
     assert "| $125.00 |" in row(tell(shop, "never mind", [price("L1", "never mind")]), 1)
 
 
@@ -286,3 +288,51 @@ def test_a_number_that_is_a_price_is_no_rate(shop: Garage) -> None:
     shop.say(said, *steps, chat=shop.name)
     assert "error" in seen[0]
     assert newest(shop).saved()["document"]["hourly_rate"] is None
+
+
+@pytest.mark.parametrize(
+    ("said", "cost", "tax"),
+    [
+        ("$45, tax 6%", "$45", "tax 6%"),
+        ("45 and 6%", "45", "6%"),
+        ("tax 6%, belt 45", "belt 45", "tax 6%"),
+    ],
+)
+@pytest.mark.parametrize("tax_first", [True, False])
+def test_a_price_and_the_tax_are_both_read(
+    shop: Garage, said: str, cost: str, tax: str, tax_first: bool
+) -> None:
+    """45.00 and 6 % sales tax: 2.70."""
+    leave_unset(shop, ("tax",))
+    lines = add(new("part", "Drive belt"))
+    known = job(OUTBACK, "Drive belt")
+    ask = "The belt still needs your price. What sales tax rate should I use?"
+    shop.history.clear()
+    shop.name = "chat-belt"
+    shop.say("Belt on a 2010 Outback", [known, lines], ask, chat=shop.name)
+    calls = [
+        rate("tax", tax),
+        ("set_price", {"line": "L1", "words": cost, "meaning": "selling_price"}),
+    ]
+    reply = tell(shop, said, calls if tax_first else calls[::-1])
+    assert "**Total $47.70**" in reply
+
+
+def test_a_markup_beside_a_part_without_a_price_is_asked_about(shop: Garage) -> None:
+    """The reply only says "All right." The table says that the belt needs a price."""
+    leave_unset(shop, ("markup",))
+    lines = add(new("part", "Drive belt"), labor(WORK, hours_words="1 hour"))
+    start(shop, "Belt on a 2010 Outback, 1 hour", [job(OUTBACK, WORK), lines])
+    said = "30% over my cost"
+    tell(shop, said, [rate("markup", said)])
+    assert "markup_percent" not in newest(shop).saved()["document"]
+
+
+@pytest.mark.parametrize(
+    "ask", ["Does this look good to you?", "Do you want to accept this quote?"]
+)
+def test_a_yes_to_the_go_ahead_accepts(shop: Garage, ask: str) -> None:
+    start(shop, ASK, everything())
+    shop.say("Show it", [("show_quote", {})], ask, chat=shop.name)
+    tell(shop, "yes", [accept("yes")])
+    assert "needs_acceptance" not in newest(shop).saved()["document"]

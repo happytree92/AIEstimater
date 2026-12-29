@@ -322,7 +322,8 @@ the number. It changes this quote only, never the settings. The app takes a rate
 the whole latest message: rates, prices and hours that the quote has already, or the job itself. A bare
 number counts only if the last reply asked for that one rate, and for the whole quote. After a reply
 about one line, a markup or labor rate counts only if the answer itself says "for this quote", "on all
-parts" or "for everything". Words for more or less, such as "plus 10 an hour", are refused: they
+parts" or "for everything". The same holds while a line in the table needs a price, unless the reply
+asks for that rate. Words for more or less, such as "plus 10 an hour", are refused: they
 may not be the whole rate. Only "add 6% tax" counts, on a quote that has no tax yet. Each number has
 one use, so a rate is never also a price or hours, in either order and in later messages. Anything
 else is refused, and nothing changes. The reply shows each rate as the app read it, and the lines that keep a

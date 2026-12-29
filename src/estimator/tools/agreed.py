@@ -10,6 +10,8 @@ import re
 from collections.abc import Set
 from decimal import Decimal
 
+from estimator.tools.items import word_set
+
 _LONGEST = 300  # a plain yes is short
 
 _GOOD = (
@@ -146,76 +148,26 @@ _NAMES_QUOTE = re.compile(
     r"\b(?:quote|total|pdf|everything|accept(?:ed)?|approved?)\b|\bN\b|\blooks? (?!like)"
 )
 # A question about the quote has only these words, and the names of the lines that wait for a yes.
-_OF_QUOTE = frozenset(
-    [
-        "do",
-        "does",
-        "is",
-        "are",
-        "would",
-        "you",
-        "we",
-        "i",
-        "it",
-        "that",
-        "this",
-        "these",
-        "those",
-        "they",
-        "all",
-        "both",
-        "everything",
-        "the",
-        "your",
-        "of",
-        "for",
-        "on",
-        "in",
-        "with",
-        "and",
-        "now",
-        "so",
-        "then",
-        "ok",
-        "okay",
-        "please",
-        "check",
-        "look",
-        "looks",
-        "sound",
-        "sounds",
-        "seem",
-        "seems",
-        "good",
-        "great",
-        "right",
-        "correct",
-        "fine",
-        "work",
-        "works",
-        "happy",
-        "agree",
-        "accept",
-        "approve",
-        "quote",
-        "estimate",
-        "total",
-        "totals",
-        "suggested",
-        "line",
-        "lines",
-        "hour",
-        "hours",
-        "time",
-        "price",
-        "prices",
-        "quantity",
-        "quantities",
-        "labor",
-    ]
+_OF_QUOTE = word_set(
+    "do does is are was be been has have would will can could may might shall should want "
+    "wants like you we i me us let know if it its it's that that's this these those they all "
+    "both everything each one the your my a an of for on in to at with by from and as how "
+    "what when whether here now so then ok okay alright yes please just still about up out "
+    "over any far check look looks looking sound sounds seem seems see good great right "
+    "correct fine perfect work works working happy comfortable agree accept accepted "
+    "accepting approve approved approval confirm ready set go going ahead proceed continue "
+    "move forward done complete final finalize finalise finish finished call wrap make create "
+    "generate prepare produce get give send sent print export save pdf document customer "
+    "client quote estimate total totals number numbers amount amounts suggested suggestion "
+    "suggestions value values line lines hour hours time price prices quantity quantities "
+    "labor "
 )
+# Without one of these it is a question about something else: "Do you want labor on it?"
 _JUDGES = re.compile(
-    r"\b(?:good|great|right|correct|fine|ok|okay|works?|happy|agree|accept|approve)\b"
+    r"\b(?:good|great|right|correct|fine|perfect|ok|okay|alright|works?|happy|comfortable|agree"
+    r"|accept(?:ed|ing)?|approv(?:e|ed|al)|confirm|ready|set|go|proceed|forward|done|finali[sz]e"
+    r"|finish(?:ed)?|complete|final|send|sent|print|export|pdf|(?:look|sound|seem)s?"
+    r"|what you want)\b"
 )
 
 
@@ -229,9 +181,10 @@ def is_for_something_else(message: str, prose: str, *, names: Set[str]) -> bool:
     said = _written_out(_plain(message), frozenset())
     if _NAMES_QUOTE.search(said):
         return False
-    questions = re.findall(r"[^.!?\n]*\?", _plain(prose))
+    questions = re.findall(r"(?:[^.!?\n]|\.(?=\d))*\?", _plain(prose))
     return not all(
-        _JUDGES.search(one) and {*re.findall(r"[^\s,;:?*\"()]+", one)} <= _OF_QUOTE | names
+        _JUDGES.search(one)
+        and {*re.findall(r"[^\s,;:?*\"()\u201c\u201d]+", one)} <= _OF_QUOTE | names
         for one in questions
     )
 

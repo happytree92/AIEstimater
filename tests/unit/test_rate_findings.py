@@ -11,7 +11,7 @@ from decimal import Decimal
 import pytest
 
 from estimator.tools.owner_words import RefusedError
-from estimator.tools.rate_words import RATES, Known, Which, rate_places
+from estimator.tools.rate_words import RATES, Known, Which, is_said_as_rate, rate_places
 from estimator.tools.render import START
 from estimator.workspace.vehicle import Car
 from tests.unit.test_rate_words import rate
@@ -243,6 +243,11 @@ def test_an_answer_about_one_job_is_no_labor_rate(reply: str) -> None:
 
 # The third time that this was found, so here is every reply about one line with every wording of an
 # answer. Only an answer that says "for the whole quote" itself may count.
+OPEN_LINES = [
+    "| 1 | Drive belt | 1 | | **needs your price** |",
+    "| 1 | Drive belt | 1 | | **needs your price** |\n| 2 | Pump | 1 | | **needs a markup** |",
+    "| 1 | Drive belt | 1 | | **needs your price and a quantity** |",
+]
 ABOUT_ONE_LINE = [
     "What do you want to charge for the alternator?",
     "What does the alternator cost you?",
@@ -265,6 +270,8 @@ ABOUT_ONE_LINE = [
     "Machine shop:",
     f"The machine shop line still needs your price.\n\n{START}1\n\nthe quote needs a markup.",
     f"The welding is next.\n\n{START}1\n\nthe quote needs a labor rate.",
+    # An open line counts wherever it is said, also in the table alone.
+    *(f"{said}\n\n{START}1\n\n{table}" for said in ("Added.", "Done.", "") for table in OPEN_LINES),
 ]
 OF_THE = ["", "the ", "my ", "our ", "the usual ", "my usual ", "our usual ", "our normal "]
 OF_COST = ["cost", "my cost", "our cost"]
@@ -542,3 +549,64 @@ def test_an_added_labor_rate_or_markup_is_always_asked_about(said: str) -> None:
 @pytest.mark.parametrize("said", ["sales tax here is 7.75%", "taxs is 7.75%", "taxes are 7.75%"])
 def test_other_names_for_the_tax_are_read(said: str) -> None:
     assert rate("tax", said, reply=TAX) == Decimal("7.75")
+
+
+@pytest.mark.parametrize("table", OPEN_LINES)
+def test_an_answer_to_the_question_itself_counts_beside_an_open_line(table: str) -> None:
+    """Otherwise the chat would ask for the markup again and again."""
+    below = f"\n\n{START}1\n\n{table}"
+    assert rate("labor", "90 an hour", reply=LABOR + below) == 90
+    for said in ("30% over my cost", "30%"):
+        assert rate("markup", said, reply=MARKUP + below) == 30
+        with pytest.raises(RefusedError):
+            rate("markup", said, reply=TAX + below)
+
+
+def test_the_labor_rate_answers_the_line_that_needs_it() -> None:
+    table = "| 1 | Pump | 1 | | **needs your price** |\n| 2 | Labor | | | **needs a labor rate** |"
+    for prose in ("Added.", ""):
+        reply = f"{prose}\n\n{START}1\n\n{table}"
+        assert rate("labor", "labor is $120 an hour", reply=reply) == 120
+        for which, said in (("labor", "120 an hour"), ("markup", "markup is 30%")):
+            with pytest.raises(RefusedError):
+                rate("labor" if which == "labor" else "markup", said, reply=reply)
+
+
+BELT_AND_TAX = "The belt still needs your price. What sales tax rate should I use?"
+
+
+@pytest.mark.parametrize(
+    ("said", "place"),
+    [
+        ("$45, tax 6%", 0),
+        ("$45 and tax 6%", 0),
+        ("$45 and 6%", 0),
+        ("45 and 6%", 0),
+        ("45, 6%", 0),
+        ("tax 6%, belt 45", 1),
+        ("belt is 45, tax is 6%", 0),
+        ("6% and the belt is $45", 1),
+        ("tax 6%, $45", 1),
+    ],
+)
+def test_a_price_and_the_tax_in_one_answer(said: str, place: int) -> None:
+    known = Known(items=frozenset({"drive", "belt"}))
+    assert rate("tax", said, reply=BELT_AND_TAX, known=known) == 6
+    assert rate_places(said, BELT_AND_TAX, known) == {1 - place}
+    assert not is_said_as_rate(said, BELT_AND_TAX, place, items=known.items)
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["tax 6, 7", "8 and 6%", "tax 6%, belt 45%", "6% and belt", "45 and 6% markup", "6% and 45%"],
+)
+def test_two_numbers_that_may_both_be_the_tax_are_asked_about(said: str) -> None:
+    known = Known(items=frozenset({"drive", "belt"}))
+    with pytest.raises(RefusedError):
+        rate("tax", said, reply=BELT_AND_TAX, known=known)
+
+
+def test_money_answers_a_question_about_the_labor_rate_only() -> None:
+    assert not is_said_as_rate("$45", BELT_AND_TAX, 0)
+    assert is_said_as_rate("$45", "What is your labor rate?", 0)
+    assert is_said_as_rate("45", TAX, 0)

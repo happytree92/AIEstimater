@@ -185,7 +185,10 @@ class Answers:
         )
         is_time = kind == "hours" and number.message.amounts[number.place].kind == "hours"
         asked = self._asked[number.at]
-        if not (own or is_time) and is_said_as_rate(self.said[number.at], asked, number.place):
+        on_quote = set().union(*(names(one.description) for one in (line, *others)))
+        if not (own or is_time) and is_said_as_rate(
+            self.said[number.at], asked, number.place, items=on_quote
+        ):
             raise ToolError("That answers a question about a rate. Ask what this line costs.")
         if number.value in rejected(self.said[number.at]):
             raise RefusedNumberError(

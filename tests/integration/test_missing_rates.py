@@ -135,7 +135,9 @@ def test_answers_can_come_one_by_one_around_a_rate(shop: Garage) -> None:
     leave_unset(shop, EVERY)
     lines = add(new("part", "Alternator"), labor(WORK))
     start(shop, "Alternator on a 2010 Outback", [job(OUTBACK, WORK), lines])
-    tell(shop, "1.5 hours", [hours("L2", "1.5 hours")])
+    # The alternator needs a price, so a markup that nobody asked for could be for it alone.
+    ask = "What markup should I use?"
+    shop.say("1.5 hours", [hours("L2", "1.5 hours")], ask, chat=shop.name)
     tell(shop, SAID["markup"], rates(["markup"]))
     tell(shop, "the alternator costs me $180", [price("L1", "the alternator costs me $180")])
     tell(shop, SAID["tax"], rates(["tax"]))

@@ -1054,6 +1054,8 @@ class Toolbox:
             names & set(re.findall(r"[\w']+", body.words.casefold()))
         )
         prose = hide_quotes(self._reply, by_user=False)
+        # "Is the quote for the 2015 Mustang ready for Demo Shop?"
+        about |= {*f"{doc.vehicle} {doc.customer}".casefold().split()}
         if not is_named and is_for_something_else(self._answer, prose, names=about):
             raise ToolError(
                 "That yes may answer your last question, which was about something else than the "
