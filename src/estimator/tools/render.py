@@ -156,8 +156,15 @@ def _source(line: Entry, *, rate: str) -> str:
         # So that a cost on the wrong line is easy to see.
         cost, markup = money(line.unit_cost), f"{line.markup_percent.normalize():f} % markup"
         source = f"{line.source.removesuffix(PLUS_MARKUP)}, your cost {cost}, plus {markup}"
+        if line.kind == "service" and line.usual_markup:  # outside work often has its own
+            source += ", the usual one"
     else:
         source = line.source or ("Shop labor rate" if rate and line.kind == "labour" else "")
+    if line.unit_price is None and line.kind != "customer_supplied" and (own := line.markup_said):
+        if line.unit_cost is None:
+            source += f"{'; ' if source else ''}{own.percent.normalize():f} % markup on your cost"
+        seen = own.words.casefold() in source.casefold()
+        source += " for this line only" + ("" if seen else f": \u201c{own.words}\u201d")
     # The words for the price are often the same.
     if (mark := line.if_needed) and mark.words.casefold() not in source.casefold():
         said = f"only if needed: \u201c{mark.words}\u201d"

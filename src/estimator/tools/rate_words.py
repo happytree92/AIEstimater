@@ -197,6 +197,7 @@ class Known(NamedTuple):
     """What the app has already understood of the message."""
 
     places: frozenset[int] = frozenset()  # the prices and times that lines of the quote have
+    markups: frozenset[int] = frozenset()  # the markups that are for one line
     items: frozenset[str] = frozenset()  # the words that name those lines
     work: frozenset[str] = frozenset()  # the words that name the work of the quote
     offered: frozenset[str] = frozenset()  # those for the parts that the last reply offered
@@ -370,8 +371,10 @@ def _known(text: str, start: int, end: int, known: Known, spans: Sequence[tuple[
     if no and _are_names({*no["part"].split()}, known.offered):
         return "known"
     places = {at for at, (left, right) in enumerate(spans) if left < end and right > start}
-    if not places or not places <= known.places:
+    if not places or not places <= known.places | known.markups:
         return ""
+    if places <= known.markups:
+        return "an item"
     is_time = all(_TIME.search(text[slice(*spans[at])]) for at in places)
     for left, right in (spans[at] for at in places):
         text = f"{text[:left]}{' ' * (right - left)}{text[right:]}"

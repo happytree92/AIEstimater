@@ -63,6 +63,7 @@ class SetHours(Record):
 
 class SetRate(Record):
     which: Which
+    line: Annotated[str, Field(max_length=64)] = ""  # only for a markup
     words: Annotated[str, Field(min_length=1, max_length=200)]
 
 
@@ -216,11 +217,16 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         _tool(
             "set_rate",
             "Set the sales tax, the labor rate or the parts markup for this quote only, when the "
-            "user gives it. Quote the user's exact words and the app reads the number. If it "
+            "user gives it. Or set the markup of one line, such as outside work, if the user gave "
+            "it for that line. Quote the user's exact words and the app reads the number. If it "
             "can't use them, ask for the rate.",
             which=_text(
                 "tax, labor (what the shop charges an hour), or markup (on parts).",
                 enum=["tax", "labor", "markup"],
+            ),
+            line=_text(
+                "Only for a markup that the user gave for one line: its ID, such as L2. Also when "
+                "they want the usual markup on it again. Empty for the whole quote."
             ),
             words=_text("The few exact words the user wrote around the one number."),
         ),

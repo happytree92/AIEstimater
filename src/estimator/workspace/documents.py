@@ -120,6 +120,18 @@ class Held(Record):
     kept: Kept | None = None
 
 
+class OwnMarkup(Record):
+    """A markup that the owner gave for one line in the chat (ADR-0050).
+
+    It outlives a change of the quote's markup, a new cost, and a wait for another price.
+    """
+
+    percent: Percent
+    words: Short = ""  # the owner's
+    message: int = Field(ge=0)
+    number: int = Field(ge=0)  # its place in that message
+
+
 class IfNeeded(Record):
     """The mark of work that may turn out to be needed (ADR-0050). It has a price and no total.
 
@@ -156,6 +168,9 @@ def with_markup[T: (Entry, Kept)](line: T, percent: Decimal | None, *, again: bo
     """
     if line.unit_cost is None or line.unit_price is not None:
         return line
+    own: OwnMarkup | None = getattr(line, "markup_said", None)  # `Kept` has none
+    if own:
+        return line.model_copy(update={"markup_percent": own.percent, "usual_markup": False})
     if line.markup_percent is not None and not (again and (line.usual_markup or line.source)):
         return line
     if line.markup_percent == percent:
@@ -187,6 +202,9 @@ class Entry(Record):
     # What the price or the hours were read from, and the cost. An earlier version ignores both.
     said: Said | None = Field(default=None, exclude_if=lambda value: value is None)
     cost_said: Said | None = Field(default=None, exclude_if=lambda value: value is None)
+    # The markup is for this line alone, in the owner's words. An earlier version ignores this and
+    # reads `markup_percent`, which has the same number as soon as the line has a cost.
+    markup_said: OwnMarkup | None = Field(default=None, exclude_if=lambda value: value is None)
     # While it is there the line has no price, or no hours. An earlier version asks for them too.
     held: Held | None = Field(default=None, exclude_if=lambda value: value is None)
     decision: FitmentDecision | None = None
@@ -243,6 +261,10 @@ class Entry(Record):
             return self.model_copy(update={"if_needed": None}).tidied()
         if self.one_set and self.effective_quantity not in (None, 1):
             return self._without_set_price().tidied()
+        is_marked_up = self.unit_cost is not None and self.unit_price is None
+        if is_marked_up and self.markup_said and self.markup_said.percent != self.markup_percent:
+            # Another one was typed on the page.
+            return self.model_copy(update={"markup_said": None}).tidied()
         if self.usual_markup and self.markup_percent is None:  # taken off on the page
             return self.model_copy(update={"usual_markup": False}).tidied()
         if self.held and (
@@ -467,6 +489,8 @@ class Document(Record):
             return self.model_copy(update={field: value})
         lines = [with_markup(line, value, again=True) for line in self.lines]
         for at, line in enumerate(lines):
+            if line.markup_said:
+                continue
             if line.held and line.held.kept:  # the cost that comes back when the wait ends
                 kept = with_markup(line.held.kept, value, again=True)
                 held = line.held.model_copy(update={"kept": kept})

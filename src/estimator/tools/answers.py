@@ -22,6 +22,7 @@ from estimator.tools.held import (
 )
 from estimator.tools.if_needed_words import not_included, not_marked
 from estimator.tools.items import names
+from estimator.tools.line_markup import LineMarkup, line_markups, read_line_markup
 from estimator.tools.owner_words import (
     Number,
     Quoted,
@@ -112,6 +113,7 @@ class Answers:
         self._not_said: set[str] = set()  # lines for which the AI quoted other words
         self._work: frozenset[str] = frozenset()  # the words that name the work of the quote
         self._rates: set[int] = set()  # the numbers in the latest message that are now a rate
+        self._line_markups: set[int] = set()  # those that are now the markup of one line
         self.accepted: set[Decimal] = set()  # numbers in a yes, which are no new prices
         self.before: Document | None = None  # the quote as it was when this reply began
 
@@ -244,6 +246,24 @@ class Answers:
         self._rates |= rate.places
         return rate
 
+    def line_markup(self, doc: Document, line: Entry, words: str) -> LineMarkup:
+        """The markup for this line alone in the owner's latest message."""
+        if not self.said:
+            raise ToolError("The user gave no markup. Ask.")
+        said, reply, taken = self.said[-1], self._asked[self.latest], self._taken(doc.lines)
+        try:
+            own = read_line_markup(words, said, reply, line, doc.lines, taken)
+        except RefusedError as exc:
+            raise ToolError(clean(str(exc))) from None
+        if own.places & self._rates:
+            raise ToolError("That number is the markup of the whole quote. Ask for this line's.")
+        self._line_markups |= own.places
+        return own
+
+    def is_only_markup(self, held: Held, lines: Sequence[Entry]) -> bool:
+        """Whether a line waits for nothing but the markup that it has by now."""
+        return bool(held.numbers) and self._markup_places(held.message, lines) >= {*held.numbers}
+
     def is_if_needed(self, quote: int, words: str, line: str, others: Sequence[str]) -> bool:
         """Whether the owner said that a new line is only if needed, and didn't take it back."""
         is_marked = False
@@ -266,6 +286,8 @@ class Answers:
         at, place = spot
         if any(spot in self._places(line) for line in lines):
             return "line"
+        if place in self._markup_places(at, lines, is_read=True):
+            return "line"
         return "rate" if place in self._rate_places(at, lines) else ""
 
     def _rate_places(self, at: int, lines: Sequence[Entry]) -> frozenset[int]:
@@ -273,12 +295,35 @@ class Answers:
         now = frozenset(self._rates) if at == self.latest else frozenset()
         return now | rate_places(self.said[at], self._asked[at], self._known(at, lines))
 
+    def _taken(self, lines: Sequence[Entry], at: int | None = None) -> dict[int, str]:
+        """Which line has each price or time of a message."""
+        at = self.latest if at is None else at
+        return {n.place: line.line_id for line in lines for n in self._numbers(line) if n.at == at}
+
+    def _markup_places(
+        self, at: int, lines: Sequence[Entry], *, is_read: bool = False
+    ) -> frozenset[int]:
+        """The numbers of message `at` that are the markup of one line.
+
+        In the latest message only those that are set by now, or all of them if `is_read`.
+        """
+        own = {
+            ln.markup_said.number for ln in lines if ln.markup_said and ln.markup_said.message == at
+        }
+        if at == self.latest:
+            own |= self._line_markups
+        if at != self.latest or is_read:
+            found = line_markups(self.said[at], self._asked[at], lines, self._taken(lines, at))
+            own |= {place for one in found for place in one.places}
+        return frozenset(own)
+
     def _known(self, at: int, lines: Sequence[Entry]) -> Known:
         """What the app has understood of message `at`."""
         said, reply = self.said[at], self._asked[at]
         offered = reply.rpartition(ALSO_HAD)[2].partition("\n")[0] if ALSO_HAD in reply else ""
         return Known(
             places=frozenset(n.place for ln in lines for n in self._numbers(ln) if n.at == at),
+            markups=self._markup_places(at, lines),
             items=frozenset().union(*(names(line.description) for line in lines)),
             work=self._work,
             offered=frozenset(names(offered.partition(". Say")[0])),
@@ -645,6 +690,7 @@ class Answers:
         used = {n.place for line in lines for n in self._numbers(line) if n.at == at}
         # An earlier answer to "What markup should I use?" is no newer price for a line.
         used |= self._rates if at == self.latest else self._rate_places(at, lines)
+        used |= self._markup_places(at, lines)
         question = hide_quotes(self._asked[at], by_user=False)
         return unused(self.said[at], used, lines, question)
 

@@ -28,7 +28,7 @@ from estimator.tools.answers import (
     clean,
     own_price,
 )
-from estimator.tools.held import has_value, hold
+from estimator.tools.held import has_value, hold, release
 from estimator.tools.if_needed_words import not_included, not_marked
 from estimator.tools.items import names, same_item
 from estimator.tools.left_out import (
@@ -81,6 +81,7 @@ from estimator.workspace.documents import (
     Entry,
     Held,
     IfNeeded,
+    OwnMarkup,
     Preferences,
     Said,
     Suggested,
@@ -425,6 +426,7 @@ class Toolbox:
                     "quantity": None if count is None else f"{count:f}",
                     "status": "needs " + ", ".join(needs) if needs else settled,
                     **({"if_needed": True} if line.if_needed else {}),
+                    **({"own_markup": True} if line.markup_said else {}),
                 }
             )
         had = await self._also_had(db, record, doc) if may_name else None
@@ -913,12 +915,12 @@ class Toolbox:
         else:
             if markup:
                 self._answers.check_markup(line)
-            usual = _markup(doc, await preferences(db))
+            own, usual = line.markup_said, _markup(doc, await preferences(db))
             update = {
                 "unit_price": None,
                 "unit_cost": amount,
-                "markup_percent": usual,
-                "usual_markup": usual is not None,
+                "markup_percent": own.percent if own else usual,
+                "usual_markup": own is None and usual is not None,
                 "source": f"{words}{PLUS_MARKUP}",
                 "said": None,
                 "cost_said": spot,
@@ -1025,6 +1027,8 @@ class Toolbox:
     async def _set_rate(self, db: AsyncSession, body: SetRate) -> dict[str, Any]:
         """A rate in the owner's words, for this quote only. The settings never change here."""
         record, doc = await self._open(db)
+        if body.line:
+            return await self._save(db, record, await self._with_own_markup(db, doc, body))
         rates = {"tax": doc.tax_percent, "labor": doc.hourly_rate}
         rates["markup"] = _markup(doc, await preferences(db))
         is_set = rates[body.which] is not None
@@ -1032,6 +1036,32 @@ class Toolbox:
         state = await self._save(db, record, doc.with_rate(body.which, rate.value))
         self._rates[body.which] = rate.clause
         return state
+
+    async def _with_own_markup(self, db: AsyncSession, doc: Document, body: SetRate) -> Document:
+        """The quote with a markup for one line, or with the usual one on it again."""
+        line = self._find(doc, body.line)
+        if body.which != "markup" or not own_price(line):
+            raise ToolError("Only a markup can be for one line, and labor has none.")
+        read = self._answers.line_markup(doc, line, body.words)
+        if line.held and self._answers.is_only_markup(line.held, doc.lines):
+            changed = release(line)
+        elif line.held or line.unit_price is not None:
+            raise ToolError(
+                "This line has or waits for a selling price, and a markup goes on what the shop "
+                "pays. If the user gave their cost, set that first. Use cost_plus_markup if it "
+                "replaces a price of theirs. Otherwise ask what the line costs them."
+            )
+        else:
+            changed = line
+        own, usual = None, _markup(doc, await preferences(db))
+        if read.percent is not None:
+            words = clean(" ".join(read.words.split()))[:160].strip()
+            place = min(read.places)
+            own = OwnMarkup(
+                percent=read.percent, words=words, message=self._answers.latest, number=place
+            )
+        update: dict[str, Any] = {"markup_said": own, "markup_percent": None, "usual_markup": False}
+        return self._replace(doc, line, with_markup(changed.model_copy(update=update), usual))
 
     async def _set_card_payment(self, db: AsyncSession, body: SetCardPayment) -> dict[str, Any]:
         record, doc = await self._open(db)
