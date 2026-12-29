@@ -26,6 +26,8 @@ shop = similar.shop
 WORK = "Replace alternator"
 ASK = "Alternator on a 2010 Outback, 450 for it, 2 hours. If needed, resurface the flywheel, 85"
 IF = "If needed, resurface the flywheel, 85"
+FIRST = "Alternator on a 2010 Outback, 450 for it, 2 hours."
+FLYWHEEL = "Resurface flywheel"
 APART = "**If needed, not in the total** (before tax)"
 # 450.00 + 2 x 120.00 = 690.00. Sales tax at 6 % is 41.40.
 WITHOUT = "**Total $731.40**"
@@ -469,15 +471,131 @@ def test_old_words_are_dead_once_the_line_is_in_the_total(shop: Garage, on_page:
 
 
 @pytest.mark.parametrize("remove_first", [True, False])
-def test_a_line_that_is_swapped_stays_if_needed(shop: Garage, remove_first: bool) -> None:
-    """Otherwise its price would go into the total."""
+@pytest.mark.parametrize(
+    ("again", "keeps"),
+    [
+        (new("service", "Resurface flywheel"), True),
+        (new("service", "resurface  Flywheel"), True),
+        # Only alike, so the chat asks and the owner sees it in the total.
+        (new("service", "Resurface flywheel, both sides"), False),
+        (new("part", "Flywheel"), False),
+        (new("part", "Resurface flywheel"), False),
+    ],
+)
+def test_only_the_same_line_in_the_same_reply_keeps_the_mark(
+    shop: Garage, remove_first: bool, again: dict[str, str], keeps: bool
+) -> None:
+    """Otherwise its price would go into the total, or another one would leave it."""
     begin(shop)
-    part = add(new("service", "Resurface flywheel, both sides"))
-    calls = [remove("L3"), part] if remove_first else [part, remove("L3")]
-    tell(shop, "yes, that one", calls)
-    assert marks(shop)["Resurface flywheel, both sides"] is True
-    assert stored(shop)["lines"][2]["if_needed"]["words"] == IF
+    calls = [remove("L3"), add(again)] if remove_first else [add(again), remove("L3")]
+    told, _ = ask(shop, "thanks", *calls)
+    assert list(marks(shop).values()) == [False, False, keeps]
+    assert ("ask" in told) is not keeps
+    if keeps:
+        assert stored(shop)["lines"][2]["if_needed"]["words"] == IF
+
+
+@pytest.mark.parametrize(
+    ("said", "keeps"),
+    [("use the one from the list", True), ("is it on the list?", False), ("thanks", False)],
+)
+@pytest.mark.parametrize("remove_first", [True, False])
+def test_the_listed_part_that_the_owner_chose_keeps_the_mark(
+    shop: Garage, remove_first: bool, said: str, keeps: bool
+) -> None:
+    words = "Drive belt only if needed"
+    begin(shop, f"{FIRST} {words}", new("part", "Drive belt", if_needed_words=words), priced=False)
+    listed = add(new("part", "Drive belt", part_id=similar.PARTS["SBT-88"]))
+    told, _ = ask(shop, said, *([remove("L3"), listed] if remove_first else [listed, remove("L3")]))
+    assert list(marks(shop).values()) == [False, False, keeps]
+    assert ("ask" in told) is not keeps
+
+
+@pytest.mark.parametrize(
+    ("first", "said", "again"),
+    [
+        ("Belt", "add a timing belt, 70", new("part", "Timing belt")),
+        ("Drive belt tensioner", "tensioner for it", new("part", "Tensioner for timing belt")),
+        ("Drive belt tensioner", "add a tensioner bolt, 5", new("part", "Tensioner bolt")),
+        ("Front brake rotors", "now add rear rotors, 160", new("part", "Rear brake rotors")),
+        ("Hose", "add a heater hose, 30", new("part", "Heater hose")),
+        ("Flywheel", "resurface the flywheel, 85", new("service", "Resurface flywheel")),
+    ],
+)
+@pytest.mark.parametrize("is_later", [True, False])
+def test_another_item_never_takes_the_mark(
+    shop: Garage, first: str, said: str, again: dict[str, str], is_later: bool
+) -> None:
+    words = f"{first} only if needed"
+    begin(shop, f"{FIRST} {words}", new("part", first, if_needed_words=words), priced=False)
+    assert list(marks(shop).values()) == [False, False, True]
+    if is_later:
+        tell(shop, "thanks", [remove("L3")])
+        tell(shop, said, [add(again)])
+    else:
+        tell(shop, said, [remove("L3"), add(again)])
+    assert list(marks(shop).values()) == [False, False, False]
+
+
+def test_a_listed_part_a_reply_later_is_asked_about(shop: Garage) -> None:
+    words = "Drive belt only if needed"
+    begin(shop, f"{FIRST} {words}", new("part", "Drive belt", if_needed_words=words), priced=False)
+    tell(shop, "which belt do we stock?", [remove("L3")])
+    listed = new("part", "Drive belt", part_id=similar.PARTS["SBT-88"])
+    told, _ = ask(shop, "use the listed belt", add(listed))
+    assert "only if needed" in told["ask"][0]
     assert "removed" not in stored(shop)
+
+
+def test_a_line_that_the_page_put_in_the_total_stays_there(shop: Garage) -> None:
+    begin(shop)
+    tell(shop, "take it off", [remove("L3")])
+    quote = newest(shop)
+    opened = quote.send("GET", quote.path)
+    plain = opened["document"]["lines"][0] | {"line_id": "LX", "source": "", "unit_price": "85"}
+    opened["document"]["lines"].append(plain | {"kind": "service", "description": FLYWHEEL})
+    quote.send("PUT", quote.path, editable(opened))
+    tell(shop, "thanks", [remove("LX"), add(new("service", FLYWHEEL))])
+    assert marks(shop)[FLYWHEEL] is False
+
+
+def test_the_owner_puts_it_in_while_the_chat_swaps_it(shop: Garage) -> None:
+    begin(shop)
+    swap = [remove("L3"), add(new("service", FLYWHEEL))]
+    told, _ = ask(shop, "the flywheel goes in now", *swap)
+    assert marks(shop)[FLYWHEEL] is False
+    assert "ask" not in told
+
+
+@pytest.mark.parametrize(
+    ("later", "is_marked"),
+    [
+        ("2010 Outback", True),
+        ("It's a 2010 Outback, thanks", True),
+        ("2010 Outback. Everything goes in, nothing optional", False),
+        ("2010 Outback. Actually, do them both", False),
+        ("2010 Outback, and he does want the flywheel", False),
+        ("2010 Outback, he wants it all", False),
+    ],
+)
+def test_every_message_after_the_words_has_to_be_understood(
+    shop: Garage, later: str, is_marked: bool
+) -> None:
+    shop.history.clear()
+    shop.say("Alternator, 450. " + IF, "What car is it?", chat="car")
+    shop.name = "car"
+    told, _ = ask(shop, later, job(OUTBACK, WORK), add(new("part", "Alternator"), flywheel()))
+    assert marks(shop) == {"Alternator": False, FLYWHEEL: is_marked}
+    assert ("ask" in told) is not is_marked
+
+
+def test_a_yes_to_another_question_ends_the_old_words(shop: Garage) -> None:
+    shop.history.clear()
+    shop.say("Alternator, 450. " + IF, "What car is it?", chat="car")
+    shop.say("2010 Outback", "Does all of it go in the total?", chat="car")
+    shop.name = "car"
+    tell(shop, "yes", [job(OUTBACK, WORK), add(new("part", "Alternator"), flywheel())])
+    assert marks(shop)[FLYWHEEL] is False
 
 
 def test_a_line_that_the_owner_adds_again_is_in_the_total(shop: Garage) -> None:
@@ -487,11 +605,14 @@ def test_a_line_that_the_owner_adds_again_is_in_the_total(shop: Garage) -> None:
     assert marks(shop)["Resurface flywheel"] is False
 
 
-def test_a_line_that_comes_back_without_a_word_stays_if_needed(shop: Garage) -> None:
+def test_a_line_that_comes_back_a_reply_later_is_asked_about(shop: Garage) -> None:
     begin(shop)
     tell(shop, "thanks", [remove("L3")])
-    tell(shop, "ok", [add(new("service", "Resurface flywheel"))])
-    assert marks(shop)["Resurface flywheel"] is True
+    assert stored(shop)["removed"] == [FLYWHEEL]
+    told, _ = ask(shop, "ok", add(new("service", FLYWHEEL)))
+    assert FLYWHEEL in told["ask"][0]
+    assert marks(shop)[FLYWHEEL] is False
+    assert "removed" not in stored(shop)
 
 
 def test_the_owner_may_say_the_number_of_a_line(shop: Garage) -> None:
@@ -499,6 +620,30 @@ def test_the_owner_may_say_the_number_of_a_line(shop: Garage) -> None:
     told, _ = ask(shop, "line 1 only if needed", mark("L2", "line 1 only if needed"))
     assert "error" in told
     assert WITH in tell(shop, "include line 3", [include("L3", "include line 3")])
+
+
+def test_a_number_counts_only_for_the_lines_that_the_owner_saw(shop: Garage) -> None:
+    begin(shop, ASK, flywheel(), new("part", "Drive belt"))
+    quote = newest(shop)
+    opened = quote.send("GET", quote.path)
+    del opened["document"]["lines"][0]
+    quote.send("PUT", quote.path, editable(opened))
+    said = "line 3 only if needed"
+    before = marks(shop)
+    tell(shop, said, [mark(line["line_id"], said) for line in stored(shop)["lines"]])
+    assert marks(shop) == before
+
+
+def test_two_lines_with_one_name_are_told_apart_by_their_number(shop: Garage) -> None:
+    mount = new("part", "Motor mount")
+    begin(shop, FIRST + " Two motor mounts", mount, mount, priced=False)
+    ids = [line["line_id"] for line in stored(shop)["lines"]]
+    for said in ("motor mount only if needed", "the motor mounts only if needed"):
+        tell(shop, said, [mark(line, said) for line in ids])
+        assert not any("if_needed" in line for line in stored(shop)["lines"])
+    said = "line 4 only if needed"
+    tell(shop, said, [mark(line, said) for line in ids])
+    assert ["if_needed" in line for line in stored(shop)["lines"]] == [False, False, False, True]
 
 
 # --- The page and the API -------------------------------------------------------------------

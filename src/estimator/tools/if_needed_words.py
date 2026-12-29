@@ -3,23 +3,27 @@
 The AI says which line and quotes the owner. This code decides, closed by default. A line that is
 marked by mistake drops out of the total, and then the quote is too low.
 
-So a line moves only if this file understands the whole clause: the item, its own work, its price
-and the condition, and nothing else. One word that is not known here and the chat asks. A new
-wording is added as a pattern of a clause, never as an exception. No I/O.
+So a line moves only if this file understands every word around it: the names and prices of lines,
+hours, the vehicle, a plain yes, thanks, and the instructions in `_CLAUSES`. One word that is not
+known here and the chat asks. A new wording is added as a pattern of a clause, never as an
+exception. No I/O.
 
 How a message is read
 ---------------------
-1. Each name of a line on the quote becomes one sign, and each number another (`_encoded`).
+1. Each name of a line on the quote becomes one sign, and so do each number and the vehicle.
 2. A sentence is cut into clauses, and each clause has to fit one of `_CLAUSES` as a whole.
    One that fits none of them is unknown (kind "").
-3. `_marked` and `_put_in` say which clause moves which line. A condition alone, as in "the
-   flywheel, 85, if needed", goes to the item beside it. An unknown clause beside it, or later
-   words on the same line, may turn it around. Then nothing moves.
+3. To mark a line, the sentence with it, the one before and all after it have to be known. To put
+   it in the total, which costs the customer more, the whole message has to be.
+4. `_marked` and `_put_in` say which clause moves which line. A condition alone, as in "the
+   flywheel, 85, if needed", goes to the item beside it. Later words may turn it around.
 """
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections import Counter
+from collections.abc import Iterator, Mapping, Sequence, Set
 from functools import lru_cache
+from types import MappingProxyType
 from typing import NamedTuple
 
 from estimator.tools.agreed import doubt
@@ -38,10 +42,11 @@ _ITEM = "[\ue000-\uf8ff]"  # one sign for each name in a message
 _FIRST = 0xE000
 _MOST = 0xF8FF - _FIRST
 _N = "\0"
+_CAR = "\1"
 _NUMBER = re.compile(r"(?:\$ ?|(?<![\w.,/-]))\d+(?:,\d{3})*(?:\.\d+)?(?![\w%/-]|[.,]\d)")
 _NUMBERED = re.compile(r"(?:\b(?:line|item|number|no\.?) ?#?|#)(\d{1,3})\b(?![.,]\d)")
 _HOLDERS = {"kit", "set", "assembly", "pack"}  # a clutch kit is a clutch
-_SAME = {"rear main": "rear main seal"}  # said without its last word
+_SAME = {"rear main": "rear main seal", "idler": "idler pulley"}  # said without its last word
 
 # Work that is not simply "replace it". It has to be the line's own: to resurface a flywheel is
 # not to replace it, and nobody asked for a line when they say "check the flywheel".
@@ -65,22 +70,29 @@ _THEY = r"(?:it|they)"
 _WHEN = r"(?:(?:only|just) )*(?:if|when)"
 _IF = (
     rf"(?:{_WHEN} (?:(?:we find )?{_THEY} (?:{_SO}|{_NOT_GOOD})|{_VERY}{_STATE}|need be"
-    r"|(?:we|you) (?:need|have) (?:it|them|to))"
+    r"|(?:we|you) need (?:it|them|to)|we have to)"
     r"|as needed|(?:as )?(?:an option|optional))"
 )
 _AS_IF = rf"(?:(?:as )?{_IF})"
 _UNLESS = rf"unless (?:{_THEY} )?(?:{_SO}|{_STATE})"
 
-_OK = r"(?:(?:yes|yeah|yep|ok|okay|sure|please|actually|also|and|but|so|then|just|now|well) )*"
+_OK = (
+    r"(?:(?:yes|yeah|yep|ok|okay|sure|please|actually|sorry|also|and|but|so|then|just|now|well)"
+    r" )*"
+)
 _WE = r"(?:(?:we will|i will|we|let us|(?:can|could|would|will) you) )?"
 _AH = r"(?:(?:please|just|only|also|definitely) )*"
-_THE = rf"(?:(?:the|a|an|his|her|their|my|that|new|both|all|{_N}) )*"
+_ANY = r"(?:(?:the|a|an|his|her|their|my|that|new|both|all) )*"
+_THE = rf"{_ANY}(?:{_N} (?:new )?)?"  # "4 bolts"
+_ALL = rf"{_ANY}(?:(?:(?<=the )|(?<=all )){_N} )?"  # "2 rotors if needed" may leave two others
 _WORKS = rf"(?:{'|'.join(sorted(_WORK))})"
 _THING = rf"{_THE}{_ITEM}(?: {_WORKS})?"
+_WHOLE = rf"{_ALL}{_ITEM}(?: {_WORKS})?"
 _DO = rf"(?:do|replace|add|include|install|need|{_WORKS})"
 _PUT = r"(?:make|keep|list|show|put)"
-_EACH = r"(?: (?:dollars|bucks|each|apiece|hours?|hrs?|h))*"
-_COST = rf"(?:(?:for|at|is) )?{_N}{_EACH}"
+_EACH = r"(?: (?:dollars|bucks|each|apiece))*"
+_COST = rf"(?:(?:for|at|is|are) )?{_N}{_EACH}"
+_HOURS = rf"{_N} (?:hours?|hrs?|h)"
 _PLEASE = r"(?: (?:please|pls|thanks|for now))*"
 _TOTAL = r"(?:the )?(?:total|quote|estimate)"
 _IN = rf"(?: (?:in|back|back in|to {_TOTAL}|in {_TOTAL}))*"
@@ -92,18 +104,23 @@ _CLAUSES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         # A line and its condition: "resurface the flywheel if needed 85".
         (
             "if",
-            rf"(?:{_WE}{_AH}{_DO} )?{_THING}(?: {_COST})?(?: {_IS})?(?: both| all| each)?"
-            rf" {_AS_IF}(?: {_COST})?{_PLEASE}",
+            rf"(?:{_WE}{_AH}{_DO} )?{_WHOLE}(?: {_IS})?(?: both| all| each)? {_AS_IF}"
+            rf"(?: {_COST})?{_PLEASE}",
         ),
-        ("if", rf"{_WE}{_AH}{_PUT} {_THING}(?: down)?(?: both| all| each)? {_AS_IF}{_PLEASE}"),
-        ("if", rf"{_AS_IF} (?:(?:on|for) )?(?:{_WE}{_AH}{_DO} )?{_THING}(?: {_COST})?"),
         (
             "if",
-            rf"(?:{_WE}do not (?:do|replace|{_WORKS})|skip|hold|no) {_THING} {_UNLESS}{_PLEASE}",
+            rf"(?:{_WE}{_AH}{_DO} )?{_WHOLE} {_COST}(?: {_IS})?(?: each)? {_AS_IF}{_PLEASE}",
         ),
-        ("if", rf"if {_THING} (?:{_SO}|{_NOT_GOOD}) (?:do|replace|{_WORKS}) (?:it|them)"),
+        ("if", rf"{_WE}{_AH}{_PUT} {_WHOLE}(?: down)?(?: both| all| each)? {_AS_IF}{_PLEASE}"),
+        ("if", rf"{_WE}{_AH}(?:move|change|set|mark) {_WHOLE} (?:to|as) {_IF}{_PLEASE}"),
+        ("if", rf"{_AS_IF} (?:(?:on|for) )?(?:{_WE}{_AH}{_DO} )?{_WHOLE}(?: {_COST})?"),
+        (
+            "if",
+            rf"(?:{_WE}do not (?:do|replace|{_WORKS})|skip|hold|no) {_WHOLE} {_UNLESS}{_PLEASE}",
+        ),
+        ("if", rf"if {_WHOLE} (?:{_SO}|{_NOT_GOOD}) (?:do|replace|{_WORKS}) (?:it|them)"),
         # "If the pump leaks" still needs "replace it".
-        ("if it", rf"if {_THING} (?:{_SO}|{_NOT_GOOD})"),
+        ("if it", rf"if {_WHOLE} (?:{_SO}|{_NOT_GOOD})"),
         # A condition alone.
         (
             "when",
@@ -121,6 +138,7 @@ _CLAUSES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ),
         ("in", rf"{_WE}{_AH}(?:put|count) {_THING}(?: back)? (?:back )?in(?: {_TOTAL})?{_TOO}"),
         ("it is in", rf"{_THING} (?:(?:is|are) needed|{_NEEDS}){_TOO}"),
+        ("it is in", rf"{_THING} goe?s? (?:back )?in(?: {_TOTAL})?{_TOO}"),
         (
             "it is in",
             rf"{_THING} (?:is|are) not (?:(?:just|only) )?(?:optional|an option|if needed){_TOO}",
@@ -140,29 +158,36 @@ _CLAUSES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ("item 1", rf"(?:{_WE}{_AH}{_DO} )?{_THING}(?: {_COST})?"),
         ("item 1", rf"(?:take|leave|keep) {_THING} out of {_TOTAL}"),
         ("item 1", rf"{_WE}{_AH}keep {_THING}"),
-        ("price", _COST),
-        ("fine", r"(?:(?:that|it|this) )?(?:looks?|is) (?:good|right|great|fine)|thanks|thank you"),
-        ("fine", r"yes|yeah|yep|ok|okay|sure|please|actually|perfect|great"),
+        ("item 1", rf"(?:{_WE}{_AH}{_DO} )?{_THING} (?:(?:is|at|for|takes?) )?{_HOURS}"),
+        ("item 1", rf"(?:{_N}{_EACH}|{_HOURS}) (?:for|on) {_THING}"),
+        ("item 1", rf"(?:{_WE}{_AH}{_DO} )?{_THING}(?: {_COST})? (?:on|for) {_ANY}{_CAR}"),
+        ("price", rf"(?:(?:it|they|that) )?{_COST}(?: for (?:it|them))?"),
+        ("price", rf"(?:(?:it|they) )?costs?(?: me)? {_N}{_EACH}|my cost (?:is )?{_N}{_EACH}"),
+        ("price", rf"{_N}{_EACH} my cost"),
+        (
+            "hours",
+            rf"(?:(?:it|that) (?:is|takes) )?{_HOURS}(?: (?:for|on) (?:it|them)| of labou?r)?",
+        ),
+        ("car", rf"(?:(?:it is|this is|for|on) )?{_ANY}{_CAR}"),
+        ("rate", r"(?:sales )?tax (?:rate )?(?:is )?\d{1,2}(?:\.\d+)?%"),
+        ("good", rf"{_THING} {_IS} (?:good|right|great|fine|ok|okay)"),
+        ("fine", r"(?:(?:that|it|this) )?(?:looks?|is) (?:good|right|great|fine)"),
+        ("thanks", r"thanks|thank you|please"),
+        ("fine", r"yes|yeah|yep|ok|okay|sure|actually|perfect|great"),
+        ("not", rf"not {_THING}"),
         ("no", r"no|nope"),
     )
 )
 _ITEMS = {"item", "item 1", "in"}  # a condition beside it can be for it
 _GOES_IN = {"in", "it is in"}
-_KNOWN_ALONE = {"price", "fine"}
 _JOINS = re.compile(r"(?:\s*(?:,(?!\d)|[()&+/:]|(?<!\S)-(?!\S)|\b(?:and|but|then|plus|so)\b))+\s*")
-_OTHER_ITEM = re.compile(rf"(?:[a-z]{{3,}} ){{1,4}}(?:for |at )?{_N}{_EACH}")  # "brake fluid 12"
 _LEADS = re.compile(rf"{_OK}(?:can|could|would|will) you\b")  # "can you add it?" is no question
-# In a later sentence without a name these may be about the line, whatever they say.
-_BACK = re.compile(
-    r"\b(?:it|its|them|that|this|those|these|no|not|never|wait|actually|instead|scratch|forget|cancel"
-    r"|hold|skip|leave|total|changed?|mind|thought|everything|all|both|included?|add|do|done|ahead"
-    rf"|approved?|agreed?|wants?|needs?|replace|{_STATE})\b"
-)
 _SHORT = (
     (re.compile(r"\blet's\b"), "let us"),
     (re.compile(r"\b(\w+)n't\b"), r"\1 not"),
     (re.compile(r"\b(\w+)'ll\b"), r"\1 will"),
     (re.compile(r"\b(\w+)'re\b"), r"\1 are"),
+    (re.compile(r"\b(it|this|that)'s(?= (?:\$|\d|an?\b))"), r"\1 is"),
     (
         re.compile(rf"\b(\w+)'s(?= (?:only|just|not|if|optional|an option|{_VERY}{_STATE})\b)"),
         r"\1 is",
@@ -175,6 +200,7 @@ class _Clause(NamedTuple):
     joined: str  # what stands before it
     kind: str  # of `_CLAUSES`, or nothing
     lines: tuple[frozenset[str], ...]  # what each name in it can be
+    is_plural: bool = False  # its last name, such as "motor mounts"
 
 
 class _Sentence(NamedTuple):
@@ -182,6 +208,18 @@ class _Sentence(NamedTuple):
     end: int
     is_question: bool
     clauses: tuple[_Clause, ...]
+
+    @property
+    def is_known(self) -> bool:
+        return not self.is_question and all(one.kind for one in self.clauses)
+
+
+class Shown(NamedTuple):
+    """What the words may be about beside the names of the lines."""
+
+    lines: Mapping[int, str] = MappingProxyType({})  # by their number, as the owner last saw them
+    number: int | None = None  # of the line that is asked about
+    car: Set[str] = frozenset()  # the words of the quote's vehicle
 
 
 def _all_names(sentence: _Sentence) -> list[frozenset[str]]:
@@ -197,20 +235,19 @@ def not_marked(
     line: str,
     others: Sequence[str],
     reply: str = "",
-    shown: Mapping[int, str] | None = None,
+    shown: Shown = Shown(),  # noqa: B008  # it never changes
 ) -> str | None:
     """Why the words don't make this line "if needed", or None if they do.
 
     `line` and `others` are the names on the quote. `reply` is what the chat said before the
-    message, without a quote in it, and `shown` has the names by their number in that quote.
+    message, without a quote in it.
     """
     no = (
         f"The user's words don't say plainly that \u201c{line}\u201d is only if needed, so it is "
         "in the total. Ask that as your only question, with the name of the line: \u201cIs it "
         "only if needed?\u201d"
     )
-    is_so = _moves("marks", words, message, (line, *others), reply, shown)
-    return None if is_so else no
+    return None if _moves("marks", words, message, (line, *others), reply, shown) else no
 
 
 def not_included(
@@ -219,59 +256,111 @@ def not_included(
     line: str,
     others: Sequence[str],
     reply: str = "",
-    shown: Mapping[int, str] | None = None,
+    shown: Shown = Shown(),  # noqa: B008  # it never changes
 ) -> str | None:
     """Why the words don't put this "if needed" line in the total, or None if they do."""
     no = (
         f"The user's words don't say plainly that \u201c{line}\u201d goes in the total, so nothing "
         "changed. Ask that as your only question, with the name of the line."
     )
-    is_so = _moves("includes", words, message, (line, *others), reply, shown)
-    return None if is_so else no
+    return None if _moves("includes", words, message, (line, *others), reply, shown) else no
 
 
 def speaks_of(message: str, line: str, others: Sequence[str], reply: str = "") -> bool:
     """Whether a message names this line, or answers a question that does."""
-    lines = _sorted(line, *others)
+    lines = _Lines(line, others, Shown())
     return any(
-        line in found
+        _names_it(one, lines.key)
         for text in (message, _only_question(reply))
-        for sentence in _read(text, lines, ())
-        for found in _all_names(sentence)
+        for sentence in lines.read(text)
+        for one in sentence.clauses
     )
 
 
-def _moves(
-    way: str,
-    words: str,
+def leaves_alone(
     message: str,
-    every: tuple[str, ...],
+    line: str,
+    others: Sequence[str],
     reply: str,
-    shown: Mapping[int, str] | None,
+    shown: Shown = Shown(),  # noqa: B008  # it never changes
 ) -> bool:
-    line, lines = every[0], _sorted(*every)
+    """Whether a later message surely says nothing about an earlier "if needed" on this line."""
+    lines = _Lines(line, others, shown)
+    if speaks_of(message, line, others, reply):
+        return False
+    known = {"thanks", "price", "hours", "car", "rate", "item", "item 1", "good"}
+    if "?" not in reply:
+        known.add("fine")  # otherwise it is a yes to something
+    read = lines.read(message)
+    return bool(read) and all(
+        one.is_known and all(clause.kind in known for clause in one.clauses) for one in read
+    )
+
+
+class _Lines:
+    """The lines of the quote. Two with the same name are told apart by their number only."""
+
+    def __init__(self, line: str, others: Sequence[str], shown: Shown) -> None:
+        names = tuple(sorted((line, *others)))  # the same for each line, so it is read once
+        self._is_twin = _twins(names)
+        self.key = _numbered(line, shown.number) if line in self._is_twin else line
+        self._given = names, tuple(shown.lines.items()), frozenset(shown.car)
+
+    def read(self, text: str) -> tuple[_Sentence, ...]:
+        return _read(text, *self._given)
+
+    def names(self) -> _Names:
+        return _names_of(*self._given)
+
+
+def _numbered(line: str, number: int | None) -> str:
+    return f"{line}{_N}{number or ''}"
+
+
+def _twins(lines: Sequence[str]) -> frozenset[str]:
+    """The lines whose name another one has too."""
+    called = {line: frozenset(_words(line)) for line in lines}
+    count = Counter(called[line] for line in lines)
+    return frozenset(line for line in lines if count[called[line]] > 1)
+
+
+def _moves(
+    way: str, words: str, message: str, every: tuple[str, ...], reply: str, shown: Shown
+) -> bool:
+    lines = _Lines(every[0], every[1:], shown)
     if (found := _quoted(words, plain(message))) is None:
         return False
-    numbers = tuple((shown or {}).items())
     question = _only_question(reply)
     if doubt(words, message) is None:  # a plain yes
-        return line in _asked(way, question, lines, numbers)
-    sentences = _read(message, lines, numbers)
+        return lines.key in _asked(way, question, lines.names())
+    read = lines.read(message)
     about: tuple[frozenset[str], ...] = ()
-    if not any(_all_names(one) for one in sentences):
-        about = _asked_about(question, lines, numbers)
-    is_so = False
-    for one in sentences:
-        if is_so and _may_undo(one.clauses, line, way):
-            return False
-        if one.start < found[1] and one.end > found[0] and not one.is_question:
-            decide = _marked if way == "marks" else _put_in
-            is_so = decide(one.clauses, line, about) or is_so
-    return is_so
+    if not any(_all_names(one) for one in read):
+        about = _asked_about(question, lines.names())
+    return any(
+        _says(way, read, at, lines.key, about)
+        for at, one in enumerate(read)
+        if one.start < found[1] and one.end > found[0]
+    )
 
 
-def _sorted(*lines: str) -> tuple[str, ...]:
-    return tuple(sorted(set(lines)))  # the same for each line, so that a message is read once
+def _says(
+    way: str,
+    read: Sequence[_Sentence],
+    at: int,
+    line: str,
+    about: tuple[frozenset[str], ...],
+) -> bool:
+    """Whether this sentence moves the line, and nothing around it may mean something else."""
+    around = read[max(at - 1, 0) :] if way == "marks" else read
+    if not all(one.is_known for one in around):
+        return False
+    if any(_may_undo(one.clauses, line, way) for one in read[at + 1 :]):
+        return False
+    clauses, after = read[at].clauses, read[at + 1].clauses if at + 1 < len(read) else ()
+    if way == "marks":
+        return _marked(clauses, after, line, about)
+    return _put_in(clauses, line, about)
 
 
 def _quoted(words: str, said: str) -> tuple[int, int] | None:
@@ -281,6 +370,15 @@ def _quoted(words: str, said: str) -> tuple[int, int] | None:
         return None
     found = re.search(rf"(?<!\w){re.escape(wanted)}(?!\w)", said)
     return found.span() if found else None
+
+
+def is_listed_choice(message: str, code: str) -> bool:
+    """Whether the whole message chooses the part from the shop's list: "use the listed one"."""
+    which = r"one (?:from|in|on) (?:the|our) (?:parts )?list|listed (?:one|part)"
+    if code:
+        which = rf"{which}|{re.escape(code.casefold())}"
+    choice = rf"{_OK}(?:use|take|go with) (?:the )?(?:{which}){_PLEASE}[ .!]*"
+    return re.fullmatch(choice, plain(message).replace(",", "")) is not None
 
 
 # --- Reading ----------------------------------------------------------------------------------
@@ -295,20 +393,31 @@ def _split(said: str) -> Iterator[tuple[int, str]]:
 
 @lru_cache(maxsize=64)
 def _read(
-    message: str, lines: tuple[str, ...], shown: tuple[tuple[int, str], ...]
+    message: str,
+    lines: tuple[str, ...],
+    shown: tuple[tuple[int, str], ...],
+    car: frozenset[str],
 ) -> tuple[_Sentence, ...]:
     said = plain(message)
     if len(said) > _LONGEST:
         return ()
     read = []
-    names_of = _Names(lines, dict(shown))
+    names_of = _names_of(lines, shown, car)
     for start, sentence in _split(said):
         text, found = names_of.encoded(sentence)
-        text = text.strip(" .!?;")
+        if not (text := text.strip(" .!?;")):
+            continue
         clauses = tuple(_clauses(text, found))
         is_question = sentence.rstrip().endswith("?") and not _LEADS.match(text)
         read.append(_Sentence(start, start + len(sentence), is_question, clauses))
     return tuple(read)
+
+
+@lru_cache(maxsize=64)
+def _names_of(
+    lines: tuple[str, ...], shown: tuple[tuple[int, str], ...], car: frozenset[str]
+) -> _Names:
+    return _Names(lines, dict(shown), car)
 
 
 def _clauses(text: str, found: Sequence[tuple[str, frozenset[str]]]) -> Iterator[_Clause]:
@@ -322,7 +431,8 @@ def _clauses(text: str, found: Sequence[tuple[str, frozenset[str]]]) -> Iterator
                 own = tuple(_with_its_work(clause, name, fits) for name, fits in named)
                 # If the work on it is not the line's, the clause is about something else.
                 kind, lines = (kind, own) if all(own) else ("", lines)
-            yield _Clause(clause, joined, kind, lines)
+            is_plural = bool(named) and re.search(r"[^s]s$", named[-1][0]) is not None
+            yield _Clause(clause, joined, kind, lines, is_plural)
         if match:
             joined = match[0].strip() if clause else f"{joined} {match[0].strip()}"
             at = match.end()
@@ -353,17 +463,25 @@ def _with_its_work(clause: str, name: str, fits: frozenset[str]) -> frozenset[st
 class _Names:
     """Finds the lines of the quote in a sentence."""
 
-    def __init__(self, lines: Sequence[str], shown: Mapping[int, str]) -> None:
-        self._shown = {at: name for at, name in shown.items() if name in lines}
+    def __init__(self, lines: Sequence[str], shown: Mapping[int, str], car: frozenset[str]) -> None:
+        self._twins = _twins(lines)
+        self._shown = {
+            at: _numbered(name, at) if name in self._twins else name
+            for at, name in shown.items()
+            if name in lines
+        }
         self._item = {line: _own_part(line) for line in lines}
         self._own = {line: _called(item) for line, item in self._item.items()}
         self._words = {line: _words(item) for line, item in self._item.items()}
         self._any = set().union(*self._words.values()) if lines else set()
         self._found: dict[str, frozenset[str]] = {}
+        self._car = _car_pattern({word for word in car if known_as(word) not in self._any})
 
     def encoded(self, text: str) -> tuple[str, list[tuple[str, frozenset[str]]]]:
         """The text with a sign for each name, and what each of them can be."""
-        text = re.sub(r"[\0\ue000-\uf8ff\"\u201c\u201d]", " ", text)
+        text = re.sub(r"[\0\1\ue000-\uf8ff\"\u201c\u201d]", " ", text)
+        text = re.sub(r"^[; ]*sorry *, *", "sorry ", text)
+        text = self._car.sub(_CAR, text)
         for pattern, long in _SHORT:
             text = pattern.sub(long, text)
         found: list[tuple[str, frozenset[str]]] = []
@@ -393,7 +511,9 @@ class _Names:
                 out += [text[at:begin], sign(text[begin:end], fits)]
                 at = end
             index += size or 1
-        text = _NUMBER.sub(_N, "".join([*out, text[at:]]))
+        text = "".join([*out, text[at:]])
+        text = re.sub(rf"(?<!\S)1(?= +{_ITEM})", "one", text)  # not all of them
+        text = _NUMBER.sub(_N, text)
         return " ".join(text.split()), found
 
     def _at(
@@ -423,7 +543,11 @@ class _Names:
         verb, _, rest = name.partition(" ")
         if verb in _WORK and rest and self._lines(rest.removeprefix("the ")):
             return frozenset()  # the work is read by `_CLAUSES` too. "Machine shop" is no work.
-        name = _SAME.get(name, name)
+        if whole := _SAME.get(name):
+            # "The idler" is the pulley, unless there is an idler arm too.
+            called_so = [ln for ln, own in self._words.items() if _words(name) <= own]
+            if all(same_item(whole, self._item[line]) for line in called_so):
+                name = whole
         said, called = _words(name) - {"for", "of", "the"}, _called(name)
         # "Free up the bolts" is the whole name of a line. Otherwise a "the" begins another one.
         is_whole = re.search(r"(?<!for )(?<!of )\bthe\b", name) is not None
@@ -436,10 +560,23 @@ class _Names:
             if _names_more(self._item[line]) or called == own
         }
         exact = {line for line in fits if self._own[line] == called}
+        if self._twins & (exact or fits):
+            return frozenset({""})  # the name says nothing here
         # Two lines with other names, such as two tensioners: it can be either.
         if not exact and len({frozenset(self._own[line]) for line in fits}) > 1:
             return frozenset({""})
         return frozenset(exact or fits)
+
+
+def _car_pattern(words: Set[str]) -> re.Pattern[str]:
+    """The vehicle, as in "2010 Outback". A year or an engine alone may be another number."""
+    named = [re.escape(word) for word in words if re.match(r"[a-z]", word)]
+    if not named:
+        return re.compile(r"(?!)")
+    other = "|".join(sorted(map(re.escape, words), key=len, reverse=True))
+    name = "|".join(sorted(named, key=len, reverse=True))
+    more = rf"(?: (?:{other})(?![\w.%-]))*"
+    return re.compile(rf"(?<![\w.$-])(?:(?:{other}) )*?(?:{name})(?![\w'-]){more}")
 
 
 def _own_part(line: str) -> str:
@@ -463,55 +600,101 @@ def _called(text: str) -> set[str]:
 # --- What the clauses say ---------------------------------------------------------------------
 
 
-def _marked(clauses: Sequence[_Clause], line: str, about: tuple[frozenset[str], ...]) -> bool:
+def _marked(
+    clauses: Sequence[_Clause],
+    after: Sequence[_Clause],
+    line: str,
+    about: tuple[frozenset[str], ...],
+) -> bool:
     """Whether this sentence says that the line is only "if needed"."""
     for at in range(len(clauses)):
-        target = _target(clauses, at, about)
-        if target and _is_one_of(line, target[0]) and _stands(clauses, *target[1:], line):
-            return True
+        items, first, last = _target(clauses, at, about)
+        if _is_one_of(line, items) and _has_one_price(clauses, first, last, after):
+            return not _may_undo(clauses[last + 1 :], line, "marks")
     return False
 
 
-def _target(
-    clauses: Sequence[_Clause], at: int, about: tuple[frozenset[str], ...]
-) -> tuple[tuple[frozenset[str], ...], int, int] | None:
+_Target = tuple[tuple[frozenset[str], ...], int, int]
+
+
+def _target(clauses: Sequence[_Clause], at: int, about: tuple[frozenset[str], ...]) -> _Target:
     """What the condition in this clause is for, and the first and last clause that say so."""
-    clause = clauses[at]
-    before, after = clauses[:at], clauses[at + 1 : at + 2]
+    clause, nothing = clauses[at], ((), at, at)
     if clause.kind == "if it":
-        return (clause.lines, at, at + 1) if after and after[0].kind == "do it" else None
-    if clause.kind not in ("if", "when"):
-        return None
-    run = 0
-    while run < at and clauses[at - run - 1].kind in _ITEMS | {"price"}:
-        run += 1
-    group = re.search(r"\b(both|all)\b", clause.text)
-    if clause.kind == "if" and at and clauses[at - 1].kind in _ITEMS:
-        # "Both the flywheel and the seal if needed"
-        group = group or re.match(rf"{_OK}(both)\b", clauses[at - 1].text)
-    if group:
-        items = [found for one in clauses[at - run : at + 1] for found in one.lines]
-        is_enough = len(items) == 2 if group[1] == "both" else len(items) > 1
-        return (tuple(items), at - run, at) if is_enough else None
+        is_done = at + 1 < len(clauses) and clauses[at + 1].kind == "do it"
+        return (clause.lines, at, at + 1) if is_done else nothing
     if clause.kind == "if":
-        return clause.lines, at, at
-    if any(not one.kind for one in (*before[-1:], *after)):
-        return None
-    left = next((one for one in reversed(before[at - run :]) if one.kind in _ITEMS), None)
-    right = after[0] if after and after[0].kind in _ITEMS else None
+        return _together(clauses, at) or (clause.lines, at, at)
+    if clause.kind != "when":
+        return nothing
+    if re.search(r"\b(?:both|all)\b", clause.text):
+        return _together(clauses, at) or nothing
+    # The item beside it, with its price or hours between them.
+    before = at - 1
+    if before > 0 and clauses[before].kind in ("price", "hours"):
+        before -= 1
+    left = clauses[before] if before >= 0 and clauses[before].kind in _ITEMS else None
+    right = clauses[at + 1] if at + 1 < len(clauses) else None
+    if right and (right.kind not in _ITEMS or clause.text.startswith(("it ", "they ", "that "))):
+        right = None
     if left and right:
         if re.search(r"\b(?:and|plus)\b", clause.joined) and not clause.text.startswith("only"):
             left = None  # "kit 450, and if needed, the flywheel"
         elif "but" in clause.joined.split() and clause.text.startswith("only"):
             right = None  # "flywheel 85 but only if needed, and the seal"
         else:
-            return None
-    if left and clause.text.startswith(("it ", "they ", "that ")):
-        right = None
-    if one := left or right:
-        return (one.lines, at - run, at) if one is left else (one.lines, at, at + 1)
-    is_alone = all(other.kind in {"when", "price", "fine", "no"} for other in clauses)
-    return (about, at, at) if about and is_alone else None
+            return nothing
+    if left:
+        return left.lines, before, at
+    if right:
+        return right.lines, at, at + 1
+    is_alone = not any(other.lines for other in clauses)
+    return (about, at, at) if about and is_alone else nothing
+
+
+def _together(clauses: Sequence[_Clause], at: int) -> _Target | None:
+    """The lines of "the pump and the seal, both if needed" or "both the pump and the seal ..."
+
+    "The kit, both motor mounts if needed" is about the mounts. So "both" and "all" count for
+    more than their own name only if that is a single thing, and if nothing else is in the list.
+    """
+    clause, own = clauses[at], clauses[at].kind == "if"
+    first = at
+    while first and clauses[first - 1].kind == "item":
+        first -= 1
+    listed = clauses[first : at + 1 if own else at]
+    word = re.search(
+        rf"{_ITEM}[^{_ITEM[1:-1]}]*\b(both|all)\b" if own else r"\b(both|all)\b", clause.text
+    )
+    beside = listed[-1] if listed else None
+    if own and not word and at and clauses[at - 1].kind == "item" and "and" in clause.joined:
+        # "Both the flywheel and the seal if needed"
+        first, listed, beside = at - 1, clauses[at - 1 : at + 1], clauses[at - 1]
+        word = re.match(rf"{_OK}(both) ", beside.text)
+    elif first:
+        return None
+    if word is None or beside is None or beside.is_plural:
+        return None
+    is_enough = len(listed) == 2 if word[1] == "both" else len(listed) > 2
+    return (tuple(name for one in listed for name in one.lines), first, at) if is_enough else None
+
+
+_AMOUNT = re.compile(rf"{_N}(?! (?:new )?{_ITEM})")  # "the 2 rotors" is no price
+
+
+def _has_one_price(
+    clauses: Sequence[_Clause], first: int, last: int, after: Sequence[_Clause]
+) -> bool:
+    """Whether at most one number stands with the condition. A second one, or hours: who knows?"""
+    if first == 1 and clauses[0].kind == "price":
+        first = 0
+    said = [one.text for one in clauses[first : last + 1]]
+    for one in (*clauses[last + 1 :], *after):
+        if one.kind not in ("price", "hours"):
+            break
+        said.append(one.text)
+    text = " , ".join(said)
+    return len(_AMOUNT.findall(text)) <= 1 and re.search(_HOURS, text) is None
 
 
 def _put_in(clauses: Sequence[_Clause], line: str, about: tuple[frozenset[str], ...]) -> bool:
@@ -521,11 +704,10 @@ def _put_in(clauses: Sequence[_Clause], line: str, about: tuple[frozenset[str], 
     goes_in = False
     for at, clause in enumerate(clauses):
         items = clause.lines
-        first = at
         if clause.kind == "do it":
             before = clauses[at - 1] if at else None
             if before and before.kind in ("is bad", *_ITEMS):
-                items, first = before.lines, at - 1
+                items = before.lines
             elif not any(one.lines for one in clauses):
                 items = about
             goes_in = True
@@ -533,8 +715,8 @@ def _put_in(clauses: Sequence[_Clause], line: str, about: tuple[frozenset[str], 
             goes_in = True
         elif clause.kind != "item" or "but" in clause.joined.split():
             goes_in = False
-        if goes_in and _is_one_of(line, items) and _stands(clauses, first, at, line):
-            return True
+        if goes_in and _is_one_of(line, items):
+            return not _may_undo(clauses[at + 1 :], line, "includes")
     return False
 
 
@@ -542,39 +724,20 @@ def _is_one_of(line: str, items: Sequence[frozenset[str]]) -> bool:
     return any(line in item for item in items) and all("" not in item for item in items)
 
 
-def _stands(clauses: Sequence[_Clause], first: int, last: int, line: str) -> bool:
-    """Whether nothing around these clauses in the sentence may turn them around."""
-    if first and not clauses[first - 1].kind and not clauses[first - 1].lines:
-        return False  # "he said, flywheel if needed"
-    if any(not one.kind and _names_it(one, line) for one in clauses):
-        return False
-    return not any(
-        _names_it(one, line) if one.lines else not _is_harmless(one) for one in clauses[last + 1 :]
-    )
-
-
-def _is_harmless(clause: _Clause) -> bool:
-    """Whether a clause without a line of the quote takes nothing back: "brake fluid 12"."""
-    if clause.kind:
-        return clause.kind in _KNOWN_ALONE
-    is_other = _OTHER_ITEM.fullmatch(clause.text) is not None
-    return is_other and not _BACK.search(clause.text)
-
-
 def _names_it(clause: _Clause, line: str) -> bool:
     return any(line in item or "" in item for item in clause.lines)
 
 
 def _may_undo(clauses: Sequence[_Clause], line: str, way: str) -> bool:
-    """Whether a later sentence may take it back: "Actually, do it"."""
+    """Whether later words may take it back: "Actually, do it"."""
     same = {"if", "when", "item", "item 1"} if way == "marks" else {*_GOES_IN, *_ITEMS}
     for one in clauses:
-        if one.lines:
+        if re.search(r"\b(?:actually|sorry)\b", one.text):
+            undoes = True  # "Sorry, the seal" can mean that one instead
+        elif one.lines:
             undoes = _names_it(one, line) and one.kind not in same
-        elif one.kind:
-            undoes = one.kind in ("do it", "no") or (way != "marks" and one.kind == "when")
         else:
-            undoes = _BACK.search(one.text) is not None
+            undoes = one.kind in ("", "do it", "no") or (way != "marks" and one.kind == "when")
         if undoes:
             return True
     return False
@@ -602,11 +765,9 @@ def _only_question(reply: str) -> str:
     return asked[0].strip() if len(asked) == 1 else ""
 
 
-def _asked(
-    way: str, question: str, lines: tuple[str, ...], shown: tuple[tuple[int, str], ...]
-) -> frozenset[str]:
+def _asked(way: str, question: str, names_of: _Names) -> frozenset[str]:
     """The lines that a yes to this question moves."""
-    text, found = _Names(lines, dict(shown)).encoded(question)
+    text, found = names_of.encoded(question)
     text = text.strip(" ?")
     if len(text) > _LONGEST_CLAUSE or _ASKS[way].fullmatch(text) is None:
         return frozenset()
@@ -616,11 +777,9 @@ def _asked(
     return frozenset().union(*items)
 
 
-def _asked_about(
-    question: str, lines: tuple[str, ...], shown: tuple[tuple[int, str], ...]
-) -> tuple[frozenset[str], ...]:
+def _asked_about(question: str, names_of: _Names) -> tuple[frozenset[str], ...]:
     """The one line that the question is about, for an answer such as "only if needed"."""
-    text, found = _Names(lines, dict(shown)).encoded(question)
+    text, found = names_of.encoded(question)
     if len(found) != 1 or not re.search(rf"\b(?:include|{_TOTAL}|if needed|optional)\b", text):
         return ()
     fits = _with_its_work(text, *found[0])

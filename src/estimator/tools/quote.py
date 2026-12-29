@@ -29,7 +29,7 @@ from estimator.tools.answers import (
     own_price,
 )
 from estimator.tools.held import has_value, hold, release
-from estimator.tools.if_needed_words import not_marked
+from estimator.tools.if_needed_words import is_listed_choice, not_marked
 from estimator.tools.items import names, same_item
 from estimator.tools.left_out import (
     AlsoHad,
@@ -52,6 +52,7 @@ from estimator.tools.render import (
     from_a_job,
     hide_quotes,
     missing,
+    number_shown,
     price,
     shows,
 )
@@ -83,7 +84,6 @@ from estimator.workspace.documents import (
     IfNeeded,
     OwnMarkup,
     Preferences,
-    Removed,
     Said,
     Suggested,
     TakenOff,
@@ -133,6 +133,15 @@ def no_amounts(*texts: str) -> None:
 def _markup(doc: Document, prefs: Preferences) -> Decimal | None:
     """The markup for costs on this quote: its own, or else the shop's."""
     return prefs.markup_percent if doc.markup_percent is None else doc.markup_percent
+
+
+def _same_name(one: str, other: str) -> bool:
+    return "".join(one.casefold().split()) == "".join(other.casefold().split())
+
+
+def _may_be(name: str, line: Entry, called: str) -> bool:
+    """Whether this line may be the one with that name, also under another name or kind."""
+    return any(same_item(name, own) or same_item(own, name) for own in (line.description, called))
 
 
 def _mark(words: str) -> IfNeeded:
@@ -212,7 +221,8 @@ class Toolbox:
         # The quote that this reply took a yes to, as it was right after that.
         self._agreed: tuple[int, int] | None = None
         self._show = False
-        self._new_lines: set[str] = set()  # the lines that this reply added
+        self._called: dict[str, str] = {}  # what the AI called the lines that this reply added
+        self._gone: list[Entry] = []  # the "if needed" lines that this reply took off
         self._starts = False  # whether this reply has started the quote
         # The past jobs that a quote may learn from, and whose own invoices are not among them.
         self._past: tuple[tuple[str | None, Car], Sequence[PastJob]] | None = None
@@ -342,6 +352,8 @@ class Toolbox:
             self._opened = True
             self._seen = (record.id, doc) if self._was_shown(record, doc) else None
             self._answers.before = doc
+            if self._is_on_screen(record, doc):
+                self._answers.numbered = doc.lines
         return record, doc
 
     async def _past_jobs(
@@ -584,12 +596,12 @@ class Toolbox:
             await self._line(db, f"L{first + offset}", new, doc, jobs)
             for offset, new in enumerate(body.lines)
         ]
-        doc, added = self._marked_again(doc, added, [new.description for new in body.lines])
+        self._called |= {
+            ln.line_id: new.description for ln, new in zip(added, body.lines, strict=True)
+        }
         for index, new in enumerate(body.lines):
-            if new.if_needed_words and added[index].if_needed is None:
-                others = [*doc.lines, *(ln for ln in added if ln is not added[index])]
-                added[index] = self._if_needed(record, added[index], new, others)
-        self._new_lines |= {line.line_id for line in added}
+            others = [*doc.lines, *(ln for ln in added if ln is not added[index])]
+            doc, added[index] = self._if_needed(record, doc, added[index], new, others)
         # What waited for the owner waits again, whatever the parts list or a past job says.
         left = list(doc.taken_off)
         for index, new in enumerate(body.lines):
@@ -643,20 +655,34 @@ class Toolbox:
         return line.model_copy(update={"quantity": None, "suggested": likely})
 
     def _if_needed(
-        self, record: Estimate, line: Entry, new: NewLine, others: Sequence[Entry]
-    ) -> Entry:
-        """The new line with the mark, if the owner said so. Otherwise it is in the total."""
-        if line.kind == "customer_supplied":
-            return line
-        words, rest = new.if_needed_words, [other.description for other in others]
-        if self._answers.is_if_needed(
-            record.id, words, line.description, rest, is_first=self._starts
-        ):
-            return line.model_copy(update={"if_needed": _mark(words)})
-        self._doubts.append(
-            clean(not_marked("", "", line.description, ()) or "")  # says what to ask
+        self,
+        record: Estimate,
+        doc: Document,
+        line: Entry,
+        new: NewLine,
+        others: Sequence[Entry],
+    ) -> tuple[Document, Entry]:
+        """The new line with the mark, if the owner said so. Otherwise it is in the total.
+
+        The chat asks about it if the AI meant another thing, or if it may be a line that was
+        "if needed" before the chat took it off.
+        """
+        before = [name for name in doc.removed if _may_be(name, line, new.description)]
+        doc = doc.model_copy(
+            update={"removed": tuple(name for name in doc.removed if name not in before)}
         )
-        return line
+        if line.kind == "customer_supplied":
+            return doc, line
+        words = new.if_needed_words
+        if words and self._answers.is_if_needed(
+            record.id, words, line, others, is_first=self._starts
+        ):
+            return doc, line.model_copy(update={"if_needed": _mark(words)})
+        if words or before:
+            line = self._marked_as(
+                [gone for gone in self._gone if gone.description in before], line, others
+            )
+        return doc, line
 
     @staticmethod
     async def _with_hours(
@@ -836,14 +862,16 @@ class Toolbox:
     async def _change_line(self, db: AsyncSession, body: ChangeLine) -> dict[str, Any]:
         record, doc = await self._open(db)
         line = self._find(doc, body.line)
+        self._doubts = []
         if body.action == "remove":
             left = self._still_held(self._replace(doc, line, None), line)
-            left = self._still_if_needed(left, line)
+            left = self._without_mark(left, line)
             # "Take the belt off" is a no, so the app doesn't name it again. The AI alone says none.
             if line.kind != "labour" and is_turned_down(line.description, self._answer):
                 off = Declined(code=line.code, description=line.description)
                 left = left.model_copy(update={"declined": (*left.declined, off)})
-            return await self._save(db, record, left)
+            state = await self._save(db, record, left)
+            return state | ({"ask": self._doubts} if self._doubts else {})
         if body.action == "customer_supplies":
             if line.kind not in ("part", "material", "customer_supplied"):
                 raise ToolError("Only a part or material can be customer supplied.")
@@ -875,8 +903,8 @@ class Toolbox:
             raise ToolError("A part that the customer supplies costs nothing and is on the quote.")
         if marks == (line.if_needed is not None):
             return doc
-        rest = [other.description for other in doc.lines if other is not line]
-        if problem := self._answers.moves(body.words, line.description, rest, marks=marks):
+        rest = [other for other in doc.lines if other is not line]
+        if problem := self._answers.moves(body.words, line, rest, marks=marks):
             raise ToolError(clean(problem))
         mark = _mark(body.words) if marks else None
         return self._replace(doc, line, line.model_copy(update={"if_needed": mark}))
@@ -1004,46 +1032,46 @@ class Toolbox:
                 return doc if said else self._replace(doc, other, hold(other, line.held))
         return doc.model_copy(update={"taken_off": (*doc.taken_off, off)})
 
-    def _still_if_needed(self, doc: Document, line: Entry) -> Document:
-        """The quote after an "if needed" line went. The one that takes its place has its mark."""
+    def _without_mark(self, doc: Document, line: Entry) -> Document:
+        """The quote after an "if needed" line went. The same line in the same reply is marked."""
         if line.if_needed is None:
             return doc
-        off = Removed(
-            description=line.description,
-            labor=line.kind == "labour",
-            words=line.if_needed.words,
-            message=self._answers.latest,
-        )
+        self._gone.append(line)
         for other in doc.lines:
-            if other.line_id in self._new_lines and self._is_same(off, other):
-                return self._replace(doc, other, self._marked_as(off, other, doc.lines))
-        return doc.model_copy(update={"removed": (*doc.removed, off)})
+            called = self._called.get(other.line_id)
+            if called and other.if_needed is None and _may_be(line.description, other, called):
+                rest = [one for one in doc.lines if one is not other]
+                return self._replace(doc, other, self._marked_as([line], other, rest))
+        return doc.model_copy(update={"removed": (*doc.removed, line.description)})
 
-    def _marked_again(
-        self, doc: Document, added: Sequence[Entry], called: Sequence[str]
-    ) -> tuple[Document, list[Entry]]:
-        """The new lines, with the mark of an "if needed" line that they bring back."""
-        left, lines = list(doc.removed), list(added)
-        for index, name in enumerate(called):
-            again = [off for off in left if self._is_same(off, lines[index], name)]
-            left = [off for off in left if off not in again]
-            if again:
-                lines[index] = self._marked_as(again[-1], lines[index], [*doc.lines, *lines])
-        return doc.model_copy(update={"removed": tuple(left)}), lines
+    def _marked_as(self, gone: Sequence[Entry], line: Entry, others: Sequence[Entry]) -> Entry:
+        """The line with the mark of the one that it surely replaces. Otherwise the chat asks.
 
-    def _marked_as(self, off: Removed, line: Entry, every: Sequence[Entry]) -> Entry:
-        """The line with that mark, unless the owner has put it in the total or asks for it now."""
-        rest = [other.description for other in every if other.line_id != line.line_id]
-        name = line.description
-        is_swap = off.message == self._answers.latest
-        if not is_swap and self._answers.names_line(name, rest):
+        A mark that is wrong takes a price out of the total, so a name that is only alike is not
+        enough. The owner's own words come first: "the flywheel goes in now".
+        """
+        if self._answers.moves(self._answer, line, others, marks=False) is None:
             return line
-        if self._answers.moves(self._answer, name, rest, marks=False) is None:
-            return line
-        return line.model_copy(update={"if_needed": line.if_needed or IfNeeded(words=off.words)})
+        called = self._called[line.line_id]
+        if len(gone) == 1 and self._takes_the_place(gone[0], line, called):
+            return line.model_copy(update={"if_needed": gone[0].if_needed})
+        self._doubts.append(
+            clean(not_marked("", "", line.description, ()) or "")  # says what to ask
+        )
+        return line
+
+    def _takes_the_place(self, gone: Entry, line: Entry, called: str) -> bool:
+        if gone.kind != line.kind:
+            return False
+        if _same_name(gone.description, line.description):
+            return True
+        # The part from the shop's list has the list's name.
+        return bool(line.catalogue_id) and (
+            is_listed_choice(self._answer, line.code) and _may_be(gone.description, line, called)
+        )
 
     @staticmethod
-    def _is_same(off: TakenOff | Removed, line: Entry, called: str = "") -> bool:
+    def _is_same(off: TakenOff, line: Entry, called: str = "") -> bool:
         kind = line.kind == "labour" if off.labor else own_price(line)
         return kind and same_item(off.description, line.description, line.code, called)
 
@@ -1223,6 +1251,12 @@ class Toolbox:
             if line.effective_quantity is not None:
                 numbers.add(line.effective_quantity)
         return names, numbers
+
+    def _is_on_screen(self, record: Estimate, doc: Document) -> bool:
+        """Whether the last quote in this chat has these lines, also some replies ago."""
+        drawn = next((text for text in reversed(self._asked) if number_shown(text)), "")
+        is_same = record.shown_generation == record.generation
+        return is_same and shows(drawn, record.id, doc)
 
     def _was_shown(self, record: Estimate, doc: Document) -> bool:
         """Whether the last reply had this quote below it, and nothing changed since.

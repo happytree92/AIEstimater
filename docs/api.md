@@ -345,9 +345,11 @@ counts as such a no only if the user's message says so.
 
 `add_lines` takes `if_needed_words` for a line, and `change_line` takes `if_needed` or `include` with
 `words`: the user's exact words for taking a line out of the total, or putting it in. The app reads the
-condition and the name of the line from them, and has to know every word of that clause. If a marked
-line is removed and the same item is added, the new line has the mark. If the words are unclear, a new line is in the total and the
-result has `ask`, and `change_line` is refused. A marked line has `if_needed` in the result.
+condition and the name of the line from them. It has to know every word of that sentence, of the one before
+and of all after it, and for `include` every word of the message. If a marked line is removed and the same
+line is added in the same reply, the new one has the mark. So has the listed part that the user chose, as in
+"use the one from the list". Any other line that may be the removed one is in the total, and the result
+has `ask`. So it does if the words for a new line are unclear. `change_line` is refused then. A marked line has `if_needed` in the result.
 
 A profile that lists `set_rate` or `leave_out` works only with a version that has these tools. 0.13.0
 refuses to load it. So going back to 0.13.0 needs the version 4 profile and prompt as well.

@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from estimator.tools.if_needed_words import not_included, not_marked
+from estimator.tools.if_needed_words import Shown, not_included, not_marked
 
 LINES = {
     "A": "Alternator",
@@ -20,7 +20,7 @@ LINES = {
     "B": "Flywheel bolts",
     "P": "Water pump",
 }
-SHOWN = dict(enumerate(LINES.values(), 1))
+SHOWN = Shown(dict(enumerate(LINES.values(), 1)))
 
 # Every line is in the total. These take lines out of it.
 MARKS = [
