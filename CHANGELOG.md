@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.14.0](https://github.com/happytree92/AIEstimater/compare/v0.13.0...v0.14.0) (2026-12-31)
+
+
+### Features
+
+* ask for a missing rate in the chat and say what the past job had ([#87](https://github.com/happytree92/AIEstimater/issues/87)) ([7824352](https://github.com/happytree92/AIEstimater/commit/782435277a1b0ee3315a5da425dfe526f022a2a4))
+* hold the PDF for a part that may not fit, and make tax on labor a setting ([#89](https://github.com/happytree92/AIEstimater/issues/89)) ([85fa852](https://github.com/happytree92/AIEstimater/commit/85fa8526e8c53ac73776ef638bc9414e03d2bb26))
+* look up on the web what a job needs ([#91](https://github.com/happytree92/AIEstimater/issues/91)) ([b8e0218](https://github.com/happytree92/AIEstimater/commit/b8e021819ced69cfc14a7c5680793131562c4936))
+* put a pasted parts cart on the quote ([#94](https://github.com/happytree92/AIEstimater/issues/94)) ([c346ea1](https://github.com/happytree92/AIEstimater/commit/c346ea19bebddd4065fa975f58380f34c52db0ea))
+* read a supplier's cart from its page or copied text ([#88](https://github.com/happytree92/AIEstimater/issues/88)) ([098795f](https://github.com/happytree92/AIEstimater/commit/098795f438d485f9b0f2680debad9cfd30df4d57))
+* save the shop's own job lists, and ask for a yes on every copy ([#92](https://github.com/happytree92/AIEstimater/issues/92)) ([53626eb](https://github.com/happytree92/AIEstimater/commit/53626ebb997b8a00731cd999e233a2ede388358f))
+* sections, if-needed lines and a budget in the engine ([#86](https://github.com/happytree92/AIEstimater/issues/86)) ([bd23682](https://github.com/happytree92/AIEstimater/commit/bd236821bae598d09bfc35747db7cb8f6871e32e))
+
+
+### Documentation
+
+* describe release 0.14.0 and its known problems ([#93](https://github.com/happytree92/AIEstimater/issues/93)) ([d6c12bc](https://github.com/happytree92/AIEstimater/commit/d6c12bc686dd1f2b093c6cee9e7bfe9281602ef2))
+* plan the pasted cart link ([#85](https://github.com/happytree92/AIEstimater/issues/85)) ([91dfd88](https://github.com/happytree92/AIEstimater/commit/91dfd88b0421aa5da0f1cf3c5730c9ac94e1b0b2))
+* put research first in milestone 3 ([#83](https://github.com/happytree92/AIEstimater/issues/83)) ([#83](https://github.com/happytree92/AIEstimater/issues/83)) ([086d377](https://github.com/happytree92/AIEstimater/commit/086d377620ba8a718e717ed0cf4720dd344ebdba))
+
 ## [0.13.0](https://github.com/happytree92/AIEstimater/compare/v0.12.0...v0.13.0) (2026-12-28)
 
 
