@@ -98,8 +98,8 @@ cost, plus your usual markup. Without a quote in that chat, it starts one with t
 - **A line that asks for the same part gets the cart's cost and quantity.** Your own selling price stays. If the app can't
   tell which line it is, the part gets a line of its own, and the reply says what may be on the quote twice.
 - **A cart for another car adds nothing.** With another engine the parts are added, and the reply asks you to check.
-- **A core charge** is a line of its own, without markup and with tax. **Shipping** isn't in the cart: tell the chat what it
-  costs, without markup, or say “no shipping”.
+- **A core charge** is a line of its own, without markup and with tax. In the chat it follows the quantity of its part.
+- **Shipping** isn't in the cart. Tell the chat what it costs, without markup, or say “no shipping”.
 - **Paste the changed cart again** to update costs and quantities. A part that you took out of the cart stays on the quote, and
   the reply names it.
 - **Check that each part fits.** The site's fit notes, such as “with sport package”, aren't copied.

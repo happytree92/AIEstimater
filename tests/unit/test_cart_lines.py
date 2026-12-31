@@ -1,5 +1,6 @@
 """Rows of a pasted cart on a quote (ADR-0049). Invented data only."""
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -158,3 +159,54 @@ def test_what_to_check_about_the_vehicle(ours: Car | None, theirs: Car | None, t
 def test_a_cart_for_another_vehicle_is_refused(ours: Car) -> None:
     with pytest.raises(CartError, match="Nothing was added"):
         check_vehicle(ours, SILVERADO, ours.text())
+
+
+def filters(part: str, *notes: str) -> Cart:
+    return read(Item(f"Engine : {part}", "MOCK", "CF9", "", "12.00", "1", notes=notes))
+
+
+@pytest.mark.parametrize(
+    ("asked", "row"),
+    [
+        ("Engine air filter", filters("Cabin Air Filter")),
+        ("Air filter", filters("Cabin Air Filter")),
+        ("Camshaft position sensor", filters("Crankshaft Position Sensor")),
+        ("Front brake pads", filters("Brake Pad", "With Sport Package", "Rear")),
+    ],
+)
+def test_a_row_never_lands_on_another_part(asked: str, row: Cart) -> None:
+    doc, _ = put(quote(line(1, asked)), row)
+    assert doc.lines[0].unit_cost is None
+    assert doc.lines[1].unit_cost == 12
+
+
+@pytest.mark.parametrize(
+    ("asked", "part"),
+    [
+        ("Pads", "Brake Pad"),
+        ("Front brake rotors", "Rotor"),
+        ("Water pump", "Water Pump"),
+        ("Engine air filter", "Air Filter"),
+    ],
+)
+def test_a_row_lands_on_the_part_that_was_asked_for(asked: str, part: str) -> None:
+    assert put(quote(line(1, asked)), filters(part))[0].lines[0].unit_cost == 12
+
+
+def test_an_own_price_for_another_quantity_is_asked_about() -> None:
+    priced = line(1, "Pads", unit_price=Decimal(240), source="You wrote \u201c$240\u201d")
+    assert "If it was for all of them, say the price again." in put(quote(priced), read(PADS))[1]
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_a_link_after_a_copy_doubles_nothing(own: bool) -> None:
+    short = Item("Cooling System : Water Pump", "MOCK", "WP7", "", "80.00", "1", "15.00")
+    page = Page((short,))
+    doc, _ = put(quote(), read_text(copied(page, table=False)))
+    if own:
+        mine = {"unit_price": Decimal(130), "source": "You wrote \u201c$130\u201d"}
+        priced = doc.lines[0].model_copy(update=mine)
+        doc = doc.model_copy(update={"lines": (priced, *doc.lines[1:])})
+    after, _ = put(doc, read_page(html(Page((replace(short, quantity="2"),)))))
+    assert [one.kind for one in after.lines] == ["part", "fee", "fee"]
+    assert [one.quantity for one in after.lines] == [2, 2, 1]

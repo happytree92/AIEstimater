@@ -43,7 +43,14 @@ from estimator.tools.answers import (
     clean_number,
     own_price,
 )
-from estimator.tools.cart_lines import SHIPPING, check_vehicle, may_be_twice, put_on, vehicle_of
+from estimator.tools.cart_lines import (
+    check_vehicle,
+    core_follows,
+    may_be_twice,
+    passes_on,
+    put_on,
+    vehicle_of,
+)
 from estimator.tools.fit import (
     BY_THE_AI,
     Records,
@@ -1112,6 +1119,7 @@ class Toolbox:
         line = self._find(doc, body.line)
         if body.action == "remove":
             left = self._still_held(self._replace(doc, line, None), line)
+            left = core_follows(left, line, None)
             if line.needs_review(doc.vehicle):
                 off = Doubted(line=line, vehicle=doc.vehicle)
                 left = left.model_copy(update={"doubted": (*left.doubted, off)})
@@ -1129,6 +1137,7 @@ class Toolbox:
             if line.effective_quantity is None:
                 values["quantity"] = Decimal(1)
             supplied = self._replace(doc, line, Entry.model_validate(values))
+            supplied = core_follows(supplied, line, None)
             return await self._save(db, record, self._still_held(supplied, line))
         if line.kind == "labour":
             raise ToolError("Use set_hours for labor.")
@@ -1141,22 +1150,24 @@ class Toolbox:
             # That price was for the old quantity. Ask again instead of multiplying it.
             since = spot.message if spot else self._answers.latest
             changed = hold(changed, Held(message=since, price=line.unit_price is not None))
-        return await self._save(db, record, self._replace(doc, line, changed.without_kept()))
+        doc = self._replace(doc, line, changed.without_kept())
+        doc = core_follows(doc, line, changed.effective_quantity)
+        return await self._save(db, record, doc)
 
     async def _set_price(self, db: AsyncSession, body: SetPrice) -> dict[str, Any]:
         record, doc = await self._open(db)
         line = self._find(doc, body.line)
-        # What the shop pays for shipping is passed on as it is.
-        shipping = line.kind == "fee" and line.description == SHIPPING
-        selling = body.meaning == "selling_price" or shipping
-        kind: What = "selling_price" if selling else "supplier_cost"
+        # What the shop pays for shipping and cores is passed on as it is.
+        passed_on = passes_on(line)
+        kind: What = "selling_price" if body.meaning == "selling_price" else "supplier_cost"
+        selling = kind == "selling_price" or passed_on
         others = [other for other in doc.lines if other is not line]
         if old := self._answers.taken_back(line, body.words, kind, others):
             return await self._save(db, record, self._replace(doc, line, old))
         if not own_price(line):
             problem = "Labor uses the shop rate, and customer-supplied parts have no price."
             raise RefusedNumberError(problem, line, kind, body.words)
-        markup = body.meaning == "cost_plus_markup" and not shipping
+        markup = body.meaning == "cost_plus_markup" and not passed_on
         number = (self._answers.old_cost(line, body.words) if markup else None) or (
             self._answers.heard(record.id, body.words, kind, line, others)
         )

@@ -19,6 +19,18 @@ FROM_THE_CART = "From the pasted cart"
 SHIPPING = "Shipping"
 MOST_LINES = 200
 _CORE = "Core charge, "
+_SIDES = {
+    "front",
+    "rear",
+    "left",
+    "right",
+    "upper",
+    "lower",
+    "inner",
+    "outer",
+    "driver",
+    "passenger",
+}
 _NOTHING = " Nothing was added."
 _TWO_WORDS = ("alfa romeo", "aston martin", "land rover", "general motors")
 _VEHICLE = re.compile(r"((?:19|20)\d\d) (.+?)(?: (\d\.\d+L\b.*|\d{2,4}cc\b.*|electric\b.*))?", re.I)
@@ -98,12 +110,21 @@ def _codes(text: str) -> set[str]:
     return {code for code in bare if len(code) > 3 and any(map(str.isdigit, code))}
 
 
+def _has_short_code(line: Entry, row: CartLine) -> bool:
+    """BP1 alone may be anything. With the same part and cost it is the same row."""
+    words = {bare_code(word) for word in line.description.split()}
+    same = line.unit_cost == row.price and line.description.startswith(_part(row))
+    return same and bare_code(row.number) in words
+
+
 def _is_known(line: Entry, row: CartLine) -> bool:
     """Whether the line already has this very part, also from a link before and a copy now."""
     code, ours = bare_code(row.number), bare_code(line.code)
     if code:
         return code == ours or (
-            not ours and line.source.startswith(FROM_THE_CART) and code in _codes(line.description)
+            not ours
+            and line.source.startswith(FROM_THE_CART)
+            and (code in _codes(line.description) or _has_short_code(line, row))
         )
     if line.description == _described(row):
         return True
@@ -114,10 +135,12 @@ def _may_take(line: Entry, row: CartLine) -> bool:
     """Whether a line that asks for a part, such as "Front brake pads", can be this row."""
     if line.source.startswith(FROM_THE_CART):
         return False
-    whole = " ".join((_part(row), row.name, *row.notes[:1]))
-    return same_item(line.description, _part(row)) and not opposite(
-        names(line.description), names(whole)
-    )
+    asked, part = names(line.description), names(_part(row)) - _SIDES
+    # "Pads" can be the brake pads. An air filter is no cabin air filter.
+    if len(asked - _SIDES) > 1 and not part <= asked:
+        return False
+    whole = names(" ".join((_part(row), row.name, *row.notes)))
+    return same_item(line.description, _part(row)) and not opposite(asked, whole)
 
 
 def _is_open(line: Entry) -> bool:
@@ -183,18 +206,49 @@ def _is_unchanged(line: Entry, row: CartLine) -> bool:
     return line.unit_cost == row.price and line.effective_quantity == row.quantity
 
 
+def _core_name(part: Entry) -> str:
+    return _CORE + ", ".join(filter(None, (part.description[:400], part.code)))
+
+
+def passes_on(line: Entry) -> bool:
+    """Whether the shop charges what it pays: a core charge, and the shipping of a cart."""
+    return line.kind == "fee" and (
+        line.description == SHIPPING or line.description.startswith(_CORE)
+    )
+
+
+def core_follows(doc: Document, part: Entry, quantity: Decimal | None) -> Document:
+    """The core charge of a part gets its new quantity, or goes with it if there is none."""
+    called = _core_name(part)
+    lines: list[Entry] = []
+    for line in doc.lines:
+        if line.kind != "fee" or line.description != called:
+            lines.append(line)
+        elif quantity is not None:
+            lines.append(line.model_copy(update={"quantity": quantity, "suggested": None}))
+    return doc.model_copy(update={"lines": tuple(lines)})
+
+
 def _with_core(
-    lines: list[Entry], row: CartLine, part: Entry, source: str, new_id: str, used: set[int]
+    lines: list[Entry],
+    row: CartLine,
+    was: Entry,
+    part: Entry,
+    source: str,
+    new_id: str,
+    used: set[int],
 ) -> tuple[int, str]:
     """Set the core charge of a part, at the page's price. Returns its place and what happened."""
-    called = _CORE + ", ".join(filter(None, (part.description[:400], part.code)))
+    called, before = _core_name(part), _core_name(was)
     for at, old in enumerate(lines):
-        if at in used or old.kind != "fee" or old.description != called:
+        if at in used or old.kind != "fee" or old.description not in (called, before):
             continue
         if old.unit_price == row.core and old.effective_quantity == row.quantity:
             return at, "same"
         fresh = {"unit_price": row.core, "quantity": row.quantity, "suggested": None}
-        lines[at] = old.model_copy(update=fresh | {"source": source, "said": None, "held": None})
+        lines[at] = old.model_copy(
+            update=fresh | {"source": source, "said": None, "held": None, "description": called}
+        )
         return at, "changed"
     lines.append(
         Entry(
@@ -240,8 +294,10 @@ def put_on(
 
     added, changed, kept_price, same = list[int](), list[int](), list[int](), set[int]()
     counts: list[str] = []
+    for_each: list[int] = []  # an own price that was for another quantity, or for all
     for at, row in enumerate(cart.lines):
         place = pairs.get(at)
+        before = None if place is None else lines[place]
         if place is None:
             blank = Entry(line_id=new_id(), kind="part", description=_described(row), taxable=True)
             lines.append(_filled(blank, row, markup, source))
@@ -260,9 +316,18 @@ def put_on(
                 )
             if lines[place].unit_price is not None:
                 kept_price.append(place)
+                spot = lines[place].said
+                if row.quantity != was and not (spot and spot.each):
+                    for_each.append(place)
         if row.core:
             core, done = _with_core(
-                lines, row, lines[place], fee_source, new_id(), {*added, *changed, *same}
+                lines,
+                row,
+                before or lines[place],
+                lines[place],
+                fee_source,
+                new_id(),
+                {*added, *changed, *same},
             )
             {"added": added.append, "changed": changed.append, "same": same.add}[done](core)
     if len(lines) > MOST_LINES:
@@ -289,6 +354,11 @@ def put_on(
     if kept_price:
         keep = "keeps" if len(kept_price) == 1 else "keep"
         said.append(f"{_numbered(kept_price)} {keep} your own selling price.")
+    if for_each:
+        said.append(
+            f"**{_numbered(for_each)} now {'charges' if len(for_each) == 1 else 'charge'} that "
+            "price for each one.** If it was for all of them, say the price again."
+        )
     if guessed := [at for at in (*added, *changed) if lines[at].suggested]:
         where = _numbered(guessed)
         said.append(

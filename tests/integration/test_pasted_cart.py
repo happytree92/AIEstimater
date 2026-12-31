@@ -403,3 +403,26 @@ def test_a_cart_without_a_chat_or_a_database_says_so(chat: Watched) -> None:
     response = chat.client.post("/v1/chat/completions", json=body, headers=auth_headers())
     assert response.status_code == 200
     assert "Nothing was added." in response.text
+
+
+def test_a_core_charge_follows_its_part(chat: Watched) -> None:
+    chat.paste(html(SMALL))
+
+    def fees() -> list[tuple[str, str]]:
+        lines = chat.client.get(API + "/estimates/1").json()["document"]["lines"]
+        return [(one["description"][:11], one["quantity"]) for one in lines if one["kind"] == "fee"]
+
+    more = {"line": "L2", "action": "set_quantity", "quantity": "3"}
+    chat.say("Make it 3 pumps", [("change_line", more)], "Done.")
+    assert fees() == [("Core charge", "3"), ("Shipping", "1")]
+    lines = chat.client.get(API + "/estimates/1").json()["document"]["lines"]
+    core = next(one["line_id"] for one in lines if one["description"].startswith("Core"))
+    price = {"line": core, "words": "The cores cost me $18 each", "meaning": "supplier_cost"}
+    reply = chat.say("The cores cost me $18 each", [("set_price", price)], "Done.")
+    assert "$54.00" in reply, "no markup"
+    ship = {"line": lines[-1]["line_id"], "words": "$15", "meaning": "supplier_cost"}
+    reply = chat.say("Shipping cost me $15", [("set_price", ship)], "Done.")
+    assert "$15.00" in reply
+    off = {"line": "L2", "action": "remove", "quantity": ""}
+    chat.say("Take the pump off", [("change_line", off)], "Done.")
+    assert fees() == [("Shipping", "1")]
