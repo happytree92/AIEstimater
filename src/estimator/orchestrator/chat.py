@@ -45,7 +45,7 @@ class NoUserMessageError(ValueError):
     """Nothing the user wrote is left after dropping what the server owns."""
 
 
-def _text_of(content: str | list[dict[str, Any]] | None) -> str:
+def text_of(content: str | list[dict[str, Any]] | None) -> str:
     if content is None:
         return ""
     if isinstance(content, str):
@@ -61,7 +61,7 @@ def _text_of(content: str | list[dict[str, Any]] | None) -> str:
 def _without_findings(message: ChatMessage) -> str:
     """The text without what the web said. A question in it is not one that the chat asked."""
     by_user = message.role == "user"
-    return hide_findings(_text_of(message.content), by_user=by_user, instead="").strip()
+    return hide_findings(text_of(message.content), by_user=by_user, instead="").strip()
 
 
 def _turns(messages: list[ChatMessage]) -> list[tuple[str, str, str]]:
@@ -72,7 +72,7 @@ def _turns(messages: list[ChatMessage]) -> list[tuple[str, str, str]]:
             continue  # system, developer, tool, function: the server owns these
         # Quotes shown earlier hold the shop's prices, which the model must not see.
         by_user = message.role == "user"
-        text = hide_findings(_text_of(message.content), by_user=by_user)
+        text = hide_findings(text_of(message.content), by_user=by_user)
         text = hide_quotes(text, by_user=by_user)
         whole = _without_findings(message)
         if not text:

@@ -786,6 +786,10 @@ async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[s
     services: Services = request.app.state.services
     if not services.sessions:
         raise HTTPException(503, "Storage unavailable.")
+    assistant.refuse_cart(body.message)
+    if body.public:
+        shared = body.public
+        assistant.refuse_cart(shared.vehicle, shared.brief, shared.context, shared.guidance)
     async with services.sessions.begin() as db:
         record = await find(db, number, body.generation)
         doc = saved(Document, record.document)

@@ -61,6 +61,8 @@ ssh -L 8010:127.0.0.1:8010 -L 3000:127.0.0.1:3000 YOU@YOUR-SERVER
 1. **Chat:** open `http://localhost:3000`, click **Get started** and create your account right away. The first account becomes the administrator.
 2. **Workspace:** open `http://localhost:8010` and sign in with the `PILOT_ADMIN` value. Under **Administration**, set the labor rate, tax and markup, and click **Save settings**. For daily work, sign in with `PILOT_WORKSPACE`.
 
+The app opens a RockAuto cart link that you paste into the chat. To turn that off, add `PILOT_OPEN_CART_LINKS=false` to the environment variables and click **Update the stack**.
+
 To work without the tunnel, set up the [private gateway](pilot.md#3-connect-the-private-gateway) and set `PILOT_CHAT_URL` to the chat's address. Here its network is called `estimator_gateway`. Never open either port to the shop's own network or to the internet.
 
 ## Back up

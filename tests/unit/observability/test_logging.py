@@ -1,6 +1,8 @@
 """Crash reports never carry exception messages or frame locals (CLAUDE.md logging rule)."""
 
 import json
+import logging
+from io import StringIO
 
 import pytest
 
@@ -31,3 +33,20 @@ def test_exception_groups_and_causes_are_logged_without_messages(
     member = record["exception"][0]["exceptions"][0][0]
     assert member["exc_type"] == "ValueError"
     assert "exc_value" not in member
+
+
+def test_a_line_that_cannot_be_written_shows_no_message(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("INFO")
+    (handler,) = logging.getLogger().handlers[:1]
+    assert isinstance(handler, logging.StreamHandler)
+    closed = StringIO()
+    closed.close()
+    handler.setStream(closed)
+    try:
+        raise ValueError("private-message")
+    except ValueError:
+        get_logger("test").exception("crash")
+    out = capsys.readouterr()
+    assert "private-message" not in out.out + out.err

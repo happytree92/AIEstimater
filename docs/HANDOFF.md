@@ -6,7 +6,7 @@ Last updated: 2026-12-31, with release 0.14.0.
 
 ## 1. Where things stand
 
-**Current milestone: 2, small jobs finish easily.** All of its changes are built, and it waits for the Owner's live test. 0.10.1 to 0.13.0 are released (D-099 to D-106). **0.14.0 is a lean release (D-111):** missing rates and the fit of parts (2.7), research in the chat (3.0a) and own job lists (3.0b). Its known problems are in the [upgrade notes](upgrade-0.9.0.md). In the Owner's last test with a real AI (0.11.0), four of five small jobs reached the exact total. Milestone 0 waits for the Owner (§3).
+**Current milestone: 2, small jobs finish easily.** All of its changes are built, and it waits for the Owner's live test. 0.10.1 to 0.13.0 are released (D-099 to D-106). **0.14.0 is a lean release (D-111):** missing rates and the fit of parts (2.7), research in the chat (3.0a), own job lists (3.0b), and the pasted cart (6, D-112). Its known problems are in the [upgrade notes](upgrade-0.9.0.md). In the Owner's last test with a real AI (0.11.0), four of five small jobs reached the exact total. Milestone 0 waits for the Owner (§3).
 
 - **A real AI has run 0.10.0.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
 - **The AI is good. The app around it gets in the way.** In 0.10.0 it refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016. In the test of 0.11.0 the last two were fixed, except for one hidden number.
@@ -22,7 +22,6 @@ Last updated: 2026-12-31, with release 0.14.0.
 
 | # | What is next, on the Owner's word | Where it stands |
 |---|---|---|
-| 6 | The pasted supplier's cart: what the AI may see of it, then the parts on the quote | The reader is on `main`. `feat/pasted-cart` is unfinished: pieces of a cart still reach the AI. |
 | 3.3 | "If needed" lines | `feat/if-needed-lines`, unfinished |
 | 3.1, 3.2 | Sections and outside work | `feat/outside-work`, half built |
 | 3.4, 3.5 | Many prices in one message, two versions, a budget | Tests only, on `test/price-lists` |
@@ -48,7 +47,7 @@ Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).
 | May past invoices without customer details be loaded before the rest of milestone 5 is done? | 5 | No, invented records only |
 | Backups (ADR-0031), and Open WebUI letting users add models (`security.md` §3) | 5 | As written |
 | A changed hour row doesn't change an approved pair's edition | 5 | Unchanged |
-| How shipping and core charges are billed, and how the chat window's own copy of a pasted cart is removed. The Owner has shown a sample page, which isn't in this repository. | 6 | The app asks for shipping. A core charge is its own line without markup. The copy: not started |
+| How shipping and core charges are billed, and how the chat window's own copy of a pasted cart is removed. The Owner has shown a sample page, which isn't in this repository. | 6 | The app asks for shipping. A core charge is its own taxed line without markup. The copy: not started |
 | Written permission to send a repair-information page to an AI | 7 | Not started |
 | Confirm the ADRs still marked Proposed: 0006, 0013, 0015, 0016, 0029 to 0034 | Any time | Followed as written |
 

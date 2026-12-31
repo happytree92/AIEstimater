@@ -7,6 +7,7 @@ model can't repeat or change one. The quote itself is drawn by `render.block`.
 import json
 import re
 from collections.abc import Callable, Collection, Coroutine, Mapping, Sequence, Set
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -18,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 
 from estimator.db.models import Estimate, Part
 from estimator.engine.preview import Record
+from estimator.ingest.cart import Cart, CartError
 from estimator.observability.logging import get_logger
 from estimator.tools import list_store, prose
 from estimator.tools.agreed import (
@@ -40,6 +42,14 @@ from estimator.tools.answers import (
     clean,
     clean_number,
     own_price,
+)
+from estimator.tools.cart_lines import (
+    check_vehicle,
+    core_follows,
+    may_be_twice,
+    passes_on,
+    put_on,
+    vehicle_of,
 )
 from estimator.tools.fit import (
     BY_THE_AI,
@@ -273,6 +283,12 @@ def _fields(exc: ValidationError) -> str:
     return "Check these fields: " + ", ".join(fields)
 
 
+NO_VEHICLE_IN_CART = (
+    "I couldn't read the cart's vehicle. Nothing was added. Write the vehicle and the work first, "
+    "then paste the cart again."
+)
+
+
 class Toolbox:
     """Runs the tools for one chat request, one at a time."""
 
@@ -314,6 +330,7 @@ class Toolbox:
         self.notes: list[str] = []  # what the app says about job lists, above the quote
         self._put: set[int] = set()  # the lists that this reply has put on the quote
         self._fresh: set[str] = set()  # the lines that this reply has added
+        self._stated = list(said)  # and the vehicle of a cart that they pasted
         self._doubts: list[str] = []  # what to ask about the parts that the AI just picked
         self._handlers: dict[
             str,
@@ -436,11 +453,52 @@ class Toolbox:
             return f"{NOTHING_SIMILAR}\n\n" * nothing + block(
                 record.id,
                 doc,
-                numbers_written(self._said),
+                numbers_written(self._stated),
                 self._answers.not_used(doc),
                 self._rates,
                 (had.job, had.names()) if had else None,
             )
+
+    async def add_cart(self, cart: Cart) -> None:
+        """Put a pasted cart on the quote, or start one with it. All of it, or CartError."""
+        if self._sessions is None or self._chat is None:
+            raise CartError("The shop's records are not available. Nothing was added.")
+        car = vehicle_of(cart)
+        try:
+            async with self._sessions.begin() as db:
+                prefs = await preferences(db)
+                record = await self._current(db, lock=True)
+                check = ""
+                if record is None:
+                    if car is None:
+                        raise CartError(NO_VEHICLE_IN_CART)
+                    doc = Document(
+                        vehicle=car.text(),
+                        car=car,
+                        tax_percent=prefs.tax_percent,
+                        hourly_rate=prefs.hourly_rate,
+                        needs_acceptance=True,
+                    )
+                    record = Estimate(generation=0, revision=0, chat_ref=self._chat, document={})
+                    await build.identities(db, record, doc)
+                    db.add(record)
+                    record.document = doc.model_dump(mode="json")
+                    await db.flush()
+                    self._stated.append(car.text())
+                    self.notes.append("I started a quote with this cart. What work is it for?")
+                else:
+                    doc = await self._filled(db, saved(Document, record.document))
+                    check = check_vehicle(doc.car, car, clean(doc.vehicle))
+                after, notes = put_on(doc, cart, _markup(doc, prefs), datetime.now(UTC).date())
+                if after is not doc:
+                    await self._save(db, record, after)
+                self._show = True
+                self.notes += [*filter(None, [check]), *notes, *may_be_twice(after)]
+        except ToolError as exc:
+            raise CartError(f"{exc} Nothing was added.") from None
+        except (SQLAlchemyError, ValueError) as exc:
+            log.error("cart_not_added", error=type(exc).__name__)
+            raise CartError("I couldn't save the cart. Nothing was added.") from None
 
     # --- Quote storage -------------------------------------------------------------
 
@@ -1061,6 +1119,7 @@ class Toolbox:
         line = self._find(doc, body.line)
         if body.action == "remove":
             left = self._still_held(self._replace(doc, line, None), line)
+            left = core_follows(left, line, None)
             if line.needs_review(doc.vehicle):
                 off = Doubted(line=line, vehicle=doc.vehicle)
                 left = left.model_copy(update={"doubted": (*left.doubted, off)})
@@ -1078,6 +1137,7 @@ class Toolbox:
             if line.effective_quantity is None:
                 values["quantity"] = Decimal(1)
             supplied = self._replace(doc, line, Entry.model_validate(values))
+            supplied = core_follows(supplied, line, None)
             return await self._save(db, record, self._still_held(supplied, line))
         if line.kind == "labour":
             raise ToolError("Use set_hours for labor.")
@@ -1090,20 +1150,24 @@ class Toolbox:
             # That price was for the old quantity. Ask again instead of multiplying it.
             since = spot.message if spot else self._answers.latest
             changed = hold(changed, Held(message=since, price=line.unit_price is not None))
-        return await self._save(db, record, self._replace(doc, line, changed.without_kept()))
+        doc = self._replace(doc, line, changed.without_kept())
+        doc = core_follows(doc, line, changed.effective_quantity)
+        return await self._save(db, record, doc)
 
     async def _set_price(self, db: AsyncSession, body: SetPrice) -> dict[str, Any]:
         record, doc = await self._open(db)
         line = self._find(doc, body.line)
-        selling = body.meaning == "selling_price"
-        kind: What = "selling_price" if selling else "supplier_cost"
+        # What the shop pays for shipping and cores is passed on as it is.
+        passed_on = passes_on(line)
+        kind: What = "selling_price" if body.meaning == "selling_price" else "supplier_cost"
+        selling = kind == "selling_price" or passed_on
         others = [other for other in doc.lines if other is not line]
         if old := self._answers.taken_back(line, body.words, kind, others):
             return await self._save(db, record, self._replace(doc, line, old))
         if not own_price(line):
             problem = "Labor uses the shop rate, and customer-supplied parts have no price."
             raise RefusedNumberError(problem, line, kind, body.words)
-        markup = body.meaning == "cost_plus_markup"
+        markup = body.meaning == "cost_plus_markup" and not passed_on
         number = (self._answers.old_cost(line, body.words) if markup else None) or (
             self._answers.heard(record.id, body.words, kind, line, others)
         )

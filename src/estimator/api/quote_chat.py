@@ -16,8 +16,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from estimator.api.chat_completions import ChatRun
 from estimator.api.errors import OpenAIError
 from estimator.api.web_search import WebSearch
+from estimator.ingest.cart import CartError, read_page
+from estimator.ingest.cart_text import read_text
 from estimator.observability.llm_calls import CallStatus
 from estimator.observability.logging import get_logger
+from estimator.orchestrator import pasted as carts
 from estimator.orchestrator.chat import last_exchange, replies_before
 from estimator.orchestrator.llm import ProviderError, ProviderErrorKind, Usage
 from estimator.orchestrator.openai_llm import without_reasoning
@@ -32,8 +35,9 @@ log = get_logger(__name__)
 
 
 class QuoteRun(ChatRun):
-    def __init__(self, **values: Any) -> None:
+    def __init__(self, *, pasted: carts.Pasted | None = None, **values: Any) -> None:
         super().__init__(**values)
+        self._pasted = pasted
         self._http = values["request"]
         self._said = [m["content"] for m in self.llm_request.messages if m["role"] == "user"]
         self._tools = Toolbox(
@@ -140,7 +144,30 @@ class QuoteRun(ChatRun):
         self.numbers_removed += removed
         return text
 
+    async def _answer_cart(self, found: carts.Pasted) -> str:
+        """The app's words on a pasted cart. The AI gets no request."""
+        opens = self.services.open_cart
+        error = None
+        try:
+            if found.kind == "refused":
+                raise CartError(found.value)
+            text, read = found.value, read_page if found.kind == "page" else read_text
+            if found.kind == "link":
+                if opens is None:
+                    raise CartError(carts.LINKS_OFF)
+                text, read = await opens(found.value), read_page
+            await self._tools.add_cart(await asyncio.to_thread(read, text))
+        except CartError as exc:
+            error = str(exc)
+        log.info("chat_cart", kind=found.kind, read=error is None, request_id=self.request_id)
+        return carts.reply(error, first=found.first, links=opens is not None)
+
     async def text_deltas(self) -> AsyncIterator[str]:
+        if self._pasted is not None:
+            said = await self._answer_cart(self._pasted)
+            self.parts.append("\n\n".join(filter(None, [said, await self._below()])))
+            yield self.text
+            return
         shown = False
         try:
             async for text in self._converse():

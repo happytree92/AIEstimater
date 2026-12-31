@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from estimator.api.app import create_app
 from estimator.db import migrate
 from estimator.db.models import Export, Reconciliation, Shop
+from estimator.workspace.assistant import PASTED
 from estimator.workspace.history import exported
 from tests.conftest import make_app, make_settings
 
@@ -252,6 +253,11 @@ def test_draft_suggestions_are_private_and_unpriced_by_model(fresh_db: str) -> N
         assert LINE["unit_cost"] not in str(params)
         private = request | {"brief": "test@example.com"}
         assert client.post(API + "/suggest", json=private).status_code == 400
+        for pasted in PASTED_CARTS:
+            for part in ("brief", "vehicle"):
+                if len(pasted) < 100 or part == "brief":
+                    said = client.post(API + "/suggest", json=request | {part: pasted})
+                    assert (said.status_code, said.json()["detail"]) == (400, PASTED)
         assert len(llm.requests) == 1
         login(client, ADMIN)
         duplicate = ROW.replace("001,", "002,")
@@ -727,6 +733,12 @@ def test_templates_reuse_work_without_customer_or_stale_prices(app: TestClient) 
         assert client.get(f"{path}/{number}/2").status_code == 404
 
 
+PASTED_CARTS = (
+    "https://www.rockauto.com/en/cart/?cartid=" + "0123456789abcdef" * 2,
+    "please check\nBZORBLAX X1234 Coated Info\nFront\n$42.50\n2\n$85.00 RemoveRemove",
+)
+
+
 def test_private_assistant_history_and_budget(fresh_db: str) -> None:
     from estimator.api.services import build_services
     from tests.conftest import FakeLlm, final
@@ -774,6 +786,18 @@ def test_private_assistant_history_and_budget(fresh_db: str) -> None:
                 client.post(path, json=question | {"public": public | override}).status_code
                 == status
             )
+        before = client.get(path).json()
+        for pasted in PASTED_CARTS:
+            asked = [question | {"message": pasted}]
+            asked += [
+                question | {"public": public | {part: pasted}}
+                for part in ("brief", "context", "guidance", "vehicle")
+                if len(pasted) < 100 or part != "vehicle"
+            ]
+            for body in asked:
+                said = client.post(path, json=body)
+                assert (said.status_code, said.json()["detail"]) == (400, PASTED)
+        assert client.get(path).json() == before
         assert not llm.requests
         post = question | {"public": public}
         assert client.post(path, json=post | {"generation": 99}).status_code == 409
