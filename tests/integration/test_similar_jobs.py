@@ -8,6 +8,7 @@ one. The rules for picking are in `tests/unit/test_similar.py`. The records are 
 import csv
 import json
 from collections.abc import Iterator
+from contextlib import contextmanager
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
@@ -20,6 +21,7 @@ from estimator.api.app import create_app
 from estimator.api.services import build_services
 from estimator.tools.render import START
 from tests.conftest import MemoryRecorder, make_settings
+from tests.integration.conftest import Copies, reset_schema
 from tests.integration.test_newer_drafts import Quote
 from tests.integration.test_quote_chat import Call, Script, Shop, Step, add, new
 from tests.integration.test_retrieval_boundary import decide
@@ -77,22 +79,33 @@ def bill(shop: Shop, ref: str, label: str, car: dict[str, Any] | None, rows: lis
     return int(saved.json()["id"])
 
 
-@pytest.fixture
-def shop(fresh_db: str) -> Iterator[Garage]:
-    """The shop of the live conversations, with its settings, parts list and past jobs."""
-    settings = make_settings(database_url=fresh_db, workspace_password=OWNER, admin_password=ADMIN)
+@contextmanager
+def opened(database: str) -> Iterator[Garage]:
+    settings = make_settings(database_url=database, workspace_password=OWNER, admin_password=ADMIN)
     services = build_services(settings)
     script, recorder = Script(), MemoryRecorder()
     services.llm, services.recorder = script, recorder
     with TestClient(create_app(settings, services)) as client:
         login(client, ADMIN)
-        client.put(API + "/settings", json=DATA["settings"]).raise_for_status()
         shop = Garage(client, script, recorder)
-        shop.database = fresh_db
+        shop.database = database
+        yield shop
+
+
+def fill(database: str) -> None:
+    with opened(database) as shop:
+        shop.client.put(API + "/settings", json=DATA["settings"]).raise_for_status()
         list_parts(shop)
         for name in RECORDS:
             bill(shop, name, JOBS[name]["label"], JOBS[name]["car"], JOBS[name]["billed"])
+
+
+@pytest.fixture
+def shop(database_url: str, copies: Copies) -> Iterator[Garage]:
+    """The shop of the live conversations, with its settings, parts list and past jobs."""
+    with opened(copies.start("similar", fill)) as shop:
         yield shop
+    reset_schema(database_url)
 
 
 def job(car: dict[str, str], work: str, **values: Any) -> Call:
