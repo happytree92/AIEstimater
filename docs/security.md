@@ -110,7 +110,7 @@ These checks reduce risk; they do not replace review. Names, company details and
 
 ## 4. Threat model
 
-Reviewed 2026-12-23, for 0.10.0, 2026-12-24, for 0.12.0, and 2026-12-28, for 0.13.0. New in 0.12.0: past invoices from a CSV file (administrators only, invented invoices only until milestone 5, a saved one can't be deleted in the app yet) and the owner's yes before a PDF (ADR-0044). New in 0.13.0: quotes use those invoices, so their descriptions and part numbers can reach the AI. Repeat it when a new source, a new way in or real records are added. **What we protect:** customer details, the shop's prices and history, the AI key, and the trust that a quote is right.
+Reviewed 2026-12-23, for 0.10.0, 2026-12-24, for 0.12.0, 2026-12-28, for 0.13.0, and 2026-12-31, for 0.14.0. New in 0.12.0: past invoices from a CSV file (administrators only, invented invoices only until milestone 5, a saved one can't be deleted in the app yet) and the owner's yes before a PDF (ADR-0044). New in 0.13.0: quotes use those invoices, so their descriptions and part numbers can reach the AI. New in 0.14.0: a web search in a request of its own, whose text code writes from the vehicle and the work, and whose results are data (ADR-0047). Still open: a name that is on no quote can go out if the AI writes it into the work. Repeat it when a new source, a new way in or real records are added. **What we protect:** customer details, the shop's prices and history, the AI key, and the trust that a quote is right.
 
 Boundaries: browser to gateway, gateway to the chat and the workspace, the app to the database, the app to the AI provider, and code from GitHub to the server.
 
