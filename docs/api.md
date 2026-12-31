@@ -349,6 +349,11 @@ hold a number that nobody gave.
 A profile that lists `set_rate` or `leave_out` works only with a version that has these
 tools. 0.13.0 refuses to load it. So going back to 0.13.0 needs the version 4 profile and prompt as well.
 
+`save_job_list`, `use_job_list` and `forget_job_list` take only the user's exact words
+([ADR-0048](adr/0048-own-job-lists.md)). The app checks them against the latest message and takes the name
+of the list from there. What it did stands between the model's reply and the quote. The model gets the
+same text, and never a price.
+
 The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It
 works only if the last assistant message in the request holds the quote as the app drew it. So the
 client must send that message back unchanged, as Open WebUI does. The spacing may differ

@@ -217,6 +217,36 @@ before the PDF. Another spelling, or filling in an empty engine or trim, keeps y
   brings. An invoice from QuickBooks on another model counts only if the part number is in its item column. A year range
   in the name of a part, such as “2012-2020 F-150”, doesn't settle its fit.
 
+### Your own job lists
+
+Correct the parts of a big job once, then keep them as a list for the next one. All of it happens in the chat.
+
+- **Save:** say “save this as my cam list”. The reply shows the name, the vehicle, the work and every
+  line it saved. If a customer's name is in it, change the quote and save again.
+  To correct a list, change the quote and save it again under the same name.
+- **Prices and hours are never saved.** Neither is the customer. A quantity that you didn't accept or type is
+  saved blank, and the reply says which.
+- **A line with an amount, working time, a phone number, an e-mail address, a VIN or the customer in its name
+  isn't saved,** and then nothing is. The reply names the line. Rename it and save again. A bare number,
+  such as “springs 450”, can pass, so read the list that the reply shows.
+- **Use:** a new quote for the same work, make, model and engine starts with the list, and the reply says so.
+  The year may differ. If the quote or the list has no engine, or the work is only alike, the reply names
+  the lists you have, and you say “use my cam list”.
+- **The quote gets today's prices,** or asks for them. Quantities from the list are marked **Suggested**
+  until you accept them.
+- **What is already on the quote is left out.** If a part may be there under another name too, the reply says
+  “may be on the quote twice”.
+- **On another vehicle the part numbers are taken off,** and the reply says which vehicle the list was made
+  for. That also happens if you correct the vehicle later, in the chat or on the page. Your own prices stay.
+  On the page they go once you leave the vehicle boxes. If you close the page while the vehicle is only half
+  typed, they stay off, also if you type the same vehicle again later.
+- **Two lists with the same name:** the one for the vehicle on the quote is used. Otherwise the chat asks.
+  “For the Tahoe” isn't taken for a list that was made for a Camaro.
+- **A part number from the web** keeps its “check that it fits” in the list and on the next quote.
+- **Forget:** say “forget my cam list”. It isn't used or offered any more. Say nothing
+  else in that message, except for which vehicle: “delete the cam list parts” leaves the list alone.
+- If a list covers the job, the chat doesn't search the web unless you say “look it up”.
+
 ### Accept a quote
 
 A quote from the chat can hold values that nobody typed: hours and prices from past
@@ -312,11 +342,11 @@ To accept:
   confirmed** takes the suggested hours of that line.
 - A later change in the chat needs a new yes, except to the customer's name. Your own
   edits here don't.
-- **Save a copy**, a new job from history and a branch keep waiting if the quote does. Accepting
-  a copy doesn't accept the quote it came from.
+- **Save a copy** always waits for a yes of its own, also when the quote was accepted. A new job
+  from history and a branch keep waiting if the quote does. Accepting a copy doesn't accept the
+  quote it came from.
 - Quotes made in the chat before this version can be exported as before, until the chat
   changes them.
-- **Known limit.** **Save a copy** takes over what the page says about acceptance.
 
 ## Estimating assistant
 

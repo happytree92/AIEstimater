@@ -75,6 +75,12 @@ class LeaveOut(Record):
     words: Annotated[str, Field(min_length=1, max_length=4000)]
 
 
+class OwnerWords(Record):
+    """For the job lists. Code takes everything else from the message and the quote."""
+
+    owner_words: Annotated[str, Field(min_length=1, max_length=4000)]
+
+
 class LookUp(Record):
     topic: Topic
 
@@ -134,6 +140,7 @@ _NEW_LINE = {
     "required": ["kind", "description", "quantity", "part_id", "hours_words", "concern"],
     "additionalProperties": False,
 }
+_WORDS = _text("The exact words in the user's latest message that say so.")
 SCHEMAS: dict[str, dict[str, Any]] = {
     tool["name"]: tool
     for tool in (
@@ -237,6 +244,25 @@ SCHEMAS: dict[str, dict[str, Any]] = {
                 "for what is often forgotten.",
                 enum=["parts", "fit", "forgotten"],
             ),
+        ),
+        _tool(
+            "save_job_list",
+            "Save the parts and work of this quote as one of the shop's own lists, such as when "
+            "the user says save this as my cam list. Only when they say so. The app takes the "
+            "name from their words, and shows what it saved below your reply.",
+            owner_words=_WORDS,
+        ),
+        _tool(
+            "use_job_list",
+            "Add the lines of a saved list to this quote, such as when the user says use my cam "
+            "list. Only when they say so. The app skips what is already there.",
+            owner_words=_WORDS,
+        ),
+        _tool(
+            "forget_job_list",
+            "Set a saved list aside for good, such as when the user says forget my cam list. "
+            "Only when they say so, and not to leave it out of one quote.",
+            owner_words=_WORDS,
         ),
         _tool("show_quote", "Show the current quote again without changing it."),
         _tool(

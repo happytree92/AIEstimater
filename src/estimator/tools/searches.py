@@ -60,17 +60,15 @@ class Job(NamedTuple):
     past: Sequence[PastJob]
     names: Collection[str] = ()  # every customer that a quote of this chat ever had
     chat: str | None = None
+    has_list: bool = False  # the shop saved a list for the same work, vehicle and engine
 
 
 type Read = Callable[[AsyncSession], Awaitable[Job | None]]
 
 
 def on_record(job: Job) -> bool:
-    """Whether the shop's own records already say what this work needs.
-
-    The saved job lists (3.0b) belong here too.
-    """
-    return work_on_record(job.doc, job.past).is_known
+    """Whether the shop's own records already say what this work needs: a past job or a list."""
+    return job.has_list or work_on_record(job.doc, job.past).is_known
 
 
 def _pieces(text: str) -> str:

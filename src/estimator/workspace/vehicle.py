@@ -205,6 +205,42 @@ def compare(quote: Car, job: Car) -> Match:
     return "same" if same and _same_engine(ours, theirs) else "other_engine"
 
 
+# These alone don't say which engine it is: a model often has two different V8s.
+_LOOSE_ENGINE = {
+    *("gas", "petrol", "gasoline", "diesel", "hybrid", "electric", "turbo", "turbocharged"),
+    *("supercharged", "twin", "ecoboost", "hemi", "vortec", "engine", "motor", "cylinder", "cyl"),
+    *("small", "big", "block", "inline", "flex", "fuel", "stock", "original", "oem"),
+    *("not", "sure", "unknown", "known", "none", "na", "tbd", "idk"),
+}
+
+
+def knows_engine(car: Car) -> bool:
+    """Whether its engine is named by a size or a code, and not only as a V8."""
+    read = _read(car)
+    loose = {word for word in read.engine if _CYLINDERS.fullmatch(word) or len(word) < 2}
+    return bool(read.sizes or read.engine - loose - _LOOSE_ENGINE)
+
+
+def same_model(one: Car, other: Car) -> bool:
+    """Whether make, model and engine can be the same, whatever the year."""
+    return compare(*(car.model_copy(update={"year": None}) for car in (one, other))) == "same"
+
+
+def same_known_engine(one: Car, other: Car) -> bool:
+    """The same make and model with the same engine, known on both, whatever the year.
+
+    Only then does a part number for one fit the other. What only one side says of the engine is
+    no gap here: a supercharged 6.2L takes other parts.
+    """
+    ours, theirs = _read(one), _read(other)
+    return (
+        knows_engine(one)
+        and knows_engine(other)
+        and same_model(one, other)
+        and not (_names(ours, theirs) or _names(theirs, ours))
+    )
+
+
 def same_fields(one: Car | None, other: Car | None) -> bool:
     """Whether two ways to write a vehicle are the same one: "5.0" and "5.0L"."""
     if one is None or other is None:

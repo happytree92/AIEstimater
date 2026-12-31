@@ -162,9 +162,9 @@ def schema(database: str) -> set[tuple[str, ...]]:
 
 
 def records(database: str) -> dict[str, list[str]]:
-    """All rows of all tables but the new one."""
+    """All rows of all tables but those that going back takes away."""
     names = rows(database, "SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
-    others = {row["tablename"] for row in names} - {"past_invoices", "alembic_version"}
+    others = {row["tablename"] for row in names} - {"past_invoices", "job_lists", "alembic_version"}
     return {
         name: [row["row"] for row in rows(database, f'SELECT t::text AS row FROM "{name}" t')]  # noqa: S608 - names of our own tables
         for name in sorted(others)

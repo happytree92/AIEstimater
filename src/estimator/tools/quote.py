@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from estimator.db.models import Estimate, Part
 from estimator.engine.preview import Record
 from estimator.observability.logging import get_logger
-from estimator.tools import prose
+from estimator.tools import list_store, prose
 from estimator.tools.agreed import (
     LABOR_WORDS,
     FitAnswer,
@@ -55,6 +55,33 @@ from estimator.tools.fit import (
 )
 from estimator.tools.held import has_value, hold
 from estimator.tools.items import names, same_item
+from estimator.tools.job_lists import (
+    MOST_LINES,
+    JobList,
+    ListLine,
+    RefusedListError,
+    adds_to,
+    broken_text,
+    covers,
+    draft,
+    fitting,
+    for_own_car,
+    for_vehicle,
+    forgotten_text,
+    full_text,
+    is_clear,
+    made_for_text,
+    maybe_twice,
+    offer_text,
+    saved_text,
+    twice_text,
+    unchanged_text,
+    unclear_text,
+    unknown_text,
+    used_text,
+    which_text,
+)
+from estimator.tools.job_lists import called as listed_as
 from estimator.tools.left_out import (
     AlsoHad,
     NotNamedError,
@@ -66,6 +93,8 @@ from estimator.tools.left_out import (
     turned_down,
     work_on_record,
 )
+from estimator.tools.list_store import standing_lists
+from estimator.tools.list_words import read
 from estimator.tools.owner_words import numbers
 from estimator.tools.price_words import What
 from estimator.tools.render import (
@@ -89,6 +118,7 @@ from estimator.tools.schemas import (
     LeaveOut,
     LookUp,
     NewLine,
+    OwnerWords,
     SetCardPayment,
     SetHours,
     SetJob,
@@ -107,6 +137,7 @@ from estimator.workspace.documents import (
     Doubted,
     Entry,
     Held,
+    Listed,
     Preferences,
     Said,
     Suggested,
@@ -114,6 +145,7 @@ from estimator.workspace.documents import (
     saved,
     with_markup,
 )
+from estimator.workspace.listed import cars_left, on_other_car, without_numbers
 from estimator.workspace.similar import (
     Charge,
     PastJob,
@@ -138,6 +170,7 @@ from estimator.workspace.vehicle import (
     numbers_written,
     only_adds,
     same_fields,
+    same_known_engine,
 )
 
 log = get_logger(__name__)
@@ -145,6 +178,10 @@ log = get_logger(__name__)
 __all__ = ["SCHEMAS", "Accept", "SetPrice", "Toolbox"]
 
 LOOK_UP = "look_up"
+NOT_SAID = (
+    "The user's latest message doesn't plainly say so, or it is a question or a no. Nothing "
+    "happened. If they want it, they can say it like this: %s my cam list."
+)
 # What the owner may call a line when they agree to it.
 _NUMBERED = ("part", "material", "customer_supplied")
 _ENGINE = re.compile(r"\b(?:engines?|motors?|liters?|litres?|cylinders?|v\d+|\d\.\d ?l?)\b")
@@ -274,6 +311,9 @@ class Toolbox:
         self.names: list[str] = []  # names it may repeat, with the numbers in them
         self.counts: set[tuple[str, str]] = set()  # such as ("4", "plug")
         self.has_quote = False
+        self.notes: list[str] = []  # what the app says about job lists, above the quote
+        self._put: set[int] = set()  # the lists that this reply has put on the quote
+        self._fresh: set[str] = set()  # the lines that this reply has added
         self._doubts: list[str] = []  # what to ask about the parts that the AI just picked
         self._handlers: dict[
             str,
@@ -289,6 +329,9 @@ class Toolbox:
             "set_rate": (SetRate, self._set_rate),
             "set_card_payment": (SetCardPayment, self._set_card_payment),
             "leave_out": (LeaveOut, self._leave_out),
+            "save_job_list": (OwnerWords, self._save_job_list),
+            "use_job_list": (OwnerWords, self._use_job_list),
+            "forget_job_list": (OwnerWords, self._forget_job_list),
             "show_quote": (ShowQuote, self._show_quote),
             "accept": (Accept, self._accept),
         }
@@ -344,7 +387,8 @@ class Toolbox:
             return None
         doc = saved(Document, record.document)
         past = await self._past_jobs(db, record, doc)
-        return Job(record.id, doc, past, await customers(db, self._chat), self._chat)
+        has_list = covers(await standing_lists(db), doc.brief, doc.car or Car())
+        return Job(record.id, doc, past, await customers(db, self._chat), self._chat, has_list)
 
     async def current(self) -> str | None:
         """The chat's quote as the model may see it, to start each reply with."""
@@ -383,6 +427,7 @@ class Toolbox:
             await db.execute(update(Estimate).where(Estimate.id == record.id).values(shown))
             doc = saved(Document, record.document)
             had = await self._also_had(db, record, doc)
+            self._say(twice_text(maybe_twice(doc.lines, self._fresh)))
             # Once, so that the owner knows why everything is asked. Later replies don't say it.
             nothing = False
             if self._starts:
@@ -632,6 +677,8 @@ class Toolbox:
             record.document = doc.model_dump(mode="json")
             await db.flush()
             self._starts, self._rates = True, {}  # the rates were for the quote before
+            self._fresh, self._put = set(), set()
+            doc = await self._start_from_list(db, record, doc)
             if before is not None:
                 self._answers.begun[record.id] = self._answers.latest
         else:
@@ -644,7 +691,7 @@ class Toolbox:
                     "customer": body.customer or old.customer,
                 }
             )
-            doc = doc.without_outdated(old)
+            doc = self._list_on_other_car(old, doc.without_outdated(old))
             await build.identities(db, record, doc)
             is_other = not same_fields(car, old.car) or not same_request(old.brief, doc.brief, car)
             if (doc.lines or doc.doubted) and (is_other or old.vehicle != doc.vehicle):
@@ -677,15 +724,7 @@ class Toolbox:
             await run_in_threadpool(self._with_concern, record.id, new, line, doc, jobs)
             for new, line in zip(body.lines, added, strict=True)
         ]
-        # What waited for the owner waits again, whatever the parts list or a past job says.
-        left = list(doc.taken_off)
-        for index, new in enumerate(body.lines):
-            again = [off for off in left if self._is_same(off, added[index], new.description)]
-            left = [off for off in left if off not in again]
-            if again:
-                waits = hold(added[index], again[-1].held)
-                waits = waits.model_copy(update={"held": again[-1].held})
-                added[index] = waits.without_kept()  # that was for the line that went
+        added, left = self._waiting_again(doc, added, [new.description for new in body.lines])
         for index, new in enumerate(body.lines):
             line = added[index]
             if line.kind == "labour" and new.hours_words:
@@ -695,9 +734,27 @@ class Toolbox:
                 except ToolError as exc:
                     if line.held is None or isinstance(exc, RefusedNumberError):
                         raise  # hours from before the hold don't end it, and the line still waits
-        doc = doc.model_copy(update={"lines": (*doc.lines, *added), "taken_off": tuple(left)})
+        doc = doc.model_copy(update={"lines": (*doc.lines, *added), "taken_off": left})
+        self._fresh |= {line.line_id for line in added}
         state = await self._save(db, record, await self._with_hours(doc, jobs, added))
         return state | ({"ask": self._doubts} if self._doubts else {})
+
+    def _waiting_again(
+        self, doc: Document, added: Sequence[Entry], called: Sequence[str]
+    ) -> tuple[list[Entry], tuple[TakenOff, ...]]:
+        """What waited for the owner waits again, whatever the parts list or a past job says.
+
+        `called` is what each line was called when it was asked for. Also returns what still waits.
+        """
+        left, lines = list(doc.taken_off), list(added)
+        for index, name in enumerate(called):
+            again = [off for off in left if self._is_same(off, lines[index], name)]
+            left = [off for off in left if off not in again]
+            if again:
+                waits = hold(lines[index], again[-1].held)
+                waits = waits.model_copy(update={"held": again[-1].held})
+                lines[index] = waits.without_kept()  # that was for the line that went
+        return lines, tuple(left)
 
     async def _line(
         self, db: AsyncSession, line_id: str, new: NewLine, doc: Document, jobs: Sequence[PastJob]
@@ -1016,7 +1073,7 @@ class Toolbox:
             if line.kind not in ("part", "material", "customer_supplied"):
                 raise ToolError("Only a part or material can be customer supplied.")
             kept = {"line_id", "description", "code", "unit", "taxable", "quantity", "suggested"}
-            kept |= {"web_number"}
+            kept |= {"web_number", "listed"}
             values = line.model_dump(include=kept) | {"kind": "customer_supplied"}
             if line.effective_quantity is None:
                 values["quantity"] = Decimal(1)
@@ -1201,6 +1258,157 @@ class Toolbox:
         state = await self._save(db, record, doc)
         self._rates[body.which] = rate.clause
         return state
+
+    # --- Job lists (ADR-0048) --------------------------------------------------------
+
+    def _say(self, text: str) -> None:
+        if text and text not in self.notes:
+            self.notes.append(text)
+
+    def _told(self, text: str) -> dict[str, Any]:
+        """The app says it to the owner itself, so that the line numbers and names are right."""
+        self._say(text)
+        return {"the_app_shows_below_your_reply": text}
+
+    async def _start_from_list(self, db: AsyncSession, record: Estimate, doc: Document) -> Document:
+        """A new quote with the list for its work and vehicle, or word of the lists there are."""
+        fit = fitting(await standing_lists(db), doc.brief, doc.car or Car())
+        self._say(offer_text(fit))
+        if fit.itself is None:
+            return doc
+        said = list(self.notes)
+        try:
+            filled = await self._put_on(db, record, doc, fit.itself)
+            price(filled.tidied())  # an amount can be too large
+        except ValueError:  # whatever is wrong with the list, the quote starts
+            log.error("job_list_unusable", job_list=fit.itself.number)
+            self.notes, self._fresh = said, set()
+            self._say(broken_text(fit.itself))
+            return doc
+        return filled
+
+    def _list_on_other_car(self, old: Document, doc: Document) -> Document:
+        for car in cars_left(old, doc):
+            self._say(made_for_text(car))
+        return on_other_car(doc)
+
+    async def _put_on(
+        self, db: AsyncSession, record: Estimate, doc: Document, known: JobList
+    ) -> Document:
+        """The quote with the lines of this list that it doesn't have yet. All of them or none."""
+        car = doc.car or Car()
+        added = adds_to(doc.lines, for_vehicle(known, car))
+        if len(doc.lines) + len(added.new) > MOST_LINES:
+            self._say(full_text(known))
+            return doc
+        taken = [int(m[1]) for line in doc.lines if (m := re.fullmatch(r"L(\d+)", line.line_id))]
+        first = max(taken, default=0) + 1
+        texts = [text for line in added.new for text in (line.code, line.description)]
+        own = approvals.chain(record)
+        jobs = await history.past_jobs(db, [car], texts, exclude_chain=own)
+        lines = [
+            await self._from_list(db, record.id, f"L{first + offset}", line, known, doc, jobs)
+            for offset, line in enumerate(added.new)
+        ]
+        lines, left = self._waiting_again(doc, lines, [line.description for line in added.new])
+        doc = doc.model_copy(update={"lines": (*doc.lines, *lines), "taken_off": left})
+        self._fresh |= {line.line_id for line in lines}
+        # "Use my cam list" as the first message: it came by itself, and then nothing is new.
+        if added.new or known.number not in self._put:
+            self._say(used_text(known, car, added))
+        self._put.add(known.number)
+        return await self._with_hours(doc, jobs, lines)
+
+    async def _from_list(
+        self,
+        db: AsyncSession,
+        quote: int,
+        line_id: str,
+        line: ListLine,
+        known: JobList,
+        doc: Document,
+        jobs: Sequence[PastJob],
+    ) -> Entry:
+        """One line, priced as every other. The owner hasn't accepted its quantity here yet."""
+        values: dict[str, Any] = line.model_dump(exclude={"quantity"}) | {"taxable": True}
+        if line.kind in ("part", "material"):
+            priced = await self._by_name(db, line.description, doc, jobs, line.code)
+            if line.code:  # its own number found it, so the owner's name for it is right
+                priced |= {"description": line.description}
+            values |= priced
+        elif line.kind == "labour":
+            values["taxable"] = doc.taxes_labor((await preferences(db)).tax_labor)
+        numbered = line.code or without_numbers(line.description, ()) != line.description
+        fits = same_known_engine(known.car, doc.car or Car())
+        listed = Listed(
+            number=known.number,
+            name=known.name[:160],
+            car=known.car,
+            code=values["code"] if numbered else "",
+            quantity=line.quantity,
+            description=values["description"] if fits else "",
+            cleared=not fits,
+        )
+        likely = values.get("suggested") or Suggested()
+        likely = likely.model_copy(update={"quantity": line.quantity})
+        entry = Entry.model_validate(
+            values | {"line_id": line_id, "suggested": likely, "listed": listed}
+        ).tidied()
+        if line.kind not in ("part", "material") or values.get("catalogue_id"):
+            return entry  # one from the parts list was found for this vehicle
+        unsure = await run_in_threadpool(
+            self._from_a_job, quote, entry, line.description, doc, jobs
+        )
+        return entry.model_copy(update={"concern": noted(entry.concern, unsure)})
+
+    async def _save_job_list(self, db: AsyncSession, body: OwnerWords) -> dict[str, Any]:
+        command = read("save", self._answer, body.owner_words)
+        if command is None:
+            raise ToolError(NOT_SAID % "save this as")
+        _, doc = await self._open(db)
+        counts = {
+            line.line_id: line.listed.quantity
+            for line in doc.lines
+            if line.listed and line.listed.quantity is not None
+        }
+        try:
+            new = draft(command, doc, counts)
+        except RefusedListError as exc:
+            return {"saved": False} | self._told(str(exc))
+        added = await list_store.save(db, new)
+        return {"saved": added} | self._told(saved_text(new) if added else unchanged_text(new))
+
+    async def _use_job_list(self, db: AsyncSession, body: OwnerWords) -> dict[str, Any]:
+        command = read("use", self._answer, body.owner_words)
+        if command is None:
+            raise ToolError(NOT_SAID % "use")
+        record, doc = await self._open(db)
+        lists = await standing_lists(db)
+        found = for_own_car(listed_as(command, lists), doc.car or Car())
+        if len(found) != 1:
+            return self._told(which_text(found) if found else unknown_text(lists))
+        if not is_clear("use", command, found[0]):
+            return self._told(unclear_text(found[0], "use"))
+        after = await self._put_on(db, record, doc, found[0])
+        if after == doc:
+            self._show = True
+            return await self._state(db, record, doc)
+        return await self._save(db, record, after)
+
+    async def _forget_job_list(self, db: AsyncSession, body: OwnerWords) -> dict[str, Any]:
+        command = read("forget", self._answer, body.owner_words)
+        if command is None:
+            raise ToolError(NOT_SAID % "forget")
+        lists = await standing_lists(db)
+        found = listed_as(command, lists, exactly=True)
+        if len(found) != 1:
+            return self._told(which_text(found, "forget") if found else unknown_text(lists))
+        if not is_clear("forget", command, found[0]):
+            hint = "If they mean lines on this quote, use change_line."
+            return {"note": hint} | self._told(unclear_text(found[0], "forget"))
+        if not await list_store.set_aside(db, found[0]):
+            raise ToolError("Another chat just changed that list. Ask the user to say it again.")
+        return self._told(forgotten_text(found[0]))
 
     async def _set_card_payment(self, db: AsyncSession, body: SetCardPayment) -> dict[str, Any]:
         record, doc = await self._open(db)

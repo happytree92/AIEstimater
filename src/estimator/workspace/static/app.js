@@ -7,10 +7,13 @@ import { pastInvoices } from "./quickbooks.js";
 import { cardFee, feeSetting, feeTyped, laborTaxed, percentage, startingMarkup } from "./pricing.js";
 import {
   acceptNote,
+  copyOf,
   dropSetPrice,
   dropSuggested,
+  onlyTouched,
   quantityOf,
   suggestedNote,
+  takeBack,
   waits,
 } from "./suggested.js";
 import { carBoxes, carText, typedCar, yearProblem } from "./vehicle.js";
@@ -215,6 +218,11 @@ async function persist() {
       state.id = result.id;
       state.generation = result.generation;
       state.dirty = edits !== state.edits;
+      // Not while the vehicle is half typed: it may turn out to be the same one. And not behind
+      // an open window, which still shows the old values.
+      const typing = document.activeElement?.closest("#car, [data-field=vehicle]");
+      state.behind = state.dirty ? null : result.document.lines;
+      if (!typing && !modal.open) settle(state);
       // Another vehicle takes back the yes to a quote from the chat. The server decides.
       const waited = waits(state.document);
       state.document.needs_acceptance = !!result.document.needs_acceptance;
@@ -233,6 +241,22 @@ async function persist() {
   })();
   return state.saving;
 }
+const TAKEN_OFF = "Part numbers from your list were taken off. It was made for another vehicle.";
+// The page takes over what the server took off a list for another vehicle.
+function settle(state) {
+  const lines = state.dirty ? null : state.behind;
+  state.behind = null;
+  if (!lines || !takeBack(state.document.lines, lines)) return false;
+  if (state === current) {
+    draw();
+    recalculate();
+  }
+  message(TAKEN_OFF);
+  return true;
+}
+modal.addEventListener("close", () => {
+  if (current?.behind) settle(current);
+});
 async function flush() {
   clearTimeout(timer);
   while (current.dirty || current.saving) await persist();
@@ -523,6 +547,11 @@ $("app").addEventListener("input", (e) => {
   } else return;
   changed();
 });
+// They have left a box of the vehicle, so it counts now.
+$("app").addEventListener("change", (e) => {
+  const inVehicle = e.target.closest("#car, [data-field=vehicle]");
+  if (inVehicle && current.document.lines.some((line) => line.listed)) changed();
+});
 function field(id, label, value = "", placeholder = "", limit = 160) {
   return (
     "<label>" +
@@ -575,6 +604,13 @@ function editLine(l) {
       '<button class="primary" id="applyLine">Apply changes</button>',
   );
   manuals.bind();
+  const inputs = { code: "code", unit: "unit", reference: "reference", expected_code: "expected" };
+  Object.assign(inputs, { concern: "concern" });
+  if (manual)
+    Object.assign(inputs, { unit_cost: "cost", markup_percent: "markup", unit_price: "override" });
+  const written = () =>
+    Object.fromEntries(Object.entries(inputs).map(([key, id]) => [key, $(id).value.trim()]));
+  const opened = written();
   const review = () => ({
     ...context(l),
     code: $("code").value.trim(),
@@ -608,18 +644,34 @@ function editLine(l) {
       $("markup").value = start;
     };
   }
-  $("applyLine").onclick = () => {
+  $("applyLine").onclick = async () => {
+    const state = current;
+    let note = "";
+    if (l.listed && !l.listed.cleared) {
+      // The vehicle may just have been corrected. Then the old number and price don't count.
+      $("applyLine").disabled = true;
+      try {
+        await flush();
+      } catch (err) {
+        note = err.message; // what they typed still counts, and the next save settles the rest
+      }
+      $("applyLine").disabled = false;
+      if (state !== current || !state.document.lines.includes(l)) return;
+      if (settle(state)) note = TAKEN_OFF;
+    }
+    const now = written(),
+      after = onlyTouched(opened, now, l),
+      touched = (key) => now[key] !== opened[key];
     if (manual) {
-      const cost = $("cost").value.trim(),
-        mark = $("markup").value.trim(),
-        price = $("override").value.trim();
+      const { unit_cost: cost, markup_percent: mark, unit_price: price } = after;
       if (mark && !cost) return message("Enter the unit cost to apply markup.");
       if (
         [cost, price].some((n) => n && !/^\d{1,10}(\.\d{1,2})?$/.test(n)) ||
         (mark && !/^\d{1,4}(\.\d{1,4})?$/.test(mark))
       )
         return message("Check your amounts and markup.");
-      if ([cost, mark, price].some((n, i) => n !== [l.unit_cost, l.markup_percent, l.unit_price].map((v) => v ?? "")[i]))
+      // A cost beside a price doesn't make that price the owner's own.
+      if (touched("unit_price") || touched("markup_percent") || (touched("unit_cost") && !price))
         delete l.source;
       if (cost || price) dropSuggested(l, "unit_price");
       Object.assign(l, {
@@ -629,17 +681,15 @@ function editLine(l) {
         unit_price: price || null,
       });
     }
-    const fields = review(),
-      reason = $("reason").value.trim();
-    l.code = fields.code;
-    l.reference = fields.reference;
-    l.expected_code = fields.expected_code;
-    l.concern = fields.concern;
+    const reason = $("reason").value.trim();
+    for (const key of ["code", "unit", "reference", "expected_code", "concern"])
+      l[key] = after[key];
+    const fields = context(l);
     l.decision = conflict(fields) && reason ? { ...fields, reason } : null;
-    l.unit = $("unit").value;
     draw();
     changed();
     modal.close();
+    if (note) message(note);
   };
 }
 function searchList() {
@@ -1047,12 +1097,10 @@ async function perform(action, b) {
     }
     case "duplicate": {
       if (current.saving) await current.saving;
-      const doc = structuredClone(d);
-      for (const line of doc.lines) line.decision = null;
-      openDraft({ document: doc });
+      openDraft({ document: copyOf(d) });
       changed();
       await flush();
-      message("Copy saved.");
+      message("Copy saved. Accept it before the PDF.");
       return;
     }
     case "save":

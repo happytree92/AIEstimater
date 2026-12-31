@@ -471,6 +471,12 @@ CALLS: dict[str, tuple[str, dict[str, Any]]] = {
     "look_up": ("Look it up", {"topic": "parts"}),
     "show_quote": ("Show the quote", {}),
     "accept": ("The hours are fine", {"lines": ["L3"], "words": "The hours are fine"}),
+    "save_job_list": (
+        "Save this as my clutch list",
+        {"owner_words": "Save this as my clutch list"},
+    ),
+    "use_job_list": ("Use my clutch list", {"owner_words": "Use my clutch list"}),
+    "forget_job_list": ("Forget my clutch list", {"owner_words": "Forget my clutch list"}),
 }
 
 

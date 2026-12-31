@@ -3,10 +3,13 @@ import test from "node:test";
 import { stage } from "../../src/estimator/workspace/static/revisions.js";
 import {
   acceptNote,
+  copyOf,
   dropSetPrice,
   dropSuggested,
   quantityOf,
+  onlyTouched,
   suggestedNote,
+  takeBack,
   waits,
 } from "../../src/estimator/workspace/static/suggested.js";
 
@@ -95,6 +98,41 @@ test("the price of a whole set goes away when the line is for more than one", ()
   assert.equal(typed.unit_price, "96.00", "the owner's own price stays");
 });
 
+test("a part number of a list that the server took off goes from the page too", () => {
+  const listed = { name: "cam list", car: {}, code: "XCM-228" };
+  const cam = { line_id: "L1", description: "Cam XCM-228", code: "XCM-228", source: "x", listed };
+  const lines = [cam, { line_id: "L2", description: "Seal", code: "GKT-7781" }];
+  const saved = [
+    { line_id: "L1", description: "Cam", code: "", listed: { cleared: true } },
+    { ...lines[1] },
+  ];
+  assert.equal(takeBack(lines, saved), true);
+  assert.equal(lines[0], cam, "an open window still has the same line");
+  assert.deepEqual(cam, saved[0]);
+  assert.equal(lines[1].code, "GKT-7781");
+  assert.equal(takeBack(lines, saved), false);
+});
+
+test("a change of the vehicle keeps what the list gave", () => {
+  const listed = { name: "cam list", car: {}, code: "XCM-228" };
+  const doc = { lines: [{ ...part(), listed }] };
+  assert.deepEqual(stage(doc, [], []).lines[0].listed, listed);
+});
+
+test("a window writes only what was changed in it", () => {
+  const opened = { code: "GKT-7781", cost: "18.00", markup: "", price: "31.00" };
+  const now = { ...opened, cost: "20.00" };
+  // The server took the number and the prices off while the window was open.
+  const left = { code: "", cost: null, markup: null, price: null };
+  assert.deepEqual(onlyTouched(opened, now, left), {
+    code: "",
+    cost: "20.00",
+    markup: "",
+    price: "",
+  });
+  assert.deepEqual(onlyTouched(opened, { ...opened, price: "" }, opened), { ...opened, price: "" });
+});
+
 test("the note beside the button names the parts that may not fit", () => {
   const total = { total: "10.00" };
   assert.match(acceptNote(null, [1]), /Finish the quote first/);
@@ -102,4 +140,12 @@ test("the note beside the button names the parts that may not fit", () => {
   assert.match(acceptNote(total, [2, 5]), /part on lines 2, 5 fits/);
   assert.match(acceptNote({ ...total, suggested: true }, []), /marked “Suggested”/);
   assert.match(acceptNote(total, []), /then accept it/);
+});
+
+test("a copy of an accepted quote needs its own yes", () => {
+  const doc = { needs_acceptance: false, lines: [{ ...part(), decision: { reason: "x" } }] };
+  const copy = copyOf(doc);
+  assert.equal(waits(copy), true);
+  assert.equal(copy.lines[0].decision, null);
+  assert.deepEqual([doc.needs_acceptance, doc.lines[0].decision], [false, { reason: "x" }]);
 });
