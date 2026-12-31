@@ -33,5 +33,5 @@ Code from an experiment is thrown away. Only the answer is kept.
 |---|---|---|
 | Can an AI read ordinary replies? | Yes. Two models read all 120 correctly. The app's own rules took 38. | 2026-12-22 |
 | Does a real AI pick sensible parts for big jobs? | Yes, but prices were missing, so none reached a total. | 2026-12-23 |
-| Can a pasted cart page be read exactly? | Open. Needs one real page. Half a day at most. | Before milestone 6 |
+| Can a pasted cart page be read exactly? | Yes. The Owner's own sample was read to the cent, as a page and as copied text. | 2026-12-29 |
 | What does a QuickBooks Online export hold about the vehicle? | Almost nothing, in the scrubbed files seen so far. Part names often tell the model. | Before milestone 5. Useful for 2.3. |

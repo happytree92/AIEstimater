@@ -8,9 +8,55 @@ For the person or agent running the installation. Never paste keys, passwords,
 the contents of `.env.pilot` or shop records into a chat, issue or log.
 
 **Tested so far:** a real AI model ran 0.11.0 with invented records on 2026-12-23, and four of
-five small jobs reached the exact total. No real AI has run 0.12.0 or 0.13.0 yet: they were tested
+five small jobs reached the exact total. No real AI has run 0.12.0 to 0.14.0 yet: they were tested
 with a script in the AI's place. Don't use it for real quotes or real customer records yet. See the
 [roadmap](ROADMAP.md).
+
+## From 0.13.0 to 0.14.0
+
+Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md). The database gets
+one new, empty table. Quotes, invoices and PDFs stay as they are. **Reload every open workspace page.**
+**If you use your own profile files,** take the new ones from this version, or copy the new names in the
+list of tools and the name of the prompt.
+
+**What is new**
+
+- **A missing rate no longer stops a quote.** With no tax rate, labor rate or markup in the settings, the
+  chat asks, and uses your answer for this quote. The settings don't change.
+- **The chat says what a similar past job had** and this quote lacks. Nothing is added by itself.
+- **A part that may not fit waits for you.** If it comes from a job on another year or engine, or you
+  change the vehicle in the chat, the app names it with the reason. There is no PDF until you say that it fits.
+- **The chat looks things up on the web** when you have no similar job, or when you say “look it up”. You
+  see the exact search and the links. It never sets a price or hours from there. **It costs a few cents and
+  up to a minute each time,** at most twice for a quote.
+- **Your own job lists.** Correct a quote, then say “save this as my cam list”. The next quote for the same
+  work, make, model and engine starts with those parts. “Use my cam list” adds them to any other. Prices,
+  hours and the customer aren't saved.
+- **Tax on labor is a setting,** on by default. Part numbers with ten digits show again.
+- **“Save a copy” needs a yes of its own.** The copy of an accepted quote kept the old yes before, even for
+  another car.
+
+**Known problems.** None of them gives a wrong price without showing it.
+
+- **Rates need plain words, one message for them alone.** “Labor is $125 an hour”, “tax is 6%” and “markup is 20%” work.
+  “I mark parts up 30%”, “no tax” and “no markup” don't yet: say “0% tax”. One rate in words that it doesn't know can make the
+  app set none of them, and rates beside prices or hours can be left out. The reply lists what it didn't use.
+- **A clear answer is sometimes asked about again,** such as “$130” alone, or “yes, that fits, looks good”, which
+  settles the fit only. Say “looks good” once more. The same goes for “looks good” right after a web search or a saved list.
+- **A new part with its cost and hours in one message** can stay without a price. Give the price alone.
+- **A change of the car on the page** asks for a new yes, but doesn't question each part. Do it in the chat.
+- **A year range in the name of a part** doesn't settle whether it fits, so the app may still ask.
+- **A list keeps part numbers for every year** with the same make, model and engine. A line without tax is
+  taxed again on the next quote from the list. Check both. For another year, a part from your parts list can come back
+  without its number and price.
+- **A web search can hold a customer's name** if you write it in the chat, it isn't on the quote as the customer, and the
+  AI puts it into the work. The search shows below the reply. Use invented names.
+- **Two jobs in one message:** only the first is looked up.
+
+**Going back to 0.13.0** needs no restore. It ignores the lists, and they are there again when you update.
+**Don't downgrade the database,** because that deletes them. Put your own profile files back as they were:
+0.13.0 doesn't start its chat with a tool that it doesn't know. When 0.13.0 saves a quote, it drops the rates
+that you gave for it in the chat, so check its totals.
 
 ## From 0.12.0 to 0.13.0
 
