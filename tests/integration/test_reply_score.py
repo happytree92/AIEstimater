@@ -332,7 +332,7 @@ class WrongAccept(Toolbox):
         line = self._find(doc, "L5")
         assert line.quantity is not None
         less = line.model_copy(update={"quantity": line.quantity - 2})
-        return self._save(record, self._replace(doc, line, less), agreed=True)
+        return await self._save(db, record, self._replace(doc, line, less), agreed=True)
 
 
 @pytest.mark.anyio

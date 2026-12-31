@@ -1,7 +1,7 @@
 """Draw the quote for the chat. Every amount comes from the pricing engine."""
 
 import re
-from collections.abc import Iterator, Sequence, Set
+from collections.abc import Iterator, Mapping, Sequence, Set
 from decimal import Decimal
 
 from estimator.engine.preview import PricedLine, Totals
@@ -22,11 +22,14 @@ WAITING = "Waiting for a selling price"
 WAITING_FOR_COST = "Waiting for a price or cost"
 PLUS_MARKUP = ", plus markup"  # how the source of a cost ends
 _MOST_UNUSED = 5
+MOST_PARTS = 5
+ALSO_HAD = "also had"
+NOTHING_SIMILAR = "**Nothing similar on record** to take the hours from."
 
 NEEDS = {
     "enter_price": "your price",
-    "enter_markup": "a markup in Administration",
-    "enter_hourly_rate": "a labor rate in Administration",
+    "enter_markup": "a markup",
+    "enter_hourly_rate": "a labor rate",
     "confirm_hours": "you to confirm the hours",
     "quantity": "a quantity",
     "hours": "the hours",
@@ -202,9 +205,33 @@ def _drawn(number: int, doc: Document) -> list[str]:
                 else f"**Not finished:** lines {lines} still need answers."
             )
         if doc.tax_percent is None:
-            rows.append("**Not finished:** the quote needs a sales tax rate in Administration.")
+            rows.append("**Not finished:** the quote needs a sales tax rate.")
         rows.append(f"Priced so far {money(subtotal)}, before tax.")
     return rows
+
+
+def _percent(value: Decimal | None) -> str:
+    return "" if value is None else f"{value.normalize():f}%"
+
+
+def _rate(doc: Document, which: str) -> str:
+    """A rate as the app read it, to check beside the owner's words."""
+    if which == "tax":
+        return f"sales tax {_percent(doc.tax_percent)}"
+    if which == "labor":
+        return f"labor {money(doc.hourly_rate)} an hour"
+    return f"markup {_percent(doc.markup_percent)}"
+
+
+def _own_markups(doc: Document) -> Iterator[str]:
+    """The lines that the markup of this quote doesn't change, because they have their own."""
+    ours = doc.markup_percent
+    for number, line in enumerate(doc.lines, 1):
+        own = line.markup_percent
+        if ours is None or own is None or own == ours or line.unit_cost is None:
+            continue
+        if line.unit_price is None:
+            yield f"**Line {number} keeps its own markup of {_percent(own)}.**"
 
 
 def block(
@@ -212,15 +239,24 @@ def block(
     doc: Document,
     stated: Set[Decimal] = frozenset(),
     unused: Sequence[str] = (),
+    rates: Mapping[str, str] | None = None,
+    past: tuple[str, Sequence[str]] | None = None,
 ) -> str:
     """`stated` holds the numbers the user wrote. Another year or engine size is pointed out.
 
     `unused` are the prices and times in their latest message that no line took.
+    `rates` are their words for each rate that this reply has set. `past` is a similar past job,
+    and what it had and this quote doesn't.
     """
     rows, finished = _drawn(number, doc), price(doc)[1] is not None
     if any(line.suggested for line in doc.lines):
         amount = "total" if finished else "amount"
         rows += ["", f"This {amount} includes suggested values. Check the lines that say so."]
+    if rates:
+        read = ", ".join(_rate(doc, which) for which in rates)
+        said = ", ".join(f"\u201c{cell(words)}\u201d" for words in dict.fromkeys(rates.values()))
+        rows += ["", f"**Rates for this quote only:** {read}. You wrote {said}."]
+    rows += [row for note in _own_markups(doc) for row in ("", note)]
     for note in _other_vehicles(doc):
         rows += ["", note]
     if left := list(dict.fromkeys(unused)):
@@ -229,6 +265,11 @@ def block(
             "",
             f"**Not used from your message:** {'; '.join(map(cell, left[:_MOST_UNUSED]))}{more}.",
         ]
+    if past:
+        job, parts = past
+        more = f" and {len(parts) - MOST_PARTS} more" if len(parts) > MOST_PARTS else ""
+        had = f"{cell(job)} {ALSO_HAD} {', '.join(map(cell, parts[:MOST_PARTS]))}{more}"
+        rows += ["", f"**Not on this quote:** {had}. Say which to add, or \u201cno\u201d."]
     if finished and not doc.accepted():
         ask = "**Not accepted yet.** If it is right, say “looks good” to accept this quote."
         rows += ["", f"{ask} The PDF can only be made after that."]

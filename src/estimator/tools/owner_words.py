@@ -27,6 +27,7 @@ from estimator.tools.price_words import (
     calls_it_price,
     changes,
     is_about_the_car,
+    is_factor,
     kinds_in,
 )
 from estimator.workspace.documents import Entry
@@ -65,6 +66,8 @@ _HOUR = r"(?:hours?|hrs?|h)\b"
 # "9 a quart" is for each. "48 a while back" isn't.
 _UNIT = r"(?:qt|quart|gal|gallon|pc|piece|pop|unit|plug|wheel|tire|blade|can|bottle|jug|ft|foot)\b"
 # "$40 a pair" is no price for one, and "2 hours a side" is no time for the job.
+_MOST_PIECES = 24  # "plugs x 8" is a count, and "belt x 45" a price
+_FEW = 3  # "1.3 my cost" is a factor, and "45 my cost" a cost
 _SHARED = r"(?:hours?|hr|h|pair|set|side|day|week|month|axle|dozen|case|box|corner|bank)\b"
 _AND_PART = rf"\ and\ (?:a\ )?{_HALF}"
 # "Starter 189 hour and a half" is $189 and 1.5 hours. Only "1 hour and a half" is one number.
@@ -155,6 +158,9 @@ _AND_WORK = re.compile(
 # The shop's rate for an hour is no price of a line, and no time.
 _HOUR_AFTER = re.compile(rf" ?{_HOUR}")
 _RATE = re.compile(r"(?<!flat )(?<!book )\brate\b")
+# "6% tax" and "tax is 6%". In "10% off the belt before tax" the number is for the belt.
+_TAX_BEFORE = re.compile(r"\btax(?:es)?(?: rate)?(?: ?[:=] ?| (?:(?:is|at|of|to) )?)$")
+_TAX_AFTER = re.compile(rf"{PERCENT.pattern} (?:sales )?tax\b")
 _TOTAL = re.compile(
     r"\b(?:total|altogether|whole|entire|everything|together|combined|both|pair"
     r"|all (?:of|them|this|that)|for the (?:set|lot|bunch))\b"
@@ -240,7 +246,7 @@ class Unused(str):
     kinds: frozenset[What]  # what the words call it
     is_price: bool  # the owner's own words call it what the customer pays
     changes: bool  # "$20 off"
-    is_rate: bool  # what the shop charges for an hour
+    is_rate: bool  # what the shop charges for an hour, or the sales tax
     no_count: bool  # not surely how many, beside another price: "belt is 20 plugs are 12 each"
     is_markup: bool  # "the usual 25% markup"
     corrects: bool  # "no, make it 8"
@@ -251,7 +257,7 @@ class Unused(str):
     @property
     def may_be_cost(self) -> bool:
         """Whether it can be what the shop pays. A clear selling price can't, nor "25% markup"."""
-        if self.is_markup:
+        if self.is_markup or self.is_rate:
             return False
         return "supplier_cost" in self.kinds or self.changes or not self.is_price
 
@@ -282,7 +288,7 @@ def plain(text: str) -> str:
     return re.sub(r"\b(hrs?|ea)\. (?=[a-z])", r"\1 ", text)  # "8 hrs. for the clutch"
 
 
-def _spelled(words: str) -> Decimal | None:
+def spelled(words: str) -> Decimal | None:
     """ "Four hundred and fifty". "Four fifty" can be two prices, so it is none."""
     total, part, last = 0, 0, ""
     for word in re.findall(r"[a-z]+", words):
@@ -363,7 +369,7 @@ class _Message:
         if said["digits"]:
             value = Decimal(said["digits"].replace(",", "")) * _TIMES[said["times"]]
         elif said["words"]:
-            value = _spelled(said["words"])
+            value = spelled(said["words"])
         elif said["single"]:
             value = Decimal(1)
         elif said["hours"] and (said["half"] or said["over"]):  # not the 1/2 bolt
@@ -391,6 +397,10 @@ class _Message:
         bare = kind == "bare"
         unit = bare and _UNIT_OF_CAR.match(after)
         unread = shared or cut or thousands or (bare and _UNREAD_UNIT.match(after))
+        small = bare and value is not None and value < _FEW
+        few_pieces = bare and value is not None and value <= _MOST_PIECES and value % 1 == 0
+        if kind != "hours" and not said["each"]:
+            unread = unread or is_factor(before, after, small=small, count=few_pieces)
         # A bare 2015 is a model year, and "the 5.0" an engine.
         year = (
             bare and value is not None and 1950 <= value <= 2050 and value not in (1950, 2000, 2050)
@@ -471,11 +481,11 @@ def _read(text: str, car: Car | None) -> _Message:
     return _Message(text, car)
 
 
-def _message(text: str) -> _Message:
+def message_of(text: str) -> _Message:
     return _read(str(text), text.car if isinstance(text, Told) else None)
 
 
-def _spots(quoted: str, text: str) -> list[tuple[int, int]]:
+def where(quoted: str, text: str) -> list[tuple[int, int]]:
     """Where these words stand in a message, as whole words."""
     words = plain(quoted).strip(" .,;:!?\"'\u201c\u201d")
     spots = list[tuple[int, int]]()
@@ -493,8 +503,8 @@ def _find(
 ) -> tuple[int, _Message, list[tuple[int, int]]] | None:
     """The latest message with these words, and where they stand in it."""
     for at in reversed(range(since, len(messages))):
-        message = _message(messages[at])
-        if spots := _spots(words, message.text):
+        message = message_of(messages[at])
+        if spots := where(words, message.text):
             return at, message, spots
     return None
 
@@ -511,7 +521,7 @@ def read(quoted: str, messages: Sequence[str], item: str = "", *, since: int = 0
 
 def number_at(messages: Sequence[str], at: int, place: int, *, each: bool) -> Number | None:
     """A number that was read before. None if the message is another one by now."""
-    message = _message(messages[at]) if at < len(messages) else None
+    message = message_of(messages[at]) if at < len(messages) else None
     if message is None or place >= len(message.amounts):
         return None
     value = message.amounts[place].value
@@ -542,7 +552,7 @@ def quoted(
 
 def without_sizes(said: str, sizes: Set[Decimal]) -> str:
     """The message with "the change" for "the 40", "the $40 off" and "the 40 bucks discount"."""
-    message = _message(said)
+    message = message_of(said)
     text = message.text
     for amount in reversed(message.amounts):
         if amount.written in sizes:
@@ -562,7 +572,7 @@ def _is_rejected(text: str, start: int, end: int) -> bool:
 
 def rejected(said: str) -> set[Decimal]:
     """The numbers that the owner doesn't want: "skip the 450", "not 450"."""
-    message = _message(said)
+    message = message_of(said)
     return {
         one.value
         for one in message.amounts
@@ -670,7 +680,7 @@ def _run_together(text: str, first: _Amount, second: _Amount) -> bool:
 def numbers(messages: Sequence[str]) -> set[Decimal]:
     """Every number the owner wrote, to tell which quantities they never mentioned."""
     counts = {"pair": 2, "couple": 2, "both": 2, "dozen": 12}
-    texts = [_message(message) for message in messages]
+    texts = [message_of(message) for message in messages]
     found = {amount.written for text in texts for amount in text.amounts}
     words = {word for text in texts for word in re.findall(r"[a-z]+", text.text)}
     return {value for value in found if value is not None} | {
@@ -788,7 +798,7 @@ def unused(
 
     A bare number without a name may answer the `question` that came before, about the vehicle.
     """
-    message = _message(said)
+    message = message_of(said)
     about_car = is_about_the_car(question)
     found = list[Unused]()
     for group in _ranges(message, _sorted(message, _known(lines)).prices):
@@ -817,7 +827,7 @@ def unused(
         rate = _RATE.search(about.own) or (
             amount.each and _HOUR_AFTER.match(message.text, amount.end)
         )
-        one.is_rate = bool(rate) and not one.is_time
+        one.is_rate = bool(rate or _is_tax(message.text, amount)) and not one.is_time
         one.no_count = about.is_either and about.has_other_price
         one.is_markup = MARKUP_SIZE.match(message.text, amount.end) is not None
         one.corrects = _CORRECTED.match(one) is not None
@@ -825,6 +835,13 @@ def unused(
         one.named, one.lines = _lines_named(about, one, lines)
         found.append(one)
     return found
+
+
+def _is_tax(text: str, amount: _Amount) -> bool:
+    """Whether a percentage is the sales tax: the word stands right beside it."""
+    before = text[max(0, amount.start - 30) : amount.start]
+    percent = PERCENT.match(text, amount.end)
+    return bool(percent and _TAX_BEFORE.search(before)) or bool(_TAX_AFTER.match(text, amount.end))
 
 
 def _best(words: set[str], lines: Set[str], *kinds: Mapping[str, str]) -> set[str]:
@@ -997,7 +1014,7 @@ def clash(
     if about.is_either:
         return Refusal("That may be a price, or how many. Ask for the price or time of this line.")
     if _RATE.search(own) and amount.kind != "hours":
-        return Refusal("That is the shop's rate. Only an administrator can change it.")
+        return Refusal("That is the labor rate. Use set_rate for it.")
     if bare and not (each or said or named or _LABOR.search(own)) and is_about_the_car(question):
         return _Elsewhere("That answers the question about the vehicle.")
     if hours:

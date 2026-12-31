@@ -582,12 +582,20 @@ function editLine(l) {
       refreshFitment();
     };
   refreshFitment();
+  let isUsual = !!l.usual_markup;
   if (manual) {
     $("override").oninput = () => ($("markup").value = "");
-    $("markup").oninput = () => ($("override").value = "");
+    $("markup").oninput = () => {
+      $("override").value = "";
+      isUsual = false; // typed for this line, so a correction of the quote's markup leaves it
+    };
     $("cost").onchange = () => {
       const [cost, markup, price] = ["cost", "markup", "override"].map((id) => $(id).value.trim());
-      $("markup").value = startingMarkup(l, user.settings, { cost, markup, price });
+      const own = current.document.markup_percent; // given in the chat, for this quote only
+      const usual = own == null ? user.settings : { markup_percent: own };
+      const start = startingMarkup(l, usual, { cost, markup, price });
+      if (start !== markup) isUsual = true;
+      $("markup").value = start;
     };
   }
   $("applyLine").onclick = () => {
@@ -607,6 +615,7 @@ function editLine(l) {
       Object.assign(l, {
         unit_cost: cost || null,
         markup_percent: mark || null,
+        usual_markup: !!mark && isUsual,
         unit_price: price || null,
       });
     }

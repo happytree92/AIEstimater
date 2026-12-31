@@ -1,4 +1,4 @@
-"""Whether the owner's words are a yes to what the chat showed (ADR-0044).
+"""Whether the owner's words are a yes to what the chat showed (ADR-0044), or a no to a part.
 
 The model decides what a reply is about and quotes the words. This code says yes only to a
 message that is built from nothing but the phrases below. Any other word, number, sign or
@@ -9,6 +9,8 @@ the next yes counts. Adding a phrase is safe only if it can mean nothing else.
 import re
 from collections.abc import Set
 from decimal import Decimal
+
+from estimator.tools.items import word_set
 
 _LONGEST = 300  # a plain yes is short
 
@@ -97,6 +99,15 @@ def _line(names: Set[str]) -> str:
     )
 
 
+def _clause_of(said: str, found: re.Match[str]) -> tuple[str, str]:
+    """The clause around these words, with its question mark, and what comes after it."""
+    breaks = list(_CLAUSE.finditer(said))
+    start = max((mark.end() for mark in breaks if mark.end() <= found.start()), default=0)
+    after = (mark.start() for mark in breaks if mark.start() >= found.end())
+    end = min(after, default=len(said))
+    return said[start:end].strip() + ("?" if said[end : end + 1] == "?" else ""), said[end:]
+
+
 def doubt(
     quoted: str,
     message: str,
@@ -122,11 +133,7 @@ def doubt(
     if customer:
         beside = rf"(?:(?:it|that|this|the quote) is )?for {re.escape(_plain(customer))}"
     if not whole:
-        breaks = list(_CLAUSE.finditer(said))
-        start = max((mark.end() for mark in breaks if mark.end() <= found.start()), default=0)
-        after = (mark.start() for mark in breaks if mark.start() >= found.end())
-        end = min(after, default=len(said))
-        clause = said[start:end].strip() + ("?" if said[end : end + 1] == "?" else "")
+        clause, _ = _clause_of(said, found)
         more = _line(names)
         # The AI chose the lines. A bare "yes" doesn't say which, so then nothing else may follow.
         if re.search(rf"(?<!\w)(?:{more})(?!\w)", _written_out(clause, numbers)):
@@ -134,3 +141,152 @@ def doubt(
     if _is_yes(about, beside=beside, more=more, numbers=numbers):
         return None
     return "That is not a plain yes: it asks, changes or leaves out something."
+
+
+# A yes that says itself what it is about. "Sounds good" can answer anything.
+_NAMES_QUOTE = re.compile(
+    r"\b(?:quote|total|pdf|everything|accept(?:ed)?|approved?)\b|\bN\b|\blooks? (?!like)"
+)
+# A question about the quote has only these words, and the names of the lines that wait for a yes.
+_OF_QUOTE = word_set(
+    "do does is are was be been has have would will can could may might shall should want "
+    "wants like you we i me us let know if it its it's that that's this these those they all "
+    "both everything each one the your my a an of for on in to at with by from and as how "
+    "what when whether here now so then ok okay alright yes please just still about up out "
+    "over any far check look looks looking sound sounds seem seems see good great right "
+    "correct fine perfect work works working happy comfortable agree accept accepted "
+    "accepting approve approved approval confirm ready set go going ahead proceed continue "
+    "move forward done complete final finalize finalise finish finished call wrap make create "
+    "generate prepare produce get give send sent print export save pdf document customer "
+    "client quote estimate mark lock total totals number numbers amount amounts "
+    "suggested suggestion "
+    "suggestions value values line lines hour hours time price prices quantity quantities "
+    "labor say tell i'll we'll i'd we'd you'd you're "
+)
+# "Let me know if you want the belt." It waits for an answer without a question mark.
+_OFFERS = re.compile(
+    r"\b(?:(?:let|tell) (?:me|us)|if (?:you|i|we|it|they|this|that|these|those|all|everything)|want"
+    r"|happy to|(?:just|please) say|say (?:the|so|yes)|you (?:may|might|could)"
+    r"|(?:i|we) (?:can|could|will|would|should|may|might)(?!'t| not\b)|(?:i|we)'(?:ll|d)"
+    r"|(?:would|should|shall|can|could|do) (?:i|we|you))\b"
+)
+# Those that offer to do something. Others don't count before a last question about the quote.
+_ACTS = re.compile(
+    r"\b(?:(?<!may )(?<!might )want|happy to|say (?:the|so|yes)"
+    r"|(?:i|we) (?:can|could|will|would|should|may|might)(?!'t| not\b)"
+    r"|(?:i|we)'(?:ll|d)|if you (?:like|need|prefer)"
+    r"|(?:would|should|shall|can|could|do) (?:i|we|you))\b"
+)
+_QUESTION = re.compile(r"(?:[^.!?\n]|\.(?=\d))*\?")
+_CLAUSES = re.compile(
+    r"[.!?\n](?!\d)|[,;:()\u2014\u2013]|\band (?=(?:i|we|you|let|tell|say|just)\b)"
+)
+# These only say how to answer. What they are about stands beside them.
+_ONLY_SAY = word_set("let tell me us know just please say so yes the word then")
+# Without one of these it is a question about something else: "Do you want labor on it?"
+_JUDGES = re.compile(
+    r"\b(?:good|great|right|correct|fine|perfect|ok|okay|alright"
+    r"|works?(?! (?:out|up|on)\b)|happy|comfortable|agree"
+    r"|accept(?:ed|ing)?|approv(?:e|ed|al)|confirm|ready|all set"
+    r"|go(?! (?:up|over|at|for|into)\b)"
+    r"|proceed|forward|done|finali[sz]e"
+    r"|finish(?:ed)?|complete|final|send|sent|print|export|pdf|(?:sound|seem)s?"
+    r"|looks?(?! (?:up|over|at|for|into)\b)|(?:lock|wrap) (?:it|this) (?:in|up)"
+    r"|what you want)\b"
+)
+
+
+def is_for_something_else(message: str, prose: str, *, names: Set[str]) -> bool:
+    """Whether a plain yes may answer another question of the last reply than one about the quote.
+
+    `prose` is that reply without the quote, and `names` are the words for the lines that the yes
+    may be about. A yes to "Do you want me to add the drive belt?" accepts nothing. Closed by
+    default: every question of the reply, and every offer, must be one about the quote.
+    """
+    said = _written_out(_plain(message), frozenset())
+    if _NAMES_QUOTE.search(said):
+        return False
+    text = _plain(prose)
+    questions = _QUESTION.findall(text)
+
+    def is_of_quote(one: str) -> bool:
+        return bool(_JUDGES.search(one)) and _words(one) <= _OF_QUOTE | names
+
+    closes = text.rstrip("*_ ").endswith("?") and is_of_quote(questions[-1])
+    offer = _ACTS if closes else _OFFERS
+    offers = [one for one in _CLAUSES.split(_QUESTION.sub("\n", text)) if offer.search(one)]
+    said_so = [one for one in offers if not _words(one) <= _ONLY_SAY]
+    return not all(map(is_of_quote, [*questions, *said_so]))
+
+
+def _words(text: str) -> set[str]:
+    found = re.findall(r"[^\s,;:?*\"()\u201c\u201d]+", text)
+    return {word for word in found if re.search(r"\w", word)}
+
+
+# --- A no to a part ------------------------------------------------------------------------
+
+_BESIDE_NO = r"please|thanks|thank you|ok|okay|yes|yeah|for now|today"
+_NOT = re.compile(r"\b(do|does|did)n'?t\b")
+# "No belt. Actually, add it". So does the name of the part, when it comes again.
+_TURNS = re.compile(
+    r"\b(?:wait|actually|again|back|never ?mind|it|that|this|them|those|these|both)\b"
+)
+_FROM = r"(?: (?:from|of) (?:the|this) (?:quote|estimate))?"
+
+
+def clause_with(quoted: str, message: str) -> str:
+    """The clause of the message that holds these words, or nothing."""
+    said, words = _plain(message), _plain(quoted).strip(" .,;:!?\"'\n")
+    found = re.search(rf"(?<!\w){re.escape(words)}(?!\w)", said) if words else None
+    return _clause_of(said, found)[0] if found else ""
+
+
+def clauses(message: str) -> list[str]:
+    return [one for part in _CLAUSE.split(_plain(message)) if (one := part.strip())]
+
+
+def no_doubt(
+    quoted: str, message: str, *, items: Set[str], lines: Set[str], asked: bool
+) -> str | None:
+    """Why the latest message is no plain no to these parts, or None if it is one.
+
+    `items` are the words that name the parts, and `lines` those that name what is on the quote.
+    A clause that names a part is enough. Otherwise all of the message counts, and only if the
+    chat `asked` about these parts.
+    """
+    said, words = (_NOT.sub(r"\1 not", _plain(text)) for text in (message, quoted))
+    words = words.strip(" .,;:!?\"'\n")
+    found = re.search(rf"(?<!\w){re.escape(words)}(?!\w)", said) if words else None
+    if found is None:
+        return "The user did not write those words in the latest message."
+
+    def named(words: Set[str]) -> str:
+        some = "|".join(sorted(map(re.escape, words), key=len, reverse=True)) or r"(?!)"
+        one = rf"(?:(?:the|a|an|any|that|those|these|new) )?(?:{some})(?:e?s)?"
+        return rf"{one}(?:(?: (?:and|or))? {one}){{0,6}}"
+
+    def is_no(text: str, what: str) -> bool:
+        no = "|".join(
+            (
+                rf"(?:no|not|skip|without|leave (?:out|off)) (?:{what})|no (?:{what}) needed",
+                rf"leave (?:{what}) (?:out|off)|(?:{what}) (?:is|are) not needed",
+                rf"take (?:{what}) (?:off|out){_FROM}|take (?:off|out) (?:{what})",
+                rf"(?:remove|drop|delete) (?:{what}){_FROM}",
+                rf"(?:(?:i|we|he|she|they|you) )?(?:do|does|did) not (?:need|want) (?:{what})",
+                r"no thanks|no thank you|not needed|not this time|no|nope|nah|none",
+            )
+        )
+        phrase = rf"(?:{no}|(?:just|only) {named(lines)}|{_BESIDE_NO})"
+        row = rf"{_SIGNS}*{phrase}(?:{_BETWEEN}{phrase})*{_SIGNS}*"
+        return bool(re.fullmatch(row, text) and re.search(rf"(?<!\w)(?:{no})(?!\w)", text))
+
+    if len(said) <= _LONGEST:
+        clause, after = _clause_of(said, found)
+        if about := re.compile(rf"(?<!\w){named(items)}(?!\w)").search(clause):
+            is_turned = _TURNS.search(after) or about.re.search(after)
+            if is_no(clause, named(items)) and not is_turned:
+                return None
+        elif asked and is_no(said, r"it|that|them|those|these|any|either"):
+            return None
+    return "That is not a plain no to these parts."

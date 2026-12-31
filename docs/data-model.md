@@ -314,6 +314,17 @@ workspace, ends it. `taken_off` on the draft lists lines that were removed while
 they wait again if they come back. All of these are left out when empty. 0.10.1 and 0.11.0 ignore them, and
 show a line that waits as missing.
 
+`markup_percent` on the draft is the markup that the owner gave in the chat for this quote only. Without
+it the setting counts. The tax and labor rate already have their own fields. `declined` lists the parts
+that the owner said no to, by number and name, so that the chat doesn't name them again. Both are left
+out when empty. 0.10.1 to 0.13.0 ignore them, and drop them when they save. Costs that were priced with
+the markup stay priced, because each line has its own `markup_percent`.
+
+`usual_markup` on a line says that its markup is the one of the quote or the shop. A new markup for the
+quote reaches such a line, also while it waits (`held.kept`). One that the owner typed for the line stays.
+It is left out when not set, and 0.10.1 to 0.13.0 drop it. In a draft without it, a line with a `source`
+follows the quote, because the chat set its markup. Any other line keeps its markup, and the reply says so.
+
 `estimates.shown_generation` is the version of the quote that the chat drew last, written in the
 same transaction. It is null for a quote that the chat hasn't shown since the upgrade.
 

@@ -100,7 +100,17 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
 - A price that you typed here is yours. A cost in the chat only goes beside it.
 - One price goes on one line, unless you say “each”. For several of a part, say what one costs: “4 plugs at
   12 each”. The app asks about “4 plugs at 12”.
-- The labor rate, tax and markup are set in Administration. “Labor rate should be 130” changes nothing here.
+- **If the tax rate, labor rate or markup isn't set, the chat asks for it.** Answer there: “tax is 8.25%”,
+  “labor rate 130”, “30% markup”. It counts for this quote only, and the reply shows your words and the rate
+  that the app read. Your settings don't change. You can also change a rate for one quote this way.
+- **Say a rate on its own.** Several in one message are fine: “tax 8.25%, labor rate 130, 30% markup”. With
+  anything else in the message that the app doesn't understand, such as “8% tax, but he's exempt”, it asks
+  again. “400 for labor” is no rate per hour. Say “130 an hour”.
+- **Give the whole rate, not the change.** “Plus 10 an hour” or “2% more tax” is asked about. Say “the labor
+  rate is 130”.
+- **A markup is for the whole quote.** “30% markup on that one” is asked about. So is “our markup is 30%”
+  after a question about one line. Then say “30% markup on all parts”. A line with a markup that you
+  typed in the workspace keeps it, and the reply says which line.
 - What you said for another car earlier in the chat doesn't count for the current quote.
 - **After a discount, a bare number is asked about.** You say “knock 40 off the kit” and then “make it 30”. That can be
   the new price or the amount off, so the line waits. The same goes for a percentage and for hours. Say the whole price,
@@ -121,8 +131,20 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
   gave before. Give your price again.
 - **Known limits.** Labor can't have a fixed price. It is hours times the shop rate, and with a price
   for it the line asks for the hours. If the AI doesn't react to a price without “$” that looks like a
-  year, such as “kit 1999”, or to words without a number, such as “kit is free”, nothing is held. If you mention a price in passing, such as last year's, the part may wait
+  year, such as “kit 1999”, or to words without a number, such as “kit is free”, nothing is held. “No tax”
+  needs a number: say “tax is 0%”. If you mention a price in passing, such as last year's, the part may wait
   for your answer.
+
+### What the last job had
+
+- **“Not on this quote: … also had …”** below the quote names the parts and materials that the similar past
+  job was billed for and this quote lacks. It is the same job that the hours can come from, the newest if
+  there are several. Nothing is added by itself. Say which to add, or “no belt”. A part that you say no
+  to, or tell the chat to take off, isn't named again. “No” alone is about the parts that you were asked
+  about, or that you see there. With two belts on the list, say which one. Saying yes to the whole quote
+  also ends it for the parts that it named.
+- **“Nothing similar on record”** stands above a new quote when no approved job did such work on the
+  same make and model. A past job with several labor rows lends no hours, but this isn't said then.
 
 ### Accept a quote
 
@@ -202,6 +224,9 @@ The app picks the past job itself, and leaves a line open if it isn't sure:
   “Filter” there. “Spark plug, replaces SP-8” gets the price of SP-8 if that is listed as “Spark plug
   (replaces SP-6)”, because every word is there. For the same reason “Clips for brake pads BP-501” gets the
   price of “Brake pads with clips for F-150”.
+  A listed name that starts with the number of another part can lend its price to that part: with
+  “WP-21 water pump gasket” on the list, whose own number is WG-5, “Water pump WP-21” gets the price of the
+  gasket if the AI picks it. The quote then shows the name of the gasket, so check the name before you accept.
   A part that is listed without a price and without its oil grade can get the last price of another grade.
 
 To accept:

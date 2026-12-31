@@ -524,7 +524,7 @@ def test_a_quote_picks_up_settings_it_was_waiting_for(shop: Shop) -> None:
         engine.dispose()
     seen: list[dict[str, Any]] = []
     shop.say("Pilot bearing, 2015 Mustang GT", [job()], noting(seen, "The tax rate is not set."))
-    assert "No sales tax rate is set" in seen[0]["error"]
+    assert seen[0]["ask_for"] == ["sales tax rate"], "the quote starts without it"
     settings()
     build = [job(), add(new("part", "Pilot bearing"), new("labour", "Fit bearing", ""))]
     shop.say("Pilot bearing, 2015 Mustang GT", build, "What does it cost you?")
