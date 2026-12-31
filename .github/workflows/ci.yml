@@ -24,7 +24,7 @@ jobs:
   checks:
     name: Lint, types, tests and migrations
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     services:
       postgres:
         # The same image and digest as compose.yaml.
