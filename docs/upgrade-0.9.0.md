@@ -32,6 +32,9 @@ list of tools and the name of the prompt.
 - **Your own job lists.** Correct a quote, then say “save this as my cam list”. The next quote for the same
   work, make, model and engine starts with those parts. “Use my cam list” adds them to any other. Prices,
   hours and the customer aren't saved.
+- **Paste a RockAuto cart into the chat,** as its link or as the copied page. Each part becomes a line with its
+  number, quantity and your cost, plus your usual markup. The app asks for shipping. No price in the cart and
+  no link goes to the AI. See [Paste a parts cart](workspace.md#paste-a-parts-cart).
 - **Tax on labor is a setting,** on by default. Part numbers with ten digits show again.
 - **“Save a copy” needs a yes of its own.** The copy of an accepted quote kept the old yes before, even for
   another car.
@@ -52,6 +55,9 @@ list of tools and the name of the prompt.
 - **A web search can hold a customer's name** if you write it in the chat, it isn't on the quote as the customer, and the
   AI puts it into the work. The search shows below the reply. Use invented names.
 - **Two jobs in one message:** only the first is looked up.
+- **A pasted cart** without quantities, from a normal paste, has them worked out from price and total. One wrong digit in a
+  price can slip through there, so check the marked lines, or paste the link. Its fit notes aren't copied. The supplier can
+  change or close its page at any time; then nothing is added.
 
 **Going back to 0.13.0** needs no restore. It ignores the lists, and they are there again when you update.
 **Don't downgrade the database,** because that deletes them. Put your own profile files back as they were:

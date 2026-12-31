@@ -87,14 +87,22 @@ chat always shows the latest saved version, including changes made here.
 
 ### Paste a parts cart
 
-The app can read a cart from RockAuto, but it doesn't put the parts on a quote yet. It says what it found or why it can't
-use the cart.
+Fill a cart at RockAuto, then paste it into the chat. The app puts every part on the quote with its number, quantity and
+cost, plus your usual markup. Without a quote in that chat, it starts one with the cart's vehicle and asks for the work.
 
 - **Paste the link** that the site gives you for sharing the cart. The app opens that one page once and nothing else. Your
   administrator can turn this off with `ESTIMATOR_OPEN_CART_LINKS` (`PILOT_OPEN_CART_LINKS` in the pilot and Portainer).
 - **Or copy the whole page and paste it with Ctrl+Shift+V.** A normal paste loses the quantities.
 - **Paste it alone.** Words around it aren't passed on, and an amount or a second vehicle among them refuses the cart.
-- **One vehicle, US dollars, no discount.** If anything isn't clear, nothing is used.
+- **One vehicle, US dollars, no discount.** If anything isn't clear, or the rows don't add up, nothing is added.
+- **A line that asks for the same part gets the cart's cost and quantity.** Your own selling price stays. If the app can't
+  tell which line it is, the part gets a line of its own, and the reply says what may be on the quote twice.
+- **A cart for another car adds nothing.** With another engine the parts are added, and the reply asks you to check.
+- **A core charge** is a line of its own, without markup and with tax. **Shipping** isn't in the cart: tell the chat what it
+  costs, without markup, or say “no shipping”.
+- **Paste the changed cart again** to update costs and quantities. A part that you took out of the cart stays on the quote, and
+  the reply names it.
+- **Check that each part fits.** The site's fit notes, such as “with sport package”, aren't copied.
 
 ### Answer in your own words
 

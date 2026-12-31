@@ -28,10 +28,7 @@ WHICH = "Which cart? Send one link." + NOTHING
 NO_CART_LINK = "That isn't a cart link I can open. Paste the page's text." + NOTHING
 LONG = "Send the link on its own, in a short message." + NOTHING
 LINKS_OFF = "I can't open links here. Paste the page's text." + NOTHING
-READ = (
-    "I read the cart, and it adds up. I can't put a cart on a quote yet, so nothing was added. "
-    "I read only the cart. Send anything else on its own."
-)
+READ = "I read the cart, and it adds up. I read only the cart. Send anything else on its own."
 NOT_READ = (
     "I read nothing in this message. Paste the cart alone, without other words. "
     "If it isn't a cart, write the prices in a sentence."

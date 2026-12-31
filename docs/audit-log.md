@@ -1223,5 +1223,6 @@ See ADR-0037 and D-078. No server deployment.
   blocker. The app still refuses some ordinary wordings of a rate. A script played the AI and the web.
 - **What joining the parts found:** lines from a job list ignored the setting for tax on labor and the check of the fit.
 - **The lesson:** join early. Both faults lay between the parts.
-- **Later, on the Owner's word:** the pasted cart, "if needed" lines, outside work and sections. Their code is on
-  branches, unfinished.
+- **Later, on the Owner's word:** "if needed" lines, outside work and sections. Their code is on branches, unfinished.
+- **The pasted cart was added** at the Owner's word (D-112). The first design gave the AI the names in a cart, so that it
+  could match them to lines. Now code does it alone, so nothing of a cart goes to the AI except what the quote then says.

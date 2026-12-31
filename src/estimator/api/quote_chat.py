@@ -145,7 +145,7 @@ class QuoteRun(ChatRun):
         return text
 
     async def _answer_cart(self, found: carts.Pasted) -> str:
-        """The reply to a pasted cart. The app writes it: the AI gets no request."""
+        """The app's words on a pasted cart. The AI gets no request."""
         opens = self.services.open_cart
         error = None
         try:
@@ -156,7 +156,7 @@ class QuoteRun(ChatRun):
                 if opens is None:
                     raise CartError(carts.LINKS_OFF)
                 text, read = await opens(found.value), read_page
-            await asyncio.to_thread(read, text)
+            await self._tools.add_cart(await asyncio.to_thread(read, text))
         except CartError as exc:
             error = str(exc)
         log.info("chat_cart", kind=found.kind, read=error is None, request_id=self.request_id)
@@ -164,7 +164,8 @@ class QuoteRun(ChatRun):
 
     async def text_deltas(self) -> AsyncIterator[str]:
         if self._pasted is not None:
-            self.parts.append(await self._answer_cart(self._pasted))
+            said = await self._answer_cart(self._pasted)
+            self.parts.append("\n\n".join(filter(None, [said, await self._below()])))
             yield self.text
             return
         shown = False

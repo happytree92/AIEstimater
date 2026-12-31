@@ -8,6 +8,7 @@ import json
 import logging
 import re
 from collections.abc import Iterator
+from dataclasses import replace
 from io import StringIO
 
 import pytest
@@ -21,14 +22,15 @@ from estimator.ingest.cart_page import DID_NOT_OPEN
 from estimator.orchestrator import pasted
 from estimator.orchestrator.cart_marks import LINK_NOTE
 from estimator.orchestrator.llm import ProviderError, ProviderErrorKind
-from tests.cart_pages import LINK, cart, copied, html
+from tests.cart_pages import LINK, Item, Page, cart, copied, html
 from tests.conftest import REPO_ROOT, MemoryRecorder, auth_headers, make_settings
 from tests.integration.test_quote_chat import Script, Shop, add, job, new, noting
 from tests.integration.test_workspace import ADMIN, API, OWNER, login
 
 ID = "0123456789abcdef" * 2
 SITE = f"https://www.rockauto.com/en/cart/?cartid={ID}"
-CART = cart(6, cores=True)
+CART = replace(cart(6, cores=True), vehicles=("2015 FORD MUSTANG GT 5.0L V8",))
+CAR = "2015 Mustang GT"
 OWN = "Jane Demo, 1 Sample Street, jane at demo"
 PAGE = html(CART).replace("Copyright", OWN)
 TABLE = copied(CART, table=True) + f"\n\n{OWN}"
@@ -77,13 +79,16 @@ class Watched(Shop):
 
     site: Site
     log: StringIO
+    quote: str
 
-    def database_text(self) -> str:
-        """Every row of every table."""
+    def database_text(self, *, quotes: bool) -> str:
+        """Every row of the table of quotes, or of every other table."""
         engine = create_engine(self.database)
         rows: list[str] = []
         with engine.connect() as connection:
             for table in inspect(engine).get_table_names():
+                if (table == "estimates") is not quotes:
+                    continue
                 query = f'SELECT row_to_json(t)::text FROM "{table}" t'  # noqa: S608  # our tables
                 rows += [str(row[0]) for row in connection.execute(text(query))]
         engine.dispose()
@@ -95,21 +100,32 @@ class Watched(Shop):
             json.dumps([request.system, request.messages, request.provider_params()], default=str)
             for request in self.script.requests
         )
-        rows = self.database_text()
+        rows, quotes = self.database_text(quotes=False), self.database_text(quotes=True)
         assert "chat_quote" in logged
         assert "Pads" in requests, "the search looks at the real requests"
-        assert "Pads" in rows
+        assert "Pads" in quotes
         for name, where in (("requests", requests), ("database", rows), ("log", logged)):
             assert found_in(where) == [], name
+        # A quote holds what its parts cost, and nothing else of the cart.
+        kept = [one for one in found_in(quotes) if not re.fullmatch(r"[\d.,]+", one)]
+        assert kept == []
 
-    def paste(self, message: str, *, stream: bool = False) -> str:
-        """A message that the app answers itself: no AI call, no quote."""
+    def paste(self, message: str, *, stream: bool = False, chat: str | None = "chat-1") -> str:
+        """A message that the app answers itself, without an AI call. Gives its own words."""
         before = len(self.script.requests)
-        reply = self.say(message, stream=stream)
+        reply = self.say(message, stream=stream, chat=chat)
         assert len(self.script.requests) == before
-        assert found_in(reply) == []
-        assert not re.search(r"\$|### Quote", reply)
-        return reply
+        words, _, quote = reply.partition("\n\n### Quote")
+        assert found_in(words) == []
+        assert "$" not in words
+        assert bool(quote) == words.startswith(pasted.READ)
+        self.quote = quote
+        return words
+
+    def pdf_status(self) -> int:
+        generation = self.client.get(API + "/estimates/1").json()["generation"]
+        made = self.client.post(API + "/estimates/1/export", json={"generation": generation})
+        return made.status_code
 
     def background(self) -> None:
         """The title, tags and suggested replies that Open WebUI asks for after each reply."""
@@ -185,7 +201,8 @@ PASTES = {
 def test_nothing_of_a_cart_leaves_the_app(chat: Watched, name: str) -> None:
     message, error = PASTES[name]
     reply = chat.paste(message)
-    assert reply == pasted.reply(error, first=True, links=True)
+    assert reply.startswith(pasted.reply(error, first=True, links=True))
+    assert ("came from the cart" in reply) is (error is None)
     assert chat.site.opened == ([ID] if name == "link" else [])
     chat.background()
     chat.nothing_left()
@@ -196,7 +213,7 @@ def test_nothing_of_a_cart_leaves_the_app(chat: Watched, name: str) -> None:
     down = ProviderError(ProviderErrorKind.UNAVAILABLE, "down")
     chat.say("What is open?", [("show_quote", {})], down, stream=True)
     assert chat.errors
-    assert chat.paste(PLAIN, stream=True) == pasted.reply(None, first=False, links=True)
+    assert chat.paste(PLAIN, stream=True).startswith(pasted.reply(None, first=False, links=True))
     chat.say("Show it", [("show_quote", {})], "Here it is.")
     chat.background()
     chat.nothing_left()
@@ -280,7 +297,7 @@ def test_links_are_never_opened_when_they_are_off(without_links: Watched) -> Non
     chat = without_links
     assert chat.paste(SITE) == pasted.reply(pasted.LINKS_OFF, first=True, links=False)
     assert chat.site.opened == []
-    assert chat.paste(PLAIN) == pasted.reply(None, first=False, links=False)
+    assert chat.paste(PLAIN).startswith(pasted.reply(None, first=False, links=False))
     chat.nothing_left()
 
 
@@ -297,10 +314,15 @@ def test_only_a_link_that_the_owner_pasted_now_is_opened(chat: Watched) -> None:
 
 def test_a_yes_after_a_cart_still_accepts_the_quote(chat: Watched) -> None:
     chat.paste(PLAIN)
-    chat.say("Show it", [("show_quote", {})], "Here it is.")
+    lines = chat.client.get(API + "/estimates/1").json()["document"]["lines"]
+    shipping = next(one["line_id"] for one in lines if one["description"] == "Shipping")
+    change = {"line": shipping, "action": "remove", "quantity": ""}
+    chat.say("No shipping", [("change_line", change)], "Taken off.")
     seen: list[dict[str, object]] = []
-    chat.say("Looks good", [("accept", {"words": "Looks good"})], noting(seen, "Done."))
-    assert "not seen" not in str(seen[0])
+    chat.say(
+        "Looks good", [("accept", {"lines": [], "words": "Looks good"})], noting(seen, "Done.")
+    )
+    assert "error" not in seen[0]
 
 
 def test_the_search_finds_a_leak(chat: Watched) -> None:
@@ -316,3 +338,68 @@ def test_the_search_finds_a_leak(chat: Watched) -> None:
     chat.script.requests = chat.script.requests[:1]
     with pytest.raises(AssertionError, match="database"):
         chat.nothing_left()
+
+
+# --- What the cart does to the quote -----------------------------------------------------
+
+SMALL = Page(
+    (
+        Item("Brake & Wheel Hub : Brake Pad", "DEMO", "BP100", "Ceramic", "50.00", "1"),
+        Item("Cooling System : Water Pump", "DEMO", "WP200", "", "80.00", "2", "10.00"),
+    ),
+    ("2015 FORD MUSTANG GT 5.0L V8",),
+)
+
+
+def test_a_cart_fills_the_quote_and_waits_for_a_yes(chat: Watched) -> None:
+    """Pads $50 and two pumps at $80, each plus 25 %: $62.50 + $200. Cores $20, shipping $15."""
+    said = chat.paste(html(SMALL))
+    assert "Lines 2 and 3 came from the cart. Line 1 now has the cart's cost" in said
+    assert "What does shipping cost?" in said
+    chat.say("For Demo Customer", [job(work="Pads", customer="Demo Customer")], "OK.")
+    price = {"line": "L4", "words": "$15", "meaning": "supplier_cost"}
+    reply = chat.say("Shipping is $15", [("set_price", price)], "Added.")
+    assert "$327.25" in reply  # 297.50 and 10 % tax
+    assert "$15.00" in reply
+    seen: list[dict[str, object]] = []
+    assert chat.pdf_status() == 409
+    chat.say(
+        "Looks good", [("accept", {"lines": [], "words": "Looks good"})], noting(seen, "Done.")
+    )
+    assert "error" not in seen[0]
+    assert chat.pdf_status() == 200
+    assert "already on the quote" in chat.paste(html(SMALL))
+
+
+def test_a_cart_for_another_vehicle_adds_nothing(chat: Watched) -> None:
+    other = replace(SMALL, vehicles=("2012 HONDA CIVIC 1.8L L4",))
+    said = chat.paste(html(other))
+    assert "2012 Honda Civic" in said
+    assert "Nothing was added." in said
+    assert chat.quote == ""
+
+
+def test_a_cart_can_start_a_quote(chat: Watched) -> None:
+    chat.history.clear()
+    said = chat.paste(html(SMALL), chat="chat-2")
+    assert "What work is it for?" in said
+    assert "2015 Ford Mustang GT 5.0L V8" in chat.quote
+    assert "$" in chat.quote
+    # The work comes next, and the cart's prices stay.
+    work = job(
+        work="Pads and water pump",
+        year="2015",
+        make="Ford",
+        model="Mustang GT",
+        engine="5.0L V8",
+    )
+    reply = chat.say("Pads and water pump", [work], "Labor?", chat="chat-2")
+    assert "$62.50" in reply
+    chat.nothing_left()
+
+
+def test_a_cart_without_a_chat_or_a_database_says_so(chat: Watched) -> None:
+    body = {"model": "estimator", "messages": [{"role": "user", "content": html(SMALL)}]}
+    response = chat.client.post("/v1/chat/completions", json=body, headers=auth_headers())
+    assert response.status_code == 200
+    assert "Nothing was added." in response.text
