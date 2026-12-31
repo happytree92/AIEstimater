@@ -1190,3 +1190,24 @@ See ADR-0037 and D-078. No server deployment.
   rejects, and the number in the name of a vehicle. The app asks instead, or keeps the listed price.
 - **The reviews found two wrong suggestions** in the import before it was merged: an old price from a pair of PDFs
   beat a newer imported one, and hours counted beside another row that may be labor. Both are fixed.
+
+## 2026-12-28 — Milestone 3 planned, research first (agent)
+
+- **Owner decisions:** go on with the build, with web research in the chat, in order, and the pasted
+  supplier's cart after it (D-107). The live test of 0.13.0 is put off.
+  After a timeline: "go, merge and release it yourself, first release after job lists". Then: "do a large release
+  later on with more things", so there is one release at the end.
+- **Taken out of the roadmap** to stay under its word limit: two how-to notes of the finished milestones 1 and 2.
+- **Looked at first:** how other estimating tools fill a quote. By their own descriptions they start from the shop's
+  past jobs, templates or a licensed labor guide. None of those found names open web search as its main source.
+- **Planned:** 3.0a and 3.0b in the roadmap, with their proof in `acceptance.md`. ADR-0047 (Proposed) says what a
+  search may send, and what may come back.
+
+## 2026-12-28 — A cart link may be opened (agent)
+
+- **Owner decision:** the app opens cart links that the owner pastes, and reads pasted text too (D-108, ADR-0049).
+- **Looked at:** the Owner's own sample, as a file and once through its link, at the Owner's request. Nothing from it is
+  in this repository. For that visit the Owner allowed the site in the build environment. The site's robots.txt blocks the
+  AI vendor's crawler, so agents don't open the site again.
+- **Correction** to the entry before: the notes taken out of the roadmap were for changes 1.1 and 2.6, which are
+  built. Milestone 2 isn't finished, because 2.7 is still open.

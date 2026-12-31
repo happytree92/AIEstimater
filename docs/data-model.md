@@ -95,7 +95,7 @@ IDs, output and engine version together when adding revision storage.
 The result records which rule supplied each price. Historical inference
 and statistical provenance are out of scope for manual inputs.
 
-For `manual-3`, use decimal strings. Percentages are percentage points.
+For `manual-4`, use decimal strings. Percentages are percentage points.
 Quantity is positive with up to four decimal places. Money is nonnegative
 with two decimal places at most. Use round-half-up to cents, first on
 cost times (1 + markup / 100), then on each quantity times its unit price.
@@ -121,6 +121,26 @@ A cost on the line decides the price, so a suggested price never replaces a miss
 markup. A priced line and the totals say `suggested` when they rest on one. The
 engine doesn't know where a value comes from. Without suggested values, results
 match `manual-2`.
+
+### Sections, "if needed" lines and a budget (added in `manual-4`)
+
+These are inputs and results of the engine ([ADR-0050](adr/0050-sections-options-and-versions.md)).
+Drafts and the workspace don't have them yet.
+
+- A line may name its `section`, up to 160 characters. `sections` holds a name and a `subtotal` for
+  each, in the order of their first counted line. It is the sum of the rounded lines, without tax
+  and card fee, so the sections add up to the subtotal. Lines without a section are under "Other",
+  together with a section of that name. If no counted line has a section, or there are no totals,
+  there are no sections.
+- A line with `if_needed` is priced like any other and keeps its issues and its `suggested` mark.
+  It is in no section, subtotal, tax, card fee or total. It doesn't mark the totals as `suggested`,
+  and they don't wait for its price. With only such lines, the totals are 0.00.
+- `budget` changes no price. `budget_left` in the totals is the budget minus the total with tax and
+  card fee. It is below zero if the total is over the budget.
+
+`sections` and `budget_left` are left out when there are none. Without anything new, results match
+`manual-3`. A stored export keeps the version and the amounts it was made with. Nothing prices
+it again.
 
 ## Workspace (0002)
 
@@ -275,8 +295,9 @@ after the owner's yes, and a save clears that price if the quantity is not one.
 - `Entry.effective_quantity` is the only place that chooses between the two quantities.
   `Document.tidied` runs on every save. It drops a suggested value that can't count, because
   the real one is there or the kind of line has no price of its own.
-- `needs_acceptance` is set when the chat changes the lines, vehicle, rate, tax or card fee, and
-  left out otherwise. Saving in the workspace keeps the stored value, whatever the page sends.
+- `needs_acceptance` is set when the page changes the vehicle of a quote from the chat or of a copy, and
+  when the chat changes the lines, vehicle, rate, tax or card fee, and
+  left out otherwise. Any other save in the workspace keeps the stored value, whatever the page sends.
 - `Document.accept` moves suggested values into the real fields, and `source` then says where
   they came from. `Document.for_customer` is the gate before a PDF, so an export never holds a
   suggested value or a mark.
@@ -287,6 +308,16 @@ number in it, and whether the price is for each one. So one written price goes o
 another quantity keeps only a price for each. If the value or the message is another one by now, the app
 ignores them.
 
+`web_number` on a line is a part number that only a web page named, without its dashes
+([ADR-0047](adr/0047-research-in-the-chat.md)). The quote says so while the line still holds that
+number. It is left out when there is none. The numbers come from the search's row in `assistant_events`:
+`kind` is `attempt`, and `data` has `look_up: true`, the words of the job and how many messages the
+owner had written (for the next search in the same chat), and the `findings` in plain letters and digits. That row also
+counts for the two searches of a quote and for the monthly limit.
+
+A row in `assistant_events` with the `kind` `customer` holds the name that a quote had before it was replaced or
+taken off. A web search from the chat may not hold it.
+
 `held` marks a line that waits because the app couldn't use a price or time of the owner's. It holds
 their words, where they are in the chat, whether they speak of a selling price, so that a cost alone
 doesn't settle them (`price`), and what the line said before (`kept`). The real fields are empty meanwhile. A real price or hours, also typed in the
@@ -294,10 +325,28 @@ workspace, ends it. `taken_off` on the draft lists lines that were removed while
 they wait again if they come back. All of these are left out when empty. 0.10.1 and 0.11.0 ignore them, and
 show a line that waits as missing.
 
+`tax_labor` is in `shop_settings.pricing` and left out while it is on. It only sets `taxable` on new labor lines,
+and only if the quote has no labor yet, or both kinds. The total comes from each line's own `taxable`, so
+every version reaches the same one. A save of the settings in 0.10.1 or 0.11.0 drops it.
+
+`concern` on a line holds one sentence on each line of text. The chat writes its own, about a past job or
+the vehicle before, in front of what the AI or the owner wrote. The owner's yes in the chat is an ordinary
+`decision`, with their words as the reason. `doubted` on the draft lists parts that were taken off
+while a doubt was open, so that they are asked about again if they come back. It is left out when empty, and
+older versions ignore it. A sentence from elsewhere, such as "check that it fits" for a part number found on the
+web, is one more line of text in `concern`. So 0.10.1 and 0.11.0 hold back the PDF as well. Only a yes
+in the chat or a reason on the page settles a concern: the page's accept button gets a 409 while one is open.
+
 `markup_percent` on the draft is the markup that the owner gave in the chat for this quote only. Without
 it the setting counts. The tax and labor rate already have their own fields. `declined` lists the parts
 that the owner said no to, by number and name, so that the chat doesn't name them again. Both are left
-out when empty. 0.10.1 and 0.11.0 ignore them, and drop them when they save.
+out when empty. 0.10.1 to 0.13.0 ignore them, and drop them when they save. Costs that were priced with
+the markup stay priced, because each line has its own `markup_percent`.
+
+`usual_markup` on a line says that its markup is the one of the quote or the shop. A new markup for the
+quote reaches such a line, also while it waits (`held.kept`). One that the owner typed for the line stays.
+It is left out when not set, and 0.10.1 to 0.13.0 drop it. In a draft without it, a line with a `source`
+follows the quote, because the chat set its markup. Any other line keeps its markup, and the reply says so.
 
 `estimates.shown_generation` is the version of the quote that the chat drew last, written in the
 same transaction. It is null for a quote that the chat hasn't shown since the upgrade.

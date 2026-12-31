@@ -468,6 +468,7 @@ CALLS: dict[str, tuple[str, dict[str, Any]]] = {
     "set_rate": ("Use 7 percent tax", {"which": "tax", "words": "Use 7 percent tax"}),
     "set_card_payment": ("They pay by card", {"by_card": True}),
     "leave_out": ("No bearing", {"items": ["Pilot bearing"], "words": "No bearing"}),
+    "look_up": ("Look it up", {"topic": "parts"}),
     "show_quote": ("Show the quote", {}),
     "accept": ("The hours are fine", {"lines": ["L3"], "words": "The hours are fine"}),
     "save_job_list": (

@@ -27,9 +27,9 @@ from estimator.tools.price_words import (
     calls_it_price,
     changes,
     is_about_the_car,
+    is_factor,
     kinds_in,
 )
-from estimator.tools.render import START
 from estimator.workspace.documents import Entry
 from estimator.workspace.vehicle import Car, places_named
 
@@ -66,6 +66,8 @@ _HOUR = r"(?:hours?|hrs?|h)\b"
 # "9 a quart" is for each. "48 a while back" isn't.
 _UNIT = r"(?:qt|quart|gal|gallon|pc|piece|pop|unit|plug|wheel|tire|blade|can|bottle|jug|ft|foot)\b"
 # "$40 a pair" is no price for one, and "2 hours a side" is no time for the job.
+_MOST_PIECES = 24  # "plugs x 8" is a count, and "belt x 45" a price
+_FEW = 3  # "1.3 my cost" is a factor, and "45 my cost" a cost
 _SHARED = r"(?:hours?|hr|h|pair|set|side|day|week|month|axle|dozen|case|box|corner|bank)\b"
 _AND_PART = rf"\ and\ (?:a\ )?{_HALF}"
 # "Starter 189 hour and a half" is $189 and 1.5 hours. Only "1 hour and a half" is one number.
@@ -156,6 +158,9 @@ _AND_WORK = re.compile(
 # The shop's rate for an hour is no price of a line, and no time.
 _HOUR_AFTER = re.compile(rf" ?{_HOUR}")
 _RATE = re.compile(r"(?<!flat )(?<!book )\brate\b")
+# "6% tax" and "tax is 6%". In "10% off the belt before tax" the number is for the belt.
+_TAX_BEFORE = re.compile(r"\btax(?:es)?(?: rate)?(?: ?[:=] ?| (?:(?:is|at|of|to) )?)$")
+_TAX_AFTER = re.compile(rf"{PERCENT.pattern} (?:sales )?tax\b")
 _TOTAL = re.compile(
     r"\b(?:total|altogether|whole|entire|everything|together|combined|both|pair"
     r"|all (?:of|them|this|that)|for the (?:set|lot|bunch))\b"
@@ -283,7 +288,7 @@ def plain(text: str) -> str:
     return re.sub(r"\b(hrs?|ea)\. (?=[a-z])", r"\1 ", text)  # "8 hrs. for the clutch"
 
 
-def _spelled(words: str) -> Decimal | None:
+def spelled(words: str) -> Decimal | None:
     """ "Four hundred and fifty". "Four fifty" can be two prices, so it is none."""
     total, part, last = 0, 0, ""
     for word in re.findall(r"[a-z]+", words):
@@ -364,7 +369,7 @@ class _Message:
         if said["digits"]:
             value = Decimal(said["digits"].replace(",", "")) * _TIMES[said["times"]]
         elif said["words"]:
-            value = _spelled(said["words"])
+            value = spelled(said["words"])
         elif said["single"]:
             value = Decimal(1)
         elif said["hours"] and (said["half"] or said["over"]):  # not the 1/2 bolt
@@ -392,6 +397,10 @@ class _Message:
         bare = kind == "bare"
         unit = bare and _UNIT_OF_CAR.match(after)
         unread = shared or cut or thousands or (bare and _UNREAD_UNIT.match(after))
+        small = bare and value is not None and value < _FEW
+        few_pieces = bare and value is not None and value <= _MOST_PIECES and value % 1 == 0
+        if kind != "hours" and not said["each"]:
+            unread = unread or is_factor(before, after, small=small, count=few_pieces)
         # A bare 2015 is a model year, and "the 5.0" an engine.
         year = (
             bare and value is not None and 1950 <= value <= 2050 and value not in (1950, 2000, 2050)
@@ -472,11 +481,11 @@ def _read(text: str, car: Car | None) -> _Message:
     return _Message(text, car)
 
 
-def _message(text: str) -> _Message:
+def message_of(text: str) -> _Message:
     return _read(str(text), text.car if isinstance(text, Told) else None)
 
 
-def _spots(quoted: str, text: str) -> list[tuple[int, int]]:
+def where(quoted: str, text: str) -> list[tuple[int, int]]:
     """Where these words stand in a message, as whole words."""
     words = plain(quoted).strip(" .,;:!?\"'\u201c\u201d")
     spots = list[tuple[int, int]]()
@@ -494,8 +503,8 @@ def _find(
 ) -> tuple[int, _Message, list[tuple[int, int]]] | None:
     """The latest message with these words, and where they stand in it."""
     for at in reversed(range(since, len(messages))):
-        message = _message(messages[at])
-        if spots := _spots(words, message.text):
+        message = message_of(messages[at])
+        if spots := where(words, message.text):
             return at, message, spots
     return None
 
@@ -512,7 +521,7 @@ def read(quoted: str, messages: Sequence[str], item: str = "", *, since: int = 0
 
 def number_at(messages: Sequence[str], at: int, place: int, *, each: bool) -> Number | None:
     """A number that was read before. None if the message is another one by now."""
-    message = _message(messages[at]) if at < len(messages) else None
+    message = message_of(messages[at]) if at < len(messages) else None
     if message is None or place >= len(message.amounts):
         return None
     value = message.amounts[place].value
@@ -543,7 +552,7 @@ def quoted(
 
 def without_sizes(said: str, sizes: Set[Decimal]) -> str:
     """The message with "the change" for "the 40", "the $40 off" and "the 40 bucks discount"."""
-    message = _message(said)
+    message = message_of(said)
     text = message.text
     for amount in reversed(message.amounts):
         if amount.written in sizes:
@@ -563,7 +572,7 @@ def _is_rejected(text: str, start: int, end: int) -> bool:
 
 def rejected(said: str) -> set[Decimal]:
     """The numbers that the owner doesn't want: "skip the 450", "not 450"."""
-    message = _message(said)
+    message = message_of(said)
     return {
         one.value
         for one in message.amounts
@@ -671,158 +680,12 @@ def _run_together(text: str, first: _Amount, second: _Amount) -> bool:
 def numbers(messages: Sequence[str]) -> set[Decimal]:
     """Every number the owner wrote, to tell which quantities they never mentioned."""
     counts = {"pair": 2, "couple": 2, "both": 2, "dozen": 12}
-    texts = [_message(message) for message in messages]
+    texts = [message_of(message) for message in messages]
     found = {amount.written for text in texts for amount in text.amounts}
     words = {word for text in texts for word in re.findall(r"[a-z]+", text.text)}
     return {value for value in found if value is not None} | {
         Decimal(count) for word, count in counts.items() if word in words
     }
-
-
-# --- Rates for the whole quote ----------------------------------------------------------------
-
-type Which = Literal["tax", "labor", "markup"]
-# A rate is read only from a statement that is built from these words and one number. Any other
-# word can turn it around, or make it about one part: "not 6 percent tax", "6 percent on parts".
-_RATE_WORDS = {
-    *("use", "just", "is", "are", "at", "of", "it", "its", "the", "a", "my", "our", "your", "for"),
-    *("this", "that", "quote", "one", "job", "should", "be", "make", "set", "put", "charge", "go"),
-    *("do", "please", "say", "percent", "pct", "percentage", "rate", "ok", "okay", "yes", "yeah"),
-    *("we", "i", "want", "usual", "normal", "standard", "regular", "here", "him", "her", "them"),
-    *("change", "customer"),
-}
-_WORDS_OF: dict[Which, set[str]] = {
-    "tax": {"tax", "taxes", "sales", "state"},
-    "labor": {"labor", "labour", "shop", "hourly", "an", "per", "hour", "hr"},
-    "markup": {"markup", "parts", "all", "everything", "on"},
-}
-_NAMED: dict[Which, re.Pattern[str]] = {
-    "tax": re.compile(r"\btax(?:es)?\b"),
-    "labor": re.compile(
-        r"\b(?:labou?r|shop|hourly) rate\b|\bhourly\b|(?:\b(?:an?|per)|/) ?(?:hour|hr)\b"
-    ),
-    "markup": re.compile(r"\bmarkup\b"),
-}
-_MARK_UP = re.compile(r"\bmark(?:ed)?(?: (?:it|them|that|parts|everything))?[ -]?up\b")
-_LARGEST: dict[Which, int] = {"tax": 100, "labor": 1000, "markup": 1000}
-# Without a unit, "tax is 1.06" and "markup is 1.4" are factors, and "1.5" can be hours.
-_LEAST_BARE: dict[Which, int] = {"tax": 2, "labor": 10, "markup": 10}
-_ONLY_NUMBER = re.compile(rf"[\s\d./-]+(?:{PERCENT.pattern})?\s*")
-
-
-class Rate(NamedTuple):
-    """A tax rate, labor rate or markup that the owner gave."""
-
-    value: Decimal
-    at: int  # which message
-    place: int  # which number in it
-    clause: str  # the whole statement around it, for the owner to see
-
-
-def _rates_named(words: str) -> set[Which]:
-    words = _MARK_UP.sub("markup", words)
-    return {which for which, name in _NAMED.items() if name.search(words)}
-
-
-def _asked(reply: str) -> tuple[set[Which], bool]:
-    """The rates that a reply asks for, and whether it asks for nothing else.
-
-    What the quote below it still needs counts only if the reply itself asks nothing.
-    """
-    prose, _, quote = reply.casefold().partition(START.casefold())
-    asked = [text for text in re.split(r"(?<=[.!?\n])", prose) if text.endswith("?")]
-    asked = asked or sorted(set(re.findall(r"\bneeds ([^*.|]+)", quote)))
-    question = " and ".join(asked)
-    return _rates_named(question), not re.search(r"\b(?:and|or)\b|&", question)
-
-
-def read_rate(
-    words: str,
-    messages: Sequence[str],
-    which: Which,
-    replies: Sequence[str],
-    *,
-    since: int,
-    is_set: bool,
-) -> Rate:
-    """The rate in these words of the owner, for the whole quote. Raises RefusedError.
-
-    `replies` has the reply before each message, which may have asked for the rate. If one
-    `is_set` already, "add 2 percent tax" could mean two more.
-    """
-    if (found := _find(words, messages, since)) is None:
-        raise RefusedError("The owner did not write those words. Quote them exactly, or ask.")
-    at, message, spots = found
-    text = message.text
-    places = {
-        place
-        for start, end in spots
-        for place, one in enumerate(message.amounts)
-        if one.start < end and one.end > start and not text[one.start : start].strip("$€£ ")
-    }
-    if len(places) != 1:
-        raise RefusedError("Quote words that hold exactly one number, or ask for the rate.")
-    (place,) = places
-    amount, clause = message.amounts[place], message.clause(message.amounts[place])
-    percent = PERCENT.match(text, amount.end)
-    own = _MARK_UP.sub("markup", text[clause.start : clause.end])
-    names = _rates_named(own)
-    asked, alone = _asked(replies[at])
-    # Without a name, a percentage or "$120" is what the chat asked for, and a bare number only if
-    # it asked for nothing else.
-    is_named = which in names or (asked == {which} and (alone or percent is not None))
-    if not is_named or not _is_plain_rate(message, place, which, is_set=is_set):
-        raise RefusedError(
-            "Those words are not one clear rate for the whole quote. Ask what the rate is."
-        )
-    after = [text[clause.end :], *(plain(later) for later in messages[at + 1 :])]
-    if any(which in _rates_named(later) for later in after):
-        raise RefusedError("The user wrote more about that rate after this. Quote that, or ask.")
-    value = amount.written
-    bare = percent is None and amount.kind == "bare" and not amount.each
-    if (
-        value is None
-        or value > _LARGEST[which]
-        or (which == "labor" and (not value or value != round(value, 2)))
-        or value != round(value, 4)
-        or (bare and value and value < _LEAST_BARE[which])
-    ):
-        raise RefusedError("That number can't be the rate. Ask what the rate is.")
-    return Rate(value, at, place, message.statement(place))
-
-
-def _is_plain_rate(message: _Message, place: int, which: Which, *, is_set: bool) -> bool:
-    """Whether the statement says only what the rate is, and nothing right after it changes that."""
-    text, amount = message.text, message.amounts[place]
-    clause = message.clause(amount)
-    percent = PERCENT.match(text, amount.end)
-    end = percent.end() if percent else amount.end
-    if which == "labor":
-        fits = amount.kind != "hours" and not percent
-        fits = fits and not re.search(r"\.\d{3}", text[amount.start : amount.end])
-    else:
-        fits = amount.kind == "bare" and not amount.each
-    head = re.sub(r"\bto $", "", text[clause.start : amount.start])  # "change the tax to 7"
-    said = _MARK_UP.sub("markup", f"{head} {text[end : clause.end]}")
-    said = re.sub(r"'(?:s|re|d)\b", "", said)
-    known = _RATE_WORDS | _WORDS_OF[which] | (set() if is_set else {"add"})
-    here = message.clauses.index(clause)
-    beside = [
-        text[one.start : one.end]
-        for one in message.clauses[max(here - 1, 0) : here + 2]
-        if one is not clause and one.sentence == clause.sentence
-    ]
-    stop = message.sentence(clause.sentence)[1]
-    return bool(
-        fits
-        and re.fullmatch(r"[a-z :=]*", said)
-        and {*said.replace(":", " ").replace("=", " ").split()} <= known
-        and not any(_ONLY_NUMBER.fullmatch(words) for words in beside)  # "6 & 3/4", "6, 7 percent"
-        and not _LOOSE_HALF.match(text, end)
-        and not _REST_AFTER.match(text, end)
-        and not _CORRECTED.match(text, clause.end)
-        and not re.match(r"\W*\?", text[stop:])
-    )
 
 
 # --- What the number is for ------------------------------------------------------------------
@@ -935,7 +798,7 @@ def unused(
 
     A bare number without a name may answer the `question` that came before, about the vehicle.
     """
-    message = _message(said)
+    message = message_of(said)
     about_car = is_about_the_car(question)
     found = list[Unused]()
     for group in _ranges(message, _sorted(message, _known(lines)).prices):
@@ -964,8 +827,7 @@ def unused(
         rate = _RATE.search(about.own) or (
             amount.each and _HOUR_AFTER.match(message.text, amount.end)
         )
-        taxed = PERCENT.match(message.text, amount.end) and _NAMED["tax"].search(about.own)
-        one.is_rate = bool(rate or taxed) and not one.is_time
+        one.is_rate = bool(rate or _is_tax(message.text, amount)) and not one.is_time
         one.no_count = about.is_either and about.has_other_price
         one.is_markup = MARKUP_SIZE.match(message.text, amount.end) is not None
         one.corrects = _CORRECTED.match(one) is not None
@@ -973,6 +835,13 @@ def unused(
         one.named, one.lines = _lines_named(about, one, lines)
         found.append(one)
     return found
+
+
+def _is_tax(text: str, amount: _Amount) -> bool:
+    """Whether a percentage is the sales tax: the word stands right beside it."""
+    before = text[max(0, amount.start - 30) : amount.start]
+    percent = PERCENT.match(text, amount.end)
+    return bool(percent and _TAX_BEFORE.search(before)) or bool(_TAX_AFTER.match(text, amount.end))
 
 
 def _best(words: set[str], lines: Set[str], *kinds: Mapping[str, str]) -> set[str]:

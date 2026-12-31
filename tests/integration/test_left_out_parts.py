@@ -13,7 +13,7 @@ import pytest
 from estimator.tools.quote import SCHEMAS
 from tests.integration import test_similar_jobs as similar
 from tests.integration.test_live_conversations import OUTBACK, listed, price
-from tests.integration.test_missing_rates import as_0_11_0_reads_it
+from tests.integration.test_missing_rates import as_0_11_0_reads_it, leave_unset, rate
 from tests.integration.test_quote_chat import Call, add, new, noting
 from tests.integration.test_similar_jobs import (
     CAMRY,
@@ -274,6 +274,45 @@ def test_a_line_that_the_owner_took_off_is_not_named_again(shop: Garage) -> None
     assert "belt" not in named(reply)
 
 
+def remove(line: str) -> Call:
+    return "change_line", {"line": line, "action": "remove", "quantity": ""}
+
+
+@pytest.mark.parametrize("said", ["Show it", "That is wrong", "Take 10% off the belt"])
+def test_a_line_that_only_the_ai_took_off_is_named_again(shop: Garage, said: str) -> None:
+    """F4. Nobody said no to the belt."""
+    pump(shop, PUMP, COOLANT, BELT, LABOR)
+    reply = tell(shop, said, [remove("L3")])
+    assert "| Drive belt" not in reply
+    assert "drive belt" in named(reply)
+
+
+def test_a_no_leaves_the_parts_that_were_only_counted(shop: Garage) -> None:
+    """F4. Seven parts, five names. After the no the other two are named, and then a yes ends it
+    for these two alone."""
+    names = [f"{name} hose" for name in ("Red", "Blue", "Green", "Black", "White", "Pink", "Gold")]
+    rows = [part(f"HOS-{at}", name) for at, name in enumerate(names)]
+    bill(shop, "MANY", "Camry water pump B", JOBS["water pump"]["car"], [*rows, hours(WORK)])
+    reply = pump(shop, PUMP, LABOR)
+    assert "and 2 more" in named(reply)
+    reply = tell(shop, "no", [leave_out("no")])
+    assert "pink hose, gold hose" in named(reply)
+    assert "red" not in named(reply)
+    tell(shop, "looks good", [accept("looks good")])
+    off = newest(shop).saved()["document"]["declined"]
+    assert [one["description"] for one in off] == names
+
+
+def test_a_yes_is_only_about_the_parts_that_were_shown(shop: Garage) -> None:
+    names = [f"{name} hose" for name in ("Red", "Blue", "Green", "Black", "White", "Pink", "Gold")]
+    rows = [part(f"HOS-{at}", name) for at, name in enumerate(names)]
+    bill(shop, "MANY", "Camry water pump B", JOBS["water pump"]["car"], [*rows, hours(WORK)])
+    pump(shop, PUMP, LABOR)
+    tell(shop, "looks good", [accept("looks good")])
+    off = newest(shop).saved()["document"]["declined"]
+    assert [one["description"] for one in off] == names[:5]
+
+
 def test_a_yes_to_the_quote_ends_it_and_the_customer_never_sees_it(shop: Garage) -> None:
     """The owner read the sentence, and said yes to the quote without the belt."""
     known = job(CAMRY, WORK, customer="Demo Customer")
@@ -285,6 +324,71 @@ def test_a_yes_to_the_quote_ends_it_and_the_customer_never_sees_it(shop: Garage)
     assert "$699.60" in pdf
     assert "also had" not in pdf
     assert "belt" not in pdf
+
+
+@pytest.mark.parametrize("no", ["no belt", "no belt needed"])
+@pytest.mark.parametrize("is_first", [True, False])
+def test_a_no_and_the_rates_in_one_message(shop: Garage, no: str, is_first: bool) -> None:
+    leave_unset(shop, ["tax", "labor"])
+    shop.history.clear()
+    shop.name = "belt-and-rates"
+    question = "Do you want the drive belt? What tax rate and labor rate should I use for the job?"
+    shop.say(ASK, [job(CAMRY, WORK), add(PUMP, COOLANT, LABOR)], question, chat=shop.name)
+    said = f"{no}, tax is 6%, labor rate 120"
+    calls = [rate("tax", "tax is 6%"), rate("labor", "labor rate 120")]
+    off = leave_out(no, "Drive belt")
+    reply = tell(shop, said, [off, *calls] if is_first else [*calls, off])
+    assert SHORT in reply
+    assert also_had(reply) == ""
+
+
+ADD_BELT = "Do you want me to add the drive belt?"
+
+
+def asked(shop: Garage, question: str) -> None:
+    """A finished quote without the belt, and this question above it."""
+    shop.history.clear()
+    shop.name = "chat-asked"
+    calls = [job(CAMRY, WORK, customer="Demo Customer"), add(PUMP, COOLANT, LABOR)]
+    reply = shop.say(f"{ASK} for Demo Customer", calls[:1], calls[1:], question, chat=shop.name)
+    assert SHORT in reply
+    assert "drive belt" in named(reply)
+
+
+@pytest.mark.parametrize("said", ["yes", "Yes please", "ok", "sure", "go ahead", "sounds good"])
+@pytest.mark.parametrize(
+    "question",
+    [
+        ADD_BELT,
+        "Should I note that the customer waits?",
+        f"Does the quote look right? {ADD_BELT}",
+        "Is that a 2.5L?",
+        "Are the hours right, and is it a 2.5L?",
+    ],
+)
+def test_a_yes_to_another_question_accepts_no_quote(shop: Garage, question: str, said: str) -> None:
+    asked(shop, question)
+    seen: list[dict[str, Any]] = []
+    reply = shop.say(said, [accept(said)], noting(seen, "Right."), chat=shop.name)
+    assert "error" in seen[0]
+    assert "drive belt" in named(reply), "nobody turned it down"
+    assert newest(shop).saved()["document"]["needs_acceptance"] is True
+
+
+@pytest.mark.parametrize(
+    ("question", "said"),
+    [
+        (ADD_BELT, "The quote looks good"),
+        (ADD_BELT, "looks good"),
+        ("Do you accept this quote?", "yes"),
+        ("Does the quote look right?", "Yes"),
+        ("Are the hours right?", "yes"),
+    ],
+)
+def test_a_yes_to_the_quote_still_counts(shop: Garage, question: str, said: str) -> None:
+    asked(shop, question)
+    tell(shop, said, [accept(said)])
+    assert "needs_acceptance" not in newest(shop).saved()["document"]
 
 
 # --- Nothing similar ----------------------------------------------------------------------

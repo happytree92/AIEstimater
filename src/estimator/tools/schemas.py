@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field
 
 from estimator.engine.preview import Kind, Record
-from estimator.tools.owner_words import Which
+from estimator.tools.rate_words import Which
 from estimator.workspace.documents import Short
 from estimator.workspace.vehicle import Car
 
@@ -37,6 +37,7 @@ class NewLine(Record):
     quantity: Annotated[str, Field(max_length=16)]
     part_id: Short
     hours_words: Annotated[str, Field(max_length=200)]
+    concern: Annotated[str, Field(max_length=300)] = ""
 
 
 class AddLines(Record):
@@ -131,8 +132,12 @@ _NEW_LINE = {
         "quantity": _text("How many, such as 1 or 2.5. Empty for labor or if unknown."),
         "part_id": _text("The part_id from find_parts for exactly this part, else empty."),
         "hours_words": _text("Labor only: the user's exact words giving the hours, else empty."),
+        "concern": _text(
+            "What to check before this part goes on this vehicle, in a few words, else empty. The "
+            "app shows it, and makes no PDF until the user says that the part fits."
+        ),
     },
-    "required": ["kind", "description", "quantity", "part_id", "hours_words"],
+    "required": ["kind", "description", "quantity", "part_id", "hours_words", "concern"],
     "additionalProperties": False,
 }
 _WORDS = _text("The exact words in the user's latest message that say so.")
@@ -264,7 +269,8 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             "accept",
             "Call this when the user says yes to the quote that your last reply showed, or to "
             "suggested values on it. A yes to another question of yours is not a yes to the quote. "
-            "Without it there is no PDF.",
+            "Without it there is no PDF. If they say that parts "
+            "in `check_fit` fit, give the IDs of those lines.",
             lines={
                 "type": "array",
                 "items": {"type": "string"},

@@ -70,6 +70,11 @@ An administrator sets these under **Administration**. Both start empty.
   is right for you. On an estimate, tick **Customer pays by card** to add it.
   The fee has its own row on screen and on the PDF.
 
+- **Charge sales tax on labor.** On unless you clear the box. It sets the **Taxable** box on new labor
+  lines, in the chat and on the page. Labor that you add to an estimate later is taxed like the labor on
+  it, so a started estimate stays as it was. Version 0.11.0 and older tax new labor lines, and saving the
+  settings there turns this back on.
+
 An estimate keeps the fee it was given. After changing the setting, untick and
 tick the box to use the new one.
 
@@ -101,9 +106,16 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
 - One price goes on one line, unless you say “each”. For several of a part, say what one costs: “4 plugs at
   12 each”. The app asks about “4 plugs at 12”.
 - **If the tax rate, labor rate or markup isn't set, the chat asks for it.** Answer there: “tax is 8.25%”,
-  “labor rate 130”, “30% markup”. It counts for this quote only, and the reply shows your words. Your
-  settings don't change. You can also change a rate for one quote this way. If it isn't clear which rate
-  you mean, the chat asks again.
+  “labor rate 130”, “30% markup”. It counts for this quote only, and the reply shows your words and the rate
+  that the app read. Your settings don't change. You can also change a rate for one quote this way.
+- **Say a rate on its own.** Several in one message are fine: “tax 8.25%, labor rate 130, 30% markup”. With
+  anything else in the message that the app doesn't understand, such as “8% tax, but he's exempt”, it asks
+  again. “400 for labor” is no rate per hour. Say “130 an hour”.
+- **Give the whole rate, not the change.** “Plus 10 an hour” or “2% more tax” is asked about. Say “the labor
+  rate is 130”.
+- **A markup is for the whole quote.** “30% markup on that one” is asked about. So is “our markup is 30%”
+  after a question about one line. Then say “30% markup on all parts”. A line with a markup that you
+  typed in the workspace keeps it, and the reply says which line.
 - What you said for another car earlier in the chat doesn't count for the current quote.
 - **After a discount, a bare number is asked about.** You say “knock 40 off the kit” and then “make it 30”. That can be
   the new price or the amount off, so the line waits. The same goes for a percentage and for hours. Say the whole price,
@@ -133,9 +145,77 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
 - **“Not on this quote: … also had …”** below the quote names the parts and materials that the similar past
   job was billed for and this quote lacks. It is the same job that the hours can come from, the newest if
   there are several. Nothing is added by itself. Say which to add, or “no belt”. A part that you say no
-  to, or take off the quote, isn't named again. Saying yes to the whole quote also ends it.
-- **“Nothing similar on record”** stands above a new quote when no approved job did the same work on the
-  same make and model.
+  to, or tell the chat to take off, isn't named again. “No” alone is about the parts that you were asked
+  about, or that you see there. With two belts on the list, say which one. Saying yes to the whole quote
+  also ends it for the parts that it named.
+- **“Nothing similar on record”** stands above a new quote when no approved job did such work on the
+  same make and model. A past job with several labor rows lends no hours, but this isn't said then.
+
+### Look something up on the web
+
+This needs an OpenAI key. If no past job covers the work, or if you say “look it up”, the chat can
+search the web for the parts that the job needs, what fits, or what is often forgotten.
+
+- **You see what it searched for,** word for word, and up to twelve findings with their links, below the
+  reply. They are leads, not facts. Each linked page was found in the same search; open it to check,
+  because it may not say what stands beside it. Findings are not on the PDF.
+- **Only the vehicle and the work go out,** in words that you wrote in the chat and common shop words. If
+  they hold anything else, a part number or more than 120 characters, nothing is sent and the reply says so.
+  Say the job in a few words and ask again. A second search is for the same job, unless you name the change.
+  A new quote in the same chat is searched once you name its job or vehicle, or say that it is another one.
+- **Any part of a customer's name, a phone number, an e-mail address or a VIN stops it.** That goes for every
+  customer on a quote in this chat, also one that you replaced.
+- **What it doesn't recognize,** if you wrote it in the chat and the AI copies it into the job: a name that
+  isn't on a quote as the customer, a short or lettered license plate (“8XYZ”, “KLM 48T”, “GR8 CAR”), a
+  street or town without a house number, and a gate code with a letter in it (“A71”). Common plates such as
+  “ABC 1234”, “12 Oak Street” and a code of digits alone are stopped.
+- **Your prices stay here.** An amount you wrote is stopped, also in words. One that looks like a size can
+  pass: “5.5”, “3.73” or “.030”, and a number before what it could count or name, such as “6 pads”,
+  “95 gears”, “350 engine” or “rebuild 350”.
+- **A search never gives a price or hours.** A finding that speaks of money or working time is left
+  out, as far as the app recognizes it.
+- **“part number from the web, check that it fits”** marks a line with a part number that only a web page
+  named. Write the number yourself in the chat and a new line with it has no mark.
+- **Limits:** one search in a reply and two for a quote. Each counts against the monthly limit in
+  Administration, also if it fails. It can take a minute.
+- **If nothing was looked up,** the line below the reply says why, and the quote goes on.
+- “Local only” and “Anthropic” as the provider in Administration turn it off.
+- **The AI's own words never hold a web address.** The app takes them out, and says “(link left out)”.
+
+### Part numbers that look like phone numbers
+
+The app takes phone numbers, email addresses and VINs out of what the AI reads. Ten digits in a row in the
+part number column are a part number, so they show. With dashes, dots or spaces they count as a phone
+number, and so do ten digits in a description.
+
+### Check the fit
+
+**“Check the fit of …”** below the quote names a part that may not fit this car. There is no PDF until you
+say that it fits. The app asks when:
+
+- the part comes from a past job on another year, engine or model, and no job on this car had it. A part that
+  the AI picked from the parts list isn't asked about, unless the app doubts that it is that part. Neither
+  is a part number that you chose yourself. “Not PB-77” and “PB-77 was the wrong one” don't choose it;
+- you change the car in the chat and the part stays on the quote. Adding an engine or a trim is no change,
+  unless the job that had the part was on another engine or trim. Premium, XLT, Lariat, SLT and SLE never ask;
+- the AI sees something to check. It then says “The assistant says”.
+
+Name the part: “the pilot bearing fits”, or “line 2 fits”. The app writes words that work below the quote. Say
+“all parts fit” for all parts from past jobs where nobody entered the car. Name the others one by one, unless
+the app just asked about all of them. “It fits” and “yes” work if the last reply asked only about that part. A
+question, a “no” or the name of another line settles nothing. If you take the part off and add it again, the
+app still asks. “Looks good” counts for the fit too, if the last reply showed the doubt and said nothing else
+about a part. Otherwise the app asks once more. Here, give a reason under **Details**, **Fitment check**. **Accept this quote** works after that.
+Another car, part number or name on the line asks again.
+
+If you change the car here on a quote from the chat, or a copy of one, your yes no longer counts: accept it again
+before the PDF. Another spelling, or filling in an empty engine or trim, keeps your yes.
+
+- **Known limits.** A car that you change here, and not in the chat, asks for a new yes but checks no part by
+  itself, so check the parts before you accept. Fluids and
+  other materials are never asked about, unless a past job had it as a part. Neither is a part that the customer
+  brings. An invoice from QuickBooks on another model counts only if the part number is in its item column. A year range
+  in the name of a part, such as “2012-2020 F-150”, doesn't settle its fit.
 
 ### Your own job lists
 

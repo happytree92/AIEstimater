@@ -486,8 +486,10 @@ def test_a_job_on_the_same_model_lends_its_hours_and_names(shop: Shop) -> None:
     assert source(reply, 1) == named("1042")
     assert f"| 2 | Pilot bearing (PB-77) | 1 | $23.00 | $23.00 | {older}" in row(reply, 2)
     assert f"| 3 | Replace clutch | 11 hr | $100.00/hr | $1,100.00 | {older}" in row(reply, 3)
-    note = "**Lines 2, 3 are suggested from a different vehicle:** 2014, not 2015."
-    assert note in reply
+    # For the parts, the doubt about the fit names that vehicle.
+    assert "**Check the fit** of Pilot bearing (line 1), Pilot bearing (line 2). It comes" in reply
+    assert "job on another vehicle: 2014 Ford Mustang GT." in reply
+    assert "**Line 3 is suggested from a different vehicle:** 2014, not 2015." in reply
     assert "**Total $1,260.60**" in reply
 
 

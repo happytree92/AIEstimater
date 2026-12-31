@@ -17,17 +17,35 @@ from estimator.engine.preview import Record
 from estimator.tools.prose import NOT_CHECKED
 from estimator.tools.render import START as QUOTE
 from estimator.tools.schemas import Topic
-from estimator.workspace.terms import ALIASES
+from estimator.tools.shop_words import (
+    LONGEST,
+    MAKES,
+    MODELS,
+    SMALL_WORDS,
+    TRADE_WORDS,
+    Told,
+    matches_name,
+)
 from estimator.workspace.vehicle import Car
 
 type Reason = Literal[
-    "covered", "failed", "month", "no_quote", "nothing", "off", "private", "quote", "time"
+    "begun",
+    "changed",
+    "covered",
+    "failed",
+    "month",
+    "no_quote",
+    "nothing",
+    "off",
+    "private",
+    "quote",
+    "time",
+    "words",
 ]
 
 MOST_FINDINGS = 12
 _LONGEST = 300  # characters of one finding
 _TOO_LONG = 1000  # no short sentence, so it is dropped unread. It also keeps the patterns fast.
-_LONGEST_WORK = 1200
 _LONGEST_URL = 2048
 
 # --- What goes out ----------------------------------------------------------------------------
@@ -80,7 +98,7 @@ _GAP = r"[\s().\-/]{0,3}"
 _PHONE = re.compile(
     rf"(?<!\d)\d{{3}}{_GAP}\d{{3}}{_GAP}\d{{4}}(?!\d)|\+\d(?:{_GAP}\d){{7,}}"
     r"|(?<![\w.-])\d{3}[.-]\d{4}(?![\w-])"
-    r"|\b(?:call|phone|tel|telephone|cell|mobile|text)\b\D{0,12}\d{3}"
+    r"|\b(?:call|phone|tel|telephone|cell|mobile|text)\b\D{0,12}\d{3}|\d(?:[^\w]*\d){9}"
 )
 # A business called "Example Brakes" is no reason to never look up a brake job.
 _TRADE = (
@@ -90,12 +108,17 @@ _TRADE = (
     "restoration service services speed starter steering tire tires towing transmissions "
     "truck trucks tune wheel wheels"
 )
-_SHOP_WORDS = {*ALIASES, *_TRADE.split()}
+_SHOP_WORDS = TRADE_WORDS | {*_TRADE.split()}
+_MAKES, _MODELS = frozenset(MAKES.split()), frozenset(MODELS.split())
 _NO_SURNAME = {"jr", "sr", "ii", "iii", "iv"}
 
 
 class PrivateError(ValueError):
     """The vehicle or the work holds something about the customer. It never says what."""
+
+
+class ForeignError(ValueError):
+    """The vehicle or the work holds words that aren't the owner's, or too many. It says no more."""
 
 
 def _one_line(text: str) -> str:
@@ -111,6 +134,18 @@ def _plain(text: str) -> str:
     return re.sub(r"[\u2010-\u2015\u2212]", "-", letters.replace("\u2019", "'"))
 
 
+def plain(texts: Iterable[str]) -> list[str]:
+    return [_plain(_one_line(text)) for text in texts]
+
+
+def _simple(text: str) -> str:
+    """The text on one line, in the letters that every search reads."""
+    letters = unicodedata.normalize("NFKD", _one_line(text))
+    letters = "".join(c for c in letters if not unicodedata.combining(c))
+    letters = re.sub(r"[\u2010-\u2015\u2212]", "-", letters)
+    return re.sub(r"[\u201c\u201d\u2033]", '"', re.sub(r"[\u2018\u2019\u2032]", "'", letters))
+
+
 def _named(name: Sequence[str]) -> re.Pattern[str]:
     """These words one after the other, however they are joined, also as "Quillfeather's"."""
     words = r"[\W_]*".join(map(re.escape, name))
@@ -122,30 +157,41 @@ def _pieces(text: str) -> list[str]:
 
 
 def _holds_name(text: str, customer: str, car: Car | None, said: Iterable[str]) -> bool:
-    """Whether the customer's whole name is in the text, or their last name.
+    """Whether any word of the customer's name is in the text, however it is spelled.
 
-    A last name that is also the vehicle's make or the start of its model tells nothing: a
-    customer named Ford may well drive one. Nor does a word of the trade that the owner wrote
-    themselves besides the name: "brakes, for Example Brakes".
+    One that is also the vehicle's make or the start of its model tells nothing: a customer named
+    Ford may well drive one. The AI writes both, so only a make or model that we know counts. Nor
+    does a word of the trade that the owner wrote themselves besides the name: "brakes, for Example
+    Brakes". The whole name always counts, and so does "Ford's".
     """
     text = text.replace("'", "")
     family, _, first = _plain(customer).partition(",")  # "Quillfeather, Zeb"
     whole = _pieces(f"{first} {family}")
-    last = next((w for w in reversed(family.split()) if w.strip(".") not in _NO_SURNAME), "")
-    surname = _pieces(last)
+    names = [whole, _pieces(f"{family} {first}")] if len(whole) > 1 else []
+    # O'Neil and Quill-Feather are also one word.
+    parts = [_pieces(word) for word in _plain(customer).replace(",", " ").split()]
+    names += [part for part in parts if len(part) > 1]
+    if any(_named(name).search(text) for name in names):
+        return True
     vehicle: set[str] = set()
     if car is not None:
-        vehicle = {*_pieces(_plain(car.make)), *_pieces(_plain(car.model))[:1]}
-    names = [whole, _pieces(f"{family} {first}")] if len(whole) > 1 else []
-    told = _plain(" ".join(said)).replace("'", "")
+        vehicle = set(_MAKES.intersection(_pieces(_plain(car.make))))
+        vehicle |= _MODELS.intersection(_pieces(_plain(car.model))[:1])
+    told = _plain("\n".join(said))
     for name in names:
         told = _named(name).sub(" ", told)
-    of_trade = len(surname) == 1 and surname[0] in _SHOP_WORDS and _named(surname).search(told)
-    # A single letter or number is no name that anybody would know.
-    is_name = len("".join(surname)) > 1 and not "".join(surname).isdigit()
-    if is_name and not {*surname} <= vehicle and not of_trade:
-        names.append(surname)
-    return any(_named(name).search(text) for name in names)
+    words = {*whole, *("".join(part) for part in parts)}
+    owned = {f"{word}s" for word in words - _NO_SURNAME if len(word) > 1 and not word.isdigit()}
+    if not owned.isdisjoint(_pieces(text)):
+        return True
+    for word in words - vehicle - _NO_SURNAME - SMALL_WORDS:
+        # A single letter or a number is no name that anybody would know.
+        if len(word) < 2 or word.isdigit() or not matches_name(text, word):
+            continue
+        by_itself = re.compile(rf"(?<![^\W_]){re.escape(word)}(?![^\W_]|'s)")
+        if word not in _SHOP_WORDS or not by_itself.search(told):
+            return True
+    return False
 
 
 def search_text(
@@ -154,22 +200,30 @@ def search_text(
     topic: Topic,
     *,
     customer: str = "",
+    others: Iterable[str] = (),
     car: Car | None = None,
     said: Iterable[str] = (),
 ) -> str:
     """The search, word for word as it goes out and as the owner sees it.
 
-    Raises PrivateError if the vehicle or the work holds the customer's name, a phone number, an
-    e-mail address or a VIN. Nothing may go out then. `said` are the owner's messages.
+    `said` are the owner's messages, and `others` more names that may not go out. Raises
+    PrivateError if the vehicle or the work holds a part of a name, a phone number, an e-mail
+    address or a VIN. Raises ForeignError if a word or number in them is neither the owner's own
+    nor a common one of the trade, or if the work is long. The AI writes both, so they could carry
+    something from a record or a web page.
     """
-    vehicle, work = _one_line(vehicle), _one_line(work)
+    vehicle, work, said = _simple(vehicle), _simple(work), tuple(said)
     if not (vehicle and work):
         raise ValueError("The vehicle and the work are needed.")
     text = _plain(f"{vehicle} {work}")
     has_number = "@" in text or _VIN.search(text) or _PHONE.search(text)
-    if has_number or _holds_name(text, customer, car, said):
+    if has_number or any(_holds_name(text, name, car, said) for name in {customer, *others}):
         raise PrivateError
-    return f"{vehicle}: {work[:_LONGEST_WORK].rstrip(' .')}. {QUESTIONS[topic]}"
+    told, about = Told(map(_plain, said)), _plain(vehicle)
+    fine = told.allows_vehicle(about) and told.allows_work(_plain(work), about)
+    if len(work) > LONGEST or not fine:
+        raise ForeignError
+    return f"{vehicle}: {work.rstrip(' .')}. {QUESTIONS[topic]}"
 
 
 # --- Money and working time ---------------------------------------------------------------------
@@ -248,7 +302,7 @@ def speaks_of_money_or_time(text: str) -> bool:
 
 class Finding(NamedTuple):
     text: str
-    link: str | None  # None: the search never cited the page, so it is not checked
+    link: str | None  # a page of the same search, or None: it is not checked
 
 
 class _Found(Record):
@@ -261,7 +315,7 @@ class _Answer(Record):
 
 
 _ADDRESS = re.compile(
-    r"[a-z][a-z0-9+.-]*://[^\s<>)\]]*|\bwww\.[^\s<>)\]]*|[^\s<>()]+@[^\s<>()]+"
+    r"[a-z][a-z0-9+.-]*://[^\s<>)\]]*|www\.[^\s<>)\]]*|[^\s<>()]+@[^\s<>()]+"
     r"|\b(?:[a-z0-9-]+\.)+(?:com|net|org|info|biz|io|co|us|ca|uk|eu|de|shop|store|example)\b"
     r"(?:/[^\s<>)\]]*)?",
     re.I,
@@ -277,7 +331,7 @@ def _address(url: str) -> str:
 
 
 def _link(url: str, cited: Iterable[str]) -> str | None:
-    """A link that is safe in Markdown, if the search cited exactly this page."""
+    """A link that is safe in Markdown, if the search listed or opened exactly this page."""
     address = _address(url)
     if len(address) > _LONGEST_URL or address != _one_line(address) or " " in address:
         return None
@@ -305,7 +359,7 @@ def _text(text: str) -> str:
 
 
 def read_findings(answer: str, cited: Iterable[str]) -> tuple[Finding, ...]:
-    """The findings that may be shown, each with its link only if the search cited the page.
+    """The findings that may be shown, each with its link only if the page came up in it.
 
     Raises ValueError if the answer is not the JSON that was asked for.
     """
@@ -330,7 +384,7 @@ def read_findings(answer: str, cited: Iterable[str]) -> tuple[Finding, ...]:
 def for_ai(findings: Iterable[Finding]) -> list[dict[str, str]]:
     """The findings as the tool's answer holds them. The AI needs no address to repeat."""
     return [
-        {"text": one.text, "source": _site(one.link) if one.link else NOT_CHECKED.strip("()")}
+        {"text": one.text, "found_with": _site(one.link) if one.link else NOT_CHECKED.strip("()")}
         for one in findings
     ]
 
@@ -341,10 +395,16 @@ _TITLE = "From the web, for you to check"
 _LAST = "End of what the web says. Check it before you order."
 START, END = f"**{_TITLE}**", f"_{_LAST}_"
 SEARCHED = "Searched for:"
+# The search may list a page that says something else, so a link proves nothing.
+FOUND = "Each link was found in the same search; open it to check. The page may not say this."
 LOOKING = "Looking this up..."
 SHOWN = "[Findings from the web were shown here.]"
 NOTHING = "Nothing was looked up on the web"
 WHY: dict[Reason, str] = {
+    "begun": "this is a new quote, and you haven't named its job or vehicle since the last search. "
+    "Say what it is for",
+    "changed": "the vehicle or the work is not the same as in the last search. Say what you want "
+    "to have looked up",
     "covered": "your own past jobs or lists cover this work. Say \u201clook it up\u201d to search "
     "anyway",
     "failed": "the search failed. You can ask again",
@@ -352,10 +412,12 @@ WHY: dict[Reason, str] = {
     "no_quote": "the quote needs a vehicle and the work first",
     "nothing": "the search found nothing that can be shown",
     "off": "web search is not turned on in Administration",
-    "private": "the vehicle or the work on the quote holds a name, a phone number, an e-mail "
-    "address or a VIN",
+    "private": "the vehicle or the work on the quote holds a part of the customer's name, a "
+    "phone number, an e-mail address or a VIN",
     "quote": "this quote already had its searches",
     "time": "there was not enough time left in this reply",
+    "words": "the vehicle or the work on the quote is long, or holds a word or number that you "
+    "didn't write. Say the job in a few words and ask again",
 }
 
 
@@ -365,7 +427,7 @@ def _site(link: str) -> str:
 
 def _literal(text: str) -> str:
     """Markdown that shows exactly this text, and makes no link of an address in it."""
-    return re.sub(r"(?i)([\\`*_\[\]<>|#~!$&]|(?<=\bwww)\.|:(?=//))", r"\\\1", text)
+    return re.sub(r"(?i)([\\`*_\[\]<>|#~!$&@]|(?<=www)\.|:(?=//))", r"\\\1", text)
 
 
 def block(searched: str, findings: Sequence[Finding]) -> str:
@@ -380,7 +442,8 @@ def block(searched: str, findings: Sequence[Finding]) -> str:
         + (f"([{_site(one.link)}]({one.link}))" if one.link else NOT_CHECKED)
         for one in findings
     ]
-    return "\n".join([START, "", f"{SEARCHED} {_literal(searched)}", "", *rows, "", END])
+    note = [FOUND, ""] if any(one.link for one in findings) else []
+    return "\n".join([START, "", f"{SEARCHED} {_literal(searched)}", "", *note, *rows, "", END])
 
 
 def no_search(reason: Reason, searched: str = "") -> str:
@@ -396,7 +459,8 @@ _WHOLE = re.compile(rf"{_OPENS}.*?{_CLOSES}", re.S | re.M)
 _WAIT = re.compile(rf"^[ \t]*{re.escape(LOOKING)}[ \t\r]*(?:\n\s*|\Z)", re.M)
 _REST = re.compile(rf"{_OPENS}.*?(?=^{re.escape(QUOTE)}|\Z)", re.S | re.M)
 _ROWS = re.compile(
-    rf"{_OPENS}[^\n]*(?:\n[ \t>]*(?:(?:[-*\u2022] |{SEARCHED}|{NOTHING})[^\n]*)?(?=\n|\Z))*"
+    rf"{_OPENS}[^\n]*(?:\n[ \t>]*(?:(?:[-*\u2022] |{SEARCHED}|{NOTHING}|{FOUND[:20]})[^\n]*)?"
+    r"(?=\n|\Z))*"
 )
 
 
