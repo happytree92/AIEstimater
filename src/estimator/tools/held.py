@@ -58,7 +58,11 @@ def hold(line: Entry, held: Held) -> Entry:
     else:
         kept = Kept.model_validate(line.model_dump(include=fields))
         held = held.model_copy(update={"kept": kept})
-    values: dict[str, Any] = dict.fromkeys(fields) | {"held": held, "source": ""}
+    values: dict[str, Any] = dict.fromkeys(fields) | {
+        "held": held,
+        "source": "",
+        "usual_markup": False,
+    }
     if line.kind == "labour":
         values["hours_confirmed"] = False
     else:

@@ -1,7 +1,8 @@
 import { lineKey } from "./history.js";
+import { laborTaxed } from "./pricing.js";
 import { dropSuggested, quantityOf, suggestedNote } from "./suggested.js";
 // Stage a copy. The saved document changes only through the generation-checked PUT.
-export function stage(doc, additions, changes) {
+export function stage(doc, additions, changes, settings = {}) {
   const lines = structuredClone(doc.lines),
     touched = new Set();
   for (const { index, action, replacement, hours } of changes) {
@@ -47,7 +48,7 @@ export function stage(doc, additions, changes) {
   for (const { optional, ...extra } of additions) {
     next.push({
       line_id: crypto.randomUUID(),
-      taxable: true,
+      taxable: extra.kind !== "labour" || laborTaxed(doc.lines, settings),
       quantity: null,
       unit: extra.kind === "labour" ? "hr" : "",
       code: "",
@@ -62,7 +63,7 @@ export function stage(doc, additions, changes) {
   return { ...doc, lines: next };
 }
 
-export function revisionTools({ api, esc, money, types, message }) {
+export function revisionTools({ api, esc, money, types, message, shop }) {
   function render(doc, result) {
     const options = (indices) =>
       indices
@@ -121,7 +122,7 @@ export function revisionTools({ api, esc, money, types, message }) {
         else changes.push({ action: "hours", index: Number(el.value), hours });
       }
     if (!changes.length && !additions.length) throw Error("Select a change first.");
-    const after = stage(doc, additions, changes);
+    const after = stage(doc, additions, changes, shop());
     const [beforePrice, afterPrice] = await Promise.all([
       api("progress", doc),
       api("progress", after),

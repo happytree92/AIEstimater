@@ -8,10 +8,12 @@ import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
 from sqlalchemy import Connection, create_engine, select, update
+from sqlalchemy.orm import Session
 
 from estimator.api.app import create_app
 from estimator.db import migrate
 from estimator.db.models import Export, Reconciliation, Shop
+from estimator.workspace.history import exported
 from tests.conftest import make_app, make_settings
 
 ADMIN = "test-admin-" + "z" * 20
@@ -113,8 +115,41 @@ def test_saved_draft_revisions(app: TestClient, fresh_db: str) -> None:
             saved = conn.scalar(select(Export.snapshot).where(Export.revision == 1))
             assert saved
             assert saved["document"]["tax_percent"] == "5"
-            assert saved["pricing"]["engine_version"] == "manual-3"
+            assert saved["pricing"]["engine_version"] == "manual-4"
         engine.dispose()
+
+
+def test_an_export_from_an_earlier_engine_keeps_its_version(app: TestClient, fresh_db: str) -> None:
+    """It opens, and nothing prices it again: the stored version and amounts stay."""
+    engine = create_engine(fresh_db)
+    with app as client:
+        login(client)
+        number = client.post(API + "/estimates", json=DOC).json()["id"]
+        path = f"{API}/estimates/{number}"
+        original = client.post(path + "/export", json={"generation": 1}).content
+        with engine.begin() as conn:
+            stored = conn.scalar(select(Export.snapshot))
+            assert stored
+            # Another total than today's engine would give, to see where it is read from.
+            totals = stored["pricing"]["totals"] | {"total": "104.99"}
+            pricing = stored["pricing"] | {"engine_version": "manual-3", "totals": totals}
+            old = stored | {"pricing": pricing}
+            conn.execute(update(Export).values(snapshot=old))
+
+        assert client.get(path).json()["document"]["lines"][0]["unit_price"] == "50"
+        assert client.get(path + "/revisions/1").content == original
+        assert [row["total"] for row in client.get(path + "/revisions").json()] == ["104.99"]
+        copy = client.post(path + "/revisions/1/branch", json={"generation": 2})
+        assert copy.status_code == 200
+        assert client.post(path + "/export", json={"generation": 2}).status_code == 200
+
+        with Session(engine) as db:
+            first, second = db.scalars(select(Export).order_by(Export.revision))
+            assert first.snapshot == old
+            assert exported(first)["total"] == "104.99"
+            assert second.snapshot["pricing"]["engine_version"] == "manual-4"
+            assert second.snapshot["pricing"]["totals"]["total"] == "105.00"
+    engine.dispose()
 
 
 def test_incomplete_and_conflicting_inputs(app: TestClient) -> None:

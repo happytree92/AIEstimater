@@ -20,7 +20,7 @@ from estimator.engine.preview import (
     Record,
     preview,
 )
-from estimator.workspace.vehicle import Car, Entered
+from estimator.workspace.vehicle import Car, Entered, only_adds, same_fields
 
 Short = Annotated[str, Field(max_length=160)]
 Notes = Annotated[str, Field(max_length=1200)]
@@ -44,6 +44,8 @@ class Preferences(Record):
     # Suggested when a cost is entered on a part that is not in the inventory.
     markup_percent: Percent | None = None
     card_fee: CardFee | None = None
+    # Left out while on, like the tax rate. An earlier version always taxes labor.
+    tax_labor: StrictBool = Field(default=True, exclude_if=lambda value: value)
     provider: Literal["auto", "anthropic", "openai", "local"] = "auto"
     monthly_calls: int = Field(default=100, ge=0, le=10000)
 
@@ -91,6 +93,7 @@ class Kept(Record):
     unit_price: Money | None = None
     unit_cost: Money | None = None
     markup_percent: Percent | None = None
+    usual_markup: StrictBool = Field(default=False, exclude_if=lambda value: not value)
     source: Short = ""
     said: Said | None = None
     cost_said: Said | None = None
@@ -127,14 +130,17 @@ def needs_price(held: Held) -> bool:
 def with_markup[T: (Entry, Kept)](line: T, percent: Decimal | None, *, again: bool = False) -> T:
     """The line with this markup on its cost, if it has none yet.
 
-    `again` also replaces one that came from the settings or the chat. A markup typed on the page
-    stays: such a line has no source.
+    `again` also replaces one that came from the settings or the chat, and never one that the owner
+    typed for this line. A draft of 0.13.0 or earlier doesn't say which it is. There a line with a
+    source has it from the chat, and any other line keeps its markup.
     """
     if line.unit_cost is None or line.unit_price is not None:
         return line
-    if line.markup_percent is not None and not (again and line.source):
+    if line.markup_percent is not None and not (again and (line.usual_markup or line.source)):
         return line
-    return line.model_copy(update={"markup_percent": percent})
+    if line.markup_percent == percent:
+        return line
+    return line.model_copy(update={"markup_percent": percent, "usual_markup": percent is not None})
 
 
 class Entry(Record):
@@ -147,6 +153,9 @@ class Entry(Record):
     unit_price: Money | None = None
     unit_cost: Money | None = None
     markup_percent: Percent | None = None
+    # The markup is that of the quote or the shop, so a correction of it reaches this line. Not set
+    # if the owner typed one for the line. Left out when not set, and an earlier version ignores it.
+    usual_markup: StrictBool = Field(default=False, exclude_if=lambda value: not value)
     taxable: StrictBool
     hours_confirmed: StrictBool = False
     catalogue_id: Short = ""
@@ -185,6 +194,8 @@ class Entry(Record):
         """Without a suggested value that can't count: the real one is there, or no price fits."""
         if self.one_set and self.effective_quantity not in (None, 1):
             return self._without_set_price().tidied()
+        if self.usual_markup and self.markup_percent is None:  # taken off on the page
+            return self.model_copy(update={"usual_markup": False}).tidied()
         if self.held and (
             self.kind == "customer_supplied"
             or self.unit_price is not None
@@ -246,6 +257,14 @@ class Entry(Record):
         values["suggested_unit_price"] = likely.unit_price
         return Line.model_validate(values)
 
+    def confirmed(self, vehicle: str, words: str) -> Entry:
+        """The line after the owner's yes to its fit, if there was a doubt."""
+        if not self.needs_review(vehicle):
+            return self
+        reason = f"{YOU_WROTE}\u201c{words[:400]}\u201d in the chat"
+        decision = FitmentDecision(vehicle=vehicle, reason=reason, **self.about_fit())
+        return self.model_copy(update={"decision": decision})
+
     def needs_review(self, vehicle: str) -> bool:
         mismatch = self.expected_code and self.code.upper() != self.expected_code.upper()
         if not (mismatch or self.concern):
@@ -254,17 +273,26 @@ class Entry(Record):
         return (
             decision is None
             or decision.vehicle != vehicle
-            or any(
-                getattr(self, key) != getattr(decision, key)
-                for key in ("kind", "code", "description", "reference", "expected_code", "concern")
-            )
+            or any(getattr(decision, key) != value for key, value in self.about_fit().items())
         )
+
+    def about_fit(self) -> dict[str, Any]:
+        """What the owner's decision on the fit is about."""
+        about = ("kind", "code", "description", "reference", "expected_code", "concern")
+        return {key: getattr(self, key) for key in about}
 
 
 class TakenOff(Record):
     description: str = Field(max_length=500)
     labor: StrictBool = False
     held: Held
+
+
+class Doubted(Record):
+    """A line that the chat took off while it was in doubt whether the part fits."""
+
+    line: Entry
+    vehicle: Short = ""
 
 
 class Declined(Record):
@@ -293,6 +321,8 @@ class Document(Record):
     lines: tuple[Entry, ...] = Field(default=(), max_length=500)
     # Lines that the chat took off while they waited. They wait again if they come back.
     taken_off: tuple[TakenOff, ...] = Field(default=(), exclude_if=lambda value: not value)
+    # The same for a doubt about the fit. An earlier version ignores it.
+    doubted: tuple[Doubted, ...] = Field(default=(), exclude_if=lambda value: not value)
     # The app doesn't name these again below the quote. An earlier version ignores them.
     declined: tuple[Declined, ...] = Field(default=(), exclude_if=lambda value: not value)
     # Set when the chat changes the quote, until the owner accepts it. Left out when not set.
@@ -303,6 +333,11 @@ class Document(Record):
     def match_vehicle(cls, car: Car | None, info: ValidationInfo) -> Car | None:
         """A vehicle typed over in the workspace never keeps the old fields."""
         return car if car and car.text() == info.data.get("vehicle") else None
+
+    def taxes_labor(self, usual: bool) -> bool:
+        """Whether more labor is taxed: like the labor on the quote, or else as `usual`."""
+        here = {line.taxable for line in self.lines if line.kind == "labour"}
+        return here.pop() if len(here) == 1 else usual
 
     def calculate(self) -> Preview | None:
         if not self.lines:
@@ -361,6 +396,30 @@ class Document(Record):
         lines = tuple(line if is_same(line) else line.without_kept() for line in self.lines)
         return self.model_copy(update={"lines": lines})
 
+    def without_typed_marks(self, before: Document, usual: Decimal | None) -> Document:
+        """Only a markup that was there, or the `usual` one, can be marked as the quote's.
+
+        A tab from before an update sends the mark back with a markup that the owner has typed. Such
+        a line has no source, as on the page.
+        """
+        old = {line.line_id: line for line in before.lines}
+        usual = usual if self.markup_percent is None else self.markup_percent
+
+        def is_usual(line: Entry) -> bool:
+            was = old.get(line.line_id)
+            same = (
+                was is not None and was.usual_markup and was.markup_percent == line.markup_percent
+            )
+            return same or line.markup_percent == usual
+
+        lines = tuple(
+            line
+            if not line.usual_markup or is_usual(line)
+            else line.model_copy(update={"usual_markup": False, "source": ""})
+            for line in self.lines
+        )
+        return self.model_copy(update={"lines": lines})
+
     def with_rate(self, which: Literal["tax", "labor", "markup"], value: Decimal) -> Document:
         """The quote with a rate of its own. Prices that the owner gave stay as they are."""
         if which != "markup":
@@ -374,6 +433,16 @@ class Document(Record):
                 lines[at] = line.model_copy(update={"held": held})
         return self.model_copy(update={"markup_percent": value, "lines": tuple(lines)})
 
+    def keeps_vehicle(self, before: Document) -> bool:
+        """Whether it is the vehicle of before, written another way or with a gap filled in."""
+        said, was = (doc.vehicle.casefold().split() for doc in (self, before))
+        if not was or said == was:
+            return True
+        old, new = before.car, self.car
+        if old is None or new is None:
+            return False
+        return same_fields(old, new) or only_adds(old, new)
+
     def same_offer(self, other: Document) -> bool:
         """Whether the customer gets and pays the same. The name on the quote may differ."""
         fields = ("vehicle", "lines", "tax_percent", "hourly_rate", "card_fee")
@@ -383,10 +452,19 @@ class Document(Record):
         """Whether the owner has seen and agreed to every value on the quote."""
         return not self.needs_acceptance and not any(line.suggested for line in self.lines)
 
-    def accept(self, line_ids: Collection[str] = ()) -> Document:
+    def with_fit(self, line_ids: Collection[str], words: str) -> Document:
+        """The owner says that the parts on these lines fit. Everything else stays as it is."""
+        lines = (
+            line.confirmed(self.vehicle, words) if line.line_id in line_ids else line
+            for line in self.lines
+        )
+        return self.model_copy(update={"lines": tuple(lines)})
+
+    def accept(self, line_ids: Collection[str] = (), *, words: str = "") -> Document:
         """The owner says yes, to the whole quote or to these lines.
 
-        All or nothing: it raises ValueError if one of them is not there or not finished.
+        All or nothing: it raises ValueError if one of them is not there or not finished. Their
+        `words` also settle a doubt about the fit. Without them it has to be settled first.
         """
         lines = {line.line_id: line for line in self.lines}
         if unknown := [key for key in line_ids if key not in lines]:
@@ -407,7 +485,13 @@ class Document(Record):
             raise ValueError("Enter the sales tax rate first.")
         if not lines:
             raise ValueError("Add at least one line first.")
-        after = tuple(line.accept() if line.line_id in chosen else line for line in self.lines)
+        for position, line in enumerate(self.lines, 1):
+            if line.line_id in chosen and line.needs_review(self.vehicle) and not words:
+                raise ValueError(f"Line {position}: check that this part fits, under Details.")
+        after = tuple(
+            line.accept().confirmed(self.vehicle, words) if line.line_id in chosen else line
+            for line in self.lines
+        )
         # A yes to some lines says nothing on the others, even if nothing is suggested there.
         waits = self.needs_acceptance and bool(line_ids)
         return self.model_copy(update={"lines": after, "needs_acceptance": waits})
@@ -419,7 +503,10 @@ class Document(Record):
         """
         for position, line in enumerate(self.lines, 1):
             if line.needs_review(self.vehicle):
-                raise ValueError(f"Line {position}: resolve the fitment conflict in Details.")
+                then = "" if self.accepted() else " Then accept the quote."
+                raise ValueError(
+                    f"Line {position}: check that this part fits, under Details.{then}"
+                )
         if self.tax_percent is None:
             raise ValueError("Enter the sales tax rate before exporting.")
         result = self.calculate()
