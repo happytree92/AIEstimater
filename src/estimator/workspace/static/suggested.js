@@ -75,3 +75,11 @@ export const onlyTouched = (opened, now, line) =>
       now[key] === opened[key] ? (line[key] ?? "") : now[key],
     ]),
   );
+
+// A copy is a new offer, often for another car or customer. The yes to the old one isn't for it.
+export function copyOf(doc) {
+  const copy = structuredClone(doc);
+  for (const line of copy.lines) line.decision = null;
+  copy.needs_acceptance = true;
+  return copy;
+}

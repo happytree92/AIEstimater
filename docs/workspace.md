@@ -342,11 +342,11 @@ To accept:
   confirmed** takes the suggested hours of that line.
 - A later change in the chat needs a new yes, except to the customer's name. Your own
   edits here don't.
-- **Save a copy**, a new job from history and a branch keep waiting if the quote does. Accepting
-  a copy doesn't accept the quote it came from.
+- **Save a copy** always waits for a yes of its own, also when the quote was accepted. A new job
+  from history and a branch keep waiting if the quote does. Accepting a copy doesn't accept the
+  quote it came from.
 - Quotes made in the chat before this version can be exported as before, until the chat
   changes them.
-- **Known limit.** **Save a copy** takes over what the page says about acceptance.
 
 ## Estimating assistant
 

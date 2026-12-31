@@ -7,6 +7,7 @@ import { pastInvoices } from "./quickbooks.js";
 import { cardFee, feeSetting, feeTyped, laborTaxed, percentage, startingMarkup } from "./pricing.js";
 import {
   acceptNote,
+  copyOf,
   dropSetPrice,
   dropSuggested,
   onlyTouched,
@@ -1096,12 +1097,10 @@ async function perform(action, b) {
     }
     case "duplicate": {
       if (current.saving) await current.saving;
-      const doc = structuredClone(d);
-      for (const line of doc.lines) line.decision = null;
-      openDraft({ document: doc });
+      openDraft({ document: copyOf(d) });
       changed();
       await flush();
-      message("Copy saved.");
+      message("Copy saved. Accept it before the PDF.");
       return;
     }
     case "save":

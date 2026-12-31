@@ -3,6 +3,7 @@ import test from "node:test";
 import { stage } from "../../src/estimator/workspace/static/revisions.js";
 import {
   acceptNote,
+  copyOf,
   dropSetPrice,
   dropSuggested,
   quantityOf,
@@ -139,4 +140,12 @@ test("the note beside the button names the parts that may not fit", () => {
   assert.match(acceptNote(total, [2, 5]), /part on lines 2, 5 fits/);
   assert.match(acceptNote({ ...total, suggested: true }, []), /marked “Suggested”/);
   assert.match(acceptNote(total, []), /then accept it/);
+});
+
+test("a copy of an accepted quote needs its own yes", () => {
+  const doc = { needs_acceptance: false, lines: [{ ...part(), decision: { reason: "x" } }] };
+  const copy = copyOf(doc);
+  assert.equal(waits(copy), true);
+  assert.equal(copy.lines[0].decision, null);
+  assert.deepEqual([doc.needs_acceptance, doc.lines[0].decision], [false, { reason: "x" }]);
 });
