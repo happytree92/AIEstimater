@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { stage } from "../../src/estimator/workspace/static/revisions.js";
 import {
+  acceptNote,
   dropSetPrice,
   dropSuggested,
   quantityOf,
@@ -92,4 +93,13 @@ test("the price of a whole set goes away when the line is for more than one", ()
   const typed = line(accepted);
   dropSetPrice(typed);
   assert.equal(typed.unit_price, "96.00", "the owner's own price stays");
+});
+
+test("the note beside the button names the parts that may not fit", () => {
+  const total = { total: "10.00" };
+  assert.match(acceptNote(null, [1]), /Finish the quote first/);
+  assert.match(acceptNote(total, [2]), /part on line 2 fits/);
+  assert.match(acceptNote(total, [2, 5]), /part on lines 2, 5 fits/);
+  assert.match(acceptNote({ ...total, suggested: true }, []), /marked “Suggested”/);
+  assert.match(acceptNote(total, []), /then accept it/);
 });

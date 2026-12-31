@@ -4,8 +4,15 @@ import { library } from "./references.js";
 import { draftKeys, jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
 import { pastInvoices } from "./quickbooks.js";
-import { cardFee, feeSetting, feeTyped, percentage, startingMarkup } from "./pricing.js";
-import { dropSetPrice, dropSuggested, quantityOf, suggestedNote, waits } from "./suggested.js";
+import { cardFee, feeSetting, feeTyped, laborTaxed, percentage, startingMarkup } from "./pricing.js";
+import {
+  acceptNote,
+  dropSetPrice,
+  dropSuggested,
+  quantityOf,
+  suggestedNote,
+  waits,
+} from "./suggested.js";
 import { carBoxes, carText, typedCar, yearProblem } from "./vehicle.js";
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -208,7 +215,11 @@ async function persist() {
       state.id = result.id;
       state.generation = result.generation;
       state.dirty = edits !== state.edits;
+      // Another vehicle takes back the yes to a quote from the chat. The server decides.
+      const waited = waits(state.document);
+      state.document.needs_acceptance = !!result.document.needs_acceptance;
       if (state === current) {
+        if (waits(state.document) !== waited) recalculate();
         headings();
         $("saved").textContent = state.dirty ? "Unsaved" : "Saved";
         refreshList().catch((err) => message(err.message));
@@ -288,16 +299,11 @@ function renderTotals(pricing, error) {
   $("rests").hidden = !total?.suggested;
   const waiting = waits(d);
   $("accept").hidden = !waiting;
-  $("accept").querySelector("button").disabled = !total;
+  const inDoubt = d.lines.flatMap((l, i) => (conflict(context(l)) && !l.decision ? [i + 1] : []));
+  $("accept").querySelector("button").disabled = !total || inDoubt.length > 0;
   // While the prices are checked, the note keeps what it says.
   if (pricing || error)
-    $("acceptNote").textContent =
-      "No PDF yet. " +
-      (!total
-        ? "Finish the quote first. “Before export” says what is missing."
-        : total.suggested
-          ? "Check the lines marked “Suggested”, then accept this quote."
-          : "Check this quote, then accept it.");
+    $("acceptNote").textContent = acceptNote(total, inDoubt);
   const issues = [];
   if (!d.customer.trim()) issues.push("Enter the customer name");
   if (!d.vehicle.trim()) issues.push("Add vehicle details");
@@ -325,7 +331,7 @@ function renderTotals(pricing, error) {
     const label = "Line " + (i + 1) + " · ";
     if (!line.description.trim()) issues.push(label + "Add a description");
     if (conflict(context(line)) && !line.decision)
-      issues.push(label + "Resolve fitment in Details");
+      issues.push(label + "Check that this part fits, in Details");
     if (!quantityOf(line)) issues.push(label + "Enter quantity");
     if (line.code && seen.has(line.code.trim().toLowerCase()))
       issues.push(label + "Check duplicate part number");
@@ -346,7 +352,7 @@ function add(kind = "part", extra = {}, target = current.document) {
     kind,
     line_id: crypto.randomUUID(),
     quantity: kind === "labour" ? null : "1",
-    taxable: true,
+    taxable: kind !== "labour" || laborTaxed(target.lines, user.settings),
     unit_price: null,
     unit_cost: null,
     markup_percent: null,
@@ -473,6 +479,10 @@ $("app").addEventListener("input", (e) => {
           hours_confirmed: false,
           unit: el.value === "labour" ? "hr" : "",
         });
+      }
+      if (l.kind !== el.value && [l.kind, el.value].includes("labour")) {
+        const others = current.document.lines.filter((line) => line !== l);
+        l.taxable = el.value !== "labour" || laborTaxed(others, user.settings);
       }
       l.kind = el.value;
       delete l.source;
@@ -721,6 +731,9 @@ async function settings() {
       '</select></label><label class="choice"><input type="checkbox" id="cardTaxed" ' +
       ((p.card_fee?.taxable ?? true) ? "checked" : "") +
       ">Charge sales tax on the card fee</label></div>" +
+      '<label class="choice"><input type="checkbox" id="laborTaxed" ' +
+      ((p.tax_labor ?? true) ? "checked" : "") +
+      ">Charge sales tax on labor</label>" +
       "<p>The markup fills in when you enter a cost for a part that is not in your inventory. You can change it on any line. Tick “Customer pays by card” on an estimate to add the fee.</p>" +
       "<p>Defaults apply to new estimates. Current drafts and exports keep their rates.</p>" +
       assistant.settings(p, info) +
@@ -889,6 +902,7 @@ const assistant = assistantTools({
   missing,
   prompts,
   jobs,
+  shop: () => user.settings,
   active: (state) => current === state,
   async apply(state, after, generation, pairs) {
     if (current !== state || state.dirty || state.saving || state.generation !== generation)
@@ -1180,6 +1194,7 @@ async function perform(action, b) {
           hourly_rate: $("hourly").value || null,
           markup_percent: percentage($("markupRate").value),
           card_fee: feeSetting($("cardRate").value, $("cardBase").value, $("cardTaxed").checked),
+          tax_labor: $("laborTaxed").checked,
           provider: $("provider").value,
           knowledge: $("knowledge").value,
           monthly_calls: $("cap").value,

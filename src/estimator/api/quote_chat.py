@@ -87,6 +87,7 @@ class QuoteRun(ChatRun):
         names = [result.get("vehicle", "") for result in results]
         for result in results:
             names += result.get("past_job_also_had", ())
+            names += [part["why"] for part in result.get("check_fit", ())]
         for job in jobs:
             names += [job["job"], job["vehicle"], *job["added_after_quoting"]]
         return self._given | prose.known(

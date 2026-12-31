@@ -53,6 +53,8 @@ _TRIM = re.compile(
     "base|se|sel|le|xle|xse|lx|ex|exl|premium|platinum|xlt|lariat|lt|ls|ltz"
     "|slt|sle|laramie|denali|gt|z71|4x4|[24a]wd"
 )
+# Those that say nothing about the engine or the brakes. A GT or a 4x4 may need other parts.
+_LOOKS = frozenset(["premium", "xlt", "lariat", "slt", "sle"])
 
 # In a model name they also name the part: a hybrid battery is not any battery.
 _ALSO_PARTS = {"hybrid", "electric", "diesel", "turbo"}
@@ -208,6 +210,23 @@ def same_fields(one: Car | None, other: Car | None) -> bool:
     if one is None or other is None:
         return one is other
     return one.year == other.year and _read(one) == _read(other)
+
+
+def only_adds(old: Car, new: Car) -> bool:
+    """Whether the second vehicle is the first with a gap filled in, or another way to write it.
+
+    What is taken away counts as a change. Otherwise a 5.0L becomes a 5.2L in two steps.
+    """
+    ours, theirs = _read(old), _read(new)
+    kept = ours.sizes <= theirs.sizes and ours.trims <= theirs.trims and not _names(ours, theirs)
+    return compare(old, new) == "same" and kept and (not old.year or bool(new.year))
+
+
+def adds_a_trim(old: Car, new: Car) -> bool:
+    """Whether the second is the first with only a harmless trim added: "Mustang GT Premium"."""
+    ours, theirs = _read(old), _read(new)
+    same = old.year == new.year and ours._replace(trims=theirs.trims) == theirs
+    return same and ours.trims < theirs.trims and theirs.trims - ours.trims <= _LOOKS
 
 
 def differs(quote: Car, job: Car) -> str:

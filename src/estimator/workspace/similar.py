@@ -564,6 +564,36 @@ class PastJobs(tuple[PastJob, ...]):
         }
 
     @cached_property
+    def _texts(self) -> list[str]:
+        """Everything that the rows of each job say, to search them all at once."""
+        return [
+            "\n".join(
+                f"{line.get('item', '')} {line['description']}" for line in job.lines
+            ).casefold()
+            for job in self
+        ]
+
+    def mentions(self, number: str) -> list[Row]:
+        """The rows with this part number in any column, whatever else they say. The newest first.
+
+        It may be the part's own number, or that of the part it goes with. So this can raise a
+        doubt, and never finds a price.
+        """
+        return [
+            (job, line)
+            for job, text in zip(self, self._texts, strict=True)
+            if number in text
+            for line, kind in zip(job.lines, job.kinds, strict=True)
+            if kind in ("part", "material", "unknown")
+            and number in part_numbers(f"{line.get('item', '')} {line['description']}")
+        ]
+
+    @cached_property
+    def charges(self) -> dict[tuple[str, str, Car, frozenset[str]], Charge | None]:
+        """What `last_charge` found. One reply asks for the same part several times."""
+        return {}
+
+    @cached_property
     def _lenders(self) -> dict[Car, list[Lender]]:
         return {}
 
@@ -629,6 +659,15 @@ def last_charge(
     would look right and be out of date.
     """
     jobs = jobs if isinstance(jobs, PastJobs) else PastJobs(jobs)
+    key = item, work, vehicle, frozenset(own)
+    if key not in jobs.charges:
+        jobs.charges[key] = _last_charge(item, work, vehicle, jobs, own)
+    return jobs.charges[key]
+
+
+def _last_charge(
+    item: str, work: str, vehicle: Car, jobs: PastJobs, own: Collection[str]
+) -> Charge | None:
     known, car = own or part_numbers(item), None
     mine: set[str] = set()
 

@@ -12,7 +12,7 @@ import re
 from collections.abc import Sequence, Set
 from decimal import Decimal
 
-from estimator.tools.agreed import doubt
+from estimator.tools.agreed import doubt, numbers_chosen
 from estimator.tools.held import (
     drops_change,
     had_value,
@@ -69,6 +69,7 @@ from estimator.workspace.documents import (
     is_owners,
     needs_price,
 )
+from estimator.workspace.similar import part_numbers
 from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import Car, numbers_written
 
@@ -103,6 +104,21 @@ class RefusedNumberError(ToolError):
 def clean(text: str) -> str:
     """Drop anything shaped like a VIN, phone number or email from a shop record."""
     return IDENTIFIER.sub("[removed]", text)
+
+
+def clean_number(text: str) -> str:
+    """The same for a field that holds a part number, where ten digits in a row are one.
+
+    With the dashes, dots or spaces of a phone number they go, and so does anything beside words.
+    """
+    if len(text.split()) != 1:
+        return clean(text)
+    return IDENTIFIER.sub(
+        lambda found: found[0] if re.fullmatch("[0-9]{10}", found[0]) else "[removed]", text
+    )
+
+
+_THAT_PART = "itself"
 
 
 def own_price(line: Entry) -> bool:
@@ -161,6 +177,14 @@ class Answers:
         )
 
     # --- Reading ---------------------------------------------------------------------
+
+    def wrote(self, part: Set[str], quote: int, words: Set[str]) -> bool:
+        """Whether the owner chose all of these part numbers for this quote.
+
+        "Not PB-77" and "Does PB-77 fit?" don't. `words` may stand beside a number.
+        """
+        said = (numbers_chosen(message, words) for message in self.said[self._since(quote) :])
+        return bool(part) and part <= set().union(*said)
 
     def _since(self, quote: int) -> int:
         """The first message that counts for this quote. What was said for the car before doesn't.
@@ -772,8 +796,13 @@ class Answers:
         names = [doc.brief, *(f"{line.description} {line.code}" for line in doc.lines)]
         of_car = numbers_written([doc.vehicle])
         known = of_car | numbers(names)  # "kit for a 350 small block"
+        codes = {line.code.casefold() for line in doc.lines if part_numbers(line.code)}
 
         def is_known(one: Unused) -> bool:
+            # A word in its place, or "part number CFB-2 is 45" would leave "part number is 45".
+            words = [_THAT_PART if w.strip("()[],.;:#") in codes else w for w in one.split()]
+            if _THAT_PART in words and not unused(" ".join(words), set(), doc.lines):
+                return True  # "Fork boot CFB-2, 2015 Mustang": only the part number
             if one.value is None or one.value in self.accepted:
                 return one.value is not None
             if one.changes and " too " not in one:  # "is 450 too much?" names the price itself

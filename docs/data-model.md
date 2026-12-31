@@ -295,8 +295,9 @@ after the owner's yes, and a save clears that price if the quantity is not one.
 - `Entry.effective_quantity` is the only place that chooses between the two quantities.
   `Document.tidied` runs on every save. It drops a suggested value that can't count, because
   the real one is there or the kind of line has no price of its own.
-- `needs_acceptance` is set when the chat changes the lines, vehicle, rate, tax or card fee, and
-  left out otherwise. Saving in the workspace keeps the stored value, whatever the page sends.
+- `needs_acceptance` is set when the page changes the vehicle of a quote from the chat or of a copy, and
+  when the chat changes the lines, vehicle, rate, tax or card fee, and
+  left out otherwise. Any other save in the workspace keeps the stored value, whatever the page sends.
 - `Document.accept` moves suggested values into the real fields, and `source` then says where
   they came from. `Document.for_customer` is the gate before a PDF, so an export never holds a
   suggested value or a mark.
@@ -313,6 +314,18 @@ doesn't settle them (`price`), and what the line said before (`kept`). The real 
 workspace, ends it. `taken_off` on the draft lists lines that were removed while they waited, so that
 they wait again if they come back. All of these are left out when empty. 0.10.1 and 0.11.0 ignore them, and
 show a line that waits as missing.
+
+`tax_labor` is in `shop_settings.pricing` and left out while it is on. It only sets `taxable` on new labor lines,
+and only if the quote has no labor yet, or both kinds. The total comes from each line's own `taxable`, so
+every version reaches the same one. A save of the settings in 0.10.1 or 0.11.0 drops it.
+
+`concern` on a line holds one sentence on each line of text. The chat writes its own, about a past job or
+the vehicle before, in front of what the AI or the owner wrote. The owner's yes in the chat is an ordinary
+`decision`, with their words as the reason. `doubted` on the draft lists parts that were taken off
+while a doubt was open, so that they are asked about again if they come back. It is left out when empty, and
+older versions ignore it. A sentence from elsewhere, such as "check that it fits" for a part number found on the
+web, is one more line of text in `concern`. So 0.10.1 and 0.11.0 hold back the PDF as well. Only a yes
+in the chat or a reason on the page settles a concern: the page's accept button gets a 409 while one is open.
 
 `markup_percent` on the draft is the markup that the owner gave in the chat for this quote only. Without
 it the setting counts. The tax and labor rate already have their own fields. `declined` lists the parts
