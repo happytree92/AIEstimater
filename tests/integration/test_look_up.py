@@ -470,8 +470,8 @@ def test_private_details_stop_the_search(web: Web) -> None:
     web.start(engine="5.0L Quillfeather", customer=CUSTOMER, new_quote=True)
     web.ask()
     assert web.search.requests == []
-    # With the vehicle put right, it searches.
-    web.shop.say("Go on", [job(customer=CUSTOMER)], AI_SAYS)
+    # With the vehicle put right, it searches. An engine that the AI only leaves out stays.
+    web.shop.say("The engine is a 5.0L", [job(engine="5.0L", customer=CUSTOMER)], AI_SAYS)
     assert GASKET in web.ask()
 
 
