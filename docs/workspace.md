@@ -151,6 +151,37 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
 - **“Nothing similar on record”** stands above a new quote when no approved job did such work on the
   same make and model. A past job with several labor rows lends no hours, but this isn't said then.
 
+### Look something up on the web
+
+This needs an OpenAI key. If no past job covers the work, or if you say “look it up”, the chat can
+search the web for the parts that the job needs, what fits, or what is often forgotten.
+
+- **You see what it searched for,** word for word, and up to twelve findings with their links, below the
+  reply. They are leads, not facts. Each linked page was found in the same search; open it to check,
+  because it may not say what stands beside it. Findings are not on the PDF.
+- **Only the vehicle and the work go out,** in words that you wrote in the chat and common shop words. If
+  they hold anything else, a part number or more than 120 characters, nothing is sent and the reply says so.
+  Say the job in a few words and ask again. A second search is for the same job, unless you name the change.
+  A new quote in the same chat is searched once you name its job or vehicle, or say that it is another one.
+- **Any part of a customer's name, a phone number, an e-mail address or a VIN stops it.** That goes for every
+  customer on a quote in this chat, also one that you replaced.
+- **What it doesn't recognize,** if you wrote it in the chat and the AI copies it into the job: a name that
+  isn't on a quote as the customer, a short or lettered license plate (“8XYZ”, “KLM 48T”, “GR8 CAR”), a
+  street or town without a house number, and a gate code with a letter in it (“A71”). Common plates such as
+  “ABC 1234”, “12 Oak Street” and a code of digits alone are stopped.
+- **Your prices stay here.** An amount you wrote is stopped, also in words. One that looks like a size can
+  pass: “5.5”, “3.73” or “.030”, and a number before what it could count or name, such as “6 pads”,
+  “95 gears”, “350 engine” or “rebuild 350”.
+- **A search never gives a price or hours.** A finding that speaks of money or working time is left
+  out, as far as the app recognizes it.
+- **“part number from the web, check that it fits”** marks a line with a part number that only a web page
+  named. Write the number yourself in the chat and a new line with it has no mark.
+- **Limits:** one search in a reply and two for a quote. Each counts against the monthly limit in
+  Administration, also if it fails. It can take a minute.
+- **If nothing was looked up,** the line below the reply says why, and the quote goes on.
+- “Local only” and “Anthropic” as the provider in Administration turn it off.
+- **The AI's own words never hold a web address.** The app takes them out, and says “(link left out)”.
+
 ### Part numbers that look like phone numbers
 
 The app takes phone numbers, email addresses and VINs out of what the AI reads. Ten digits in a row in the

@@ -336,6 +336,13 @@ lacks, never with a price. `check_fit` names the lines with a part that may not 
 only parts that the user named, or that the last reply asked about or showed. `change_line` with `remove`
 counts as such a no only if the user's message says so.
 
+`look_up` takes only a topic (`parts`, `fit` or `forgotten`) and is offered only if the chat may search
+the web ([ADR-0047](adr/0047-research-in-the-chat.md)). The app writes the search from the quote's
+vehicle and work and sends it to OpenAI in a request of its own, with its own `llm_calls` row. No reply,
+title or suggested reply holds an address in the AI's own text. The reply shows "Looking this up..."
+first, and the findings between two fixed markers above the quote. The app takes that block out of later
+requests. A search that fails or isn't allowed is a normal tool result with the reason.
+
 A line in `add_lines` may have a `concern`: what the AI wants the user to check about the fit. It can't
 hold a number that nobody gave.
 

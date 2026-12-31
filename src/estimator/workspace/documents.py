@@ -1,5 +1,6 @@
 """Persist incomplete drafts, but only export fully priced documents."""
 
+import re
 from collections.abc import Collection
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -110,6 +111,11 @@ class Held(Record):
     kept: Kept | None = None
 
 
+def bare_code(number: str) -> str:
+    """A part number without its dashes and the like, to compare with: QVX-30110 is QVX30110."""
+    return re.sub(r"[\W_]", "", number.casefold())
+
+
 def is_owners(source: str) -> bool:
     """Whether a price with this source is the owner's own. One typed in the workspace has none."""
     return not source or source.startswith(YOU_WROTE)
@@ -168,6 +174,14 @@ class Entry(Record):
     suggested: Suggested | None = Field(default=None, exclude_if=lambda value: value is None)
     # The past price is for a whole set, such as "Spark plugs" or "Engine oil" billed as one.
     one_set: StrictBool = Field(default=False, exclude_if=lambda value: not value)
+
+    # The part number that only a web page named (ADR-0047). It is on the line, or no longer counts.
+    web_number: Short = Field(default="", exclude_if=lambda value: not value)
+
+    @property
+    def number_is_from_the_web(self) -> bool:
+        written = bare_code(f"{self.code} {self.description}")
+        return bool(self.web_number) and self.web_number in written
 
     @property
     def effective_quantity(self) -> Decimal | None:

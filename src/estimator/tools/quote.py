@@ -87,6 +87,7 @@ from estimator.tools.schemas import (
     FindParts,
     FindPastJobs,
     LeaveOut,
+    LookUp,
     NewLine,
     SetCardPayment,
     SetHours,
@@ -95,6 +96,7 @@ from estimator.tools.schemas import (
     SetRate,
     ShowQuote,
 )
+from estimator.tools.searches import Job, Searches, customers
 from estimator.workspace import approvals, build, history
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
@@ -142,15 +144,27 @@ log = get_logger(__name__)
 
 __all__ = ["SCHEMAS", "Accept", "SetPrice", "Toolbox"]
 
+LOOK_UP = "look_up"
 # What the owner may call a line when they agree to it.
 _NUMBERED = ("part", "material", "customer_supplied")
 _ENGINE = re.compile(r"\b(?:engines?|motors?|liters?|litres?|cylinders?|v\d+|\d\.\d ?l?)\b")
 PART_WORDS = {"part", "parts", "price", "one", "ones"}
 
 
+_SPOKEN = (
+    "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven"
+    "|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|an?|half an?|few|couple(?: of)?)"
+)
 _AMOUNT = re.compile(
     r"[$€£¥]|\d[ \t-]*(?:[a-z]+[ \t]+)?(?:hours?|hrs?)\b|\d[ \t]*(?:dollars?|bucks?|usd|cad)\b"
-    r"|\b(?:costs?|prices?|priced|totals?)\b\D{0,12}\d",
+    r"|\b(?:costs?|prices?|priced|totals?)\b\D{0,12}\d"
+    # "nineteen hundred", "two grand", "fifty bucks", "eighteen hours"
+    rf"|\b{_SPOKEN}[\s-]+(?:hundred|thousand|grand(?!\s+(?:am|caravan|cherokee|marquis|national|prix"
+    r"|vitara)\b)|(?:and a half )?(?:hours?|hrs?)\b)|\b(?:dollars?|bucks?)\b|\bday and a half\b"
+    # 1,899 and 189.99, but not "60,000 mile service". Then 1.9k, "918 each" and "sells 1899".
+    r"|(?<![\w.,])\d{1,3}(?:,\d{3})+(?!\w)(?!\s*-?\s*(?:miles?|mi|km|k|rpm|lbs?|pounds?|cc|psi)\b)"
+    r"|(?<![\w.,])\d{3,}\.\d\d(?!\w)|(?<![\w.])\d+\.\d+k\b|\d\d(?:\.\d+)?\s*(?:each|apiece)\b"
+    r"|\b(?:sells?|sold|selling|pays?|paid|worth)\b\D{0,12}\d\d",
     re.I,
 )
 
@@ -217,6 +231,11 @@ def readable(line: Entry, doc: Document) -> Entry:
     return line
 
 
+def _fields(exc: ValidationError) -> str:
+    fields = sorted({".".join(map(str, e["loc"])) or "input" for e in exc.errors()})
+    return "Check these fields: " + ", ".join(fields)
+
+
 class Toolbox:
     """Runs the tools for one chat request, one at a time."""
 
@@ -227,11 +246,13 @@ class Toolbox:
         said: Sequence[str],
         exchange: tuple[str, str] = ("", ""),
         asked: Sequence[str] = (),
+        searches: Searches | None = None,
     ) -> None:
         """`said` are the owner's messages, and `asked` the reply before each as they saw it.
 
         `exchange` is the last reply as the user saw it, and what they answered.
         """
+        self.searches = searches or Searches(sessions, said)
         self._sessions = sessions
         self._chat = chat_ref
         self._said = said
@@ -276,6 +297,8 @@ class Toolbox:
         """The result for the model, and whether it is an error. Never raises for bad input."""
         error = "This tool does not exist."
         body: Record | None = None
+        if name == LOOK_UP:
+            return await self._looked_up(payload)
         if name in self._handlers:
             model, handler = self._handlers[name]
             try:
@@ -291,12 +314,37 @@ class Toolbox:
                 if isinstance(exc, RefusedNumberError):
                     await self._hold(exc)
             except ValidationError as exc:
-                fields = sorted({".".join(map(str, e["loc"])) or "input" for e in exc.errors()})
-                error = "Check these fields: " + ", ".join(fields)
+                error = _fields(exc)
             except SQLAlchemyError as exc:
                 log.error("tool_storage_error", tool=name, error=type(exc).__name__)
                 error = "The shop's records are not available right now."
         return error, True
+
+    async def will_search(self, name: str, payload: object) -> bool:
+        """Whether this call is a web search that goes out. `run` has to follow."""
+        if name != LOOK_UP:
+            return False
+        try:
+            body = LookUp.model_validate(payload)
+        except ValidationError:
+            return False
+        return await self.searches.prepare(body, self._to_look_up)
+
+    async def _looked_up(self, payload: object) -> tuple[str, bool]:
+        """The findings of the search that `will_search` prepared. No transaction is open."""
+        try:
+            LookUp.model_validate(payload)
+        except ValidationError as exc:
+            return _fields(exc), True
+        return json.dumps(await self.searches.answer(), ensure_ascii=False), False
+
+    async def _to_look_up(self, db: AsyncSession) -> Job | None:
+        record = await self._current(db)
+        if record is None:
+            return None
+        doc = saved(Document, record.document)
+        past = await self._past_jobs(db, record, doc)
+        return Job(record.id, doc, past, await customers(db, self._chat), self._chat)
 
     async def current(self) -> str | None:
         """The chat's quote as the model may see it, to start each reply with."""
@@ -624,6 +672,7 @@ class Toolbox:
             await self._line(db, f"L{first + offset}", new, doc, jobs)
             for offset, new in enumerate(body.lines)
         ]
+        added = await self.searches.marked(db, self._chat, added)
         added = [
             await run_in_threadpool(self._with_concern, record.id, new, line, doc, jobs)
             for new, line in zip(body.lines, added, strict=True)
@@ -967,6 +1016,7 @@ class Toolbox:
             if line.kind not in ("part", "material", "customer_supplied"):
                 raise ToolError("Only a part or material can be customer supplied.")
             kept = {"line_id", "description", "code", "unit", "taxable", "quantity", "suggested"}
+            kept |= {"web_number"}
             values = line.model_dump(include=kept) | {"kind": "customer_supplied"}
             if line.effective_quantity is None:
                 values["quantity"] = Decimal(1)

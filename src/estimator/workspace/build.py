@@ -10,7 +10,7 @@ from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from estimator.db.models import Customer, Estimate, Reconciliation, Vehicle
+from estimator.db.models import AssistantEvent, Customer, Estimate, Reconciliation, Vehicle
 from estimator.engine.comparison import historical_hours
 from estimator.engine.preview import Money, Record
 from estimator.workspace.documents import Document, Notes, Short, saved
@@ -51,6 +51,10 @@ async def identities(db: AsyncSession, record: Estimate, doc: Document) -> None:
     if record.customer_id is not None:
         existing = await db.get(Customer, record.customer_id)
         if existing:
+            if existing.label and existing.label != doc.customer:
+                # The chat's web search keeps this name back too (ADR-0047).
+                was = {"customer": existing.label}
+                db.add(AssistantEvent(estimate_id=record.id, kind="customer", data=was))
             existing.label = doc.customer
     elif doc.customer:
         customer = Customer(label=doc.customer)

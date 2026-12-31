@@ -23,6 +23,7 @@ WAITING = "Waiting for a selling price"
 # The same after their cost, which may settle the line. No past price takes its place.
 WAITING_FOR_COST = "Waiting for a price or cost"
 PLUS_MARKUP = ", plus markup"  # how the source of a cost ends
+FROM_THE_WEB = "part number from the web, check that it fits"
 _MOST_UNUSED = 5
 MOST_PARTS = 5
 ALSO_HAD = "also had"
@@ -86,7 +87,9 @@ def money(value: Decimal | None) -> str:
 
 def cell(text: str) -> str:
     """Plain text for one table cell. Records can hold characters that Markdown acts on."""
-    return re.sub(r"([\\`*_\[\]<>|#~!])", r"\\\1", " ".join(text.split()))
+    shown = re.sub(r"([\\`*_\[\]<>|#~!@])", r"\\\1", " ".join(text.split()))
+    # The chat window would make a link of an address.
+    return re.sub(r"(?i)((?<=www)\.|:(?=//))", r"\\\1", shown)
 
 
 def _unsaid(car: Car | None, stated: Set[Decimal]) -> list[str]:
@@ -180,6 +183,11 @@ def _source(line: Entry, *, rate: str) -> str:
     return source
 
 
+def _with_web(line: Entry, source: str) -> str:
+    """The source of the price, and that the part number itself came from a web page."""
+    return "; ".join(filter(None, [source, FROM_THE_WEB if line.number_is_from_the_web else ""]))
+
+
 def _drawn(number: int, doc: Document) -> list[str]:
     """The heading, the lines and the total. This is what a yes is about."""
     priced, totals, subtotal = price(doc)
@@ -205,7 +213,7 @@ def _drawn(number: int, doc: Document) -> list[str]:
             waiting.append(position)
         else:
             amount = money(result.amount if result else None)
-        source = cell(_source(line, rate=rate))
+        source = cell(_with_web(line, _source(line, rate=rate)))
         rows.append(f"| {position} | {name} | {cell(quantity)} | {rate} | {amount} | {source} |")
     if not doc.lines:
         rows.append("| | Nothing added yet | | | | |")

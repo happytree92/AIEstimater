@@ -50,6 +50,11 @@ def available(settings: Settings, prefs: Preferences) -> str:
     return prefs.provider
 
 
+def may_look_up(prefs: Preferences) -> bool:
+    """Whether the chat may search the web, if there is an OpenAI key. It searches there only."""
+    return prefs.provider in ("auto", "openai")
+
+
 def month() -> datetime:
     return datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
