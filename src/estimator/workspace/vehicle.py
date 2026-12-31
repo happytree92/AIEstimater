@@ -53,6 +53,8 @@ _TRIM = re.compile(
     "base|se|sel|le|xle|xse|lx|ex|exl|premium|platinum|xlt|lariat|lt|ls|ltz"
     "|slt|sle|laramie|denali|gt|z71|4x4|[24a]wd"
 )
+# Those that say nothing about the engine or the brakes. A GT or a 4x4 may need other parts.
+_LOOKS = frozenset(["premium", "xlt", "lariat", "slt", "sle"])
 
 # In a model name they also name the part: a hybrid battery is not any battery.
 _ALSO_PARTS = {"hybrid", "electric", "diesel", "turbo"}
@@ -203,11 +205,64 @@ def compare(quote: Car, job: Car) -> Match:
     return "same" if same and _same_engine(ours, theirs) else "other_engine"
 
 
+# These alone don't say which engine it is: a model often has two different V8s.
+_LOOSE_ENGINE = {
+    *("gas", "petrol", "gasoline", "diesel", "hybrid", "electric", "turbo", "turbocharged"),
+    *("supercharged", "twin", "ecoboost", "hemi", "vortec", "engine", "motor", "cylinder", "cyl"),
+    *("small", "big", "block", "inline", "flex", "fuel", "stock", "original", "oem"),
+    *("not", "sure", "unknown", "known", "none", "na", "tbd", "idk"),
+}
+
+
+def knows_engine(car: Car) -> bool:
+    """Whether its engine is named by a size or a code, and not only as a V8."""
+    read = _read(car)
+    loose = {word for word in read.engine if _CYLINDERS.fullmatch(word) or len(word) < 2}
+    return bool(read.sizes or read.engine - loose - _LOOSE_ENGINE)
+
+
+def same_model(one: Car, other: Car) -> bool:
+    """Whether make, model and engine can be the same, whatever the year."""
+    return compare(*(car.model_copy(update={"year": None}) for car in (one, other))) == "same"
+
+
+def same_known_engine(one: Car, other: Car) -> bool:
+    """The same make and model with the same engine, known on both, whatever the year.
+
+    Only then does a part number for one fit the other. What only one side says of the engine is
+    no gap here: a supercharged 6.2L takes other parts.
+    """
+    ours, theirs = _read(one), _read(other)
+    return (
+        knows_engine(one)
+        and knows_engine(other)
+        and same_model(one, other)
+        and not (_names(ours, theirs) or _names(theirs, ours))
+    )
+
+
 def same_fields(one: Car | None, other: Car | None) -> bool:
     """Whether two ways to write a vehicle are the same one: "5.0" and "5.0L"."""
     if one is None or other is None:
         return one is other
     return one.year == other.year and _read(one) == _read(other)
+
+
+def only_adds(old: Car, new: Car) -> bool:
+    """Whether the second vehicle is the first with a gap filled in, or another way to write it.
+
+    What is taken away counts as a change. Otherwise a 5.0L becomes a 5.2L in two steps.
+    """
+    ours, theirs = _read(old), _read(new)
+    kept = ours.sizes <= theirs.sizes and ours.trims <= theirs.trims and not _names(ours, theirs)
+    return compare(old, new) == "same" and kept and (not old.year or bool(new.year))
+
+
+def adds_a_trim(old: Car, new: Car) -> bool:
+    """Whether the second is the first with only a harmless trim added: "Mustang GT Premium"."""
+    ours, theirs = _read(old), _read(new)
+    same = old.year == new.year and ours._replace(trims=theirs.trims) == theirs
+    return same and ours.trims < theirs.trims and theirs.trims - ours.trims <= _LOOKS
 
 
 def differs(quote: Car, job: Car) -> str:

@@ -70,6 +70,11 @@ An administrator sets these under **Administration**. Both start empty.
   is right for you. On an estimate, tick **Customer pays by card** to add it.
   The fee has its own row on screen and on the PDF.
 
+- **Charge sales tax on labor.** On unless you clear the box. It sets the **Taxable** box on new labor
+  lines, in the chat and on the page. Labor that you add to an estimate later is taxed like the labor on
+  it, so a started estimate stays as it was. Version 0.11.0 and older tax new labor lines, and saving the
+  settings there turns this back on.
+
 An estimate keeps the fee it was given. After changing the setting, untick and
 tick the box to use the new one.
 
@@ -156,6 +161,102 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
   also ends it for the parts that it named.
 - **“Nothing similar on record”** stands above a new quote when no approved job did such work on the
   same make and model. A past job with several labor rows lends no hours, but this isn't said then.
+
+### Look something up on the web
+
+This needs an OpenAI key. If no past job covers the work, or if you say “look it up”, the chat can
+search the web for the parts that the job needs, what fits, or what is often forgotten.
+
+- **You see what it searched for,** word for word, and up to twelve findings with their links, below the
+  reply. They are leads, not facts. Each linked page was found in the same search; open it to check,
+  because it may not say what stands beside it. Findings are not on the PDF.
+- **Only the vehicle and the work go out,** in words that you wrote in the chat and common shop words. If
+  they hold anything else, a part number or more than 120 characters, nothing is sent and the reply says so.
+  Say the job in a few words and ask again. A second search is for the same job, unless you name the change.
+  A new quote in the same chat is searched once you name its job or vehicle, or say that it is another one.
+- **Any part of a customer's name, a phone number, an e-mail address or a VIN stops it.** That goes for every
+  customer on a quote in this chat, also one that you replaced.
+- **What it doesn't recognize,** if you wrote it in the chat and the AI copies it into the job: a name that
+  isn't on a quote as the customer, a short or lettered license plate (“8XYZ”, “KLM 48T”, “GR8 CAR”), a
+  street or town without a house number, and a gate code with a letter in it (“A71”). Common plates such as
+  “ABC 1234”, “12 Oak Street” and a code of digits alone are stopped.
+- **Your prices stay here.** An amount you wrote is stopped, also in words. One that looks like a size can
+  pass: “5.5”, “3.73” or “.030”, and a number before what it could count or name, such as “6 pads”,
+  “95 gears”, “350 engine” or “rebuild 350”.
+- **A search never gives a price or hours.** A finding that speaks of money or working time is left
+  out, as far as the app recognizes it.
+- **“part number from the web, check that it fits”** marks a line with a part number that only a web page
+  named. Write the number yourself in the chat and a new line with it has no mark.
+- **Limits:** one search in a reply and two for a quote. Each counts against the monthly limit in
+  Administration, also if it fails. It can take a minute.
+- **If nothing was looked up,** the line below the reply says why, and the quote goes on.
+- “Local only” and “Anthropic” as the provider in Administration turn it off.
+- **The AI's own words never hold a web address.** The app takes them out, and says “(link left out)”.
+
+### Part numbers that look like phone numbers
+
+The app takes phone numbers, email addresses and VINs out of what the AI reads. Ten digits in a row in the
+part number column are a part number, so they show. With dashes, dots or spaces they count as a phone
+number, and so do ten digits in a description.
+
+### Check the fit
+
+**“Check the fit of …”** below the quote names a part that may not fit this car. There is no PDF until you
+say that it fits. The app asks when:
+
+- the part comes from a past job on another year, engine or model, and no job on this car had it. A part that
+  the AI picked from the parts list isn't asked about, unless the app doubts that it is that part. Neither
+  is a part number that you chose yourself. “Not PB-77” and “PB-77 was the wrong one” don't choose it;
+- you change the car in the chat and the part stays on the quote. Adding an engine or a trim is no change,
+  unless the job that had the part was on another engine or trim. Premium, XLT, Lariat, SLT and SLE never ask;
+- the AI sees something to check. It then says “The assistant says”.
+
+Name the part: “the pilot bearing fits”, or “line 2 fits”. The app writes words that work below the quote. Say
+“all parts fit” for all parts from past jobs where nobody entered the car. Name the others one by one, unless
+the app just asked about all of them. “It fits” and “yes” work if the last reply asked only about that part. A
+question, a “no” or the name of another line settles nothing. If you take the part off and add it again, the
+app still asks. “Looks good” counts for the fit too, if the last reply showed the doubt and said nothing else
+about a part. Otherwise the app asks once more. Here, give a reason under **Details**, **Fitment check**. **Accept this quote** works after that.
+Another car, part number or name on the line asks again.
+
+If you change the car here on a quote from the chat, or a copy of one, your yes no longer counts: accept it again
+before the PDF. Another spelling, or filling in an empty engine or trim, keeps your yes.
+
+- **Known limits.** A car that you change here, and not in the chat, asks for a new yes but checks no part by
+  itself, so check the parts before you accept. Fluids and
+  other materials are never asked about, unless a past job had it as a part. Neither is a part that the customer
+  brings. An invoice from QuickBooks on another model counts only if the part number is in its item column. A year range
+  in the name of a part, such as “2012-2020 F-150”, doesn't settle its fit.
+
+### Your own job lists
+
+Correct the parts of a big job once, then keep them as a list for the next one. All of it happens in the chat.
+
+- **Save:** say “save this as my cam list”. The reply shows the name, the vehicle, the work and every
+  line it saved. If a customer's name is in it, change the quote and save again.
+  To correct a list, change the quote and save it again under the same name.
+- **Prices and hours are never saved.** Neither is the customer. A quantity that you didn't accept or type is
+  saved blank, and the reply says which.
+- **A line with an amount, working time, a phone number, an e-mail address, a VIN or the customer in its name
+  isn't saved,** and then nothing is. The reply names the line. Rename it and save again. A bare number,
+  such as “springs 450”, can pass, so read the list that the reply shows.
+- **Use:** a new quote for the same work, make, model and engine starts with the list, and the reply says so.
+  The year may differ. If the quote or the list has no engine, or the work is only alike, the reply names
+  the lists you have, and you say “use my cam list”.
+- **The quote gets today's prices,** or asks for them. Quantities from the list are marked **Suggested**
+  until you accept them.
+- **What is already on the quote is left out.** If a part may be there under another name too, the reply says
+  “may be on the quote twice”.
+- **On another vehicle the part numbers are taken off,** and the reply says which vehicle the list was made
+  for. That also happens if you correct the vehicle later, in the chat or on the page. Your own prices stay.
+  On the page they go once you leave the vehicle boxes. If you close the page while the vehicle is only half
+  typed, they stay off, also if you type the same vehicle again later.
+- **Two lists with the same name:** the one for the vehicle on the quote is used. Otherwise the chat asks.
+  “For the Tahoe” isn't taken for a list that was made for a Camaro.
+- **A part number from the web** keeps its “check that it fits” in the list and on the next quote.
+- **Forget:** say “forget my cam list”. It isn't used or offered any more. Say nothing
+  else in that message, except for which vehicle: “delete the cam list parts” leaves the list alone.
+- If a list covers the job, the chat doesn't search the web unless you say “look it up”.
 
 ### Accept a quote
 
@@ -252,11 +353,11 @@ To accept:
   confirmed** takes the suggested hours of that line.
 - A later change in the chat needs a new yes, except to the customer's name. Your own
   edits here don't.
-- **Save a copy**, a new job from history and a branch keep waiting if the quote does. Accepting
-  a copy doesn't accept the quote it came from.
+- **Save a copy** always waits for a yes of its own, also when the quote was accepted. A new job
+  from history and a branch keep waiting if the quote does. Accepting a copy doesn't accept the
+  quote it came from.
 - Quotes made in the chat before this version can be exported as before, until the chat
   changes them.
-- **Known limit.** **Save a copy** takes over what the page says about acceptance.
 
 ## Estimating assistant
 

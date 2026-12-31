@@ -66,6 +66,8 @@ _HOUR = r"(?:hours?|hrs?|h)\b"
 # "9 a quart" is for each. "48 a while back" isn't.
 _UNIT = r"(?:qt|quart|gal|gallon|pc|piece|pop|unit|plug|wheel|tire|blade|can|bottle|jug|ft|foot)\b"
 # "$40 a pair" is no price for one, and "2 hours a side" is no time for the job.
+_MOST_PIECES = 24  # "plugs x 8" is a count, and "belt x 45" a price
+_FEW = 3  # "1.3 my cost" is a factor, and "45 my cost" a cost
 _SHARED = r"(?:hours?|hr|h|pair|set|side|day|week|month|axle|dozen|case|box|corner|bank)\b"
 _AND_PART = rf"\ and\ (?:a\ )?{_HALF}"
 # "Starter 189 hour and a half" is $189 and 1.5 hours. Only "1 hour and a half" is one number.
@@ -395,7 +397,10 @@ class _Message:
         bare = kind == "bare"
         unit = bare and _UNIT_OF_CAR.match(after)
         unread = shared or cut or thousands or (bare and _UNREAD_UNIT.match(after))
-        unread = unread or (kind != "hours" and is_factor(before, after))
+        small = bare and value is not None and value < _FEW
+        few_pieces = bare and value is not None and value <= _MOST_PIECES and value % 1 == 0
+        if kind != "hours" and not said["each"]:
+            unread = unread or is_factor(before, after, small=small, count=few_pieces)
         # A bare 2015 is a model year, and "the 5.0" an engine.
         year = (
             bare and value is not None and 1950 <= value <= 2050 and value not in (1950, 2000, 2050)

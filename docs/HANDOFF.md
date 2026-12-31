@@ -2,11 +2,11 @@
 
 **Read [`GOAL.md`](../GOAL.md) before this page.** This page says where the work stands and what comes next. Every session rewrites it and keeps it to about a page. History belongs in [`audit-log.md`](audit-log.md).
 
-Last updated: 2026-12-28, with release 0.13.0.
+Last updated: 2026-12-31, with release 0.14.0.
 
 ## 1. Where things stand
 
-**Current milestone: 2, small jobs finish easily.** Milestone 1 is released as 0.10.1, waiting for the live test. The Owner accepted two known cases in it (D-099). 2.1 to 2.4 are released as 0.11.0 (D-100). In the Owner's test with a real AI, four of five small jobs reached the exact total. 2.5, 2.6 and the first parts of the QuickBooks import are released as 0.12.0 (D-105). 0.13.0 lets quotes use imported invoices and fixes two ways to a wrong price and one to a lost one (D-106). Both wait for the live test. 2.7 follows in a later release. Milestone 0 waits for the Owner (§3). The unattended run that started on 2026-12-23 ended with 0.12.0.
+**Current milestone: 2, small jobs finish easily.** All of its changes are built, and it waits for the Owner's live test. 0.10.1 to 0.13.0 are released (D-099 to D-106). **0.14.0 is a lean release (D-111):** missing rates and the fit of parts (2.7), research in the chat (3.0a) and own job lists (3.0b). Its known problems are in the [upgrade notes](upgrade-0.9.0.md). In the Owner's last test with a real AI (0.11.0), four of five small jobs reached the exact total. Milestone 0 waits for the Owner (§3).
 
 - **A real AI has run 0.10.0.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
 - **The AI is good. The app around it gets in the way.** In 0.10.0 it refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016. In the test of 0.11.0 the last two were fixed, except for one hidden number.
@@ -18,15 +18,15 @@ Last updated: 2026-12-28, with release 0.13.0.
 
 ## 2. The next pull requests
 
-**The Owner asked to go on (D-107): 2.7, then milestone 3 with research first, then milestone 6.** The live test of 0.13.0 is put off. When it comes, its findings come first. Until then, the pull requests below come next. Each says what its review and test found.
+**The Owner tests 0.14.0 with a real AI. What that finds comes first.** Nothing else starts without the Owner's word. Claim a change with a draft pull request before starting.
 
-**Claim one before starting,** with a draft pull request. Take the next free ADR and D numbers from `main` just before merging.
-
-| # | Pull request | Size |
+| # | What is next, on the Owner's word | Where it stands |
 |---|---|---|
-| 2.7 | Never lose an answer. Two drafts, both sent back by review: missing rates and what the past job had (#78), then the fit of parts (#79). | M |
-| 3 | Look it up on the web (3.0a, ADR-0047), then own job lists (3.0b). | M each |
-| 5, Load | **The rest of the QuickBooks import waits until after milestone 3** (D-107). The Owner first put it before (D-102), and the timeline they said go to didn't name it, so the lead asks. Reading a file, saving it, the page and the use in quotes are done. Next: the search, Job history and spreadsheets show the invoices, then corrections of a saved one. An invoice whose pair of PDFs came first isn't saved, so its day is unknown. Built and tested with invented files. | L |
+| 6 | The pasted supplier's cart: what the AI may see of it, then the parts on the quote | The reader is on `main`. `feat/pasted-cart` is unfinished: pieces of a cart still reach the AI. |
+| 3.3 | "If needed" lines | `feat/if-needed-lines`, unfinished |
+| 3.1, 3.2 | Sections and outside work | `feat/outside-work`, half built |
+| 3.4, 3.5 | Many prices in one message, two versions, a budget | Tests only, on `test/price-lists` |
+| 5, Load | The rest of the QuickBooks import: search, Job history, spreadsheets, corrections | Waits until after milestone 3 (D-107) |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).
 

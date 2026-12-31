@@ -49,6 +49,7 @@ Every significant decision is recorded here as an ADR (ADR-0001). To add one, co
 | [0044](0044-accepting-a-quote.md) | What counts as the owner's yes to a quote | Accepted |
 | [0045](0045-past-invoices-from-quickbooks.md) | Load past invoices from one file into a table of their own | Proposed |
 | [0046](0046-rates-and-fit-in-the-chat.md) | A rate for one quote, what the past job had, and a fit that waits | Proposed |
-| [0050](0050-sections-options-and-versions.md) | Sections, "if needed" lines, versions and a budget as optional fields | Proposed |
 | [0047](0047-research-in-the-chat.md) | The chat looks things up on the web, in a request of its own | Proposed |
+| [0048](0048-own-job-lists.md) | Keep a corrected parts list and start the next quote from it | Proposed |
 | [0049](0049-open-a-pasted-cart-link.md) | Open a cart link that the owner pastes, and nothing else on that site | Proposed |
+| [0050](0050-sections-options-and-versions.md) | Sections, "if needed" lines, versions and a budget as optional fields | Proposed |

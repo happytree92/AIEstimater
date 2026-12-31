@@ -193,6 +193,23 @@ class ImportedInvoice(Base):
     created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class JobList(Base):
+    """A list of parts and work that the owner saved from a quote. Rows are only added.
+
+    The newest row of a name and vehicle counts, also if it only says that the list is set aside.
+    """
+
+    __tablename__ = "job_lists"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    name: Mapped[str] = mapped_column(Text)  # "cam list", without the "my"
+    work: Mapped[str] = mapped_column(Text)
+    car: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # Never a price, hours or a customer. See `estimator.tools.job_lists`.
+    lines: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    set_aside: Mapped[bool]
+    created: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class TechnicalReference(Base):
     """Shop-provided technical literature, separate from job history."""
 

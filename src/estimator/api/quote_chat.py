@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from estimator.api.chat_completions import ChatRun
 from estimator.api.errors import OpenAIError
+from estimator.api.web_search import WebSearch
 from estimator.ingest.cart import CartError, read_page
 from estimator.ingest.cart_text import read_text
 from estimator.observability.llm_calls import CallStatus
@@ -23,10 +24,12 @@ from estimator.orchestrator import pasted as carts
 from estimator.orchestrator.chat import last_exchange, replies_before
 from estimator.orchestrator.llm import ProviderError, ProviderErrorKind, Usage
 from estimator.orchestrator.openai_llm import without_reasoning
-from estimator.tools import prose
-from estimator.tools.quote import Toolbox
+from estimator.tools import look_up, prose
+from estimator.tools.addresses import without_addresses
+from estimator.tools.quote import LOOK_UP, Toolbox
 from estimator.tools.render import no_imitations
-from estimator.workspace.assistant import preferences
+from estimator.tools.searches import Searches
+from estimator.workspace.assistant import may_look_up, preferences
 
 log = get_logger(__name__)
 
@@ -43,7 +46,9 @@ class QuoteRun(ChatRun):
             self._said,
             last_exchange(self.body.messages),
             replies_before(self.body.messages),
+            self._searches(),
         )
+        self._may_search = False
         self._usage = Usage(0, 0, 0, 0)
         self.steps = 0
         if self._too_long(self.llm_request.messages):
@@ -53,6 +58,23 @@ class QuoteRun(ChatRun):
                 param="messages",
                 code="context_length_exceeded",
             )
+
+    def _searches(self) -> Searches:
+        """How this reply looks something up on the web, if there is a key for it."""
+        ask = WebSearch(
+            self.services,
+            self.profile,
+            self._http.app.state.settings.openai_model,
+            request_id=self.request_id,
+            user_ref=self.user_ref,
+            conversation_ref=self.conversation_ref,
+        )
+        return Searches(
+            self.services.sessions,
+            self._said,
+            ask if self.services.openai else None,
+            lambda: self._t0 + self.llm_request.timeout_s - time.perf_counter(),
+        )
 
     def _too_long(self, messages: list[dict[str, Any]]) -> bool:
         """Whether a request would pass the budget. Bytes never undercount tokens."""
@@ -73,6 +95,7 @@ class QuoteRun(ChatRun):
             # The chat can still answer. It just can't repeat a rate.
             log.error("rates_unavailable", error=type(exc).__name__)
             return
+        self._may_search = self.services.openai is not None and may_look_up(prefs)
         card = prefs.card_fee.percent if prefs.card_fee else None
         rates = {"tax": prefs.tax_percent, "markup": prefs.markup_percent, "card": card}
         percentages = [(word, rate) for word, rate in rates.items() if rate is not None]
@@ -91,6 +114,7 @@ class QuoteRun(ChatRun):
         names = [result.get("vehicle", "") for result in results]
         for result in results:
             names += result.get("past_job_also_had", ())
+            names += [part["why"] for part in result.get("check_fit", ())]
         for job in jobs:
             names += [job["job"], job["vehicle"], *job["added_after_quoting"]]
         return self._given | prose.known(
@@ -113,7 +137,10 @@ class QuoteRun(ChatRun):
         if not text:
             return text
         price = "(see the quote)" if self._tools.has_quote else "(price left out)"
-        text, removed = prose.checked(no_imitations(text), self._known(), price=price)
+        # First so that no address hides an imitation, and last because lines and prices went out.
+        text = look_up.no_imitations(no_imitations(without_addresses(text)))
+        text, removed = prose.checked(text, self._known(), price=price)
+        text = without_addresses(text)
         self.numbers_removed += removed
         return text
 
@@ -149,20 +176,28 @@ class QuoteRun(ChatRun):
                 yield piece
         except ProviderError:
             # Anything already changed is saved, so show it before reporting the failure.
-            if block := await self._tools.quote_block():
+            if block := await self._below():
                 yield ("\n\n" if shown else "") + block
             raise
-        if block := await self._tools.quote_block():
+        if block := await self._below():
             piece = ("\n\n" if shown else "") + block
             self.parts.append(piece)
             yield piece
         elif not shown and not self.refused:
             yield "I could not finish that. Please try again."
 
+    async def _below(self) -> str:
+        """What the app writes under the reply: on job lists, what the web said, and the quote."""
+        quote = await self._tools.quote_block()
+        return "\n\n".join(filter(None, [*self._tools.notes, self._tools.searches.block, quote]))
+
     async def _converse(self) -> AsyncIterator[str]:
         deadline = self._t0 + self.llm_request.timeout_s
         messages = list(self.llm_request.messages)
         await self._read_given()
+        if not self._may_search:
+            offered = tuple(tool for tool in self.llm_request.tools if tool["name"] != LOOK_UP)
+            self.llm_request = replace(self.llm_request, tools=offered)
         if quote := await self._tools.current():
             # Earlier tool results are not in the chat history, so the model needs the line IDs.
             note = (
@@ -214,6 +249,8 @@ class QuoteRun(ChatRun):
                 return
             answers = []
             for call in result.tool_calls:
+                if await self._tools.will_search(str(call["name"]), call["input"]):
+                    yield look_up.LOOKING
                 output, failed = await self._tools.run(str(call["name"]), call["input"])
                 answers.append(
                     {"type": "tool_result", "tool_use_id": call["id"], "content": output}

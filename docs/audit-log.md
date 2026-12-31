@@ -1211,3 +1211,17 @@ See ADR-0037 and D-078. No server deployment.
   AI vendor's crawler, so agents don't open the site again.
 - **Correction** to the entry before: the notes taken out of the roadmap were for changes 1.1 and 2.6, which are
   built. Milestone 2 isn't finished, because 2.7 is still open.
+
+## 2026-12-31 — Release 0.14.0, lean (agent)
+
+- **The Owner stopped the build** and said that too much time went into "what if" cases and too little into the app. The
+  lead agreed: each change had up to three rounds of review with ever rarer wordings, and nothing reached the Owner.
+- **New plan (D-111):** the four parts that were nearly done, in order, with one review and one test of the whole.
+- **What the review of the whole found:** "Save a copy" kept the yes of the accepted quote, also after a change of the
+  car. This was older than the release. Reviews of each part alone had not found it.
+- **What the test of the whole found:** 14 whole conversations, every total right by hand, no PDF without a yes, no
+  blocker. The app still refuses some ordinary wordings of a rate. A script played the AI and the web.
+- **What joining the parts found:** lines from a job list ignored the setting for tax on labor and the check of the fit.
+- **The lesson:** join early. Both faults lay between the parts.
+- **Later, on the Owner's word:** the pasted cart, "if needed" lines, outside work and sections. Their code is on
+  branches, unfinished.

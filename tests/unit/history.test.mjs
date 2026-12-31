@@ -1,6 +1,6 @@
 import "./suggested.test.mjs"; // CI runs only this file
 import "./quickbooks.test.mjs";
-import { loadTemplate } from "../../src/estimator/workspace/static/assembly.js";
+import { loadTemplate, rowOf } from "../../src/estimator/workspace/static/assembly.js";
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { draftKeys, draftNames, hoursText, lineKey } from "../../src/estimator/workspace/static/history.js";
@@ -120,6 +120,7 @@ import {
   cardFee,
   feeSetting,
   feeTyped,
+  laborTaxed,
   percentage,
   startingMarkup,
 } from "../../src/estimator/workspace/static/pricing.js";
@@ -133,6 +134,18 @@ test("the usual markup starts only an unpriced special-order part", () => {
     assert.equal(startingMarkup(line, settings, typed), "");
   assert.equal(startingMarkup({ kind: "part" }, settings, { ...typed, markup: "5" }), "5");
   assert.equal(startingMarkup({ kind: "part" }, settings, { ...typed, price: "9" }), "");
+});
+
+test("more labor is taxed like the labor on the estimate, or else as the shop does", () => {
+  const labor = (taxable) => ({ kind: "labour", taxable });
+  const untaxed = { tax_labor: false };
+  assert.equal(laborTaxed([], {}), true, "settings from before the choice");
+  assert.equal(laborTaxed([{ kind: "part", taxable: true }], untaxed), false);
+  assert.equal(laborTaxed([labor(true)], untaxed), true);
+  assert.equal(laborTaxed([labor(false), null], {}), false);
+  assert.equal(laborTaxed([labor(true), labor(false)], untaxed), false);
+  const added = stage({ lines: [] }, [{ kind: "labour" }, { kind: "part" }], [], untaxed);
+  assert.deepEqual(added.lines.map((line) => line.taxable), [false, true]);
 });
 
 test("the card fee is copied, optional and never misread", () => {
@@ -278,4 +291,13 @@ test("closing the window ends the question without saving", async (t) => {
   await settled();
   assert.deepEqual(page.answers, [false]);
   assert.deepEqual([page.press("Escape"), page.cancel()], [false, false]);
+});
+
+test("labor from a job template is taxed as the setting says", () => {
+  const row = { kind: "labour", quantity: "2", description: "Clutch", code: "", unit: "hr" };
+  const labor = rowOf({ ...row, taxable: true, review: true });
+  assert.ok(!("taxable" in labor));
+  const added = stage({ lines: [] }, [labor], [], { tax_labor: false });
+  assert.equal(added.lines[0].taxable, false);
+  assert.equal(rowOf({ ...row, kind: "part", taxable: false }).taxable, false);
 });

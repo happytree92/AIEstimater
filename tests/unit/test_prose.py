@@ -169,6 +169,40 @@ def test_amounts_and_hours_that_nobody_gave_go(text: str, numbers: int) -> None:
 @pytest.mark.parametrize(
     "text",
     [
+        *("A day and a half of work.", "Figure a full day.", "It takes all weekend."),
+        *("Plan on half a day.", "That is a day's work.", "It's a couple of days in the shop."),
+        *("Allow a day or two.", "It takes a good afternoon.", "About a week of labor."),
+        *("The job is a weekend job.", "It needs the whole day.", "Expect **a day and a half**."),
+    ],
+)
+def test_working_time_in_words_goes(text: str) -> None:
+    result, removed = checked(text, KNOWN, price="(see the quote)")
+    assert (removed, result.count(NO_HOURS)) == (1, 1), result
+    left = result.casefold()
+    for word in ("day", "week", "half", "afternoon", "two"):
+        assert word not in left, result
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        *("Have a good day.", "Let it sit for half a day.", "Wait a day before you drive it."),
+        *("Bring it in the other day you mentioned.", "It is a daily driver.", "What a day!"),
+    ],
+)
+def test_other_days_stay(text: str) -> None:
+    assert clean(text) == text
+
+
+def test_working_time_that_the_owner_gave_stays() -> None:
+    told = known(["It takes a day and a half"])
+    text = "You said a day and a half of work."
+    assert checked(text, told, price="") == (text, 0)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
         "Two things I need from you: how many hours should I use, and what does the bearing cost?",
         "I added 8 spark plugs, DOT 4 brake fluid and the 8.8 rear axle seals.",
         "- Spark plugs \u00d7 8\n- Front rotors (2)\n- Clutch kit: 1",

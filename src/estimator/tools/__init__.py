@@ -15,6 +15,10 @@ TOOL_NAMES: frozenset[str] = frozenset(
         "set_rate",
         "set_card_payment",
         "leave_out",
+        "look_up",
+        "save_job_list",
+        "use_job_list",
+        "forget_job_list",
         "show_quote",
         "accept",
     }

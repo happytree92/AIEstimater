@@ -13,6 +13,7 @@ from estimator.workspace.documents import Short
 from estimator.workspace.vehicle import Car
 
 type Text = Annotated[str, Field(min_length=1, max_length=500)]
+type Topic = Literal["parts", "fit", "forgotten"]  # of a web search
 type LineId = Annotated[str, Field(min_length=1, max_length=64)]
 
 
@@ -36,6 +37,7 @@ class NewLine(Record):
     quantity: Annotated[str, Field(max_length=16)]
     part_id: Short
     hours_words: Annotated[str, Field(max_length=200)]
+    concern: Annotated[str, Field(max_length=300)] = ""
 
 
 class AddLines(Record):
@@ -71,6 +73,16 @@ class SetCardPayment(Record):
 class LeaveOut(Record):
     items: list[Text] = Field(max_length=40)
     words: Annotated[str, Field(min_length=1, max_length=4000)]
+
+
+class OwnerWords(Record):
+    """For the job lists. Code takes everything else from the message and the quote."""
+
+    owner_words: Annotated[str, Field(min_length=1, max_length=4000)]
+
+
+class LookUp(Record):
+    topic: Topic
 
 
 class ShowQuote(Record):
@@ -120,10 +132,15 @@ _NEW_LINE = {
         "quantity": _text("How many, such as 1 or 2.5. Empty for labor or if unknown."),
         "part_id": _text("The part_id from find_parts for exactly this part, else empty."),
         "hours_words": _text("Labor only: the user's exact words giving the hours, else empty."),
+        "concern": _text(
+            "What to check before this part goes on this vehicle, in a few words, else empty. The "
+            "app shows it, and makes no PDF until the user says that the part fits."
+        ),
     },
-    "required": ["kind", "description", "quantity", "part_id", "hours_words"],
+    "required": ["kind", "description", "quantity", "part_id", "hours_words", "concern"],
     "additionalProperties": False,
 }
+_WORDS = _text("The exact words in the user's latest message that say so.")
 SCHEMAS: dict[str, dict[str, Any]] = {
     tool["name"]: tool
     for tool in (
@@ -217,12 +234,43 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             },
             words=_text("The exact words in the user's latest message that say no."),
         ),
+        _tool(
+            "look_up",
+            "Look up on the web what the job on the current quote needs. The app writes the search "
+            "from the quote's vehicle and work, so call set_job first. One search in a reply. The "
+            "app shows the findings and their links below your reply.",
+            topic=_text(
+                "parts for what the job needs, fit for which parts fit this vehicle, or forgotten "
+                "for what is often forgotten.",
+                enum=["parts", "fit", "forgotten"],
+            ),
+        ),
+        _tool(
+            "save_job_list",
+            "Save the parts and work of this quote as one of the shop's own lists, such as when "
+            "the user says save this as my cam list. Only when they say so. The app takes the "
+            "name from their words, and shows what it saved below your reply.",
+            owner_words=_WORDS,
+        ),
+        _tool(
+            "use_job_list",
+            "Add the lines of a saved list to this quote, such as when the user says use my cam "
+            "list. Only when they say so. The app skips what is already there.",
+            owner_words=_WORDS,
+        ),
+        _tool(
+            "forget_job_list",
+            "Set a saved list aside for good, such as when the user says forget my cam list. "
+            "Only when they say so, and not to leave it out of one quote.",
+            owner_words=_WORDS,
+        ),
         _tool("show_quote", "Show the current quote again without changing it."),
         _tool(
             "accept",
             "Call this when the user says yes to the quote that your last reply showed, or to "
             "suggested values on it. A yes to another question of yours is not a yes to the quote. "
-            "Without it there is no PDF.",
+            "Without it there is no PDF. If they say that parts "
+            "in `check_fit` fit, give the IDs of those lines.",
             lines={
                 "type": "array",
                 "items": {"type": "string"},

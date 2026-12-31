@@ -393,6 +393,39 @@ def test_an_unclear_labor_rate_leaves_the_hours(shop: Garage) -> None:
     assert newest(shop).saved()["document"]["hourly_rate"] == "120"
 
 
+@pytest.mark.parametrize(
+    "said", ["belt 45, labor 120", "labor is 120", "labor's 120", "120 for labor", "labor 120"]
+)
+@pytest.mark.parametrize("takes", ["rate", "hours", "price"])
+def test_the_labor_rate_brings_the_hours_back(shop: Garage, said: str, takes: str) -> None:
+    leave_unset(shop, ("labor",))
+    lines = add(new("part", "Belt"), labor(WORK, hours_words="1.5 hours"))
+    start(shop, "Belt on a 2010 Outback, 1.5 hours", [job(OUTBACK, WORK), lines])
+    ask = "What does the belt cost you? What labor rate should I use?"
+    shop.say("Show it", [("show_quote", {})], ask, chat=shop.name)
+    calls = {"rate": rate("labor", said), "hours": hours("L2", said), "price": price("L1", said)}
+    tell(shop, said, [calls[takes]])
+    tell(shop, "labor rate is 120", [rate("labor", "labor rate is 120")])
+    document = newest(shop).saved()["document"]
+    assert document["hourly_rate"] == "120"
+    assert document["lines"][1]["quantity"] == "1.5"
+    assert document["lines"][1].get("held") is None
+
+
+@pytest.mark.parametrize("wrong", ["those hours are wrong", "the time is off", "redo the hours"])
+def test_hours_that_the_owner_calls_wrong_stay_open(shop: Garage, wrong: str) -> None:
+    leave_unset(shop, ("labor",))
+    lines = add(new("part", "Belt"), labor(WORK, hours_words="1.5 hours"))
+    start(shop, "Belt on a 2010 Outback, 1.5 hours", [job(OUTBACK, WORK), lines])
+    ask = "What does the belt cost you? What labor rate should I use?"
+    shop.say("Show it", [("show_quote", {})], ask, chat=shop.name)
+    said = f"{wrong}, labor 120"
+    tell(shop, said, [hours("L2", said)])
+    tell(shop, "labor rate is 120", [rate("labor", "labor rate is 120")])
+    line = newest(shop).saved()["document"]["lines"][1]
+    assert (line["quantity"], bool(line.get("held"))) == (None, True)
+
+
 def test_the_cost_of_a_part_and_the_labor_rate(shop: Garage) -> None:
     leave_unset(shop, ("labor",))
     lines = add(new("part", "Belt"), labor(WORK, hours_words="1.5 hours"))

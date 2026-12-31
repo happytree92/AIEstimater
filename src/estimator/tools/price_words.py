@@ -41,18 +41,39 @@ _CHANGED_AFTER = re.compile(
 )
 HALF_PRICE = re.compile(r" (?:off|price)\b")
 # "1.3 times cost" and "30 points over cost" say how much to add to a price, and are none.
-_FACTOR_BEFORE = re.compile(r"(?:\b(?:times|multipl(?:y|ied) by|x)|[*\u00d7]) ?$")
-_FACTOR_AFTER = re.compile(
-    r" ?(?:times\b|x\b(?! ?[$\d])|[*\u00d7]|multiplied\b|(?:percentage )?(?:points?|pts?)\b)"
+_FACTOR_BEFORE = re.compile(
+    r"(?:\b(?:times|multipl(?:y|ied) by|divided?(?: [a-z]+){0,3} by)|[*\u00d7]) ?$"
 )
+_TIMES_X = re.compile(r"\bx ?$")  # "belt x 45" is a price, "belt x 1.3" and "cost x 45" are none
+_COST_OVER = re.compile(r"\bcosts? ?/ ?$")  # "cost / .7"
+_MARKUP_IS = re.compile(r"\bmark(?:ed)? ?-?up(?: is| of| at)? $")  # "markup 1.4"
+_COST_X = re.compile(r"\b(?:costs?|prices?|it|that|paid|pay) x ?$")
+_FACTOR_AFTER = re.compile(
+    r" ?(?:times\b|x\b(?! ?[$\d])|[*\u00d7]|multiplied\b|(?:percentage )?(?:points?|pts?)\b"
+    r"|markup\b|multiplier\b|on (?:(?:my|our|the) )?costs?\b)"
+)
+_OF_COST = re.compile(r" (?:my|our|the) cost\b")  # "1.3 my cost", but "45 my cost" is one
 _OVER_BEFORE = re.compile(r"\b(?:over|above|on top of) $")
-_OVER_AFTER = re.compile(rf"(?:{PERCENT.pattern})? (?:over|above|on top)\b")
+_OVER_AFTER = re.compile(
+    rf"(?:{PERCENT.pattern})? (?:over|above|on top)\b(?! (?:the counter|at)\b)"
+)
 OFF = re.compile(rf"(?:{PERCENT.pattern})? ?off\b")
 
 
-def is_factor(head: str, tail: str) -> bool:
-    """Whether the words right beside a number make it a factor or points."""
-    return bool(_FACTOR_BEFORE.search(head) or _FACTOR_AFTER.match(tail))
+def is_factor(head: str, tail: str, *, small: bool, count: bool = False) -> bool:
+    """Whether the words right beside a number make it a factor or points.
+
+    `small` is a number without a sign that is too little for most parts, such as 1.3.
+    `count` is one that may say how many: "plugs x 4".
+    """
+    by = _TIMES_X.search(head) and (small or count or _COST_X.search(head))
+    return bool(
+        by
+        or _FACTOR_BEFORE.search(head)
+        or _FACTOR_AFTER.match(tail)
+        or _COST_OVER.search(head)
+        or (small and (_OF_COST.match(tail) or _MARKUP_IS.search(head)))
+    )
 
 
 def changes(head: str, tail: str, *, hours: bool) -> bool:

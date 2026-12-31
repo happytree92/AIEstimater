@@ -5,6 +5,8 @@ from collections.abc import Iterator, Mapping, Sequence, Set
 from decimal import Decimal
 
 from estimator.engine.preview import PricedLine, Totals
+from estimator.tools.agreed import how_to_name
+from estimator.tools.fit import FROM_A_JOB, NO_VEHICLE, called_lines, doubts, has_no_vehicle
 from estimator.workspace.documents import YOU_WROTE, Document, Entry
 from estimator.workspace.vehicle import Car, compare, differs
 
@@ -21,6 +23,7 @@ WAITING = "Waiting for a selling price"
 # The same after their cost, which may settle the line. No past price takes its place.
 WAITING_FOR_COST = "Waiting for a price or cost"
 PLUS_MARKUP = ", plus markup"  # how the source of a cost ends
+FROM_THE_WEB = "part number from the web, check that it fits"
 _MOST_UNUSED = 5
 MOST_PARTS = 5
 ALSO_HAD = "also had"
@@ -40,6 +43,11 @@ def hide_quotes(text: str, *, by_user: bool) -> str:
     """Take quotes out of an earlier message. A user's own words after one are kept."""
     text = _WHOLE.sub(SHOWN, text)
     return (_TABLE if by_user else _REST).sub(SHOWN, text)
+
+
+def own_prose(reply: str) -> str:
+    """What the AI itself wrote in an earlier reply, without what the app put there."""
+    return hide_quotes(reply, by_user=False).replace(SHOWN, "").replace(NOTHING_SIMILAR, "")
 
 
 def number_shown(reply: str) -> int | None:
@@ -79,7 +87,9 @@ def money(value: Decimal | None) -> str:
 
 def cell(text: str) -> str:
     """Plain text for one table cell. Records can hold characters that Markdown acts on."""
-    return re.sub(r"([\\`*_\[\]<>|#~!])", r"\\\1", " ".join(text.split()))
+    shown = re.sub(r"([\\`*_\[\]<>|#~!@])", r"\\\1", " ".join(text.split()))
+    # The chat window would make a link of an address.
+    return re.sub(r"(?i)((?<=www)\.|:(?=//))", r"\\\1", shown)
 
 
 def _unsaid(car: Car | None, stated: Set[Decimal]) -> list[str]:
@@ -105,6 +115,10 @@ def _other_vehicles(doc: Document) -> Iterator[str]:
     ours = doc.car or Car()
     found: dict[str, list[str]] = {}  # the lines, by what differs on them
     for position, line in enumerate(doc.lines, 1):
+        if line.needs_review(doc.vehicle) and (
+            FROM_A_JOB in line.concern or NO_VEHICLE in line.concern
+        ):
+            continue  # the doubt about its fit says so
         notes: list[str] = []
         for car in line.suggested.cars if line.suggested and from_a_job(line) else ():
             said = [differs(ours, car)] if compare(ours, car) != "same" else []
@@ -118,6 +132,15 @@ def _other_vehicles(doc: Document) -> Iterator[str]:
     for note, lines in found.items():
         which = f"Line {lines[0]} is" if len(lines) == 1 else f"Lines {', '.join(lines)} are"
         yield f"**{which} suggested from a different vehicle:** {cell(note)}."
+
+
+def _to_check(doc: Document) -> list[str]:
+    """The doubts about the fit. A yes to the quote settles them, so it needs them on screen."""
+    rows = []
+    for reason, lines in doubts(doc):
+        parts = ", ".join(f"{cell(line.description)} (line {at})" for at, line in lines)
+        rows.append(f"**Check the fit** of {parts}. {cell(reason)}")
+    return rows
 
 
 def _was(line: Entry) -> str:
@@ -160,6 +183,11 @@ def _source(line: Entry, *, rate: str) -> str:
     return source
 
 
+def _with_web(line: Entry, source: str) -> str:
+    """The source of the price, and that the part number itself came from a web page."""
+    return "; ".join(filter(None, [source, FROM_THE_WEB if line.number_is_from_the_web else ""]))
+
+
 def _drawn(number: int, doc: Document) -> list[str]:
     """The heading, the lines and the total. This is what a yes is about."""
     priced, totals, subtotal = price(doc)
@@ -185,7 +213,7 @@ def _drawn(number: int, doc: Document) -> list[str]:
             waiting.append(position)
         else:
             amount = money(result.amount if result else None)
-        source = cell(_source(line, rate=rate))
+        source = cell(_with_web(line, _source(line, rate=rate)))
         rows.append(f"| {position} | {name} | {cell(quantity)} | {rate} | {amount} | {source} |")
     if not doc.lines:
         rows.append("| | Nothing added yet | | | | |")
@@ -223,6 +251,29 @@ def _rate(doc: Document, which: str) -> str:
     return f"markup {_percent(doc.markup_percent)}"
 
 
+def _how_to_settle(doc: Document) -> str:
+    """What the owner can write. Each of these is one that the app takes."""
+    waiting = [line for line in doc.lines if line.needs_review(doc.vehicle)]
+    unknown = [line for line in waiting if has_no_vehicle(line)]
+    others = [line for line in waiting if line not in unknown]
+    said = []
+    if len(unknown) > 1:
+        which = " for the ones without a vehicle" if others else ""
+        said.append(f"If they fit, say “all parts fit”{which}.")
+    elif unknown:
+        others = waiting
+    if others:
+        lines, open_ones = called_lines(doc), {line.line_id for line in waiting}
+        first = others[0]
+        words = how_to_name(first.line_id, lines, open_ones, first.description)
+        if len(others) == 1:
+            also = f" For {cell(first.description)}," if said else " If it fits,"
+            said.append(f"{also.strip()} say “{words}”.")
+        else:
+            said.append(f"Name each {'other ' if said else ''}part that fits, such as “{words}”.")
+    return " ".join(said)
+
+
 def _own_markups(doc: Document) -> Iterator[str]:
     """The lines that the markup of this quote doesn't change, because they have their own."""
     ours = doc.markup_percent
@@ -249,6 +300,10 @@ def block(
     and what it had and this quote doesn't.
     """
     rows, finished = _drawn(number, doc), price(doc)[1] is not None
+    for note in (checks := _to_check(doc)):
+        rows += ["", note]
+    if checks:
+        rows += ["", _how_to_settle(doc)]
     if any(line.suggested for line in doc.lines):
         amount = "total" if finished else "amount"
         rows += ["", f"This {amount} includes suggested values. Check the lines that say so."]
@@ -283,9 +338,11 @@ def block(
 
 
 def shows(reply: str, number: int, doc: Document) -> bool:
-    """Whether the app drew this very quote in the reply: the same lines, amounts and total."""
+    """Whether the app drew this very quote in the reply: the same lines, amounts, total and
+    doubts about the fit."""
 
     def words(text: str) -> str:
         return f" {' '.join(re.findall(r'\w+', text))} "  # the chat window may change the spacing
 
-    return words("\n".join(_drawn(number, doc))) in words(reply)
+    seen = words(reply)
+    return all(words(part) in seen for part in ("\n".join(_drawn(number, doc)), *_to_check(doc)))

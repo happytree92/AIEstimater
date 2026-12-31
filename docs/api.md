@@ -288,6 +288,7 @@ required `vehicle` text. `car` is never sent to the AI. In both, `unmatched` and
 `percent` (above 0, up to 100), `base` (`total` or `subtotal`) and `taxable`.
 Omitting either keeps its value and `null` clears it. A document may carry its
 own `card_fee`. Totals then include `card_fee`. The model never sets either.
+It also accepts `tax_labor` (true by default): whether new labor lines are taxed. Left out, it stays as it is.
 
 ## Suggested values and accepting a quote
 
@@ -296,8 +297,9 @@ A line of a document may carry `suggested`, with `quantity`, `unit_price`, `sour
 ([data model](data-model.md#suggested-values-and-accepting-migration-0012)).
 
 - `POST /estimates/{number}/accept` takes the `generation` and returns the accepted estimate.
-  It answers 409 if another tab changed the estimate or a line isn't finished, and names the line.
-- `PUT /estimates/{number}` ignores the `needs_acceptance` it is sent and keeps the stored one.
+  It answers 409 if another tab changed the estimate or a line isn't finished or may not fit, and names the line.
+- `PUT /estimates/{number}` ignores the `needs_acceptance` it is sent and keeps the stored one. Another vehicle on a quote
+  from the chat, or on a copy, sets it. Another spelling or a filled gap doesn't.
 - `POST /estimates/{number}/export` answers 409 until the quote is accepted.
 - `POST /progress` counts suggested values. The lines and totals that rest on one say `suggested`.
 
@@ -330,12 +332,27 @@ rate to 140" names the new rate. Other words for more or less, such as "plus 10 
 one use, so a rate is never also a price or hours, in either order and in later messages. Anything
 else is refused, and nothing changes. The reply shows each rate as the app read it, and the lines that keep a
 markup of their own. A tool result has `ask_for` while a rate is missing. `past_job_also_had` names the parts and materials that the similar past job had and the quote
-lacks, never with a price. `leave_out` takes those names and the user's exact words, and works only for a plain no. It leaves out
+lacks, never with a price. `check_fit` names the lines with a part that may not fit, and why. `leave_out` takes those names and the user's exact words, and works only for a plain no. It leaves out
 only parts that the user named, or that the last reply asked about or showed. `change_line` with `remove`
 counts as such a no only if the user's message says so.
 
-A profile that lists `set_rate` or `leave_out` works only with a version that has these tools. 0.13.0
-refuses to load it. So going back to 0.13.0 needs the version 4 profile and prompt as well.
+`look_up` takes only a topic (`parts`, `fit` or `forgotten`) and is offered only if the chat may search
+the web ([ADR-0047](adr/0047-research-in-the-chat.md)). The app writes the search from the quote's
+vehicle and work and sends it to OpenAI in a request of its own, with its own `llm_calls` row. No reply,
+title or suggested reply holds an address in the AI's own text. The reply shows "Looking this up..."
+first, and the findings between two fixed markers above the quote. The app takes that block out of later
+requests. A search that fails or isn't allowed is a normal tool result with the reason.
+
+A line in `add_lines` may have a `concern`: what the AI wants the user to check about the fit. It can't
+hold a number that nobody gave.
+
+A profile that lists `set_rate` or `leave_out` works only with a version that has these
+tools. 0.13.0 refuses to load it. So going back to 0.13.0 needs the version 4 profile and prompt as well.
+
+`save_job_list`, `use_job_list` and `forget_job_list` take only the user's exact words
+([ADR-0048](adr/0048-own-job-lists.md)). The app checks them against the latest message and takes the name
+of the list from there. What it did stands between the model's reply and the quote. The model gets the
+same text, and never a price.
 
 The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It
 works only if the last assistant message in the request holds the quote as the app drew it. So the
@@ -343,3 +360,15 @@ client must send that message back unchanged, as Open WebUI does. The spacing ma
 ([ADR-0044](adr/0044-accepting-a-quote.md)). A bare "yes" also needs a reply that asked nothing else and
 offered nothing else, such as "Let me know if you want the belt".
 After "Do you want me to add the drive belt?" it accepts nothing, but "looks good" does.
+
+While a part in doubt is open, a yes to the whole quote settles that too, but only if the last message showed
+the doubt and said nothing else of a part than that it is on the quote. After "So the bearing doesn't
+fit. Correct?" the app asks again. About the fit alone:
+
+- "The pilot bearing fits" and "line 2 fits" settle that part.
+- "It fits" needs a last message that can only be about one open doubt, and "they all fit" or "both fit" one
+  that names no other part.
+- "Yes", "it does" and "the bearing is fine" need a last message that asked whether that part fits.
+- "All parts fit" settles all parts from past jobs without a vehicle at once.
+
+A question, a "no", the name of another line, or one word that the app doesn't know settles nothing. It accepts no price and no hours.

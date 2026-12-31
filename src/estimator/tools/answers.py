@@ -8,10 +8,11 @@ readable or not, until the owner settles it. The only exceptions are words that 
 are about the vehicle or the shop's rate, or that the owner never wrote.
 """
 
+import re
 from collections.abc import Sequence, Set
 from decimal import Decimal
 
-from estimator.tools.agreed import doubt
+from estimator.tools.agreed import doubt, numbers_chosen
 from estimator.tools.held import (
     drops_change,
     had_value,
@@ -29,6 +30,7 @@ from estimator.tools.owner_words import (
     Unused,
     VehicleError,
     clash,
+    message_of,
     number_at,
     numbers,
     quoted,
@@ -67,10 +69,14 @@ from estimator.workspace.documents import (
     is_owners,
     needs_price,
 )
+from estimator.workspace.similar import part_numbers
 from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import Car, numbers_written
 
 AND = " · "  # between the user's words for a price and for the cost of the same line
+
+# Hours that the owner speaks of without a number: "those hours are wrong", "the time is off".
+_HOURS_ASIDE = re.compile(r"(?<![\d.] )(?<!\ban )(?<!\bper )(?<!\d)\b(?:hours?|hrs?|time)\b")
 
 
 class ToolError(Exception):
@@ -98,6 +104,21 @@ class RefusedNumberError(ToolError):
 def clean(text: str) -> str:
     """Drop anything shaped like a VIN, phone number or email from a shop record."""
     return IDENTIFIER.sub("[removed]", text)
+
+
+def clean_number(text: str) -> str:
+    """The same for a field that holds a part number, where ten digits in a row are one.
+
+    With the dashes, dots or spaces of a phone number they go, and so does anything beside words.
+    """
+    if len(text.split()) != 1:
+        return clean(text)
+    return IDENTIFIER.sub(
+        lambda found: found[0] if re.fullmatch("[0-9]{10}", found[0]) else "[removed]", text
+    )
+
+
+_THAT_PART = "itself"
 
 
 def own_price(line: Entry) -> bool:
@@ -156,6 +177,14 @@ class Answers:
         )
 
     # --- Reading ---------------------------------------------------------------------
+
+    def wrote(self, part: Set[str], quote: int, words: Set[str]) -> bool:
+        """Whether the owner chose all of these part numbers for this quote.
+
+        "Not PB-77" and "Does PB-77 fit?" don't. `words` may stand beside a number.
+        """
+        said = (numbers_chosen(message, words) for message in self.said[self._since(quote) :])
+        return bool(part) and part <= set().union(*said)
 
     def _since(self, quote: int) -> int:
         """The first message that counts for this quote. What was said for the car before doesn't.
@@ -702,12 +731,39 @@ class Answers:
         taken = [number for other in lines for number in self._numbers(other)]
         if {n.place for n in taken if n.at == held.message}.issuperset(held.numbers):
             return release(line)
+        if line.kind == "labour" and _HOURS_ASIDE.search(self.said[held.message].casefold()):
+            return line
         words = unused(self.said[held.message], set(), lines)
         waits = [one for one in words if one.places & {*held.numbers}]
         later = {n.value for n in taken if n.at > held.message}
         if any(o.value not in later or o.changes or line.line_id in o.named for o in waits):
             return line
         return release(line) if waits else line
+
+    def with_rate(self, line: Entry, rate: Decimal, lines: Sequence[Entry]) -> Entry:
+        """The line without its hold, if that was only the labor rate: "labor 120".
+
+        What the message says of another line, as in "belt 45, labor 120", is not about this one.
+        """
+        held = line.held
+        if line.kind != "labour" or held is None or not held.numbers or not self._is_here(held):
+            return line
+        said = self.said[held.message]
+        if _HOURS_ASIDE.search(said.casefold()):
+            return line  # "those hours are wrong, labor 120"
+        amounts = message_of(said).amounts
+        others = {
+            place
+            for one in unused(said, set(), lines)
+            if one.named and line.line_id not in one.named
+            for place in one.places
+        }
+        left = {*held.numbers} - others
+        is_rate = all(at < len(amounts) and amounts[at].value == rate for at in left)
+        return release(line) if left and is_rate else line
+
+    def _is_here(self, held: Held) -> bool:
+        return held.message < len(self.said)
 
     def _still_refused(self, quote: int, line: Entry, lines: Sequence[Entry]) -> Entry:
         """The line, held for what this reply refused if any of it is still open."""
@@ -740,8 +796,13 @@ class Answers:
         names = [doc.brief, *(f"{line.description} {line.code}" for line in doc.lines)]
         of_car = numbers_written([doc.vehicle])
         known = of_car | numbers(names)  # "kit for a 350 small block"
+        codes = {line.code.casefold() for line in doc.lines if part_numbers(line.code)}
 
         def is_known(one: Unused) -> bool:
+            # A word in its place, or "part number CFB-2 is 45" would leave "part number is 45".
+            words = [_THAT_PART if w.strip("()[],.;:#") in codes else w for w in one.split()]
+            if _THAT_PART in words and not unused(" ".join(words), set(), doc.lines):
+                return True  # "Fork boot CFB-2, 2015 Mustang": only the part number
             if one.value is None or one.value in self.accepted:
                 return one.value is not None
             if one.changes and " too " not in one:  # "is 450 too much?" names the price itself

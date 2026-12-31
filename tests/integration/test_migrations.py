@@ -31,6 +31,7 @@ def test_upgrade_downgrade_upgrade_round_trip(fresh_db: str) -> None:
         "customers",
         "vehicles",
         "past_invoices",
+        "job_lists",
     } <= _tables(fresh_db)
 
     migrate.downgrade(fresh_db, "base")
@@ -49,6 +50,7 @@ def test_upgrade_downgrade_upgrade_round_trip(fresh_db: str) -> None:
         "customers",
         "vehicles",
         "past_invoices",
+        "job_lists",
     } <= _tables(fresh_db)
 
 

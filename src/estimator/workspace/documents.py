@@ -1,5 +1,6 @@
 """Persist incomplete drafts, but only export fully priced documents."""
 
+import re
 from collections.abc import Collection
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -19,7 +20,7 @@ from estimator.engine.preview import (
     Record,
     preview,
 )
-from estimator.workspace.vehicle import Car, Entered
+from estimator.workspace.vehicle import Car, Entered, only_adds, same_fields
 
 Short = Annotated[str, Field(max_length=160)]
 Notes = Annotated[str, Field(max_length=1200)]
@@ -43,6 +44,8 @@ class Preferences(Record):
     # Suggested when a cost is entered on a part that is not in the inventory.
     markup_percent: Percent | None = None
     card_fee: CardFee | None = None
+    # Left out while on, like the tax rate. An earlier version always taxes labor.
+    tax_labor: StrictBool = Field(default=True, exclude_if=lambda value: value)
     provider: Literal["auto", "anthropic", "openai", "local"] = "auto"
     monthly_calls: int = Field(default=100, ge=0, le=10000)
 
@@ -108,6 +111,11 @@ class Held(Record):
     kept: Kept | None = None
 
 
+def bare_code(number: str) -> str:
+    """A part number without its dashes and the like, to compare with: QVX-30110 is QVX30110."""
+    return re.sub(r"[\W_]", "", number.casefold())
+
+
 def is_owners(source: str) -> bool:
     """Whether a price with this source is the owner's own. One typed in the workspace has none."""
     return not source or source.startswith(YOU_WROTE)
@@ -133,6 +141,20 @@ def with_markup[T: (Entry, Kept)](line: T, percent: Decimal | None, *, again: bo
     if line.markup_percent == percent:
         return line
     return line.model_copy(update={"markup_percent": percent, "usual_markup": percent is not None})
+
+
+class Listed(Record):
+    """What a saved job list gave a line (ADR-0048), to tell what the owner changed since."""
+
+    number: int = 0  # the row of the list
+    name: Short  # of the list
+    car: Car  # the vehicle it was made for
+    code: Short = ""  # the part number that came with it. It goes if the vehicle is another
+    quantity: Quantity | None = None
+    # The name that came with it, to see whether somebody changed it. Gone with the number.
+    description: str = Field(default="", max_length=500, exclude_if=lambda value: not value)
+    # The number has gone, or never came along. What stands there since then is somebody else's.
+    cleared: StrictBool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class Entry(Record):
@@ -166,6 +188,16 @@ class Entry(Record):
     suggested: Suggested | None = Field(default=None, exclude_if=lambda value: value is None)
     # The past price is for a whole set, such as "Spark plugs" or "Engine oil" billed as one.
     one_set: StrictBool = Field(default=False, exclude_if=lambda value: not value)
+
+    # The part number that only a web page named (ADR-0047). It is on the line, or no longer counts.
+    web_number: Short = Field(default="", exclude_if=lambda value: not value)
+
+    listed: Listed | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @property
+    def number_is_from_the_web(self) -> bool:
+        written = bare_code(f"{self.code} {self.description}")
+        return bool(self.web_number) and self.web_number in written
 
     @property
     def effective_quantity(self) -> Decimal | None:
@@ -241,6 +273,14 @@ class Entry(Record):
         values["suggested_unit_price"] = likely.unit_price
         return Line.model_validate(values)
 
+    def confirmed(self, vehicle: str, words: str) -> Entry:
+        """The line after the owner's yes to its fit, if there was a doubt."""
+        if not self.needs_review(vehicle):
+            return self
+        reason = f"{YOU_WROTE}\u201c{words[:400]}\u201d in the chat"
+        decision = FitmentDecision(vehicle=vehicle, reason=reason, **self.about_fit())
+        return self.model_copy(update={"decision": decision})
+
     def needs_review(self, vehicle: str) -> bool:
         mismatch = self.expected_code and self.code.upper() != self.expected_code.upper()
         if not (mismatch or self.concern):
@@ -249,17 +289,26 @@ class Entry(Record):
         return (
             decision is None
             or decision.vehicle != vehicle
-            or any(
-                getattr(self, key) != getattr(decision, key)
-                for key in ("kind", "code", "description", "reference", "expected_code", "concern")
-            )
+            or any(getattr(decision, key) != value for key, value in self.about_fit().items())
         )
+
+    def about_fit(self) -> dict[str, Any]:
+        """What the owner's decision on the fit is about."""
+        about = ("kind", "code", "description", "reference", "expected_code", "concern")
+        return {key: getattr(self, key) for key in about}
 
 
 class TakenOff(Record):
     description: str = Field(max_length=500)
     labor: StrictBool = False
     held: Held
+
+
+class Doubted(Record):
+    """A line that the chat took off while it was in doubt whether the part fits."""
+
+    line: Entry
+    vehicle: Short = ""
 
 
 class Declined(Record):
@@ -288,6 +337,8 @@ class Document(Record):
     lines: tuple[Entry, ...] = Field(default=(), max_length=500)
     # Lines that the chat took off while they waited. They wait again if they come back.
     taken_off: tuple[TakenOff, ...] = Field(default=(), exclude_if=lambda value: not value)
+    # The same for a doubt about the fit. An earlier version ignores it.
+    doubted: tuple[Doubted, ...] = Field(default=(), exclude_if=lambda value: not value)
     # The app doesn't name these again below the quote. An earlier version ignores them.
     declined: tuple[Declined, ...] = Field(default=(), exclude_if=lambda value: not value)
     # Set when the chat changes the quote, until the owner accepts it. Left out when not set.
@@ -298,6 +349,11 @@ class Document(Record):
     def match_vehicle(cls, car: Car | None, info: ValidationInfo) -> Car | None:
         """A vehicle typed over in the workspace never keeps the old fields."""
         return car if car and car.text() == info.data.get("vehicle") else None
+
+    def taxes_labor(self, usual: bool) -> bool:
+        """Whether more labor is taxed: like the labor on the quote, or else as `usual`."""
+        here = {line.taxable for line in self.lines if line.kind == "labour"}
+        return here.pop() if len(here) == 1 else usual
 
     def calculate(self) -> Preview | None:
         if not self.lines:
@@ -393,6 +449,16 @@ class Document(Record):
                 lines[at] = line.model_copy(update={"held": held})
         return self.model_copy(update={"markup_percent": value, "lines": tuple(lines)})
 
+    def keeps_vehicle(self, before: Document) -> bool:
+        """Whether it is the vehicle of before, written another way or with a gap filled in."""
+        said, was = (doc.vehicle.casefold().split() for doc in (self, before))
+        if not was or said == was:
+            return True
+        old, new = before.car, self.car
+        if old is None or new is None:
+            return False
+        return same_fields(old, new) or only_adds(old, new)
+
     def same_offer(self, other: Document) -> bool:
         """Whether the customer gets and pays the same. The name on the quote may differ."""
         fields = ("vehicle", "lines", "tax_percent", "hourly_rate", "card_fee")
@@ -402,10 +468,19 @@ class Document(Record):
         """Whether the owner has seen and agreed to every value on the quote."""
         return not self.needs_acceptance and not any(line.suggested for line in self.lines)
 
-    def accept(self, line_ids: Collection[str] = ()) -> Document:
+    def with_fit(self, line_ids: Collection[str], words: str) -> Document:
+        """The owner says that the parts on these lines fit. Everything else stays as it is."""
+        lines = (
+            line.confirmed(self.vehicle, words) if line.line_id in line_ids else line
+            for line in self.lines
+        )
+        return self.model_copy(update={"lines": tuple(lines)})
+
+    def accept(self, line_ids: Collection[str] = (), *, words: str = "") -> Document:
         """The owner says yes, to the whole quote or to these lines.
 
-        All or nothing: it raises ValueError if one of them is not there or not finished.
+        All or nothing: it raises ValueError if one of them is not there or not finished. Their
+        `words` also settle a doubt about the fit. Without them it has to be settled first.
         """
         lines = {line.line_id: line for line in self.lines}
         if unknown := [key for key in line_ids if key not in lines]:
@@ -426,7 +501,13 @@ class Document(Record):
             raise ValueError("Enter the sales tax rate first.")
         if not lines:
             raise ValueError("Add at least one line first.")
-        after = tuple(line.accept() if line.line_id in chosen else line for line in self.lines)
+        for position, line in enumerate(self.lines, 1):
+            if line.line_id in chosen and line.needs_review(self.vehicle) and not words:
+                raise ValueError(f"Line {position}: check that this part fits, under Details.")
+        after = tuple(
+            line.accept().confirmed(self.vehicle, words) if line.line_id in chosen else line
+            for line in self.lines
+        )
         # A yes to some lines says nothing on the others, even if nothing is suggested there.
         waits = self.needs_acceptance and bool(line_ids)
         return self.model_copy(update={"lines": after, "needs_acceptance": waits})
@@ -438,7 +519,10 @@ class Document(Record):
         """
         for position, line in enumerate(self.lines, 1):
             if line.needs_review(self.vehicle):
-                raise ValueError(f"Line {position}: resolve the fitment conflict in Details.")
+                then = "" if self.accepted() else " Then accept the quote."
+                raise ValueError(
+                    f"Line {position}: check that this part fits, under Details.{then}"
+                )
         if self.tax_percent is None:
             raise ValueError("Enter the sales tax rate before exporting.")
         result = self.calculate()

@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from estimator.orchestrator.llm import LlmRequest
 from estimator.orchestrator.profiles import Profile, RefusalFallback
+from estimator.tools.look_up import hide_findings
 from estimator.tools.quote import SCHEMAS
 from estimator.tools.render import hide_quotes
 
@@ -57,6 +58,12 @@ def text_of(content: str | list[dict[str, Any]] | None) -> str:
     return "\n".join(parts).strip()
 
 
+def _without_findings(message: ChatMessage) -> str:
+    """The text without what the web said. A question in it is not one that the chat asked."""
+    by_user = message.role == "user"
+    return hide_findings(text_of(message.content), by_user=by_user, instead="").strip()
+
+
 def _turns(messages: list[ChatMessage]) -> list[tuple[str, str, str]]:
     """The user's and assistant's turns: the role, the text without quotes, and the whole text."""
     turns: list[tuple[str, str, str]] = []
@@ -64,8 +71,10 @@ def _turns(messages: list[ChatMessage]) -> list[tuple[str, str, str]]:
         if message.role not in ("user", "assistant"):
             continue  # system, developer, tool, function: the server owns these
         # Quotes shown earlier hold the shop's prices, which the model must not see.
-        whole = text_of(message.content)
-        text = hide_quotes(whole, by_user=message.role == "user")
+        by_user = message.role == "user"
+        text = hide_findings(text_of(message.content), by_user=by_user)
+        text = hide_quotes(text, by_user=by_user)
+        whole = _without_findings(message)
         if not text:
             continue  # e.g. an assistant turn that only carried tool_calls
         if turns and turns[-1][0] == message.role:
@@ -101,7 +110,7 @@ def last_exchange(messages: list[ChatMessage]) -> tuple[str, str]:
     A reply that failed before it said anything doesn't count. If a reply comes after the user's
     words ("Continue response"), those words were not about what is on screen now.
     """
-    turns = [(message.role, text_of(message.content)) for message in messages]
+    turns = [(message.role, _without_findings(message)) for message in messages]
     turns = [turn for turn in turns if turn[1] and turn[0] in ("user", "assistant")]
     last = next((at for at in reversed(range(len(turns))) if turns[at][0] == "user"), None)
     if last is None or last != len(turns) - 1:

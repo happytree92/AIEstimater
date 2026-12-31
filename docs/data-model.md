@@ -2,7 +2,7 @@
 
 The schema lives in `src/estimator/db/models.py` and changes only through Alembic migrations in `src/estimator/db/migrations/versions/` (ADR-0021). This page grows with every migration (DEVELOPER_PLAN §12.1).
 
-**Current revision:** `0013`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
+**Current revision:** `0014`. Private shop data is stored only in the application database. Original invoice ingestion remains separate.
 
 ```mermaid
 erDiagram
@@ -295,8 +295,9 @@ after the owner's yes, and a save clears that price if the quantity is not one.
 - `Entry.effective_quantity` is the only place that chooses between the two quantities.
   `Document.tidied` runs on every save. It drops a suggested value that can't count, because
   the real one is there or the kind of line has no price of its own.
-- `needs_acceptance` is set when the chat changes the lines, vehicle, rate, tax or card fee, and
-  left out otherwise. Saving in the workspace keeps the stored value, whatever the page sends.
+- `needs_acceptance` is set when the page changes the vehicle of a quote from the chat or of a copy, and
+  when the chat changes the lines, vehicle, rate, tax or card fee, and
+  left out otherwise. Any other save in the workspace keeps the stored value, whatever the page sends.
 - `Document.accept` moves suggested values into the real fields, and `source` then says where
   they came from. `Document.for_customer` is the gate before a PDF, so an export never holds a
   suggested value or a mark.
@@ -307,12 +308,34 @@ number in it, and whether the price is for each one. So one written price goes o
 another quantity keeps only a price for each. If the value or the message is another one by now, the app
 ignores them.
 
+`web_number` on a line is a part number that only a web page named, without its dashes
+([ADR-0047](adr/0047-research-in-the-chat.md)). The quote says so while the line still holds that
+number. It is left out when there is none. The numbers come from the search's row in `assistant_events`:
+`kind` is `attempt`, and `data` has `look_up: true`, the words of the job and how many messages the
+owner had written (for the next search in the same chat), and the `findings` in plain letters and digits. That row also
+counts for the two searches of a quote and for the monthly limit.
+
+A row in `assistant_events` with the `kind` `customer` holds the name that a quote had before it was replaced or
+taken off. A web search from the chat may not hold it.
+
 `held` marks a line that waits because the app couldn't use a price or time of the owner's. It holds
 their words, where they are in the chat, whether they speak of a selling price, so that a cost alone
 doesn't settle them (`price`), and what the line said before (`kept`). The real fields are empty meanwhile. A real price or hours, also typed in the
 workspace, ends it. `taken_off` on the draft lists lines that were removed while they waited, so that
 they wait again if they come back. All of these are left out when empty. 0.10.1 and 0.11.0 ignore them, and
 show a line that waits as missing.
+
+`tax_labor` is in `shop_settings.pricing` and left out while it is on. It only sets `taxable` on new labor lines,
+and only if the quote has no labor yet, or both kinds. The total comes from each line's own `taxable`, so
+every version reaches the same one. A save of the settings in 0.10.1 or 0.11.0 drops it.
+
+`concern` on a line holds one sentence on each line of text. The chat writes its own, about a past job or
+the vehicle before, in front of what the AI or the owner wrote. The owner's yes in the chat is an ordinary
+`decision`, with their words as the reason. `doubted` on the draft lists parts that were taken off
+while a doubt was open, so that they are asked about again if they come back. It is left out when empty, and
+older versions ignore it. A sentence from elsewhere, such as "check that it fits" for a part number found on the
+web, is one more line of text in `concern`. So 0.10.1 and 0.11.0 hold back the PDF as well. Only a yes
+in the chat or a reason on the page settles a concern: the page's accept button gets a 409 while one is open.
 
 `markup_percent` on the draft is the markup that the owner gave in the chat for this quote only. Without
 it the setting counts. The tax and labor rate already have their own fields. `declined` lists the parts
@@ -362,6 +385,33 @@ all invoices, the lines of those on the same model, and of the others only rows 
 the quote needs. `notes` are read only
 to see whether the labor row says all of the work, and `vehicle_text` never. 0.11.0 runs on this schema and ignores the table. A downgrade below 0013 deletes the
 imported invoices and nothing else.
+
+## Job lists (migration 0014)
+
+`job_lists` holds the lists that the owner saved from a corrected quote
+([ADR-0048](adr/0048-own-job-lists.md)). Rows are only added. No row is ever changed.
+
+- `name` is what the owner calls it, and `work` is the work of the quote, without the customer.
+- `car` has `year`, `make`, `model` and `engine`.
+- `lines` is a list of `kind`, `description`, `code`, `unit` and `quantity`. A quantity is a decimal string,
+  or null if the owner never confirmed it. It is always null for labor and for anything counted in
+  hours. There is no price, cost, rate or hour in it.
+- `web_number` is there only for a part number that a web page named. The next quote says so again.
+- `set_aside` is true in the row that "forget my cam list" adds. `created` is when the row was added.
+
+The newest row with the same name, make, model and engine counts. If that one is set aside, so are the
+older ones. There is no uniqueness rule: saving takes a lock on the table, compares, and adds a row only if
+something changed.
+
+`listed` on a line of a draft is what a list gave it: the row's `number`, its
+`name` and `car`, the part number (`code`), the `description`, the `quantity`, and `cleared` once the part number has gone. The app needs it to take the part number off when the quote gets another
+vehicle, and to keep a quantity that the owner had saved before. It is left out when the line came from
+elsewhere.
+
+0.13.0 ignores the table and the field, and drops the field when it saves the draft. After that the app
+no longer knows that a line came from a list. If the vehicle of that quote is corrected later, its part
+numbers and their prices stay, and a quantity from the list is saved blank unless the owner accepts it.
+Check the part numbers of such a quote yourself. A downgrade below 0014 deletes the lists and nothing else.
 
 ## Revision branches (migration 0008)
 

@@ -1,7 +1,8 @@
-"""Responses API adapter used only for explicitly enabled public technical research."""
+"""Responses API adapter for public technical research, in the workspace and in the chat."""
 
 import re
 from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx2
@@ -18,6 +19,29 @@ from estimator.orchestrator.llm import (
 )
 
 
+@dataclass(frozen=True)
+class CitedSearch(LlmRequest):
+    """A search whose answer is strict JSON, with every page that it read as its sources.
+
+    A JSON answer often has no citations of its own, so the search calls are asked for theirs.
+    Field names were checked against the official `openai` 3.74.1 types (ADR-0047).
+    """
+
+    answer_format: dict[str, Any] = field(default_factory=dict)
+
+
+def _pages(call: dict[str, Any]) -> list[str]:
+    """The addresses that one web search call found or opened."""
+    action = call.get("action")
+    if not isinstance(action, dict) or call.get("status") == "failed":
+        return []
+    if action.get("type") == "search":
+        found = [one.get("url") for one in action.get("sources") or () if isinstance(one, dict)]
+    else:
+        found = [action.get("url")] if action.get("type") in ("open_page", "find_in_page") else []
+    return [url for url in found if isinstance(url, str)]
+
+
 class OpenAIClient:
     def __init__(self, key: str) -> None:
         self._key = key
@@ -32,6 +56,10 @@ class OpenAIClient:
         }
         if request.research:
             payload.update(tools=[{"type": "web_search"}], max_tool_calls=3)
+        if isinstance(request, CitedSearch):
+            payload.update(
+                include=["web_search_call.action.sources"], text={"format": request.answer_format}
+            )
         try:
             async with httpx2.AsyncClient(timeout=request.timeout_s, trust_env=False) as client:
                 response = await client.post(
@@ -51,6 +79,8 @@ class OpenAIClient:
             for output in data["output"]:
                 if output["type"] == "web_search_call":
                     searches += 1
+                    if isinstance(request, CitedSearch):
+                        sources += _pages(output)
                 if output["type"] != "message":
                     continue
                 for block in output["content"]:

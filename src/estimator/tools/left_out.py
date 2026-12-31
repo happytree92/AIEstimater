@@ -10,7 +10,7 @@ from decimal import Decimal
 from typing import Any, NamedTuple
 
 from estimator.tools.agreed import clause_with, clauses, no_doubt
-from estimator.tools.answers import clean
+from estimator.tools.answers import clean, clean_number
 from estimator.tools.items import (
     every_word,
     known_as,
@@ -145,7 +145,11 @@ def _parts(job: PastJob) -> list[PastPart]:
             continue
         item = str(line.get("item", "")).strip()
         description = str(line["description"]).strip() or item
-        name = clean(_without_prices(description, line))[:_LONGEST].strip() or _NO_NAME
+        if description == item:
+            shown = clean_number(item)
+        else:
+            shown = clean(_without_prices(description, line))
+        name = shown[:_LONGEST].strip() or _NO_NAME
         code = part_number(line)
         is_twice = any(
             name.casefold() == part.name.casefold()

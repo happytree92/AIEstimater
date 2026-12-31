@@ -56,6 +56,11 @@ GO_AHEAD = [
     "Shall I finish it up?",
     "Can we call it done?",
     "Do you accept the suggested hours and the total?",
+    "Can I mark it as accepted?",
+    "Should I lock it in?",
+    "Shall I wrap it up?",
+    "I can't find a past price for the belt. Does this look good to you?",
+    "I couldn't find the belt, so it may take a call. Does the quote look right?",
 ]
 
 
@@ -93,3 +98,36 @@ def test_a_yes_to_the_go_ahead_is_a_yes_to_the_quote(asked: str, said: str) -> N
 )
 def test_a_yes_to_a_question_about_a_change_accepts_nothing(asked: str) -> None:
     assert is_for_something_else("yes", asked, names=NAMES)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "Should I look up the price?",
+        "Should I go over the hours?",
+        "Can I look at the price?",
+        "Do you want me to look for the total?",
+        "Should I go into the hours?",
+        "Should I set the price?",
+        "I can add the belt. Does this look good?",
+        "Let me know if you want the belt. Does this look good?",
+    ],
+)
+def test_looking_something_up_is_no_go_ahead(asked: str) -> None:
+    assert is_for_something_else("yes", asked, names=NAMES)
+
+
+def test_an_offer_to_say_yes_to_a_change_counts() -> None:
+    asked = "Say yes to add the belt. Does this look good?"
+    assert is_for_something_else("yes", asked, names=NAMES)
+
+
+@pytest.mark.parametrize("asked", ["Should I work out the hours?", "Can I work up the hours?"])
+def test_working_something_out_is_no_go_ahead(asked: str) -> None:
+    assert is_for_something_else("yes", asked, names=NAMES)
+
+
+@pytest.mark.parametrize("may", ["may", "might"])
+def test_advice_before_the_question_is_no_offer(may: str) -> None:
+    asked = f"You {may} want to check the fit. Does this look good?"
+    assert not is_for_something_else("yes", asked, names=NAMES)
