@@ -412,6 +412,20 @@ def test_the_labor_rate_brings_the_hours_back(shop: Garage, said: str, takes: st
     assert document["lines"][1].get("held") is None
 
 
+@pytest.mark.parametrize("wrong", ["those hours are wrong", "the time is off", "redo the hours"])
+def test_hours_that_the_owner_calls_wrong_stay_open(shop: Garage, wrong: str) -> None:
+    leave_unset(shop, ("labor",))
+    lines = add(new("part", "Belt"), labor(WORK, hours_words="1.5 hours"))
+    start(shop, "Belt on a 2010 Outback, 1.5 hours", [job(OUTBACK, WORK), lines])
+    ask = "What does the belt cost you? What labor rate should I use?"
+    shop.say("Show it", [("show_quote", {})], ask, chat=shop.name)
+    said = f"{wrong}, labor 120"
+    tell(shop, said, [hours("L2", said)])
+    tell(shop, "labor rate is 120", [rate("labor", "labor rate is 120")])
+    line = newest(shop).saved()["document"]["lines"][1]
+    assert (line["quantity"], bool(line.get("held"))) == (None, True)
+
+
 def test_the_cost_of_a_part_and_the_labor_rate(shop: Garage) -> None:
     leave_unset(shop, ("labor",))
     lines = add(new("part", "Belt"), labor(WORK, hours_words="1.5 hours"))

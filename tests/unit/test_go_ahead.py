@@ -115,3 +115,19 @@ def test_a_yes_to_a_question_about_a_change_accepts_nothing(asked: str) -> None:
 )
 def test_looking_something_up_is_no_go_ahead(asked: str) -> None:
     assert is_for_something_else("yes", asked, names=NAMES)
+
+
+def test_an_offer_to_say_yes_to_a_change_counts() -> None:
+    asked = "Say yes to add the belt. Does this look good?"
+    assert is_for_something_else("yes", asked, names=NAMES)
+
+
+@pytest.mark.parametrize("asked", ["Should I work out the hours?", "Can I work up the hours?"])
+def test_working_something_out_is_no_go_ahead(asked: str) -> None:
+    assert is_for_something_else("yes", asked, names=NAMES)
+
+
+@pytest.mark.parametrize("may", ["may", "might"])
+def test_advice_before_the_question_is_no_offer(may: str) -> None:
+    asked = f"You {may} want to check the fit. Does this look good?"
+    assert not is_for_something_else("yes", asked, names=NAMES)

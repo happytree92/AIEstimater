@@ -75,6 +75,9 @@ from estimator.workspace.vehicle import Car, numbers_written
 
 AND = " · "  # between the user's words for a price and for the cost of the same line
 
+# Hours that the owner speaks of without a number: "those hours are wrong", "the time is off".
+_HOURS_ASIDE = re.compile(r"(?<![\d.] )(?<!\ban )(?<!\bper )(?<!\d)\b(?:hours?|hrs?|time)\b")
+
 
 class ToolError(Exception):
     """The model can fix this or tell the user. The message goes back to it."""
@@ -728,6 +731,8 @@ class Answers:
         taken = [number for other in lines for number in self._numbers(other)]
         if {n.place for n in taken if n.at == held.message}.issuperset(held.numbers):
             return release(line)
+        if line.kind == "labour" and _HOURS_ASIDE.search(self.said[held.message].casefold()):
+            return line
         words = unused(self.said[held.message], set(), lines)
         waits = [one for one in words if one.places & {*held.numbers}]
         later = {n.value for n in taken if n.at > held.message}
@@ -744,6 +749,8 @@ class Answers:
         if line.kind != "labour" or held is None or not held.numbers or not self._is_here(held):
             return line
         said = self.said[held.message]
+        if _HOURS_ASIDE.search(said.casefold()):
+            return line  # "those hours are wrong, labor 120"
         amounts = message_of(said).amounts
         others = {
             place

@@ -227,7 +227,8 @@ _OFFERS = re.compile(
 )
 # Those that offer to do something. Others don't count before a last question about the quote.
 _ACTS = re.compile(
-    r"\b(?:want|happy to|(?:i|we) (?:can|could|will|would|should|may|might)(?!'t| not\b)"
+    r"\b(?:(?<!may )(?<!might )want|happy to|say (?:the|so|yes)"
+    r"|(?:i|we) (?:can|could|will|would|should|may|might)(?!'t| not\b)"
     r"|(?:i|we)'(?:ll|d)|if you (?:like|need|prefer)"
     r"|(?:would|should|shall|can|could|do) (?:i|we|you))\b"
 )
@@ -241,8 +242,10 @@ _CLAUSES = re.compile(
 _ONLY_SAY = word_set("let tell me us know just please say so yes the word then")
 # Without one of these it is a question about something else: "Do you want labor on it?"
 _JUDGES = re.compile(
-    r"\b(?:good|great|right|correct|fine|perfect|ok|okay|alright|works?|happy|comfortable|agree"
-    r"|accept(?:ed|ing)?|approv(?:e|ed|al)|confirm|ready|all set|go(?! (?:up|over|at|for|into)\b)"
+    r"\b(?:good|great|right|correct|fine|perfect|ok|okay|alright"
+    r"|works?(?! (?:out|up|on)\b)|happy|comfortable|agree"
+    r"|accept(?:ed|ing)?|approv(?:e|ed|al)|confirm|ready|all set"
+    r"|go(?! (?:up|over|at|for|into)\b)"
     r"|proceed|forward|done|finali[sz]e"
     r"|finish(?:ed)?|complete|final|send|sent|print|export|pdf|(?:sound|seem)s?"
     r"|looks?(?! (?:up|over|at|for|into)\b)|(?:lock|wrap) (?:it|this) (?:in|up)"
