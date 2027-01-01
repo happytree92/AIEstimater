@@ -59,6 +59,7 @@ from estimator.tools.fit import (
     after_a_change,
     called_lines,
     doubts,
+    has_no_vehicle,
     is_ours,
     noted,
     numbers_on,
@@ -1914,11 +1915,14 @@ class Toolbox:
             fits |= only if len(only) == 1 else set()
         fits &= chosen or in_doubt
         if said.is_all and not (said.is_both and len(in_doubt) != 2):
-            is_clear = is_about_it(reply, names=names)
+            # After a reply about another part, a real reason to doubt needs the part's name.
+            is_clear = is_about_it(reply, names=names) or not asks_another(
+                reply, names=names - vehicle
+            )
             fits |= {
                 line.line_id
                 for line in waiting
-                if is_clear or not said.is_they or not asks_another(reply, names=names - vehicle)
+                if is_clear or (has_no_vehicle(line) and not said.is_they)
             }
         return fits
 
