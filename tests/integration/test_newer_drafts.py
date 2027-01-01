@@ -608,6 +608,7 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
         "POST /assistant/test": {},
         "POST /remember": {"scope": "preference", "note": "Ask about the flywheel"},
         "PUT /settings": settings,
+        "GET /settings/sample": None,
         "POST /inventory": {"content": parts_csv(), "confirm": True},
         "GET /past-invoices": {"show": "duplicates"},
         "POST /past-invoices": {"content": past},
