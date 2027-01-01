@@ -2,8 +2,10 @@
 
 import re
 import unicodedata
+from base64 import b64decode
 from collections.abc import Collection
 from decimal import Decimal
+from struct import unpack
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -79,8 +81,31 @@ class Preferences(Record):
     card_fee: CardFee | None = None
     # Left out while on, like the tax rate. An earlier version always taxes labor.
     tax_labor: StrictBool = Field(default=True, exclude_if=lambda value: value)
+    # How the PDF looks. The logo is a small PNG as base64, which the browser made.
+    logo: Annotated[str, Field(max_length=400_000)] = Field(default="", exclude_if=lambda v: not v)
+    terms: Annotated[str, Field(max_length=3000)] = Field(default="", exclude_if=lambda v: not v)
+    valid_days: Annotated[int, Field(ge=1, le=365)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    show_codes: StrictBool = Field(default=True, exclude_if=lambda value: value)
     provider: Literal["auto", "anthropic", "openai", "local"] = "auto"
     monthly_calls: int = Field(default=100, ge=0, le=10000)
+
+    @field_validator("logo")
+    @classmethod
+    def _is_small_png(cls, logo: str) -> str:
+        """Only the header is read here. The PDF library reads the rest when it is saved."""
+        if not logo:
+            return ""
+        try:
+            data = b64decode(logo, validate=True)
+        except ValueError:
+            raise ValueError("The logo is not a picture.") from None
+        if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR" or len(data) < 24:
+            raise ValueError("The logo has to be a PNG picture.")
+        if not all(0 < side <= 1200 for side in unpack(">II", data[16:24])):
+            raise ValueError("The logo is too large.")
+        return logo
 
 
 LAST_CHARGED = "Last charged on"  # the start of the source of an accepted past price

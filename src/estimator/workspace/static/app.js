@@ -4,6 +4,7 @@ import { library } from "./references.js";
 import { draftKeys, jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
 import { pastInvoices } from "./quickbooks.js";
+import { looksTools } from "./looks.js";
 import { cardFee, feeSetting, feeTyped, laborTaxed, percentage, startingMarkup } from "./pricing.js";
 import {
   acceptNote,
@@ -793,6 +794,7 @@ const assemble = assemblyTools({
 const openPastInvoices = pastInvoices({ api, show, money });
 const jobs = jobHistory({ api, show, field, esc, money, message });
 const manuals = library({ api, show, esc, field, message, read: jobs.read });
+const looks = looksTools({ $, esc, message });
 async function settings() {
   if (!user.admin) {
     show(
@@ -810,6 +812,8 @@ async function settings() {
       '<label>Contact details on PDF<textarea id="contact" maxlength="1200">' +
       esc(p.contact) +
       "</textarea></label>" +
+      looks.form(p) +
+      "<h3>Rates</h3>" +
       '<div class="pair">' +
       field("hourly", "Default labor rate ($/hr)", p.hourly_rate) +
       field("taxRate", "Default tax (%)", p.tax_percent ?? "") +
@@ -842,6 +846,7 @@ async function settings() {
       " items</h3><p>Review a UTF-8 CSV before importing. Existing IDs are updated, missing ones are kept.</p>" +
       '<input id="csv" type="file" accept=".csv,text/csv" aria-label="Inventory file"><p id="changes"></p><button class="plain" data-act="import">Check CSV</button><h3>Historical jobs</h3><button class="plain" data-act="pair">Import a QuickBooks pair</button><button class="plain" data-act="batch">Import multiple pairs</button><button class="plain" data-act="benchmark">Test history suggestions</button><div id="historyScore" aria-live="polite"></div><h3>Past invoices from QuickBooks</h3><p>Load hundreds of past invoices from one CSV file.</p><button class="plain" data-act="pastInvoices">Load past invoices</button><h3>Technical library</h3><button class="plain" data-act="manual">Add reference PDF</button>',
   );
+  looks.bind();
   $("csv").onchange = () => {
     $("changes").textContent = "";
     $("changes").file = null;
@@ -1292,6 +1297,7 @@ async function perform(action, b) {
           markup_percent: percentage($("markupRate").value),
           card_fee: feeSetting($("cardRate").value, $("cardBase").value, $("cardTaxed").checked),
           tax_labor: $("laborTaxed").checked,
+          ...looks.values(),
           provider: $("provider").value,
           knowledge: $("knowledge").value,
           monthly_calls: $("cap").value,

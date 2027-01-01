@@ -1255,3 +1255,11 @@ See ADR-0037 and D-078. No server deployment.
 - **Ten prices in one message land on ten lines,** in eight layouts. Shifted by one line, all are refused.
 - **A version is a whole quote of its own.** So going back loses nothing but its name.
 - No real AI has used these tools yet.
+
+## 2027-01-01 — The looks of the customer's PDF (agent)
+
+- **Logo, terms, the days a quote is valid, and part numbers shown or not** are settings in Administration, as the Owner
+  asked. Empty, nothing is invented: no logo, no terms and no end date.
+- **The browser makes the logo small and the app checks it again,** so a broken or huge picture can't stop a quote.
+- **A sample PDF** of an invented quote shows the saved settings, without making a quote.
+- No migration. The settings are in the column for pricing settings.

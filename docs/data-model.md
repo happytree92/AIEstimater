@@ -176,7 +176,8 @@ erDiagram
 Decimal strings preserve exact unit rates and quantities inside JSON.
 Each successful write advances the generation after locking the draft row.
 Exports advance both generation and revision and freeze the document,
-engine output, date, customer PDF and business header in one transaction.
+engine output, date, customer PDF and business header in one transaction. They also keep the
+last valid day, the terms and whether part numbers showed. The logo is only in the PDF.
 Changing the catalogue or settings never updates those records.
 
 ### Records from a newer version
@@ -245,7 +246,8 @@ stays approved. Its unsorted rows are counted when it is read, not stored.
 
 ## Pricing settings (migration 0009)
 
-`shop_settings.pricing` holds the default markup and the card fee. They have
+`shop_settings.pricing` holds the default markup, the card fee and the looks of the PDF (`logo`, `terms`,
+`valid_days`, `show_codes`). They have
 their own column because earlier versions reject unknown keys in the others.
 Choosing the fee copies it into the draft, so a settings change never alters an
 estimate. Drafts without a fee have no `card_fee` key and still open in earlier

@@ -17,6 +17,19 @@ Sessions last up to eight hours in one API process and end on restart.
 Keep development local with synthetic data. A private pilot needs HTTPS,
 the external access gateway, a single worker and tested database recovery.
 
+## How the customer's PDF looks
+
+Under **Administration → Customer PDF** you set:
+
+- **Logo:** any picture that your browser can open, such as a PNG or JPG. It is made smaller to fit.
+- **Terms:** up to 3,000 characters, printed at the end.
+- **Days a quote is valid:** the PDF shows the last day, counted from the day that you make it. Empty means no end date.
+- **Show part numbers to the customer:** when off, the column is gone and the description has its room. A part
+  number that is written in a description stays.
+
+Save, then choose **look at a sample PDF** for an invented quote with your settings. Until you fill these in,
+quotes have no logo, no terms and no end date, and part numbers show. PDFs that you already made don't change.
+
 ## Follow a revision
 
 Use **Revisions → Branch from R…** to start a separate draft from an exported

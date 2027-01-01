@@ -291,6 +291,10 @@ required `vehicle` text. `car` is never sent to the AI. In both, `unmatched` and
 
 ## Markup and card fee
 
+`PUT /settings` (admin) also accepts the looks of the PDF: `logo` (a PNG as base64, at most 1,200 pixels a side and
+400,000 characters), `terms`, `valid_days` (1 to 365, or null) and `show_codes`. A field that is left out keeps
+its value. `GET /settings/sample` (admin) returns a PDF of an invented quote with the saved settings.
+
 `PUT /settings` (admin) accepts `markup_percent` and `card_fee`, an object with
 `percent` (above 0, up to 100), `base` (`total` or `subtotal`) and `taxable`.
 Omitting either keeps its value and `null` clears it. A document may carry its
