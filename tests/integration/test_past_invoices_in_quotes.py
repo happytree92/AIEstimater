@@ -461,12 +461,12 @@ PIN = new("part", "Pilot bearing")  # by its name
     "cells",
     [
         {},
-        {"vehicle_text": CAR},
+        {"vehicle_text": "Ford Mustang GT 2011-2017"},
         MUSTANG | {"vehicle_model": ""},
         MUSTANG | {"vehicle_make": ""},
         MUSTANG | {"vehicle_model": "F-150"},
     ],
-    ids=["none", "only a text", "no model", "no make", "another model"],
+    ids=["none", "years in a text", "no model", "no make", "another model"],
 )
 def test_without_the_same_model_only_a_part_number_counts(
     shop: Shop, cells: dict[str, str]
@@ -476,6 +476,13 @@ def test_without_the_same_model_only_a_part_number_counts(
     assert "| $23.00 | $23.00 |" in row(reply, 1)
     assert NO_PRICE in row(reply, 2)
     assert NO_HOURS in row(reply, 3)
+
+
+def test_a_text_that_names_one_vehicle_counts_as_the_vehicle(shop: Shop) -> None:
+    load(shop, billed("T-1", bearing("23.00"), labor("11"), vehicle_text=CAR))
+    reply = ask(shop, PIN, CLUTCH)
+    assert "| $23.00 | $23.00 | Suggested from " in row(reply, 1)
+    assert "| 11 hr |" in row(reply, 2)
 
 
 def test_a_job_on_the_same_model_lends_its_hours_and_names(shop: Shop) -> None:

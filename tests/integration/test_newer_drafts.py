@@ -608,6 +608,7 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
         "POST /inventory": {"content": parts_csv(), "confirm": True},
         "GET /past-invoices": {"show": "duplicates"},
         "POST /past-invoices": {"content": past},
+        "PUT /past-invoices/vehicle": {"ref": "T-1", "car": FIELDS},
         "PUT /past-invoices": {"ref": "T-1", "off": True},
         "POST /estimates/{number}/conversation": {"generation": now, "message": "Clutch"},
         "POST /estimates/{number}/revisions/{revision}/branch": {"generation": now},
