@@ -227,7 +227,7 @@ def test_the_ai_can_point_out_a_doubt(shop: Garage) -> None:
     assert "concern" in properties
     pads = listed("Front brake pads", "BPD-410") | {"concern": "Heavy duty brakes use others"}
     known = job(F150, "Front pads", customer="Demo Customer")
-    reply = start(shop, "2016 F-150, front pads", [known, add(pads)])
+    reply = start(shop, "2016 F-150, front pads, parts only", [known, add(pads)])
     assert "Front brake pads" in doubts(reply)
     assert "Heavy duty brakes use others" in doubts(reply)
     waits_for_the_fit(newest(shop))
@@ -308,7 +308,7 @@ def test_an_unfinished_quote_asks_too(shop: Garage) -> None:
 def test_the_doubt_leaves_with_the_wrong_year(shop: Garage) -> None:
     """Nobody has agreed to the bearing yet, so it is picked again for the right car."""
     assert "Pilot bearing" in doubts(clutch(shop, OLDER, add(new("part", "Pilot bearing"))))
-    reply = tell(shop, "Sorry, a 2015", [job(MUSTANG, "Clutch")])
+    reply = tell(shop, "Sorry, a 2015, parts only", [job(MUSTANG, "Clutch")])
     assert "| $23.00 | $23.00 |" in row(reply, 1)
     assert doubts(reply) == ""
     tell(shop, "looks good", [YES])

@@ -27,6 +27,7 @@ FROM_THE_WEB = "part number from the web, check that it fits"
 _MOST_UNUSED = 5
 MOST_PARTS = 5
 ALSO_HAD = "also had"
+NO_LABOR = "**No labor on this quote.** Say how many hours to add, or say “parts only”."
 NOTHING_SIMILAR = "**Nothing similar on record** to take the hours from."
 
 NEEDS = {
@@ -292,12 +293,14 @@ def block(
     unused: Sequence[str] = (),
     rates: Mapping[str, str] | None = None,
     past: tuple[str, Sequence[str]] | None = None,
+    *,
+    no_labor: bool = False,
 ) -> str:
     """`stated` holds the numbers the user wrote. Another year or engine size is pointed out.
 
     `unused` are the prices and times in their latest message that no line took.
     `rates` are their words for each rate that this reply has set. `past` is a similar past job,
-    and what it had and this quote doesn't.
+    and what it had and this quote doesn't. `no_labor` means that it may have been forgotten.
     """
     rows, finished = _drawn(number, doc), price(doc)[1] is not None
     for note in (checks := _to_check(doc)):
@@ -325,7 +328,9 @@ def block(
         more = f" and {len(parts) - MOST_PARTS} more" if len(parts) > MOST_PARTS else ""
         had = f"{cell(job)} {ALSO_HAD} {', '.join(map(cell, parts[:MOST_PARTS]))}{more}"
         rows += ["", f"**Not on this quote:** {had}. Say which to add, or \u201cno\u201d."]
-    if finished and not doc.accepted():
+    if no_labor:
+        rows += ["", NO_LABOR]
+    elif finished and not doc.accepted():
         ask = "**Not accepted yet.** If it is right, say “looks good” to accept this quote."
         rows += ["", f"{ask} The PDF can only be made after that."]
     if finished and not doc.customer:

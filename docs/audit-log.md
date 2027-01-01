@@ -1226,3 +1226,14 @@ See ADR-0037 and D-078. No server deployment.
 - **Later, on the Owner's word:** "if needed" lines, outside work and sections. Their code is on branches, unfinished.
 - **The pasted cart was added** at the Owner's word (D-112). The first design gave the AI the names in a cart, so that it
   could match them to lines. Now code does it alone, so nothing of a cart goes to the AI except what the quote then says.
+
+## 2027-01-01 — Fixes from the live test of 0.14.0 (agent)
+
+- **The Owner's test** ran part of the kit with a real AI. Every total was right when the prices were given. Eight
+  findings: a quote without labor was accepted, "it fits" was refused, every first message searched the web, a note
+  with a number failed the first parts, "You wrote" showed whole messages, a past job of another car was offered,
+  numbers were blanked in questions, and extras from the web held back the total. All eight are changed here.
+- **A cause that the report couldn't show:** when a message changed the vehicle first, the app forgot which quote was on
+  screen, so the "it fits" in the same message never counted.
+- **The prompt is now version 6.** Each chat of the report is replayed in `test_live_0140.py`, with a script as the AI.
+- **Decisions:** D-113 and D-114.

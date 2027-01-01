@@ -680,7 +680,7 @@ def test_nothing_of_it_is_on_the_pdf(web: Web) -> None:
     bearing = {"line": "L1", "action": "remove", "quantity": ""}
     kit = add(new("part", "Clutch kit", part_id="7001"))
     web.start(customer=CUSTOMER)
-    reply = web.ask("What else?", [("change_line", bearing), kit])
+    reply = web.ask("Parts only. What else?", [("change_line", bearing), kit])
     assert GASKET in reply
     assert "**Total $748.00**" in reply
     # A yes still counts for the quote that stands beside the findings.

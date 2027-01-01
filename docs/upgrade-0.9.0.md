@@ -12,6 +12,26 @@ five small jobs reached the exact total. No real AI has run 0.12.0 to 0.14.0 yet
 with a script in the AI's place. Don't use it for real quotes or real customer records yet. See the
 [roadmap](ROADMAP.md).
 
+## From 0.14.0 to 0.15.0
+
+Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md).
+**If you use your own profile files,** take the new ones from this version.
+
+**What is new**
+
+- **Labor can't be forgotten.** A quote with parts and no labor says so, and “looks good” doesn't accept it until you
+  give the hours or say “parts only”.
+- **“It fits” works in normal wording:** “the thermostat fits”, or “skip the coolant, it fits” beside prices and hours.
+- **Ordinary jobs answer faster and cost less.** The chat searches the web only when you ask, or for a bigger job
+  that you have no record of. It no longer adds extras from the web as lines. It asks about them by name.
+- **“You wrote …” shows only the words behind that price,** and not the whole message.
+- **A past job without a vehicle isn't offered** if its name says another car.
+- **Numbers that a web page gave** stay readable when the chat asks about them.
+
+**Known problems.** Those of 0.14.0 below still apply.
+
+**Going back to 0.14.0** needs no restore. Put your own profile files back as they were.
+
 ## From 0.13.0 to 0.14.0
 
 Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md). The database gets

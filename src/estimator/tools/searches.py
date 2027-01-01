@@ -129,6 +129,7 @@ class Searches:
         self._why: Reason = "off"
         self._found: list[str] = []  # by this reply, whatever happens to the database
         self.block = ""  # what the owner sees below the reply
+        self.words = ""  # what was found, without the links. Code took prices and hours out
 
     async def prepare(self, body: LookUp, read: Read) -> bool:
         """Decide whether to search. If so, the attempt counts from now on."""
@@ -236,6 +237,7 @@ class Searches:
         if not found:
             return {"looked_up": False, "why": WHY["nothing"]}
         self._found = [_pieces(one.text) for one in found]
+        self.words = "\n".join(one.text for one in found)
         await self._keep(attempt)
         return {"looked_up": True, "findings": for_ai(found), "note": _NOTE}
 

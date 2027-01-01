@@ -95,7 +95,7 @@ def test_the_price_of_a_set_stays_one_after_a_yes(shop: Garage) -> None:
     sell(shop, "A", "Glow plugs", "1", "96.00")
     lines = [job(MUSTANG, "Plugs"), add(new("part", "Glow plugs"))]
     for way in ("chat", "workspace"):
-        start(shop, "Glow plugs", lines)
+        start(shop, "Glow plugs, parts only", lines)
         reply = tell(shop, "looks good", [accept("looks good")])
         assert "| 1 | $96.00 | $96.00 | Last charged on Job A |" in row(reply, 1)
         quote = newest(shop)
