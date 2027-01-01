@@ -15,6 +15,7 @@ from estimator.observability.llm_calls import CallStatus
 from estimator.orchestrator.chat import ChatCompletionRequest, build_request
 from estimator.orchestrator.llm import LlmEvent, ProviderError, ProviderErrorKind
 from estimator.orchestrator.profiles import ProfileRegistry
+from estimator.tools.private import Private
 from tests.conftest import (
     REPO_ROOT,
     FakeLlm,
@@ -236,6 +237,7 @@ def _run_parts(
         profile=profile,
         llm_request=build_request(profile, body.messages),
         services=services,
+        private=Private([]),
     )
     return run, services, request, body
 

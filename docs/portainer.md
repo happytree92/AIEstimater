@@ -63,6 +63,8 @@ ssh -L 8010:127.0.0.1:8010 -L 3000:127.0.0.1:3000 YOU@YOUR-SERVER
 
 The app opens a RockAuto cart link that you paste into the chat. To turn that off, add `PILOT_OPEN_CART_LINKS=false` to the environment variables and click **Update the stack**.
 
+Messages to the AI are deleted after 90 days. To change that, add for example `PILOT_KEEP_AI_MESSAGES_DAYS=30` in the same place.
+
 To work without the tunnel, set up the [private gateway](pilot.md#3-connect-the-private-gateway) and set `PILOT_CHAT_URL` to the chat's address. Here its network is called `estimator_gateway`. Never open either port to the shop's own network or to the internet.
 
 ## Back up

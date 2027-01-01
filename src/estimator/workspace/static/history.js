@@ -172,9 +172,21 @@ export function jobHistory({ api, show, field, esc, money, message }) {
       '<button id="editPair">Correct lines or classifications</button><button id="readPair">Reprocess stored PDFs</button>'}
       ${review.edition ? '<button id="previousPair">Earlier reviews</button><div id="olderReviews"></div>' : ""}` : missingVehicle(pair.car) ? `<p>${ADMIN_ONLY}</p>` : ""}
     ${pair.status !== "approved" ? '<label class="choice"><input type="checkbox" id="acceptedPair">The customer accepted this estimate revision and I approve this final invoice for future jobs.</label><button class="primary" id="approvePair">Approve pair</button>' : ""}
-    ${pair.status !== "rejected" ? '<button class="plain" id="rejectPair">' + (pair.status === "approved" ? "Withdraw approval" : "Reject pair") + "</button>" : ""}`,
+    ${pair.status !== "rejected" ? '<button class="plain" id="rejectPair">' + (pair.status === "approved" ? "Withdraw approval" : "Reject pair") + "</button>" : ""}`
+      + (admin ? '<button class="plain" id="deletePair">Delete this pair</button>' : ""),
     );
     withErrors($("backQueue"), () => approvals(admin, before));
+    if ($("deletePair")) withErrors($("deletePair"), async () => {
+      const gone = $("deletePair");
+      if (!gone.dataset.asked) {
+        gone.dataset.asked = "yes";
+        gone.className = "danger";
+        gone.textContent = "Delete for good? Its PDFs and hours go too";
+        return;
+      }
+      await api("pairs/" + pair.id + "/delete", { version: pair.version });
+      if (gone.isConnected && $("modal").open) await approvals(admin, before);
+    });
     const stored = "pairs/" + pair.id;
     if ($("previousPair")) {
       let cursor = "";

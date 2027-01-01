@@ -128,3 +128,10 @@ def test_opening_cart_links_can_be_switched_off_everywhere() -> None:
         api = yaml.safe_load((ROOT / name).read_text())["services"][service]
         assert api["environment"]["ESTIMATOR_OPEN_CART_LINKS"] == value, name
     assert "ESTIMATOR_OPEN_CART_LINKS=true" in (ROOT / ".env.example").read_text()
+
+
+def test_ai_messages_are_deleted_after_90_days_everywhere() -> None:
+    for name in ("compose.yaml", "compose.pilot.yaml", "compose.first-start.yaml"):
+        assert "_KEEP_AI_MESSAGES_DAYS:-90}" in (ROOT / name).read_text(), name
+    assert "_KEEP_AI_MESSAGES_DAYS:-90}" in (ROOT / "compose.portainer.yaml").read_text()
+    assert "ESTIMATOR_KEEP_AI_MESSAGES_DAYS=90" in (ROOT / ".env.example").read_text()

@@ -2,12 +2,13 @@
 
 **Read [`GOAL.md`](../GOAL.md) before this page.** This page says where the work stands and what comes next. Every session rewrites it and keeps it to about a page. History belongs in [`audit-log.md`](audit-log.md).
 
-Last updated: 2027-01-01, during the work on 0.15.0.
+Last updated: 2027-01-01, during the work on 0.16.0.
 
 ## 1. Where things stand
 
-**Current milestone: 2, small jobs finish easily.** All of its changes are built, and it waits for the Owner's live test. 0.10.1 to 0.13.0 are released (D-099 to D-106). **0.14.0 is a lean release (D-111):** missing rates and the fit of parts (2.7), research in the chat (3.0a), own job lists (3.0b), and the pasted cart (6, D-112). Its known problems are in the [upgrade notes](upgrade-0.9.0.md). In the Owner's last test with a real AI (0.11.0), four of five small jobs reached the exact total. Milestone 0 waits for the Owner (§3).
+**Current milestone: 2, small jobs finish easily, and 3, big jobs.** Everything for both is built and released up to 0.15.0 (D-099 to D-116). They wait for the Owner's live test.
 
+- **The live test of 0.15.0 had every total right,** for three small jobs and an engine rebuild with two versions. Its faults were in the words around them, and are fixed for 0.16.0. Not tested live yet: the PDF, the QuickBooks export and the workspace.
 - **A real AI has run 0.10.0.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
 - **The AI is good. The app around it gets in the way.** In 0.10.0 it refused 18 of 29 prices and hours, hid 62 numbers that none of our checks found wrong, and mixed up a 2014 truck with a 2016. In the test of 0.11.0 the last two were fixed, except for one hidden number.
 - **Every pull request prints the reply score:** 120 of 120 ordinary messages understood (38 before 2.6), none misread. The authors saw some of them. Of 200 others, 132 were understood, 48 rightly asked about, 20 asked about needlessly and none misread.
@@ -18,15 +19,15 @@ Last updated: 2027-01-01, during the work on 0.15.0.
 
 ## 2. The next pull requests
 
-**All but the last go into 0.15.0 (D-113, D-114, D-116),** in this order, each in its own pull request. One review and one test of the whole follow, as in D-111.
+**0.16.0 holds the first two.** One review and one test of the whole, as in D-111. The Owner approves the merge and the release.
 
 | # | What | Where it stands |
 |---|---|---|
-| - | Fixes from the live test of 0.14.0 | Built |
-| 5, Load | The ordinary QuickBooks Online export, search and corrections | Built |
-| 3.1 to 3.5 | Sections, outside work, "if needed" lines, many prices in one message, two versions and a budget | Built |
-| 4 | The looks of the PDF, with its settings in Administration | Built |
-| 5, Protect | Customer privacy. Not in 0.15.0 (D-116): it needs the Owner's answers (§3) | Waits for the Owner |
+| - | Fixes from the live test of 0.15.0 (D-117) | Built |
+| 5, Protect | Customer privacy: names stay here, 90 days, deleting, the sign-in lock (D-118, ADR-0051) | Built |
+| 5, Protect | A cap on AI spending for the chat | Next |
+| 5, Recover | An alert when the app is down, and a rehearsed restore on the Owner's server | Needs the Owner |
+| 4 | The PDF from the chat without a second sign-in, and a phone layout | After that |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).
 
@@ -44,8 +45,6 @@ Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).
 | Is a rebuild quoted as one price or in sections? What markup goes on outside machine work? | 3 | Sections, and the usual markup |
 | PDF: fill in logo, terms, days valid and part numbers in Administration | 4 | None, and part numbers shown |
 | How the chat hands over the PDF without a second sign-in | 4 | The workspace |
-| May the customer's name go to the AI provider? How long are AI messages kept (`llm_calls`)? May old ones and customer records be deleted, and by whom? | 5 | Sent when typed, and kept |
-| May the app block sign-in for a while after repeated wrong passwords? | 5 | No block |
 | May past invoices without customer details be loaded before the rest of milestone 5 is done? | 5 | No, invented records only |
 | Backups (ADR-0031), and Open WebUI letting users add models (`security.md` §3) | 5 | As written |
 | A changed hour row doesn't change an approved pair's edition | 5 | Unchanged |

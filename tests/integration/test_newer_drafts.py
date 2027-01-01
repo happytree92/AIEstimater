@@ -578,6 +578,8 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
     invoice = sample_pdf("Invoice", "I-NEXT", "45.00")
     past = write(past_invoice("T-1"))
     load_invoices(quote, write(past_invoice("T-1"), past_invoice("T-2")))  # two that look alike
+    nobody = {"name": "Nobody Example"}
+    nothing_saved = quote.send("POST", "/customers/saved", nobody)["check"]
     # In the order they are called. The later ones change the quote or the pair.
     routes: dict[str, Any] = {
         "GET /start": None,
@@ -626,6 +628,11 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
         "PUT /pairs/{key}": correction,
         "GET /pairs/{key}/previous": None,
         "PUT /pairs/{key}/car": FIELDS,
+        "POST /customers": {"query": "Demo"},
+        "POST /customers/saved": nobody,
+        "POST /customers/delete": nobody | {"check": nothing_saved},
+        "POST /past-invoices/delete": {"ref": "T-2"},
+        "POST /pairs/{key}/delete": {"version": 3},
     }
     app = quote.shop.client.app
     assert isinstance(app, FastAPI)

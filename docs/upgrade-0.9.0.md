@@ -26,8 +26,20 @@ Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md)
   hours or a part number of yours stays.
 - **“You wrote …” shows the whole words around that price,** as you typed them.
 - **An accepted quote says “Accepted and saved”,** and no longer calls itself a draft.
+- **The customer's name stays on your server.** The chat puts it on the quote and sends the AI `[name]` instead. If a
+  name isn't picked up, write “customer:” and the name.
+- **Messages to the AI are deleted after 90 days,** starting with the first start of this version.
+- **Delete a customer for good** under **Administration → Customer privacy**, or one invoice or pair where it is listed.
+- **Five wrong passwords block the workspace sign-in** for 15 minutes.
 - **When no past job matches because saved invoices have no vehicle,** the quote says so. Add the vehicles under
   **Review invoice pairs**.
+
+**Known problems.** Those of 0.15.0 below still apply.
+
+- **An unusual name in an unusual place may still go to the AI.** “customer: …” always works.
+- **Backups, QuickBooks files and the chats in the chat window aren't touched** by deleting a customer.
+
+**Going back to 0.15.0** needs no restore. It sends names to the AI again. What was deleted stays deleted.
 
 ## From 0.14.0 to 0.15.0
 

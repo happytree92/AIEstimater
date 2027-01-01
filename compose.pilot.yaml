@@ -43,6 +43,7 @@ services:
       ESTIMATOR_DATABASE_URL: postgresql+psycopg://estimator_app:${PILOT_APP:?required}@postgres/estimator
       ESTIMATOR_API_KEY: ${PILOT_API:?required}
       ESTIMATOR_OPEN_CART_LINKS: ${PILOT_OPEN_CART_LINKS:-true}
+      ESTIMATOR_KEEP_AI_MESSAGES_DAYS: ${PILOT_KEEP_AI_MESSAGES_DAYS:-90}
       ESTIMATOR_WORKSPACE_PASSWORD: ${PILOT_WORKSPACE:?required}
       ESTIMATOR_ADMIN_PASSWORD: ${PILOT_ADMIN:?required}
     depends_on:

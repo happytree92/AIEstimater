@@ -1,7 +1,7 @@
 """Draw the quote for the chat. Every amount comes from the pricing engine."""
 
 import re
-from collections.abc import Iterator, Mapping, Sequence, Set
+from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from decimal import Decimal
 
 from estimator.engine.preview import PricedLine, Totals
@@ -393,7 +393,7 @@ def block(
         ask = "**Not accepted yet.** If it is right, say “looks good” to accept this quote."
         rows += ["", f"{ask} The PDF can only be made after that."]
     if finished and not doc.customer:
-        rows += ["", "The PDF needs the customer's name."]
+        rows += ["", "The PDF needs the customer's name. Write “customer:” and the name."]
     if unsaid := _unsaid(doc.car, stated):
         them = "them" if len(unsaid) > 1 else "it"
         rows += ["", f"**Check {' and '.join(unsaid)}.** You did not give {them}."]
@@ -403,12 +403,16 @@ def block(
     return "\n".join(rows)
 
 
-def shows(reply: str, number: int, doc: Document) -> bool:
+def shows(
+    reply: str, number: int, doc: Document, clean: Callable[[str], str] = lambda text: text
+) -> bool:
     """Whether the app drew this very quote in the reply: the same lines, amounts, total and
-    doubts about the fit."""
+    doubts about the fit. `clean` takes out the names that the reply has lost too."""
 
     def words(text: str) -> str:
         return f" {' '.join(re.findall(r'\w+', text))} "  # the chat window may change the spacing
 
     seen = words(reply)
-    return all(words(part) in seen for part in ("\n".join(_drawn(number, doc)), *_to_check(doc)))
+    return all(
+        words(clean(part)) in seen for part in ("\n".join(_drawn(number, doc)), *_to_check(doc))
+    )

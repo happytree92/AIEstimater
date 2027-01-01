@@ -20,7 +20,7 @@ def test_the_page_says_what_is_read_before_a_file_is_chosen() -> None:
         " vehicle are kept, so check them for names."
     ) in page
     assert "<b>Use invented invoices only for now.</b>" in page
-    assert "A saved invoice can be left out or replaced, but it can't be deleted." in page
+    assert "A saved invoice can be left out, replaced or deleted for good." in page
 
 
 @pytest.mark.parametrize(

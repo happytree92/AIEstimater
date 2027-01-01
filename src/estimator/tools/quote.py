@@ -110,6 +110,7 @@ from estimator.tools.list_store import standing_lists
 from estimator.tools.list_words import read
 from estimator.tools.owner_words import RefusedError, numbers
 from estimator.tools.price_words import What
+from estimator.tools.private import NAME, Private
 from estimator.tools.render import (
     ALSO_HAD,
     NO_VEHICLE_ENTERED,
@@ -338,12 +339,14 @@ class Toolbox:
         exchange: tuple[str, str] = ("", ""),
         asked: Sequence[str] = (),
         searches: Searches | None = None,
+        private: Private | None = None,
     ) -> None:
         """`said` are the owner's messages, and `asked` the reply before each as they saw it.
 
         `exchange` is the last reply as the user saw it, and what they answered.
         """
         self.searches = searches or Searches(sessions, said)
+        self._private = private or Private(said)
         self._sessions = sessions
         self._chat = chat_ref
         self._said = said
@@ -474,6 +477,30 @@ class Toolbox:
         text = json.dumps(state, ensure_ascii=False)
         self.results.append(text)
         return text
+
+    async def name_customer(self) -> str:
+        """Put the name that the owner just gave on the quote, and return the quote's name.
+
+        The AI never sees it (ADR-0051). "For Mike" fills an empty name, and only "customer: Mike"
+        replaces one.
+        """
+        if self._sessions is None or self._chat is None:
+            return ""
+        try:
+            async with self._sessions.begin() as db:
+                record = await self._current(db, lock=True)
+                if record is None:
+                    return ""
+                doc = saved(Document, record.document)
+                new = self._private.sure or (self._private.latest if not doc.customer else "")
+                if new and new != doc.customer and not self._starts:
+                    doc = doc.model_copy(update={"customer": new})
+                    await build.identities(db, record, doc)
+                    await self._save(db, record, doc)
+                return doc.customer
+        except (SQLAlchemyError, ValueError) as exc:
+            log.error("customer_not_saved", error=type(exc).__name__)
+            return ""
 
     async def quote_block(self) -> str | None:
         """The quote to show under this reply, if a tool changed it or was asked to show it."""
@@ -773,7 +800,7 @@ class Toolbox:
         car = await self._with_engine(
             db, Car(year=body.year, make=body.make, model=body.model, engine=body.engine), body
         )
-        no_amounts(car.text(), body.work, body.customer)
+        no_amounts(car.text(), body.work)
         if not car.text():
             raise ToolError("Ask the user for the year, make and model first.")
         if IDENTIFIER.search(car.text()):
@@ -788,7 +815,8 @@ class Toolbox:
             prefs = await preferences(db)
             doc = Document(
                 brief=body.work,
-                customer=body.customer,
+                # A second quote is often for somebody else, so only the latest message counts.
+                customer=self._private.stated if before is None else self._private.latest,
                 vehicle=car.text(),
                 car=car,
                 tax_percent=prefs.tax_percent,
@@ -814,7 +842,6 @@ class Toolbox:
                     "brief": body.work,
                     "vehicle": car.text(),
                     "car": car,
-                    "customer": body.customer or old.customer,
                 }
             )
             doc = self._list_on_other_car(old, doc.without_outdated(old))
@@ -1710,7 +1737,8 @@ class Toolbox:
         if problem := doubt(
             body.words,
             self._answer,
-            customer=doc.customer,
+            # "Looks good for [name]", unless that is somebody else.
+            customer=NAME if not doc.customer or self._private.latest in ("", doc.customer) else "",
             names=names,
             numbers=known,
             whole=not body.lines,
@@ -1947,7 +1975,7 @@ class Toolbox:
         if record.shown_generation != record.generation:
             return False
         now = (record.id, record.generation)
-        return self._agreed == now or shows(self._reply, record.id, doc)
+        return self._agreed == now or shows(self._reply, record.id, doc, self._private.clean)
 
     @staticmethod
     def _shown(value: Decimal, quoted: str) -> tuple[Decimal, str]:

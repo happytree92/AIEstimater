@@ -581,18 +581,13 @@ def test_a_quote_cannot_be_accepted_in_the_reply_that_starts_it(quote: Quote) ->
 
 @pytest.mark.parametrize("order", ["customer first", "yes first"])
 def test_a_customer_and_a_yes_fit_in_one_message(shop: Shop, order: str) -> None:
-    """If the AI saves the customer first. Otherwise the name is a word that nobody knows yet."""
     chat.past_clutch_job(shop)
     first_quote(shop, customer="")
     quote = Quote(shop, number=shop.client.get(API + "/estimates").json()[0]["id"])
     calls = [job(customer=CUSTOMER), accept("Looks good")]
     said = "Looks good, it is for Demo Customer"
     answer, _ = tell(quote, said, *(calls if order == "customer first" else calls[::-1]))
-    if order == "yes first":
-        assert is_open(quote)
-        tell(quote, "Yes", accept("Yes"))
-    else:
-        assert "error" not in answer
+    assert "error" not in answer
     assert CUSTOMER in export(quote)
 
 

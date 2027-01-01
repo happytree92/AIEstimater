@@ -236,7 +236,18 @@ export function savedList({ api, draw, wait, now = () => performance.now() }) {
     return tooEarly() ? false : read({ ...asked, page: Math.max(1, asked.page + pages) });
   }
 
-  async function leaveOut(ref, off) {
+  const leaveOut = (ref, off) =>
+    change(ref, () => api(PATH, { ref, off }, "PUT"), {
+      text: "Invoice " + ref + (off ? " is left out." : " is used again."),
+      after: (old) => ({ ...old, off }),
+    });
+  const remove = (ref) =>
+    change(ref, () => api(PATH + "/delete", { ref }), {
+      text: "Invoice " + ref + " is deleted.",
+      after: () => null,
+    });
+
+  async function change(ref, send, { text, after }) {
     if (tooEarly()) return;
     const at = view.invoices.findIndex((invoice) => invoice.ref === ref),
       list = asked;
@@ -245,7 +256,7 @@ export function savedList({ api, draw, wait, now = () => performance.now() }) {
     busy = true;
     show();
     try {
-      await api(PATH, { ref, off }, "PUT");
+      await send();
     } catch (error) {
       busy = false;
       const problem = sentence(error, "Try again.");
@@ -253,9 +264,8 @@ export function savedList({ api, draw, wait, now = () => performance.now() }) {
     }
     busy = false;
     // In case the list can't be read again.
-    const invoices = view.invoices.map((old) => (old.ref === ref ? { ...old, off } : old));
+    const invoices = view.invoices.map((old) => (old.ref === ref ? after(old) : old)).filter(Boolean);
     view = { ...view, invoices };
-    const text = "Invoice " + ref + (off ? " is left out." : " is used again.");
     await read(asked, said(text, false));
   }
 
@@ -267,6 +277,7 @@ export function savedList({ api, draw, wait, now = () => performance.now() }) {
     older: () => turn(1),
     newer: () => turn(-1),
     leaveOut,
+    remove,
     saveCar: (ref, car) => api(PATH + "/vehicle", { ref, car }, "PUT"),
   };
 }
@@ -329,10 +340,24 @@ function vehicleForm(invoice, { saveCar, done }) {
   return form;
 }
 
+// The first click asks, the second one deletes.
+function removeButton(ref, remove) {
+  const made = element("button", "Delete", "plain");
+  made.setAttribute("aria-label", "Delete invoice " + ref);
+  made.onclick = () => {
+    if (made.dataset.asked) return remove(ref);
+    made.dataset.asked = "yes";
+    made.textContent = "Delete for good?";
+    made.setAttribute("aria-label", "Delete invoice " + ref + " for good");
+    made.className = "danger";
+  };
+  return made;
+}
+
 const escaped = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (sign) => "&#" + sign.charCodeAt(0) + ";");
 
-export function showSaved(box, invoices, { money, leaveOut, said, saveCar, done }) {
+export function showSaved(box, invoices, { money, leaveOut, remove, said, saveCar, done }) {
   const rows = invoices.map((invoice) => {
     const { title, about, notes, button, label } = savedRow(invoice, money);
     const text = element("span", title),
@@ -354,6 +379,7 @@ export function showSaved(box, invoices, { money, leaveOut, said, saveCar, done 
       };
       row.append(car);
     }
+    if (remove) row.append(removeButton(invoice.ref, remove));
     return row;
   });
   if (said && !invoices.some(({ ref }) => ref === said.ref)) {
@@ -429,7 +455,7 @@ function drawList(page, view, { money, list }) {
     at = buttonsIn(saved).indexOf(document.activeElement),
     { said } = view;
   const saveCar = (ref, car) => list.saveCar(ref, car);
-  showSaved(saved, view.invoices, { money, leaveOut: list.leaveOut, said, saveCar, done: list.again });
+  showSaved(saved, view.invoices, { money, leaveOut: list.leaveOut, remove: list.remove, said, saveCar, done: list.again });
   saved.setAttribute("aria-busy", view.busy);
   // Every button is a new one now. After a change its row may be gone, so the message gets the
   // focus: pressing Enter again must not leave out the next invoice.

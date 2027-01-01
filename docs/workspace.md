@@ -801,10 +801,29 @@ quote must stay unchanged. With a simulated provider, repeat with a failed
 response followed by a success. Check that retry sends the edited fields
 and that reopening shows the sent question.
 
+## Customer privacy
+
+- **The customer's name stays here.** When you write “for Mike Jones” or “customer: Mike Jones” in the chat, the
+  app puts the name on the quote and sends the AI `[name]` instead. Phone numbers, e-mail addresses, VINs and
+  street addresses stay here too. You still read the name in the replies.
+- **If a name isn't picked up,** write “customer:” and the name. That always works, and it also corrects a name.
+  An unusual name somewhere else in a sentence may still be sent.
+- **Messages to the AI are deleted after 90 days.** So are the estimating assistant's earlier conversations.
+- **Delete a customer** under **Administration → Customer privacy**. Find the name, read what would go, tick the
+  box and delete. The quotes stay with their prices, but without the name, address and notes. Finished PDFs, invoice
+  pairs, saved invoices that name the customer and their AI messages are deleted for good.
+- **Other customers stay.** One with a longer name, such as “Mike Jones Towing”, keeps everything. If another
+  customer's quote mentions the name, it goes from that quote, but not from a PDF that you already made for them.
+- **Delete one invoice** in the saved list, or one pair under **Review invoice pairs**.
+- **What the app can't delete:** older backups, your QuickBooks files, and the chats in the chat window. Delete
+  those chats there. If you load the same file again, its invoices come back.
+- **Five wrong passwords** block the sign-in to the workspace for 15 minutes. Who is signed in stays signed in. The
+  chat window has its own sign-in, without this block.
+
 ## Load past invoices from QuickBooks
 
-**Use invented invoices only for now.** A saved invoice can be left out or replaced, but the app can't
-delete it, so a name in its text stays in the database and in every backup.
+**Use invented invoices only for now.** A saved invoice can be left out, replaced or deleted for good. Older
+backups still have it.
 
 Quotes suggest prices and hours from the saved invoices that you haven't left out. Sign in as admin and
 open **Administration**. Below the imports of parts and of PDF pairs is **Past invoices from

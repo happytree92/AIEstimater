@@ -6,6 +6,7 @@ keep only the text of user and assistant turns. Everything else Open WebUI may s
 max_tokens, images, ...) is dropped. See docs/open-webui.md for what it sends.
 """
 
+from collections.abc import Sequence
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -13,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from estimator.orchestrator.llm import LlmRequest
 from estimator.orchestrator.profiles import Profile, RefusalFallback
 from estimator.tools.look_up import hide_findings
+from estimator.tools.private import Private
 from estimator.tools.quote import SCHEMAS
 from estimator.tools.render import hide_quotes
 
@@ -56,6 +58,14 @@ def text_of(content: str | list[dict[str, Any]] | None) -> str:
         if part.get("type") == "text" and isinstance(part.get("text"), str)
     ]
     return "\n".join(parts).strip()
+
+
+def without_customer(messages: Sequence[ChatMessage], private: Private) -> list[ChatMessage]:
+    """The chat without the customer's name, phone number and the like, in every turn."""
+    return [
+        message.model_copy(update={"content": private.clean(text_of(message.content))})
+        for message in messages
+    ]
 
 
 def _without_findings(message: ChatMessage) -> str:

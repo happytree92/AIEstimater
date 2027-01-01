@@ -15,6 +15,7 @@ from estimator.db.models import Part, Shop
 from estimator.engine.preview import Record
 from estimator.orchestrator.cart_marks import is_pasted
 from estimator.settings import Settings
+from estimator.tools.private import Private
 from estimator.workspace import evidence, history, references
 from estimator.workspace.catalogue import normalize
 from estimator.workspace.documents import Document, Notes, Preferences, saved
@@ -88,6 +89,10 @@ async def investigate(
     tools: bool = False,
     synthesis: str = "",
 ) -> tuple[Suggestions, tuple[str, ...], str, dict[str, str | None]]:
+    typed = (brief.vehicle, brief.brief, approved.context if approved else "")
+    private = Private(typed)
+    if any(private.clean(each) != each for each in typed):
+        raise HTTPException(400, "Remove customer information before research.")
     services: Services = request.app.state.services
     settings: Settings = request.app.state.settings
     profile = request.app.state.profiles.profiles.get("estimator")

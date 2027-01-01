@@ -13,13 +13,14 @@ import json
 import re
 import time
 import uuid
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 from estimator.api.auth import require_api_key
 from estimator.api.errors import OpenAIError
@@ -28,7 +29,14 @@ from estimator.api.services import Services
 from estimator.observability.llm_calls import CallPurpose, CallStatus, LlmCallRecord
 from estimator.observability.logging import get_logger
 from estimator.orchestrator import openai_llm, pasted
-from estimator.orchestrator.chat import ChatCompletionRequest, NoUserMessageError, build_request
+from estimator.orchestrator.chat import (
+    ChatCompletionRequest,
+    ChatMessage,
+    NoUserMessageError,
+    build_request,
+    text_of,
+    without_customer,
+)
 from estimator.orchestrator.llm import (
     LlmEvent,
     LlmRequest,
@@ -39,7 +47,8 @@ from estimator.orchestrator.llm import (
 )
 from estimator.orchestrator.profiles import Profile, ProfileRegistry
 from estimator.orchestrator.replies import only_known_replies
-from estimator.tools import prose
+from estimator.tools import prose, searches
+from estimator.tools.private import Private
 
 log = get_logger(__name__)
 router = APIRouter(prefix="/v1", tags=["openai"], dependencies=[Depends(require_api_key)])
@@ -99,7 +108,9 @@ class ChatRun:
         profile: Profile,
         llm_request: LlmRequest,
         services: Services,
+        private: Private,
     ) -> None:
+        self.private = private  # the names and numbers that stay here
         self.body = body
         self.profile = profile
         self.llm_request = llm_request
@@ -126,7 +137,7 @@ class ChatRun:
         asked = [message["content"] for message in self.llm_request.messages]
         text = only_known_replies(self.text, asked[-1])
         text, self.numbers_removed = prose.without_prices(text, prose.known(asked))
-        return text
+        return self.private.shown(text)
 
     @property
     def refused(self) -> bool:
@@ -343,6 +354,22 @@ async def _sse(run: ChatRun, first: str | None, rest: AsyncIterator[str]) -> Asy
         await asyncio.shield(run.record())
 
 
+async def _private(
+    services: Services, chat: str | None, messages: Sequence[ChatMessage]
+) -> Private:
+    """What to keep from the AI company: names in the owner's words and on saved quotes."""
+    said = [text_of(message.content) for message in messages if message.role == "user"]
+    known: set[str] = set()
+    if services.sessions is not None:
+        try:
+            async with services.sessions() as db:
+                known = await searches.customers(db, chat) if chat else set()
+                known |= await searches.customers_in(db, [text_of(m.content) for m in messages])
+        except SQLAlchemyError as exc:
+            log.error("customers_unavailable", error=type(exc).__name__)
+    return await asyncio.to_thread(Private, said, known)
+
+
 @router.post("/chat/completions")
 async def chat_completions(body: ChatCompletionRequest, request: Request) -> Response:
     registry: ProfileRegistry = request.app.state.profiles
@@ -359,6 +386,10 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Res
     # thread, because a paste can be long.
     found = await asyncio.to_thread(pasted.find, body.messages) if profile.spec.tools else None
     hidden = await asyncio.to_thread(pasted.hide, body.messages)
+    private = await _private(
+        services, _safe_ref(request.headers.get("x-openwebui-chat-id")), hidden
+    )
+    hidden = await asyncio.to_thread(without_customer, hidden, private)
     body = body.model_copy(update={"messages": hidden})
     try:
         llm_request = build_request(profile, body.messages)
@@ -372,7 +403,7 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Res
 
     run: ChatRun
     values: dict[str, Any] = {"request": request, "body": body, "profile": profile}
-    values |= {"llm_request": llm_request, "services": services}
+    values |= {"llm_request": llm_request, "services": services, "private": private}
     run = QuoteRun(pasted=found, **values) if profile.spec.tools else ChatRun(**values)
     deltas = run.text_deltas()
     try:

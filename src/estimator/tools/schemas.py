@@ -5,9 +5,10 @@ None of them takes a price (ADR-0005). `quote.Toolbox` runs them.
 
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, StrictBool
+from pydantic import Field, StrictBool, field_validator, model_validator
 
 from estimator.engine.preview import Kind, Record
+from estimator.tools.private import unmarked
 from estimator.tools.rate_words import Which
 from estimator.workspace.documents import Short
 from estimator.workspace.vehicle import Car
@@ -27,8 +28,15 @@ class FindPastJobs(Car):
 
 class SetJob(Car):
     work: Annotated[str, Field(min_length=1, max_length=1200)]
-    customer: Short
     new_quote: bool
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_customer(cls, data: object) -> object:
+        """An AI that makes up a customer is ignored. The app finds the name (ADR-0051)."""
+        if isinstance(data, dict):
+            return {key: value for key, value in data.items() if key != "customer"}
+        return data
 
 
 class NewLine(Record):
@@ -40,6 +48,12 @@ class NewLine(Record):
     concern: Annotated[str, Field(max_length=300)] = ""
     if_needed: StrictBool = False
     section: Short = ""
+
+    @field_validator("description", "section")
+    @classmethod
+    def _unmarked(cls, value: str) -> str:
+        """A line may be printed, so "[name]" never stands in it."""
+        return unmarked(value) or value
 
 
 class AddLines(Record):
@@ -194,11 +208,10 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         ),
         _tool(
             "set_job",
-            "Start the quote for this chat, or correct its vehicle, work or customer. Call it "
+            "Start the quote for this chat, or correct its vehicle or work. Call it "
             "before adding lines. Give the whole vehicle each time.",
             **_CAR,
             work=_text("The work the user asked for, in a few words."),
-            customer=_text("The customer's name if the user gave it, else empty."),
             new_quote={
                 "type": "boolean",
                 "description": "True only to start a separate quote for a different job.",
