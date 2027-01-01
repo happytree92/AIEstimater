@@ -1377,6 +1377,44 @@ def test_the_ordinary_export_of_quickbooks_is_read_as_it_is() -> None:
     assert "Example Company" not in reading.model_dump_json()
 
 
+def _items(content: str) -> set[str]:
+    return {row.item for one in read_invoices(content).invoices for row in one.rows}
+
+
+def test_the_heading_of_a_group_is_the_product() -> None:
+    """The report has no column for it. Without it, no hours are known from "Labor"."""
+    first = read_invoices(ORDINARY).invoices[0]
+    assert [(row.item, row.kind) for row in first.rows] == [
+        ("Clutch kit", "part"),
+        ("Labor", "hours"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        ORDINARY.replace("Clutch kit,,", "Quillax Example,,"),
+        ORDINARY.replace("Quillax Example", "Example Fleet:Quillax").replace(
+            "Clutch kit,,", "Quillax,,"
+        ),
+        ORDINARY.replace("Quillax Example", ""),
+        ORDINARY.replace("Num,Customer", "Num,Salesperson"),
+        ORDINARY.replace("Product/Service Detail", "Customer Detail"),
+    ],
+    ids=["by customer", "by a part of the name", "no customer", "no such column", "other report"],
+)
+def test_a_heading_that_may_be_a_customer_is_never_used(content: str) -> None:
+    assert _items(content) == {""}
+
+
+def test_a_memo_is_no_description_if_there_is_one() -> None:
+    (found,) = read_invoices(
+        "Invoice no,Customer,Invoice date,Memo,Item description,Qty,Rate,Amount\n"
+        "1003,Quillax Example,2026-05-01,Thanks Quillax,Front pads,1,80,80\n"
+    ).invoices
+    assert found.rows[0].description == "Front pads"
+
+
 def test_a_list_of_invoices_names_each_only_once() -> None:
     reading = read_invoices(
         "Invoice no,Customer,Invoice date,Product/Service,Description,Qty,Rate,Amount\n"

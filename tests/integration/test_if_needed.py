@@ -563,3 +563,12 @@ def test_a_stored_draft_is_read_the_same_as_one_from_the_page(shop: Garage, path
     quote = newest(shop)
     from_page = quote.send("GET", quote.path)["document"]
     assert quote.send("POST", path, from_page) == quote.send("POST", path, stored(shop))
+
+
+def test_a_part_if_needed_does_not_hide_missing_labor(shop: Garage) -> None:
+    said = "Alternator on a 2010 Outback, 450 for it. If needed, resurface the flywheel, 85"
+    first = "Alternator on a 2010 Outback, 450 for it"
+    lines = add(new("part", "Alternator"), flywheel())
+    start(shop, said, [job(OUTBACK, WORK), lines, sell("L1", first), sell("L2", IF)])
+    tell(shop, "looks good", [accept("looks good")])
+    assert try_export(newest(shop)).status_code == 409

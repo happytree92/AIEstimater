@@ -111,3 +111,22 @@ def test_a_message_without_the_markup_of_one_line() -> None:
     said = "10% markup on the machine shop, 30% markup on all parts"
     assert without(said, [0]) == ("30% markup on all parts", [1])
     assert without("tax is 8%, machine shop marked up 10%", [1]) == ("tax is 8%", [0])
+
+
+@pytest.mark.parametrize(
+    ("said", "quoted"),
+    [
+        ("10% off the machine shop", "10%"),
+        ("10% markup on the machine shop, 20% on the head gasket set", "20%"),
+        ("10% markup on the machine shop and 20% on the head gasket set", "20%"),
+        ("30% markup on all parts", "30%"),
+    ],
+)
+def test_the_ai_cannot_quote_around_what_stands_beside_a_markup(said: str, quoted: str) -> None:
+    with pytest.raises(RefusedError):
+        own_markup(quoted, said, SHOP, [GASKET])
+
+
+def test_a_markup_beside_another_one_is_still_read() -> None:
+    said = "10% markup on the machine shop and 20% on the head gasket set"
+    assert own_markup("10% markup on the machine shop", said, SHOP, [GASKET]).value == 10

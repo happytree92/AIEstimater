@@ -298,7 +298,7 @@ def readable(line: Entry, doc: Document) -> Entry:
 
 
 def _has_work(doc: Document) -> bool:
-    return any(line.kind in ("labour", "service") for line in doc.lines)
+    return any(line.kind in ("labour", "service") for line in doc.counted())
 
 
 def _is_same_vehicle(seen: Document, doc: Document) -> bool:
@@ -1560,7 +1560,10 @@ class Toolbox:
         jobs: Sequence[PastJob],
     ) -> Entry:
         """One line, priced as every other. The owner hasn't accepted its quantity here yet."""
-        values: dict[str, Any] = line.model_dump(exclude={"quantity"}) | {"taxable": True}
+        values: dict[str, Any] = line.model_dump(exclude={"quantity", "if_needed"})
+        values["taxable"] = True
+        if line.if_needed:
+            values["if_needed"] = IfNeeded(words=f"if needed, from {known.name}"[:160])
         if line.kind in ("part", "material"):
             priced = await self._by_name(db, line.description, doc, jobs, line.code)
             if line.code:  # its own number found it, so the owner's name for it is right
@@ -1748,7 +1751,7 @@ class Toolbox:
 
     def _lacks_labor(self, doc: Document) -> bool:
         """Whether labor may have been forgotten: parts, no work, and no word of the owner's."""
-        has_parts = any(line.kind in ("part", "material") for line in doc.lines)
+        has_parts = any(line.kind in ("part", "material") for line in doc.counted())
         return has_parts and not _has_work(doc) and not any(map(is_parts_only, self._said))
 
     def _says_no_more(

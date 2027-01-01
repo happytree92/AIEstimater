@@ -82,6 +82,9 @@ def release(line: Entry) -> Entry:
     if line.held is None or line.held.kept is None:
         return line
     values = {field: getattr(line.held.kept, field) for field in _kept_fields(line)}
+    if line.markup_said and values.get("unit_cost") is not None and values["unit_price"] is None:
+        # A markup for this line alone, which may have come while it waited.
+        values |= {"markup_percent": line.markup_said.percent, "usual_markup": False}
     confirmed = line.kind == "labour" and values["quantity"] is not None
     return line.model_copy(update=values | {"held": None, "hours_confirmed": confirmed})
 

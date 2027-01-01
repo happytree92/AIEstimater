@@ -75,6 +75,17 @@ def test_the_owners_own_price_and_markup_stay() -> None:
     assert put(quote(marked), read(PADS))[0].lines[0].markup_percent == 60
 
 
+def test_a_markup_for_one_line_waits_for_the_cost_of_the_cart() -> None:
+    own = {"percent": Decimal(10), "words": "10% markup on the pads"}
+    pads = put(quote(line(1, "Brake pads", markup_said=own)), read(PADS))[0].tidied().lines[0]
+    assert (pads.unit_cost, pads.markup_percent, pads.usual_markup) == (
+        Decimal(40),
+        Decimal(10),
+        False,
+    )
+    assert pads.markup_said is not None
+
+
 def test_a_row_that_fits_two_lines_gets_its_own() -> None:
     doc, _ = put(quote(line(1, "Brake pads"), line(2, "Brake pad")), read(PADS))
     assert [one.unit_cost for one in doc.lines] == [None, None, Decimal("40.00"), None]

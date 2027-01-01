@@ -12,7 +12,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from decimal import Decimal
 from typing import Literal, NamedTuple
 
-from pydantic import Field, field_serializer
+from pydantic import Field, StrictBool, field_serializer
 
 from estimator.engine.preview import Quantity, Record
 from estimator.tools.items import known_as, names, same_item, word_set
@@ -48,6 +48,8 @@ class ListLine(Record):
     quantity: Quantity | None = None  # never hours
     # The part number, if only a web page named it (ADR-0047). The next quote says so again.
     web_number: Short = Field(default="", exclude_if=lambda value: not value)
+    # Only "if needed", so that it starts outside the total again.
+    if_needed: StrictBool = Field(default=False, exclude_if=lambda value: not value)
 
     @field_serializer("quantity")
     def _written(self, quantity: Decimal | None) -> str | None:
@@ -301,7 +303,9 @@ def draft(command: Command, doc: Document, listed: Mapping[str, Decimal]) -> Dra
         values = {"description": name, "code": line.code, "unit": line.unit, "quantity": quantity}
         values["web_number"] = line.web_number if line.number_is_from_the_web else ""
         kind = "part" if line.kind == "customer_supplied" else line.kind
-        lines.append(ListLine.model_validate(values | {"kind": kind}))
+        lines.append(
+            ListLine.model_validate(values | {"kind": kind, "if_needed": bool(line.if_needed)})
+        )
     return Draft(command.name, customer.work, car, tuple(lines), tuple(blank), tuple(supplied))
 
 
@@ -583,6 +587,8 @@ def saved_text(new: Draft) -> str:
             "",
             f"This customer supplies it, but the list has it as a part: {_named(new.supplied)}.",
         ]
+    if apart := [line.description for line in new.lines if line.if_needed]:
+        rows += ["", f"Only if needed, outside the total: {_named(apart)}."]
     return "\n".join([*rows, "", "Prices and hours are never saved in a list."])
 
 

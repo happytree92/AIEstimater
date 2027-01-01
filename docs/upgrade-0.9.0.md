@@ -27,7 +27,7 @@ Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md)
 - **“You wrote …” shows only the words behind that price,** and not the whole message.
 - **A past job without a vehicle isn't offered** if its name says another car.
 - **The ordinary QuickBooks export loads as it is.** Export **Sales by Product/Service Detail** as CSV and choose the
-  file in **Administration**. The app never reads the customer's column. You can search the saved invoices, open their
+  file in **Administration**. The app keeps nothing from the customer's column. You can search the saved invoices, open their
   rows, replace those that changed, and add a vehicle. **Invented invoices only,** until customer privacy is done.
 - **Numbers that a web page gave** stay readable when the chat asks about them.
 - **Big jobs.** Lines can stand in [sections](workspace.md#sections) with subtotals. Work that is only “if needed” has a

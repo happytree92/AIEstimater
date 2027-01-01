@@ -18,7 +18,7 @@ Last updated: 2027-01-01, during the work on 0.15.0.
 
 ## 2. The next pull requests
 
-**All of these go into 0.15.0 (D-113, D-114),** in this order, each in its own pull request. One review and one test of the whole follow, as in D-111.
+**All but the last go into 0.15.0 (D-113, D-114, D-116),** in this order, each in its own pull request. One review and one test of the whole follow, as in D-111.
 
 | # | What | Where it stands |
 |---|---|---|
@@ -26,7 +26,7 @@ Last updated: 2027-01-01, during the work on 0.15.0.
 | 5, Load | The ordinary QuickBooks Online export, search and corrections | Built |
 | 3.1 to 3.5 | Sections, outside work, "if needed" lines, many prices in one message, two versions and a budget | Built |
 | 4 | The looks of the PDF, with its settings in Administration | Built |
-| 5, Protect | Customer privacy. Deleting and keeping data need the Owner's answers (§3) | Not started |
+| 5, Protect | Customer privacy. Not in 0.15.0 (D-116): it needs the Owner's answers (§3) | Waits for the Owner |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).
 
@@ -44,7 +44,8 @@ Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).
 | Is a rebuild quoted as one price or in sections? What markup goes on outside machine work? | 3 | Sections, and the usual markup |
 | PDF: fill in logo, terms, days valid and part numbers in Administration | 4 | None, and part numbers shown |
 | How the chat hands over the PDF without a second sign-in | 4 | The workspace |
-| May the customer's name go to the AI provider? How long are AI messages kept (`llm_calls`)? | 5 | Sent when typed, and kept |
+| May the customer's name go to the AI provider? How long are AI messages kept (`llm_calls`)? May old ones and customer records be deleted, and by whom? | 5 | Sent when typed, and kept |
+| May the app block sign-in for a while after repeated wrong passwords? | 5 | No block |
 | May past invoices without customer details be loaded before the rest of milestone 5 is done? | 5 | No, invented records only |
 | Backups (ADR-0031), and Open WebUI letting users add models (`security.md` §3) | 5 | As written |
 | A changed hour row doesn't change an approved pair's edition | 5 | Unchanged |

@@ -207,6 +207,15 @@ def test_it_outlives_a_wait_for_a_price(shop: Garage) -> None:
     assert "**Total $1,770.20**" in reply
 
 
+def test_it_can_come_while_the_line_waits(shop: Garage) -> None:
+    begin(shop, ASK, own("L2", "usual markup on the machine shop"))
+    words = "take 100 off the machine shop"
+    assert "needs your price" in row(tell(shop, words, [sell("L2", words)]), 2)
+    tell(shop, MARKUP, [own("L2", MARKUP)])
+    reply = tell(shop, "never mind the discount", [sell("L2", "never mind the discount")])
+    assert "$1,540.00" in row(reply, 2)
+
+
 def test_it_can_come_before_the_cost(shop: Garage) -> None:
     said = "Rebuild the engine on a 2010 Outback. 10% markup on the machine shop"
     calls = [

@@ -1263,3 +1263,14 @@ See ADR-0037 and D-078. No server deployment.
 - **The browser makes the logo small and the app checks it again,** so a broken or huge picture can't stop a quote.
 - **A sample PDF** of an invented quote shows the saved settings, without making a quote.
 - No migration. The settings are in the column for pricing settings.
+
+## 2027-01-01 — What the whole-release test found (agent)
+
+- **The ordinary export gave no hours.** QuickBooks names the product only above each group, and the app skipped every
+  group name because it can be a customer. Now it is used where it is surely a product. Three cases keep it out.
+- **A whole engine rebuild** runs in one test, from the first message to two versions, with every total worked out by hand.
+- **The one review of the whole found four wrong amounts,** all fixed with a test: a markup for one line was lost when its
+  cost came from a cart or after a wait, "10% off" could become a 10 % markup, a saved list forgot "if needed", and
+  an optional service or "he's doing a track build" hid the question about missing labor.
+- **Customer privacy is not in 0.15.0 (D-116).** What is left of it deletes data, sets how long data is kept, or touches
+  sign-in. All three wait for the Owner.

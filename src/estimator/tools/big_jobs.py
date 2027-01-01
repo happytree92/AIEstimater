@@ -68,15 +68,26 @@ def _clause(text: str, start: int, end: int) -> str:
     return whole[left : end + right.start() if right else len(whole)].strip()
 
 
+def _statement(text: str, at: int) -> str:
+    """The smallest statement around a number, because the AI may quote less than it says."""
+    one, whole = message_of(text).amounts[at], message_of(text).text
+    cut = re.compile(r"[;!?\n]|\.(?: |$)|,(?!\d)|\b(?:and|but)\b")
+    left = max((found.end() for found in cut.finditer(whole[: one.start])), default=0)
+    right = cut.search(whole, one.end)
+    return whole[left : right.start() if right else len(whole)].strip()
+
+
 def own_markup(words: str, text: str, line: Entry, others: Sequence[Entry]) -> OneNumber:
     """The markup for this line. No value means the usual one again. Raises RefusedError."""
     message, places = message_of(text), _places(words, text)
     said = " ".join(words.casefold().split())
-    if _CONDITION.search(said) or _ALL.search(said):
+    around = [words, *(_statement(text, at) for at in places)]
+    if any(_CONDITION.search(part.casefold()) or _ALL.search(part.casefold()) for part in around):
         raise RefusedError("That may be for the whole quote, or depend on something. Ask.")
-    both = any(called(names(words), other.description) == 2 for other in others)
-    if both or names_another(words, line, others):
-        raise RefusedError("Those words name another line. Ask which line that markup is for.")
+    for part in around:
+        both = any(called(names(part), other.description) == 2 for other in others)
+        if both or names_another(part, line, others):
+            raise RefusedError("Those words name another line. Ask which line that markup is for.")
     if not places and _USUAL.search(said):
         return OneNumber(None, None, said)
     if not places and _NO_MARKUP.search(said):
@@ -94,7 +105,8 @@ def own_markup(words: str, text: str, line: Entry, others: Sequence[Entry]) -> O
             found.append(OneNumber(size, at, _clause(text, one.start, one.end)))
     if len(found) != 1:
         raise RefusedError("Ask for the markup on this line, as one percentage.")
-    if _TURNS.search(said) or found[0].value is None or found[0].value > 1000:
+    turns = any(_TURNS.search(part.casefold()) for part in around)
+    if turns or found[0].value is None or found[0].value > 1000:
         raise RefusedError("That may be a discount or a change. Ask for the whole markup.")
     return found[0]
 

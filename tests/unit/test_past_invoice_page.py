@@ -16,8 +16,8 @@ def pages() -> str:
 def test_the_page_says_what_is_read_before_a_file_is_chosen() -> None:
     page = " ".join(pages().split())
     assert (
-        "Customer columns are not read. The items, descriptions and the vehicle are kept, so check"
-        " them for names."
+        "Nothing from customer columns is kept, so leave them in. The items, descriptions and the"
+        " vehicle are kept, so check them for names."
     ) in page
     assert "<b>Use invented invoices only for now.</b>" in page
     assert "A saved invoice can be left out or replaced, but it can't be deleted." in page
