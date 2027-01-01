@@ -15,12 +15,13 @@ from datetime import date
 from decimal import Decimal
 from hashlib import sha256
 from io import StringIO
-from itertools import islice
+from itertools import chain, islice
 from typing import Any
 
 from pydantic import ConfigDict, ValidationError
 
 from estimator.engine.preview import Record
+from estimator.workspace.export_report import car_named, headings_at, own_layout
 from estimator.workspace.row_kinds import guess_kind
 from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import Car
@@ -124,6 +125,7 @@ class Reading(_Quiet):
     invoices: tuple[PastInvoice, ...]
     refused: tuple[Refused, ...]
     duplicates: tuple[tuple[str, ...], ...]  # invoice numbers with the same content
+    ordinary: bool = False  # QuickBooks' own export, which has no tax
 
 
 class _RefusedError(ValueError):
@@ -132,7 +134,7 @@ class _RefusedError(ValueError):
 
 def read_invoices(content: str) -> Reading:
     """Every invoice of the file, or why not. Raises ValueError if the whole file is unusable."""
-    groups = _by_invoice(content)
+    groups, ordinary = _by_invoice(content)
     # Counted before anything is refused: the other half of the job is missing all the same.
     estimates = Counter(number for rows in groups.values() for number in _estimates(rows))
     shared = {number for number, count in estimates.items() if count > 1}
@@ -149,12 +151,18 @@ def read_invoices(content: str) -> Reading:
             # With shifted columns the number may be a name.
             refused.append(Refused(ref=ref if numbered else "", reason=str(error)))
     return Reading(
-        invoices=tuple(invoices), refused=tuple(refused), duplicates=_duplicates(invoices)
+        invoices=tuple(invoices),
+        refused=tuple(refused),
+        duplicates=_duplicates(invoices),
+        ordinary=ordinary,
     )
 
 
-def _by_invoice(content: str) -> dict[str, list[Cells]]:
-    """The rows of each invoice. T-1 and t-1 are the same one."""
+def _by_invoice(content: str) -> tuple[dict[str, list[Cells]], bool]:
+    """The rows of each invoice, and whether the file is QuickBooks' own export.
+
+    T-1 and t-1 are the same invoice.
+    """
     if len(content) > MAX_CHARACTERS:
         raise ValueError("This file is larger than 20 MB. Split it into smaller ones.")
     # What a wrong encoding leaves behind. The database can't store most of it either.
@@ -170,6 +178,11 @@ def _by_invoice(content: str) -> dict[str, list[Cells]]:
     if "invoice_number" in first and "," not in first and re.search("[;\t]", first):
         raise ValueError("The headings need commas. Save the file with commas between the columns.")
     table = _table(content)
+    start = list(islice(table, 15))
+    table = chain(start, table)
+    if ordinary := "invoice_number" not in first and headings_at(start):
+        # Blank rows are skipped above, so the whole file is read here. MAX_CHARACTERS limits it.
+        table = own_layout(list(table), *ordinary)
     _, headings = next(table, (0, list(NEEDED)))  # an empty file has no invoices either
     columns = _columns(headings)
     groups: dict[str, list[Cells]] = {}
@@ -186,7 +199,7 @@ def _by_invoice(content: str) -> dict[str, list[Cells]]:
         groups.setdefault(cells["invoice_number"].casefold(), []).append(cells)
     if not groups:
         raise ValueError("There are no invoices in this file.")
-    return groups
+    return groups, bool(ordinary)
 
 
 def _table(content: str) -> Iterator[tuple[int, list[str]]]:
@@ -268,6 +281,8 @@ def _invoice(ref: str, rows: list[Cells], shared: set[str]) -> PastInvoice:
     texts, estimates = said["vehicle_text"], said["estimate_number"]
     vehicle_text = texts[0] if len(texts) == 1 else ""
     car = _car(said)
+    if car is not None and not car.text():
+        car = car_named([vehicle_text, *notes, *(line.description for line in lines)]) or car
     checks = {
         "removed": REMOVED in " ".join((vehicle_text, *notes, *estimates)),
         "vehicle": car is None,

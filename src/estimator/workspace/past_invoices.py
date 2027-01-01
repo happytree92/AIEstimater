@@ -15,13 +15,14 @@ from json import loads
 from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
-from pydantic import BeforeValidator
+from pydantic import BeforeValidator, StrictBool
 from sqlalchemy import (
     ARRAY,
     BigInteger,
     ColumnElement,
     Row,
     Text,
+    and_,
     any_,
     cast,
     column,
@@ -53,7 +54,7 @@ from estimator.workspace.quickbooks import (
     row_kind,
 )
 from estimator.workspace.similar import PastJob, part_number, part_numbers, says_more
-from estimator.workspace.vehicle import Car, compare
+from estimator.workspace.vehicle import Car, Entered, compare
 
 type Known = dict[str, ImportedInvoice]  # by the number in small letters, without the lines
 type Show = Literal["all", "off", "flagged", "duplicates"]
@@ -65,6 +66,7 @@ LOOK = ("amount", "removed")  # flags of a row that the owner should look at
 class Upload(Record):
     content: str  # the reader says if it is too large
     checked: str = ""  # from the answer to a check of this file. With it, the file is saved
+    replace: StrictBool = False  # also the saved invoices that say something else now
 
 
 def _storable(ref: object) -> object:
@@ -75,6 +77,11 @@ def _storable(ref: object) -> object:
 class Choice(Record):
     ref: Annotated[Short, BeforeValidator(_storable)]
     off: bool
+
+
+class Vehicle(Record):
+    ref: Annotated[Short, BeforeValidator(_storable)]
+    car: Entered
 
 
 async def load(db: AsyncSession, body: Upload) -> dict[str, Any]:
@@ -115,6 +122,8 @@ async def load(db: AsyncSession, body: Upload) -> dict[str, Any]:
         "refused": refused,
         "duplicates": await _duplicates(db, usable, known, pairs),
     }
+    if reading.ordinary:
+        answer["ordinary"] = True  # so its totals are before tax
     if body.checked:
         shared = _shared(reading, known)
         for row in known.values():
@@ -123,7 +132,18 @@ async def load(db: AsyncSession, body: Upload) -> dict[str, Any]:
         if new:
             values = await run_in_threadpool(lambda: [_columns(found, shared) for found in new])
             await db.execute(insert(ImportedInvoice), values)
+        if body.replace:
+            for key in changed:
+                _replace(known[key], usable[key], shared)
+            answer |= {"changed": [], "replaced": len(changed)}
     return answer
+
+
+def _replace(old: ImportedInvoice, found: PastInvoice, shared: set[str]) -> None:
+    """What the file says now. The owner's choice stays, and so does a vehicle that it had."""
+    for name, value in _columns(found, shared).items():
+        if name not in ("off", "car") or (name == "car" and old.car is None):
+            setattr(old, name, value)
 
 
 async def _pairs(db: AsyncSession) -> dict[str, Decimal]:
@@ -241,8 +261,20 @@ async def leave_out(db: AsyncSession, body: Choice) -> dict[str, Any]:
     return {"ref": ref, "off": body.off}
 
 
-async def listed(db: AsyncSession, show: Show, page: int) -> dict[str, Any]:
-    """One page of the saved invoices, with only what the owner recognizes them by."""
+async def enter_vehicle(db: AsyncSession, body: Vehicle) -> dict[str, Any]:
+    """The owner says which vehicle an invoice was for. No file changes that again."""
+    row = await db.scalar(
+        select(ImportedInvoice).where(func.lower(ImportedInvoice.ref) == body.ref.lower())
+    )
+    if row is None:
+        raise HTTPException(404, "There is no saved invoice with this number.")
+    row.car = body.car.model_dump(mode="json") if body.car else None
+    row.flags = [flag for flag in row.flags if flag != "vehicle"]
+    return {"ref": row.ref, "vehicle": body.car.text() if body.car else ""}
+
+
+async def listed(db: AsyncSession, show: Show, page: int, query: str = "") -> dict[str, Any]:
+    """One page of the saved invoices, and of those only what holds every word of the query."""
     same = await _same(db)
     marked = [ImportedInvoice.lines.contains([{"flags": [flag]}]) for flag in LOOK]
     wanted: dict[Show, ColumnElement[bool]] = {
@@ -251,6 +283,11 @@ async def listed(db: AsyncSession, show: Show, page: int) -> dict[str, Any]:
         "flagged": ImportedInvoice.off.is_(False) & or_(ImportedInvoice.flags != [], *marked),
         "duplicates": _one_of(same),
     }
+    table = ImportedInvoice
+    told = [cast(part, Text) for part in (table.car, table.lines, table.notes)]
+    text_of = func.lower(func.concat_ws(" ", table.ref, table.vehicle_text, *told))
+    names = [text_of.contains(word, autoescape=True) for word in query.lower().split()[:8]]
+    wanted[show] = and_(wanted[show], *names)
     rows = await db.scalars(
         select(ImportedInvoice)
         .where(wanted[show])
@@ -304,6 +341,16 @@ def _brief(row: ImportedInvoice, group: dict[str, str]) -> dict[str, Any]:
         "total": str(row.total),
         "rows": len(lines),
         "items": [text for text in items if text][:3],
+        "vehicle": saved(Car, row.car).text() if row.car else "",
+        "car": row.car,
+        "lines": [
+            {
+                "text": " · ".join(filter(None, (line.item, line.description))),
+                "quantity": f"{line.quantity.normalize():f}",
+                "amount": str(line.amount),
+            }
+            for line in lines
+        ],
         "off": row.off,
         "flags": [*dict.fromkeys([*row.flags, *marked])],
         "duplicates": [ref for ref in group.values() if ref != row.ref],

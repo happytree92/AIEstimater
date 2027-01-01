@@ -735,18 +735,19 @@ and that reopening shows the sent question.
 
 ## Load past invoices from QuickBooks
 
-**Use invented invoices only for now.** A saved invoice can be left out, but the app can't delete or
-replace it, so a name in its text stays in the database and in every backup.
+**Use invented invoices only for now.** A saved invoice can be left out or replaced, but the app can't
+delete it, so a name in its text stays in the database and in every backup.
 
 Quotes suggest prices and hours from the saved invoices that you haven't left out. Sign in as admin and
 open **Administration**. Below the imports of parts and of PDF pairs is **Past invoices from
 QuickBooks**.
 
-1. Choose **Load past invoices** and your CSV file. It needs its own
-   [layout](#layout-of-the-past-invoices-file), which an ordinary QuickBooks export doesn't have.
-   Before you give the export to anyone who changes it, delete the customer columns, and take names,
-   addresses, phone numbers, e-mail addresses, VINs and license plates out of the descriptions. The
-   page has an empty example file.
+1. In QuickBooks Online, open **Reports**, then **Sales by Product/Service Detail**. Choose all dates, and
+   export it as CSV. Choose that file here as it is. The app finds the headings by itself and needs the
+   number, the date, the amount, and the product or the description. Sales by Customer Detail works too.
+   Such an export has no sales tax, so its totals are before tax. The app never reads the customer's
+   column or the names of groups. It does keep the descriptions, so look for names in them.
+   A file in the [app's own layout](#layout-of-the-past-invoices-file) works as before. The page has an empty example.
 2. Choose **Check file**. The answer says what is new, already saved, different from what is saved,
    imported as PDFs, refused and why, or possibly there twice. Nothing is saved yet. Lists show the
    first 25, the counts are complete.
@@ -756,10 +757,14 @@ QuickBooks**.
 The page sends a file of any size, and the server refuses one with more than 20 MB.
 
 **Saved invoices** shows them below, the newest day first and 25 at a time, with up to three of the
-items with the highest amounts. On the same day numbers are sorted as text, so 1000 comes before 999.
+items with the highest amounts. **Show the rows** opens everything that was read. **Find** looks for words in
+the number, rows, notes and vehicle. On the same day numbers are sorted as text, so 1000 comes before 999.
 
 - **Need a look:** an amount isn't quantity times rate, something was removed, the vehicle isn't
   clear, or the estimate number is not of this invoice alone. What is left out isn't listed here.
+- **The vehicle** comes from the columns for it, or from a text that names one year, make and model, such as “2015
+  Mustang GT”. Years that a part fits, and two vehicles on one invoice, don't count. **Add vehicle** and
+  **Change vehicle** correct it. No file changes that again.
 - **May be there twice:** another invoice, or a pair of PDFs, may be the same one. Leave out the
   extra one. Then the others no longer name it, and the next check of a file doesn't either.
 - **Leave out** keeps an invoice but it no longer counts. **Use again** takes it back. A quote that
@@ -816,7 +821,7 @@ A row is only marked if quantity times rate isn't its amount, or if one of them 
 zero. An invoice is marked if its vehicle isn't clear or another one has the same estimate number.
 
 **You can load a file again,** also a longer one. Invoices that are already saved stay as they are.
-If one says something else now, it is listed and not replaced. If an earlier version of the app
+If one says something else now, it is listed, and **Replace** takes the new one. Your vehicle and what you left out stay. If an earlier version of the app
 read it in another way, only its date, subtotal, tax and total are compared, so a changed
 description isn't listed. An invoice that you already imported as a pair of PDFs is skipped, also if
 you rejected that pair. An invoice dated in the future is refused.

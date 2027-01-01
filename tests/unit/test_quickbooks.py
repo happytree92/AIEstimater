@@ -47,6 +47,7 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 
 from estimator.workspace import quickbooks
+from estimator.workspace.export_report import car_named
 from estimator.workspace.quickbooks import PastInvoice, Reading, read_invoices
 from estimator.workspace.row_kinds import guess_kind
 from estimator.workspace.suggest import IDENTIFIER
@@ -1333,3 +1334,71 @@ def test_any_invoices_in_this_layout_come_back_exactly(
         assert found.tax == tax
         assert found.total == found.subtotal + tax
         assert found.subtotal == sum(line[4] for line in lines.values())
+
+
+# --- QuickBooks' own export ---------------------------------------------------------------
+
+ORDINARY = """Demo Shop,,,,,,,,,
+Sales by Product/Service Detail,,,,,,,,,
+"January 1 - December 31, 2026",,,,,,,,,
+,,,,,,,,,
+,Transaction date,Transaction type,Num,Customer,Memo/Description,Quantity,Sales price,Amount,Balance
+Clutch kit,,,,,,,,,
+,03/04/2026,Invoice,1001,Quillax Example,2015 Ford Mustang GT clutch kit,1,680.00,680.00,680.00
+,04/09/2026,Invoice,1002,Example Company 008,Kit 2011-2014 Mustang,1,"$1,280.50","$1,280.50",1960.50
+Total for Clutch kit,,,,,,2,,"$1,960.50",
+Labor,,,,,,,,,
+,03/04/2026,Invoice,1001,Quillax Example,Replace clutch,6.5,120.00,780.00,780.00
+,04/09/2026,Invoice,1002,Example Company 008,Diagnosis,,,90.00,870.00
+Total for Labor,,,,,,6.5,,$870.00,
+TOTAL,,,,,,,,"$2,830.50",
+"Accrual Basis Friday, January 1, 2027",,,,,,,,,
+"""
+
+
+def test_the_ordinary_export_of_quickbooks_is_read_as_it_is() -> None:
+    reading = read_invoices(ORDINARY)
+    assert reading.ordinary
+    assert reading.refused == ()
+    first, second = reading.invoices
+    assert (first.ref, first.day, first.total) == ("1001", date(2026, 3, 4), Decimal("1460.00"))
+    assert [(row.quantity, row.rate, row.amount) for row in first.rows] == [
+        (Decimal(1), Decimal(680), Decimal(680)),
+        (Decimal("6.5"), Decimal(120), Decimal(780)),
+    ]
+    assert first.car is not None
+    assert first.car.text() == "2015 Ford Mustang GT"
+    assert second.car is None, "the years that a part fits are no vehicle"
+    assert second.total == Decimal("1370.50")
+    assert (second.rows[1].quantity, second.rows[1].rate) == (Decimal(1), Decimal(90)), (
+        "only an amount is one"
+    )
+    assert "Quillax" not in reading.model_dump_json()
+    assert "Example Company" not in reading.model_dump_json()
+
+
+def test_a_list_of_invoices_names_each_only_once() -> None:
+    reading = read_invoices(
+        "Invoice no,Customer,Invoice date,Product/Service,Description,Qty,Rate,Amount\n"
+        "1003,Quillax Example,2026-05-01,Labor,Brakes,2,120,240\n"
+        ",,,Pads,Front pads,1,80,80\n"
+        "1004,Quillax Example,not a day,Pads,Front pads,1,80,80\n"
+    )
+    (found,) = reading.invoices
+    assert (found.ref, found.total, len(found.rows)) == ("1003", Decimal(320), 2)
+    assert [one.ref for one in reading.refused] == ["1004"]
+
+
+@pytest.mark.parametrize(
+    ("texts", "named"),
+    [
+        (["2014 chevy silverado 5.3L, water pump"], "2014 Chevrolet Silverado 5.3L"),
+        (["2012 F-150 xlt", "2012 Ford F150 brakes"], "2012 Ford F-150 XLT"),
+        (["2015 Mustang", "2011 Ranger"], ""),
+        (["Fits 2010 to 2014 Mustang"], ""),
+        (["Mustang clutch", "2015 clutch kit", "Paid 2026 Ford Credit"], ""),
+    ],
+)
+def test_a_vehicle_is_read_where_the_text_says_one(texts: list[str], named: str) -> None:
+    car = car_named(texts)
+    assert (car.text() if car else "") == named

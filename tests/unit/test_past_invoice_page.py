@@ -20,18 +20,15 @@ def test_the_page_says_what_is_read_before_a_file_is_chosen() -> None:
         " them for names."
     ) in page
     assert "<b>Use invented invoices only for now.</b>" in page
-    assert "A saved invoice can be left out, but it can't be deleted or replaced." in page
+    assert "A saved invoice can be left out or replaced, but it can't be deleted." in page
 
 
 @pytest.mark.parametrize(
     "sentence",
     [
-        "The file needs the layout of the example file, with dates like 2026-03-31.",
-        "An ordinary QuickBooks export has another layout, so it has to be changed first.",
-        "Before you give an export to anyone for that, delete the customer columns, and take names,"
-        " addresses, phone numbers, e-mail addresses, VINs and license plates out of the"
-        " descriptions.",
-        "Don't open the finished file in Excel and save it, because that changes the dates.",
+        "It can be loaded as it is.",
+        "A file in the layout of the example file works too, with dates like 2026-03-31.",
+        "Don't open the file in Excel and save it, because that changes the dates.",
         "Quotes suggest prices and hours from the saved invoices that you haven't left out.",
     ],
 )

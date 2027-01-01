@@ -46,6 +46,8 @@ Option 2: the table `past_invoices` (migration 0013).
 - **Text from the file can reach the AI and another customer's quote.** The description and the part number of a
   row that gives a price become the name of a line. The AI in the chat sees them, and hours that are suggested, and
   the PDF can show them. Customer and price columns, notes and invoice numbers don't go to the AI.
-- An invoice that was corrected in QuickBooks can't be replaced yet, only left out.
+- An invoice that was corrected in QuickBooks can be replaced since 0.15.0, if the owner says so. What was left out
+  stays left out, and a vehicle that the saved one has stays too.
+- Since 0.15.0 the ordinary Sales by Product/Service Detail export loads too. It has no tax.
 - **A downgrade below 0013 deletes the imported invoices,** and what the owner left out. Loading the file again brings back only the invoices. Going back to the version before needs no downgrade.
 - How we would know this was wrong: the owner has to load the same invoices as PDFs too, or many invoices are listed as changed that nobody corrected.
