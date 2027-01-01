@@ -22,8 +22,8 @@ Last updated: 2027-01-01, during the work on 0.15.0.
 
 | # | What | Where it stands |
 |---|---|---|
-| - | Fixes from the live test of 0.14.0 | This pull request |
-| 5, Load | The ordinary QuickBooks Online export, search in Job history, corrections | Next |
+| - | Fixes from the live test of 0.14.0 | Built |
+| 5, Load | The ordinary QuickBooks Online export, search and corrections | Built |
 | 3.3 | "If needed" lines | `feat/if-needed-lines`, unfinished |
 | 3.1, 3.2 | Sections and outside work | `feat/outside-work`, half built |
 | 3.4, 3.5 | Many prices in one message, two versions, a budget | Tests only, on `test/price-lists` |

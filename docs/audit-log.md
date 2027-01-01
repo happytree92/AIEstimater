@@ -1237,3 +1237,11 @@ See ADR-0037 and D-078. No server deployment.
   screen, so the "it fits" in the same message never counted.
 - **The prompt is now version 6.** Each chat of the report is replayed in `test_live_0140.py`, with a script as the AI.
 - **Decisions:** D-113 and D-114.
+
+## 2027-01-01 — The ordinary QuickBooks export (agent)
+
+- **Before, an export had to be rewritten by hand or by another agent.** Now the app finds QuickBooks' own headings below
+  the title of the report. Its columns were checked against what QuickBooks calls them, and not against real records.
+- **The customer is never read:** not the column, and not the names of groups, which are customers in one report.
+- **A vehicle is read only from one clear text.** A range of years or a second vehicle leaves it empty.
+- **A saved invoice can be replaced,** which ADR-0045 had left open. Nothing can be deleted yet.
