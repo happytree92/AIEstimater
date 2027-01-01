@@ -1297,3 +1297,6 @@ See ADR-0037 and D-078. No server deployment.
 - **No migration and no new dependency.** 0.15.0 runs on the same database.
 - Left of milestone 5: a cap on AI spending for the chat, an alert when the app is down, a rehearsed restore, and the speed
   test. The roadmap keeps real records out until then, unless the Owner decides otherwise.
+- **The review found nine faults, all fixed:** names nobody knows before "on" or "with", surnames and addresses in small
+  letters, short phone numbers, "same price as for Mike" on the wrong quote, a longer name deleted with a shorter one,
+  makers such as Dana 44 taken for people, and a way around the sign-in lock.

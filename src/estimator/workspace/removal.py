@@ -66,6 +66,8 @@ class Saved:
     """Everything that holds the customer, by its keys."""
 
     quotes: list[int] = field(default_factory=list)
+    mentions: list[int] = field(default_factory=list)  # quotes of others with the name in them
+    others: list[str] = field(default_factory=list)  # customers with a longer name, who stay
     chats: list[str] = field(default_factory=list)
     exports: list[tuple[int, int]] = field(default_factory=list)
     pairs: list[int] = field(default_factory=list)
@@ -78,13 +80,15 @@ class Saved:
 
     def check(self) -> str:
         """Changes when there is more or less to delete than the administrator saw."""
-        seen = [self.quotes, self.exports, self.pairs, self.invoices]
+        seen = [self.quotes, self.mentions, self.exports, self.pairs, self.invoices]
         return hashlib.sha256(json.dumps(seen).encode()).hexdigest()
 
     def told(self, name: str) -> dict[str, Any]:
         return {
             "name": name,
             "quotes": self.quotes,
+            "mentions": self.mentions,
+            "others": self.others,
             "pdfs": len(self.exports),
             "pairs": self.pairs,
             "invoices": self.invoices,
@@ -119,14 +123,28 @@ async def customers(db: AsyncSession, body: Query) -> list[dict[str, Any]]:
 async def _find(db: AsyncSession, name: str) -> Saved:
     private, wanted = Private((), [name]), _same(name)
     saved = Saved(whole_name=private.knows_whole)
-    chats, theirs = set[str | None](), set[int]()
+    # "John Smith Towing" is another customer than "John Smith", and keeps everything.
+    known = [
+        *await db.scalars(select(Estimate.document["customer"].astext).distinct()),
+        *await db.scalars(select(Customer.label)),
+    ]
+    longer = {one for one in known if one and _same(one) != wanted and private.holds(one)}
+    saved.others = sorted(longer)
+    rest = Private((), longer)
+
+    def holds(text: str) -> bool:
+        return private.holds(rest.without_whole(text))
+
+    chats = set[str | None]()
     for quote in await db.scalars(select(Estimate).order_by(Estimate.id)):
-        about = _text([quote.document, quote.build])
-        if _same(quote.document.get("customer", "")) == wanted:
-            theirs.add(quote.id)
-        if quote.id in theirs or private.holds(about):
+        customer = _same(quote.document.get("customer", ""))
+        about = {key: value for key, value in quote.document.items() if key != "customer"}
+        if customer == wanted or (not customer and holds(_text([about, quote.build]))):
             saved.quotes.append(quote.id)
             chats.add(quote.chat_ref)
+        elif holds(_text([about, quote.build])):
+            saved.mentions.append(quote.id)
+    theirs = set(saved.quotes)
     event = AssistantEvent
     for row in await db.scalars(select(event).where(event.kind == "customer")):
         if _same(row.data["customer"]) == wanted:
@@ -141,17 +159,17 @@ async def _find(db: AsyncSession, name: str) -> Saved:
     )
     for number, revision, snapshot in await db.execute(exports):
         document = snapshot["document"]
-        mine = number in theirs or _same(document.get("customer", "")) == wanted
-        if mine or private.holds(_text(snapshot)):
+        customer = _same(document.get("customer", ""))
+        if customer == wanted or (not customer and (number in theirs or holds(_text(snapshot)))):
             saved.exports.append((number, revision))
     gone = set(saved.exports)
     for key in [*await db.scalars(select(Reconciliation.id).order_by(Reconciliation.id))]:
         pair = await db.get_one(Reconciliation, key)
-        found = (pair.estimate_id, pair.revision) in gone or private.holds(_text(pair.review))
+        found = (pair.estimate_id, pair.revision) in gone or holds(_text(pair.review))
         if not found and private.knows_whole:
             try:
                 for data in filter(None, (pair.invoice, pair.original)):
-                    found = found or await run_in_threadpool(_pdf_holds, data, private.holds)
+                    found = found or await run_in_threadpool(_pdf_holds, data, holds)
             except PyPdfError, ValueError, KeyError, TypeError, AttributeError:
                 saved.unread.append(key)
         if found:
@@ -159,7 +177,7 @@ async def _find(db: AsyncSession, name: str) -> Saved:
         db.expunge(pair)  # its PDFs are large
     invoice = ImportedInvoice
     for row_ in await db.scalars(select(invoice).order_by(invoice.id)):
-        if private.holds(_text([row_.lines, row_.notes, row_.vehicle_text])):
+        if holds(_text([row_.lines, row_.notes, row_.vehicle_text])):
             saved.invoices.append(row_.ref)
     call = LlmCall
     sent = or_(call.conversation_ref.in_(saved.chats), call.estimate_id.in_(saved.quotes))
@@ -210,9 +228,12 @@ async def remove(db: AsyncSession, body: Confirmed) -> dict[str, Any]:
     await db.execute(delete(AssistantEvent).where(AssistantEvent.id.in_(saved.events)))
     await db.execute(delete(LlmCall).where(LlmCall.id.in_(saved.calls)))
     await db.execute(delete(ImportedInvoice).where(ImportedInvoice.ref.in_(saved.invoices)))
-    for quote in await db.scalars(select(Estimate).where(Estimate.id.in_(saved.quotes))):
+    both = [*saved.quotes, *saved.mentions]
+    for quote in await db.scalars(select(Estimate).where(Estimate.id.in_(both))):
         document = _without(quote.document, private)
-        if _same(quote.document.get("customer", "")) == wanted:
+        if quote.id in saved.mentions:
+            document |= {key: quote.document[key] for key in ("customer", "address")}
+        elif _same(quote.document.get("customer", "")) == wanted:
             document |= {"customer": "", "address": "", "notes": ""}
         quote.document = document
         quote.build = _without(quote.build, private)

@@ -109,7 +109,8 @@ async def login(body: Login, request: Request, response: Response) -> dict[str, 
     if not (matches(settings.workspace_password) or elevated):
         wrong[caller] = count + 1, now + LOCKED
         raise HTTPException(401, "Check your workspace password.")
-    wrong.pop(caller, None)
+    if elevated:  # or somebody with the other password could go on guessing this one
+        wrong.pop(caller, None)
     tokens: dict[str, tuple[float, bool]] = request.app.state.workspace_sessions
     for key, (expiry, _) in list(tokens.items()):
         if expiry <= now or key == request.cookies.get(SESSION):

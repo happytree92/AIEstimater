@@ -3,11 +3,13 @@
 const counted = (count, one, more) => count + " " + (count === 1 ? one : more);
 
 // What the server found, in plain words. Empty if nothing is saved.
-export function foundParts({ quotes, pdfs, pairs, invoices, messages }) {
+export function foundParts({ quotes, mentions = [], pdfs, pairs, invoices, messages }) {
   const numbers = (items) => " (" + items.map((item) => "#" + item).join(", ") + ")";
   return [
     quotes.length &&
       counted(quotes.length, "quote", "quotes") + numbers(quotes) + " will lose the name, address and notes. The lines and prices stay.",
+    mentions.length &&
+      counted(mentions.length, "quote", "quotes") + numbers(mentions) + " of another customer will lose this name where it is mentioned. Their own details and PDFs stay.",
     pdfs && counted(pdfs, "finished PDF", "finished PDFs") + " will be deleted.",
     pairs.length &&
       counted(pairs.length, "invoice pair", "invoice pairs") + numbers(pairs) + " will be deleted, and no longer guide new quotes.",
@@ -17,10 +19,11 @@ export function foundParts({ quotes, pdfs, pairs, invoices, messages }) {
   ].filter(Boolean);
 }
 
-export function warnings({ unread, whole_name: whole }) {
+export function warnings({ unread, others = [], whole_name: whole }) {
   return [
     !whole &&
       "This name is a single word, so PDFs and saved invoices weren't searched for it. Check those yourself.",
+    others.length && "These are other customers, and everything of theirs stays: " + others.join(", ") + ".",
     unread.length &&
       "These pairs have a PDF that can't be searched. Check them yourself: " + unread.map((id) => "#" + id).join(", ") + ".",
     "This can't be undone. Older backups and your QuickBooks files still have these details, and the chat window keeps its own chats: delete those there.",

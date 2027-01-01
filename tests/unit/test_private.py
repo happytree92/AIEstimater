@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from estimator.tools.private import Private
+from estimator.tools.private import Private, unmarked
 
 
 def sent(*said: str, known: tuple[str, ...] = ()) -> str:
@@ -34,7 +34,26 @@ def sent(*said: str, known: tuple[str, ...] = ()) -> str:
             "quote for [name], 2015 GT. Mark it up 25%",
             "Mark",
         ),
+        ("Quote for Xavier Quill on a 2014 Ram", "Quote for [name] on a 2014 Ram", "Xavier Quill"),
+        ("clutch for Quill on his 2015 F-150", "clutch for [name] on his 2015 F-150", "Quill"),
+        ("for Zeb Quill with a 2012 Camry", "for [name] with a 2012 Camry", "Zeb Quill"),
+        ("clutch for mike quill, 2015 GT", "clutch for [name], 2015 GT", "mike quill"),
+        ("customer is mike smith", "customer is [name]", "mike smith"),
+        ("customer mike quill", "customer [name]", "mike quill"),
+        ("for mike asap", "for [name] asap", "mike"),
+        ("for mike replacing the clutch", "for [name] replacing the clutch", "mike"),
+        ("customer: Mike Quill drives a Ram", "customer: [name] drives a Ram", "Mike Quill"),
+        ("customer: Mike Quill phone", "customer: [name] phone", "Mike Quill"),
+        ("customer: A1 Towing, brakes", "customer: [name], brakes", "A1 Towing"),
+        ("for Dana, 2015 Mustang", "for [name], 2015 Mustang", "Dana"),
+        (
+            "customer: Sam Quill, same price as for Mike",
+            "customer: [name], same price as for [name]",
+            "Sam Quill",
+        ),
         # Somebody, but not surely the customer.
+        ("mike quill wants a clutch", "[name] wants a clutch", ""),
+        ("same price as for Mike", "same price as for [name]", ""),
         ("Mike says 3 hours", "[name] says 3 hours", ""),
     ],
 )
@@ -61,6 +80,15 @@ def test_a_name_stays_here_and_goes_on_the_quote(message: str, goes: str, custom
         "call it 250 for Saturday",
         "part number 2105551234 is 45",
         "it fits, use my cam list",
+        "Gear set for Dana 44, 2008 Wrangler",
+        "Allison transmission for the truck, Victor Reinz gasket",
+        "the part number is 12677185 and it is 45.50",
+        "part number is 267-7185",
+        "2015 Silverado 4 Wheel Drive",
+        "2015 silverado 4 wheel drive, 2 hour road test",
+        "the pump for Ls3 is 189",
+        "3 front drive shafts",
+        "Plugs, 8@5.00",
         "pistons 45 each, rings 12.50, gasket set 210, total 1400.00",
     ],
 )
@@ -74,7 +102,11 @@ def test_numbers_that_lead_to_a_person_stay_here() -> None:
     said = f"Call (555) {phone} or 555-{phone}, pat@example.com, VIN {vin}"
     assert sent(said) == "Call [phone] or [phone], [email], VIN [VIN]"
     assert sent("cell 234 9876, pads are 90") == "cell [phone], pads are 90"
+    for said in (f"her cell is {phone}", f"phone number {phone}", f"phone: {phone}, 45.50"):
+        assert phone not in sent(said)
+    assert sent(f"cell {phone} 45.50") == "cell [phone] 45.50"
     assert sent("He lives at 12 Example Street") == "He lives at [address]"
+    assert sent("he lives at 1420 elm street") == "he lives at [address]"
 
 
 def test_a_name_that_was_given_once_is_kept_back_in_every_message() -> None:
@@ -83,6 +115,24 @@ def test_a_name_that_was_given_once_is_kept_back_in_every_message() -> None:
     assert sent("Quillfeather, Zeb is here", known=("Zeb Quillfeather",)) == "[name] is here"
     assert Private([first, "add a clutch"]).stated == "Zeb Quillfeather"
     assert Private([first, "add a clutch"]).latest == ""
+
+
+def test_the_customer_counts_more_than_somebody_else() -> None:
+    first = "customer: Sam Quill, clutch on a 2015 Mustang"
+    assert Private([first, "same hours as for Mike", "yes"]).stated == "Sam Quill"
+    assert Private([first, "the kit for Mike, 2015 GT"]).stated == "Sam Quill"
+
+
+def test_a_line_never_shows_a_mark() -> None:
+    assert unmarked("[name] 44 gear set") == "44 gear set"
+    assert unmarked("Clutch kit for [name]'s truck") == "Clutch kit truck"
+
+
+def test_the_work_stays_when_a_business_is_named_after_it() -> None:
+    first = "front brakes for Example Brakes, 2015 Mustang"
+    assert sent(first) == "front brakes for [name], 2015 Mustang"
+    known = "customer: Quillfeather Towing"
+    assert sent(known, "the towing was 90 for Quillfeather") == "the towing was 90 for [name]"
 
 
 def test_records_keep_their_part_numbers() -> None:

@@ -19,10 +19,10 @@ Before real records go in, the Owner decided four things: messages to the AI are
 2. **Delete the details, finished PDFs, pairs, invoices that name the customer and their AI messages. The quotes stay without the name.** Chosen.
 
 ## Decision
-- **Names:** before a request is built, a name, phone number, e-mail address, VIN or street address in the chat becomes `[name]`, `[phone]` and so on, in every turn, also for titles and suggested replies. So `llm_calls` never gets them either. Results of tools lose the known names. The app puts the name on the quote itself: "for Mike" fills an empty name, and only "customer: Mike" replaces one. The AI's tool for the job has no field for it any more. The owner reads the real name in the reply.
+- **Names:** before a request is built, a name, phone number, e-mail address, VIN or street address in the chat becomes `[name]`, `[phone]` and so on, in every turn, also for titles and suggested replies. So `llm_calls` never gets them either. Results of tools lose the known names. The app puts the name on the quote itself: "for Mike" fills an empty name, and only "customer: Mike" replaces one, also when somebody else is named later. The AI's tool for the job has no field for it any more. The owner reads the real name in the reply.
 - **90 days:** at every start and once a day the app deletes older rows of `llm_calls`, and the workspace's stored turns with the AI. `ESTIMATOR_KEEP_AI_MESSAGES_DAYS` changes the number.
-- **Deleting a customer:** administrators only. The page first shows what would go. The server deletes only if that is still the same, in one transaction, and logs only counts. A saved invoice or a pair can also be deleted by itself.
-- **Sign-in:** the fifth wrong password from one address blocks that address for 15 minutes, also for the right password. Who is signed in stays so. It is counted in memory, like the sign-ins.
+- **Deleting a customer:** administrators only. The page first shows what would go. The server deletes only if that is still the same, in one transaction, and logs only counts. A customer whose name only contains this one, such as "… Towing", keeps everything, and another customer's quote or PDF that mentions the name isn't deleted: the quote loses the name, the PDF stays as it is. A saved invoice or a pair can also be deleted by itself.
+- **Sign-in:** the fifth wrong password from one address blocks that address for 15 minutes, also for the right password. Only the administrator's password starts the count again. Who is signed in stays so. It is counted in memory, like the sign-ins.
 
 ## Consequences
 - An unusual name in an unusual place can still go out. "customer: …" always works.

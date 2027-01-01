@@ -5,9 +5,10 @@ None of them takes a price (ADR-0005). `quote.Toolbox` runs them.
 
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, StrictBool, model_validator
+from pydantic import Field, StrictBool, field_validator, model_validator
 
 from estimator.engine.preview import Kind, Record
+from estimator.tools.private import unmarked
 from estimator.tools.rate_words import Which
 from estimator.workspace.documents import Short
 from estimator.workspace.vehicle import Car
@@ -47,6 +48,12 @@ class NewLine(Record):
     concern: Annotated[str, Field(max_length=300)] = ""
     if_needed: StrictBool = False
     section: Short = ""
+
+    @field_validator("description", "section")
+    @classmethod
+    def _unmarked(cls, value: str) -> str:
+        """A line may be printed, so "[name]" never stands in it."""
+        return unmarked(value) or value
 
 
 class AddLines(Record):

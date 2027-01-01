@@ -182,6 +182,40 @@ def test_a_customer_goes_with_everything_about_them(app: TestClient, fresh_db: s
     assert rows(fresh_db, "SELECT 1 FROM reconciliations") == []
 
 
+def test_a_customer_with_a_longer_name_keeps_everything(app: TestClient, fresh_db: str) -> None:
+    longer = NAME + " Towing"
+    with app as client:
+        login(client, ADMIN)
+        for name, notes in ((NAME, ""), (longer, ""), ("Pat Example", f"Like {NAME}")):
+            number = post(client, "/estimates", DOC | {"customer": name, "notes": notes})["id"]
+            made = client.post(f"{API}/estimates/{number}/export", json={"generation": 1})
+            assert made.status_code == 200
+        pair = {"estimate_id": 2, "revision": 1, "invoice": sample_pdf("Invoice", "B", "45.00")}
+        pair |= checked(post(client, "/pairs", pair), "Clutch job")
+        post(client, "/pairs", pair)
+        sql = "UPDATE reconciliations SET invoice = decode(:pdf, 'base64')"
+        rows(fresh_db, sql, pdf=sample_pdf(f"{longer} Invoice", "B", "45.00"))
+        found = post(client, "/customers/saved", {"name": NAME})
+        assert (found["quotes"], found["mentions"], found["others"]) == ([1], [3], [longer])
+        assert (found["pdfs"], found["pairs"]) == (1, [])
+        post(client, "/customers/delete", {"name": NAME, "check": found["check"]})
+        left = [client.get(f"{API}/estimates/{n}").json()["document"] for n in (1, 2, 3)]
+    assert [one["customer"] for one in left] == ["", longer, "Pat Example"]
+    assert left[2]["notes"] == "Like [name]"
+    assert len(rows(fresh_db, "SELECT 1 FROM estimate_exports")) == 2
+    assert len(rows(fresh_db, "SELECT 1 FROM reconciliations")) == 1
+
+
+def test_a_name_with_a_digit_is_found_in_an_invoice(app: TestClient, fresh_db: str) -> None:
+    with app as client:
+        login(client, ADMIN)
+        lines = write(past_invoice("T-1"))
+        answer = client.post(PATH, json={"content": lines}).json()
+        client.post(PATH, json={"content": lines, "checked": answer["checked"]}).raise_for_status()
+        rows(fresh_db, "UPDATE past_invoices SET notes = :n", n='["for A1 Towing"]')
+        assert post(client, "/customers/saved", {"name": "A1 Towing"})["invoices"] == ["T-1"]
+
+
 def test_the_chats_of_a_deleted_customer_go_too(shop: Shop) -> None:
     start(shop)
     sql = (
@@ -228,8 +262,10 @@ def test_five_wrong_passwords_lock_the_sign_in(
         return app.post(API + "/login", json={"password": password}).status_code
 
     assert [sign_in("wrong") for _ in range(4)] == [401] * 4
-    assert sign_in(OWNER) == 200, "and it starts again from none"
-    assert [sign_in("wrong") for _ in range(6)] == [401] * 5 + [429]
+    assert sign_in(ADMIN) == 200, "and it starts again from none"
+    assert [sign_in("wrong") for _ in range(4)] == [401] * 4
+    assert sign_in(OWNER) == 200, "who can't try the other password for ever with this one"
+    assert [sign_in("wrong") for _ in range(2)] == [401, 429]
     assert sign_in(OWNER) == 429
     with app as client:  # who is signed in stays signed in
         assert client.get(API + "/start").status_code == 200

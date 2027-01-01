@@ -812,6 +812,8 @@ and that reopening shows the sent question.
 - **Delete a customer** under **Administration → Customer privacy**. Find the name, read what would go, tick the
   box and delete. The quotes stay with their prices, but without the name, address and notes. Finished PDFs, invoice
   pairs, saved invoices that name the customer and their AI messages are deleted for good.
+- **Other customers stay.** One with a longer name, such as “Mike Jones Towing”, keeps everything. If another
+  customer's quote mentions the name, it goes from that quote, but not from a PDF that you already made for them.
 - **Delete one invoice** in the saved list, or one pair under **Review invoice pairs**.
 - **What the app can't delete:** older backups, your QuickBooks files, and the chats in the chat window. Delete
   those chats there. If you load the same file again, its invoices come back.
