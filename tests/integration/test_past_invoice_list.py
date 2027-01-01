@@ -119,7 +119,17 @@ def test_a_row_says_only_what_the_owner_needs_to_recognize_it(imports: Imports) 
     note |= dict.fromkeys(("product_service", "quantity", "rate", "amount"), "")
     imports.load(write([*written, note]))
     response = imports.client.get(PATH)
-    assert response.json() == {
+    shown = response.json()
+    (one,) = shown["invoices"]
+    assert one.pop("vehicle") == "Orion"
+    assert one.pop("car")["make"] == "Orion"
+    assert [line["text"] for line in one.pop("lines")] == [
+        "Belt · Drive belt with tensioner",
+        "Shop labor · Fit clutch and road test",
+        "QVX-30110 · Clutch kit",
+        "Card fee",
+    ]
+    assert shown == {
         "count": 1,
         "invoices": [
             {

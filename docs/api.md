@@ -230,7 +230,10 @@ Both answer with:
 
 - `checked`: stands for exactly this file.
 - `new` and `unchanged`: how many. After a confirmation, `new` counts what it saved itself.
-- `changed`: numbers of invoices that say something else now. The saved ones stay as they are.
+- `changed`: numbers of invoices that say something else now. The saved ones stay as they are, unless
+  the confirmation also has `replace` as true. Then `replaced` says how many were replaced, and what was
+  left out and the vehicle stay as they were.
+- `ordinary`: true for QuickBooks' own export, whose totals are before tax. Otherwise it is left out.
 - `paired`: numbers that a pair of PDFs already holds, also a rejected one. They are skipped.
 - `refused`: a list of `ref` and `reason`. `ref` is empty if the number doesn't look like one. An
   invoice from the future is refused too.
@@ -252,10 +255,14 @@ sorted as text, so 1000 comes before 999. It returns:
   `vehicle`, `estimate`, `amount` and `removed`. `duplicates` holds the other numbers that may be the
   same invoice, also of a pair of PDFs. An invoice that is left out has none and is none.
 
+Each also has `vehicle` (text), `car` (its fields) and `lines`, all rows with `text`, `quantity` and
+`amount`. `query` keeps only invoices with every one of its first eight words.
+
 A `show` or `page` that isn't understood is refused with 422.
 
 `PUT /past-invoices` takes `ref` and `off`. True leaves a saved invoice out, false takes it back. It
-returns both, or 404 if there is no such invoice.
+returns both, or 404 if there is no such invoice. `PUT /past-invoices/vehicle` takes `ref` and `car`, the
+[vehicle fields](#vehicle-fields), and keeps them whatever a later file says.
 
 ## Vehicle fields
 

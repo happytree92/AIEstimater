@@ -762,3 +762,41 @@ def test_only_a_saved_invoice_can_be_left_out(imports: Imports, ref: str) -> Non
     assert unknown.status_code == 404
     assert "invoice" in unknown.json()["detail"].lower(), "and not that the address is unknown"
     assert imports.saved() == before
+
+
+# --- Corrections, the vehicle and the search ---------------------------------------------
+
+
+def find(imports: Imports, query: str) -> list[dict[str, Any]]:
+    response = imports.client.get(PATH, params={"query": query})
+    found: list[dict[str, Any]] = response.json()["invoices"]
+    return found
+
+
+def test_a_changed_invoice_is_replaced_when_the_owner_says_so(imports: Imports) -> None:
+    imports.load(write(invoice("T-1")))
+    imports.leave_out("T-1")
+    car = {"year": 2015, "make": "Ford", "model": "Mustang", "engine": ""}
+    imports.client.put(PATH + "/vehicle", json={"ref": "t-1", "car": car}).raise_for_status()
+    other = write(invoice("T-1", lines=LINES[:1]))
+    assert imports.load(other)["changed"] == ["T-1"]
+    answer = told(imports.post(other, checked=imports.mark(other), replace=True))
+    assert (answer["replaced"], answer["changed"]) == (1, [])
+    row = imports.saved()["T-1"]
+    assert len(row["lines"]) == 1
+    assert row["off"] is True, "the owner's choice stays"
+    assert row["car"]["model"] == "Mustang", "and the owner's vehicle"
+    assert imports.load(other)["unchanged"] == 1
+
+
+def test_the_owner_finds_an_invoice_and_sees_its_rows(imports: Imports) -> None:
+    imports.load(write(invoice("T-1"), invoice("T-2", lines=LINES[1:2])))
+    (found,) = find(imports, "clutch KIT qvx")
+    assert found["ref"] == "T-1"
+    assert found["lines"][0]["quantity"] == "1"
+    assert found["lines"][0]["text"] == "QVX-30110 · Clutch kit with release bearing"
+    assert find(imports, "100%") == []
+    car = {"year": 2015, "make": "Ford", "model": "Mustang", "engine": "GT 5.0L"}
+    imports.client.put(PATH + "/vehicle", json={"ref": "T-2", "car": car}).raise_for_status()
+    (found,) = find(imports, "2015 mustang gt")
+    assert (found["ref"], found["vehicle"]) == ("T-2", "2015 Ford Mustang GT 5.0L")

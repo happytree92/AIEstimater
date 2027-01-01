@@ -230,16 +230,15 @@
     </dialog>
     <template id="pastInvoices">
       <p>
-        <b>Use invented invoices only for now.</b> A saved invoice can be left out, but it can't be
-        deleted or replaced.
+        <b>Use invented invoices only for now.</b> A saved invoice can be left out or
+        replaced, but it can't be deleted.
       </p>
       <p>
-        Quotes suggest prices and hours from the saved invoices that you haven't left out. The file
-        needs the layout of the example file, with dates like 2026-03-31. An ordinary QuickBooks export has another layout, so it has to be
-        changed first. Before you give an export to anyone for that, delete the customer columns,
-        and take names, addresses, phone numbers, e-mail addresses, VINs and license plates out of
-        the descriptions. Don't open the finished file in Excel and save it, because that changes
-        the dates.
+        Quotes suggest prices and hours from the saved invoices that you haven't left out. In
+        QuickBooks Online, open <b>Reports</b>, choose <b>Sales by Product/Service Detail</b> for
+        all dates, and export it as CSV. It can be loaded as it is. A file in the layout of the
+        example file works too, with dates like 2026-03-31. Don't open the file in Excel and save
+        it, because that changes the dates.
       </p>
       <p>
         Customer columns are not read. The items, descriptions and the vehicle are kept, so check
@@ -253,6 +252,7 @@
       <label>CSV file<input id="pastFile" type="file" accept=".csv,text/csv" /></label>
       <div class="modal-actions">
         <button class="plain" id="pastCheck">Check file</button>
+        <button class="plain" id="pastReplace" hidden></button>
         <button class="primary" id="pastSave">Save invoices</button>
       </div>
       <div role="status">
@@ -269,6 +269,13 @@
           <option value="off">Left out</option>
         </select></label
       >
+      <label
+        >Find<input
+          id="savedFind"
+          type="search"
+          maxlength="160"
+          placeholder="Number, part, work or vehicle"
+      /></label>
       <p id="savedProblem" class="danger" role="alert"></p>
       <div id="savedInvoices"></div>
       <div class="modal-actions">

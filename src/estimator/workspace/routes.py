@@ -203,8 +203,14 @@ async def saved_invoices(
     db: DB,
     show: past_invoices.Show = "all",
     page: Annotated[int, Query(ge=1, le=10_000_000)] = 1,
+    query: Annotated[str, Query(max_length=160)] = "",
 ) -> dict[str, Any]:
-    return await past_invoices.listed(db, show, page)
+    return await past_invoices.listed(db, show, page, query)
+
+
+@private.put("/past-invoices/vehicle", dependencies=[Depends(admin)])
+async def enter_invoice_vehicle(body: past_invoices.Vehicle, db: DB) -> dict[str, Any]:
+    return await past_invoices.enter_vehicle(db, body)
 
 
 @private.put("/past-invoices", dependencies=[Depends(admin)])

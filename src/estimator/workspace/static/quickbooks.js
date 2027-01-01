@@ -1,5 +1,7 @@
 // The page where the owner loads past invoices from a QuickBooks file, see past_invoices.py.
 
+import { carBoxes, typedCar, yearProblem } from "./vehicle.js";
+
 const PATH = "past-invoices";
 const PAGE = 25;
 const SETTLED = 500; // milliseconds
@@ -10,6 +12,8 @@ const FLAGS = {
   vehicle: "The vehicle isn't clear",
   estimate: "Another invoice has the same estimate number, or this one has several",
 };
+
+const BEFORE_TAX = "This is an ordinary QuickBooks export. It has no sales tax, so the totals are before tax.";
 
 const number = (value) => value.toLocaleString("en-US");
 const named = (count) => number(count) + (count === 1 ? " invoice" : " invoices");
@@ -35,11 +39,13 @@ function firstSentence(count, saved) {
 
 export function answerParts(answer, saved = false) {
   const parts = [{ text: firstSentence(answer.new, saved), items: [] }];
+  if (answer.ordinary && !saved) parts.push({ text: BEFORE_TAX, items: [] });
   const add = (count, one, more, items = []) => {
     const text = number(count) + " " + (count === 1 ? one : more);
     if (count) parts.push({ text, items: cut(items) });
   };
-  const { unchanged, changed, paired, refused, duplicates } = answer;
+  const { unchanged, changed, paired, refused, duplicates, replaced = 0 } = answer;
+  add(replaced, "saved invoice was replaced.", "saved invoices were replaced.");
   add(
     unchanged,
     "invoice is already saved and stays as it is.",
@@ -79,7 +85,7 @@ export function importSteps({ api, draw, saved }) {
   let latest = 0; // the answer to an earlier file must not count for the next one
   let unclear = false; // whether the last save may have worked
   const show = (more) => {
-    const usable = { file: true, check: !!chosen, save: false, button: "" };
+    const usable = { file: true, check: !!chosen, save: false, button: "", replace: "" };
     draw((view = { ...usable, working: "", parts: [], problem: "", ...more }));
   };
 
@@ -114,7 +120,9 @@ export function importSteps({ api, draw, saved }) {
       if (mine !== latest) return;
       checked = { content, checked: answer.checked };
       const button = answer.new ? "Save " + named(answer.new) : "";
-      show({ save: !!button, button, parts: answerParts(answer) });
+      const many = answer.changed.length;
+      const replace = many ? (button ? button + " and replace " : "Replace ") + named(many) : "";
+      show({ save: !!button, button, replace, parts: answerParts(answer) });
       if (unclear) saved();
       unclear = false;
     } catch (error) {
@@ -122,11 +130,11 @@ export function importSteps({ api, draw, saved }) {
     }
   }
 
-  async function save() {
-    if (!view.save) return;
+  async function save(replace = false) {
+    if (replace ? !view.replace : !view.save) return;
     show({ file: false, check: false, working: "Saving the invoices…" });
     try {
-      show({ parts: answerParts(await api(PATH, checked), true) });
+      show({ parts: answerParts(await api(PATH, replace ? { ...checked, replace } : checked), true) });
     } catch (error) {
       const problem =
         error.status === 409
@@ -145,8 +153,8 @@ export function importSteps({ api, draw, saved }) {
 
 // 3. The saved list
 
-export function savedRow({ ref, day, total, rows, items, off, flags, duplicates }, money) {
-  const about = [number(rows) + (rows === 1 ? " row" : " rows"), items.join(", ")],
+export function savedRow({ ref, day, total, rows, items, off, flags, duplicates, vehicle }, money) {
+  const about = [vehicle, number(rows) + (rows === 1 ? " row" : " rows"), items.join(", ")],
     notes = flags.map((flag) => FLAGS[flag]);
   if (off) notes.unshift("Left out");
   if (duplicates.length) notes.push("May be the same as " + together(duplicates));
@@ -198,7 +206,9 @@ export function savedList({ api, draw, wait, now = () => performance.now() }) {
     reading = true;
     tellWaiting();
     try {
-      const { count, invoices } = await api(PATH + "?" + new URLSearchParams(next));
+      const { query, ...rest } = next;
+      const wanted = new URLSearchParams(query ? next : rest);
+      const { count, invoices } = await api(PATH + "?" + wanted);
       if (mine !== latest) return false;
       if (!invoices.length && next.page > 1) return read({ ...next, page: next.page - 1 }, said);
       shown = next;
@@ -251,10 +261,13 @@ export function savedList({ api, draw, wait, now = () => performance.now() }) {
 
   return {
     open: () => read({ ...asked, page: 1 }),
-    filter: (show) => read({ show, page: 1 }),
+    filter: (show) => read({ ...asked, show, page: 1 }),
+    search: (query) => read({ ...asked, query, page: 1 }),
+    again: () => read(asked),
     older: () => turn(1),
     newer: () => turn(-1),
     leaveOut,
+    saveCar: (ref, car) => api(PATH + "/vehicle", { ref, car }, "PUT"),
   };
 }
 
@@ -283,7 +296,43 @@ function saidElement({ text, failed }) {
   return made;
 }
 
-export function showSaved(box, invoices, { money, leaveOut, said }) {
+// All rows as they were read, so that a wrong reading shows.
+function linesOf(invoice, money) {
+  const box = element("details", "");
+  const row = ({ text, quantity, amount }) =>
+    element("small", quantity + " × " + text + " · " + money(amount));
+  box.append(element("summary", "Show the rows"), ...invoice.lines.map(row));
+  return box;
+}
+
+// The form stands in place of the button. What the server refuses is said below it.
+function vehicleForm(invoice, { saveCar, done }) {
+  const form = element("form", "", "row"),
+    save = element("button", "Save vehicle", "plain"),
+    problem = element("small", "", "danger");
+  form.innerHTML = carBoxes(invoice.car, escaped);
+  form.append(save, problem);
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const car = typedCar(form);
+    problem.textContent = yearProblem(car);
+    if (problem.textContent) return;
+    save.disabled = true;
+    try {
+      await saveCar(invoice.ref, car);
+      done();
+    } catch (error) {
+      save.disabled = false;
+      problem.textContent = sentence(error, "Try again.");
+    }
+  };
+  return form;
+}
+
+const escaped = (value) =>
+  String(value ?? "").replace(/[&<>"']/g, (sign) => "&#" + sign.charCodeAt(0) + ";");
+
+export function showSaved(box, invoices, { money, leaveOut, said, saveCar, done }) {
   const rows = invoices.map((invoice) => {
     const { title, about, notes, button, label } = savedRow(invoice, money);
     const text = element("span", title),
@@ -293,7 +342,18 @@ export function showSaved(box, invoices, { money, leaveOut, said }) {
     if (said?.ref === invoice.ref) text.append(saidElement(said));
     change.setAttribute("aria-label", label);
     change.onclick = () => leaveOut(invoice.ref, !invoice.off);
+    if (invoice.lines) text.append(linesOf(invoice, money));
     row.append(text, change);
+    if (saveCar) {
+      const car = element("button", invoice.vehicle ? "Change vehicle" : "Add vehicle", "plain");
+      car.setAttribute("aria-label", car.textContent + " of invoice " + invoice.ref);
+      car.onclick = () => {
+        const form = vehicleForm(invoice, { saveCar, done });
+        car.replaceWith(form);
+        form.querySelector("input").focus();
+      };
+      row.append(car);
+    }
     return row;
   });
   if (said && !invoices.some(({ ref }) => ref === said.ref)) {
@@ -332,18 +392,21 @@ export function pastInvoices({ api, show, money }) {
     };
     page.pastFile.onchange = () => steps.choose(page.pastFile.files[0]);
     page.pastCheck.onclick = steps.check;
-    page.pastSave.onclick = steps.save;
+    page.pastSave.onclick = () => steps.save();
+    page.pastReplace.onclick = () => steps.save(true);
+    page.savedFind.onchange = () => list.search(page.savedFind.value.trim());
     page.savedShow.onchange = () => list.filter(page.savedShow.value);
     const turned = async (turning) => (await turning) && page.savedTop.scrollIntoView();
     page.savedOlder.onclick = () => turned(list.older());
     page.savedNewer.onclick = () => turned(list.newer());
     steps.open();
+    list.search("");
     return list.filter("all");
   };
 }
 
 const IDS = [
-  "pastFile", "pastCheck", "pastSave", "pastWorking", "pastProblem", "pastAnswer",
+  "pastFile", "pastCheck", "pastSave", "pastReplace", "savedFind", "pastWorking", "pastProblem", "pastAnswer",
   "savedTop", "savedShow", "savedProblem", "savedInvoices", "savedPlace", "savedNewer", "savedOlder",
 ];
 
@@ -352,6 +415,8 @@ function drawSteps(page, view) {
   page.pastCheck.disabled = !view.check;
   page.pastSave.disabled = !view.save;
   page.pastSave.textContent = view.button || "Save invoices";
+  page.pastReplace.hidden = !view.replace;
+  page.pastReplace.textContent = view.replace;
   page.pastWorking.textContent = view.working;
   page.pastProblem.textContent = view.problem;
   showParts(page.pastAnswer, view.parts);
@@ -363,7 +428,8 @@ function drawList(page, view, { money, list }) {
   const saved = page.savedInvoices,
     at = buttonsIn(saved).indexOf(document.activeElement),
     { said } = view;
-  showSaved(saved, view.invoices, { money, leaveOut: list.leaveOut, said });
+  const saveCar = (ref, car) => list.saveCar(ref, car);
+  showSaved(saved, view.invoices, { money, leaveOut: list.leaveOut, said, saveCar, done: list.again });
   saved.setAttribute("aria-busy", view.busy);
   // Every button is a new one now. After a change its row may be gone, so the message gets the
   // focus: pressing Enter again must not leave out the next invoice.
