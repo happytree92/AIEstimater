@@ -195,7 +195,7 @@ def test_a_quantity_that_the_ai_picked_is_a_suggestion(shop: Shop) -> None:
     remove: list[Call] = [
         ("change_line", {"line": line, "action": "remove", "quantity": ""}) for line in ("L1", "L3")
     ]
-    _, reply = tell(quote, "Only the kits", *remove)
+    _, reply = tell(quote, "Parts only, and only the kits", *remove)
     assert "| 2 | $680.00 | $1,360.00 |" in row(reply, 1)
     assert "Parts list" in row(reply, 1)
     assert "quantity suggested" in row(reply, 1).casefold()

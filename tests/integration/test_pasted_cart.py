@@ -312,6 +312,9 @@ def test_only_a_link_that_the_owner_pasted_now_is_opened(chat: Watched) -> None:
     assert chat.site.opened == []
 
 
+YES = ("accept", {"lines": [], "words": "Parts only, looks good"})
+
+
 def test_a_yes_after_a_cart_still_accepts_the_quote(chat: Watched) -> None:
     chat.paste(PLAIN)
     lines = chat.client.get(API + "/estimates/1").json()["document"]["lines"]
@@ -319,9 +322,7 @@ def test_a_yes_after_a_cart_still_accepts_the_quote(chat: Watched) -> None:
     change = {"line": shipping, "action": "remove", "quantity": ""}
     chat.say("No shipping", [("change_line", change)], "Taken off.")
     seen: list[dict[str, object]] = []
-    chat.say(
-        "Looks good", [("accept", {"lines": [], "words": "Looks good"})], noting(seen, "Done.")
-    )
+    chat.say("Parts only, looks good", [YES], noting(seen, "Done."))
     assert "error" not in seen[0]
 
 
@@ -363,9 +364,7 @@ def test_a_cart_fills_the_quote_and_waits_for_a_yes(chat: Watched) -> None:
     assert "$15.00" in reply
     seen: list[dict[str, object]] = []
     assert chat.pdf_status() == 409
-    chat.say(
-        "Looks good", [("accept", {"lines": [], "words": "Looks good"})], noting(seen, "Done.")
-    )
+    chat.say("Parts only, looks good", [YES], noting(seen, "Done."))
     assert "error" not in seen[0]
     assert chat.pdf_status() == 200
     assert "already on the quote" in chat.paste(html(SMALL))

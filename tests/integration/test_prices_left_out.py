@@ -188,7 +188,7 @@ def test_how_many_still_is(
     [
         ("go 450 on the kit if he waits", "450", "go 450 on the kit if he waits"),
         ("Kit is 450. No wait, ask me tomorrow", "Kit is 450", "kit is 450. no wait, ask me"),
-        ("Kit is 450. Flywheel is 320", "Kit is 450", "kit is 450. flywheel is 320"),
+        ("Kit is 450. Flywheel is 320", "Kit is 450", "kit is 450”"),
         ("Kit is 450. He pays by card", "450", "kit is 450”"),
     ],
 )

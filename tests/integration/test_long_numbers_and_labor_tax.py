@@ -70,7 +70,7 @@ def test_a_ten_digit_part_number_shows_everywhere(shop: Garage) -> None:
     lines = add(new("part", "Clutch fork", part_id="TEST-030"))
     known = job(MUSTANG, "Clutch fork", customer="Demo Customer")
     written = f"I added the clutch fork {LONG}."
-    reply = shop.say("Add it", [known, lines], written, chat=shop.name)
+    reply = shop.say("Add it, parts only", [known, lines], written, chat=shop.name)
     assert written in reply, "it is on record, so it needs no mark"
     assert f"Clutch fork ({LONG})" in row(reply, 1)
     chat, page, pdf = everywhere(shop).split("\n---\n")
@@ -90,7 +90,7 @@ def test_a_phone_number_beside_it_is_still_removed(shop: Garage) -> None:
     bill(shop, "FORK", "Mustang clutch fork", car, rows)
     lines = add(new("part", f"Clutch fork {LONG}"), new("part", "Fork boot CFB-2"))
     known = job(MUSTANG, "Clutch fork", customer="Demo Customer")
-    said = f"Clutch fork {LONG} and fork boot CFB-2, 2015 Mustang GT"
+    said = f"Parts only: clutch fork {LONG} and fork boot CFB-2, 2015 Mustang GT"
     start(shop, said, [look(MUSTANG, "Clutch fork")], [known, lines])
     results = [
         part["content"]
@@ -119,7 +119,7 @@ def test_a_phone_number_as_an_item_is_no_part_number(shop: Garage, sign: str) ->
     known = job(MUSTANG, "Clutch fork", customer="Demo Customer")
     lines = add(new("part", "Clutch fork"))
     reply = start(
-        shop, "Clutch fork, 2015 Mustang GT", [look(MUSTANG, "Clutch fork")], [known, lines]
+        shop, "Clutch fork, 2015 GT, parts only", [look(MUSTANG, "Clutch fork")], [known, lines]
     )
     assert "| $48.00 | $48.00 |" in row(reply, 1), "the name is enough to find the price"
     assert phone not in reply

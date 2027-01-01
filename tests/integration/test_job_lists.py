@@ -273,7 +273,7 @@ def test_a_quantity_that_is_only_suggested_is_saved_blank(shop: Shop) -> None:
 
 def test_a_quantity_that_the_owner_accepted_is_kept(shop: Shop) -> None:
     plugs = add(new("part", "Spark plug", "8", part_id="7008"))
-    open_chat(shop, "chat-1", job(), plugs, message="Cam swap on a 2010 Camaro 6.2L")
+    open_chat(shop, "chat-1", job(), plugs, message="Plugs for a 2010 Camaro 6.2L, parts only")
     say(shop, "Looks good", accept())
     assert lines(shop)["Spark plug"]["quantity"] == "8"
     say(shop, SAVE, save())
@@ -536,7 +536,7 @@ def test_the_pdf_waits_until_the_owner_accepts_the_quantities(shop: Shop) -> Non
         return shop.client.post(path + "/export", json=body).status_code
 
     assert export() == 409
-    say(shop, "Looks good", accept(), name="chat-2")
+    say(shop, "Parts only, looks good", accept("Parts only, looks good"), name="chat-2")
     assert sorted(line["quantity"] for line in lines(shop).values()) == ["1", "2"]
     assert export() == 200
 

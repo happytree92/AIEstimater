@@ -163,13 +163,15 @@ def doubt(
     names: Set[str] = frozenset(),
     numbers: Set[Decimal] = frozenset(),
     whole: bool = True,
+    parts_only: bool = False,
 ) -> str | None:
     """Why the latest message is no plain yes, or None if it is one.
 
     `whole` means a yes to the whole quote. Then all of the message counts, and it may name the
     `customer`. Otherwise only the clause around the quoted words counts, and it may use the
     `names` of the lines. If it uses none of them, all of the message counts here too.
-    `numbers` are the total, or the quantities of those lines.
+    `numbers` are the total, or the quantities of those lines. With `parts_only` the quote has no
+    labor, and a yes may say that this is right.
     """
     said, words = _plain(message), _plain(quoted).strip(" .,;:!?\"'\n")
     found = re.search(rf"(?<!\w){re.escape(words)}(?!\w)", said) if words else None
@@ -181,6 +183,8 @@ def doubt(
         beside = rf"(?:(?:it|that|this|the quote) is )?for {re.escape(_plain(customer))}"
     if whole and _names_quote(said):  # "It fits. Looks good"
         beside = "|".join(filter(None, (beside, _ALL_FIT, _IT_FITS)))
+    if whole and parts_only:
+        beside = "|".join(filter(None, (beside, _PARTS_ONLY)))
     if not whole:
         clause, _ = _clause_of(said, found)
         more = _line(names)
@@ -191,6 +195,8 @@ def doubt(
         return None
     return "That is not a plain yes: it asks, changes or leaves out something."
 
+
+_PARTS_ONLY = r"(?:it's )?(?:parts? only|(?:just|only) (?:the )?parts?|(?:no|without) labor)"
 
 # A yes that says itself what it is about. "Sounds good" can answer anything.
 _NAMES_QUOTE = re.compile(
@@ -330,7 +336,34 @@ def called(*texts: str) -> frozenset[str]:
     return frozenset(words | {stem(word) for word in words} | {f"{stem(word)}s" for word in words})
 
 
+# Beside one of these a "fits" may be taken back, asked or about something else.
+_MAY_DOUBT = re.compile(
+    r"\?|n't\b|\b(?:fits?|fitting|fitment|no|not|nope|never|but|if|unless|except|only|without|maybe"
+    r"|might|probably|think|guess|hope|unsure|sure|wait|hold|check|verify|ask|until|though|however"
+    r"|wrong|dont|doesnt|wont|isnt)\b"
+)
+
+
 def fit_answer(
+    message: str, lines: Mapping[str, Set[str]], open_ones: Set[str]
+) -> FitAnswer | None:
+    """What the owner's message says about the fit, also beside other plain news.
+
+    "Skip the coolant. The thermostat fits": one part of the message says that it fits, and the
+    rest asks, doubts and takes back nothing. Other words that could be about the fit say nothing.
+    """
+    if (said := _fit_answer(message, lines, open_ones)) is not None:
+        return said
+    parts = [part for part in re.split(r"[.;!\n,](?!\d)", message) if part.strip()]
+    answers = [(part, _fit_answer(part, lines, open_ones)) for part in parts]
+    clear = [said for _, said in answers if said and (said.fits or said.is_it or said.is_all)]
+    rest = [part for part, said in answers if not (said and said in clear)]
+    if len(clear) != 1 or any(_MAY_DOUBT.search(_plain(part)) for part in rest):
+        return None
+    return clear[0]
+
+
+def _fit_answer(
     message: str, lines: Mapping[str, Set[str]], open_ones: Set[str]
 ) -> FitAnswer | None:
     """What the owner's message says about the fit, or None if it has any other phrase.
@@ -467,6 +500,12 @@ def says_no_more(
     return not names_part or all(
         _OF_ALL.search(one) or _words(one) & about for one in [*questions, *offers]
     )
+
+
+def asks_another(prose: str, *, names: Set[str]) -> bool:
+    """Whether the reply speaks of a fit, and not by one of these names."""
+    said = _plain(prose)
+    return bool(re.search(r"\bfit", said)) and _words(said).isdisjoint(names)
 
 
 def is_about_it(prose: str, *, names: Set[str]) -> bool:
