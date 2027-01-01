@@ -15,6 +15,14 @@ export function acceptNote(total, inDoubt) {
     ? "No PDF yet. Check the lines marked “Suggested”, then accept this quote."
     : "No PDF yet. Check this quote, then accept it.";
 }
+// Whether the line is in the total. An "if needed" line has a price and is counted nowhere.
+export const counts = (line) => !line.if_needed || line.kind === "customer_supplied";
+
+// The "if needed" lines with their amounts, to show apart from the total.
+export const linesApart = (lines, priced) =>
+  lines.flatMap((line, i) =>
+    counts(line) ? [] : [{ number: i + 1, name: line.description, amount: priced?.[i]?.amount ?? null }],
+  );
 
 export const quantityOf = (line) => line.quantity ?? line.suggested?.quantity ?? null;
 

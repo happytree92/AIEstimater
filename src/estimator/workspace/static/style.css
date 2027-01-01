@@ -564,6 +564,21 @@ main {
   font-weight: 500;
   color: white;
 }
+.summary #apart {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #ffffff33;
+}
+.summary #apart p {
+  margin: 0;
+  color: inherit;
+  font-size: 12px;
+}
+.summary #sections:not([hidden]),
+.summary #apartLines:not(.kicker) {
+  display: block;
+  margin-top: 0;
+}
 .rates label {
   display: flex;
   align-items: center;

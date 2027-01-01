@@ -260,6 +260,8 @@ async def local(
             flags.append("enter cost and markup or price")
         if not line.quantity and line.kind != "labour":
             flags.append("enter quantity")
+        if flags and not line.counts:
+            flags.append("if needed, not in the total")
         if flags:
             checks.append(f"Line {i} · {line.description[:60]} — " + ", ".join(flags))
     rows = await history.records(db, exclude_chain=exclude_chain)

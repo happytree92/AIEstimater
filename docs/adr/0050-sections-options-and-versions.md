@@ -1,7 +1,7 @@
 # ADR-0050: Sections, "if needed" lines, versions and a budget
 
 - Status: Proposed
-- Date: 2026-12-28T22:25Z
+- Date: 2026-12-28T22:25Z, simplified 2027-01-01 (D-115)
 - Decided by: Owner (that they are built, D-107), Agent-proposed (how)
 - PR: pending
 
@@ -17,8 +17,8 @@ Option 2. The engine changes once, to `manual-4`. A quote that uses nothing new 
 
 - **Sections:** a line may name its section. The engine adds up a subtotal for each. Lines without one stand under "Other". They add up to the subtotal of the quote.
 - **Labor:** several labor lines are several lines. Nothing new is stored.
-- **Outside work** is a service with a cost and its own markup. The owner's words must name that line, or answer a question about it. A markup that was given for one line is marked, and a later markup for the quote doesn't change it.
-- **"If needed":** price, cost, hours and suggestions of such a line move into one field of their own, and the usual ones stay empty. 0.13.0 finds no price and asks. The engine prices the line apart: it is in no subtotal, tax, card fee or total. The PDF waits until each has a price.
+- **Outside work** is a service with a cost and its own markup. The number is read from the owner's words, and those may not name another line. A markup that was given for one line is marked, and a later markup for the quote doesn't change it.
+- **"If needed":** price, cost, hours and suggestions of such a line move into one field of their own, and the usual ones stay empty. 0.13.0 finds no price and asks. The engine prices the line apart: it is in no subtotal, tax, card fee or total. One without a price is left off the PDF, and the chat and the page say so. The AI sets the mark, and the app only makes sure that the owner's words hold a condition (D-115).
 - **A second version** is a copy of the whole stored quote in the same chat, with a name. Changes and a "yes" go to the newest one. The older one stays as it is.
 - **Budget:** one amount on the quote, read only from words that call it a budget. What is left is the budget minus the total with tax and card fee, below zero if overspent. It is never on the PDF, and a number called a budget is never a price.
 

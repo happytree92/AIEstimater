@@ -132,8 +132,7 @@ figure 9 hours”. The AI says which line each number is for, and the app takes 
   again. “400 for labor” is no rate per hour. Say “130 an hour”.
 - **Give the whole rate, not the change.** “Plus 10 an hour” or “2% more tax” is asked about. Say “the labor
   rate is 130”.
-- **A markup is for the whole quote.** “30% markup on that one” is asked about. So is “our markup is 30%”
-  after a question about one line. Then say “30% markup on all parts”. A line with a markup that you
+- **“30% markup on all parts” is for the whole quote.** For one line, name it. A line with a markup that you
   typed in the workspace keeps it, and the reply says which line.
 - What you said for another car earlier in the chat doesn't count for the current quote.
 - **After a discount, a bare number is asked about.** You say “knock 40 off the kit” and then “make it 30”. That can be
@@ -266,6 +265,62 @@ Correct the parts of a big job once, then keep them as a list for the next one. 
   else in that message, except for which vehicle: “delete the cam list parts” leaves the list alone.
 - If a list covers the job, the chat doesn't search the web unless you say “look it up”.
 
+### Sections
+
+- For a big job, say “put the rings and the bearings under Short block”. Or fill in **Section** on a line
+  here. Each section has its own subtotal in the chat, here and on the PDF. They add up to the subtotal.
+- Lines without a section stand under “Other”. If no line has one, the quote looks as it always did.
+- The AI may group a big job by itself, with a plain name.
+- “Short block” and “SHORT BLOCK” are one section, spelled as on its first line.
+- Lines keep their numbers in the chat when they are grouped. The PDF numbers them as printed.
+- Moving a line to another section changes no price and needs no new yes.
+
+### Outside work and several labor lines
+
+- **Outside work** is what another shop does for you. Say “machine shop charges me 1400”, and the line
+  gets the usual markup. The line says which markup it has.
+- **A markup for one line:** “machine shop charges me 1400, mark it up 10%” or “10% markup on the machine
+  shop”. The rest of the quote keeps its own. It works for parts too, and the line shows your words.
+- That markup stays when you change the one for the quote, or the cost. “Usual markup on the machine shop”
+  takes it back. So does another markup that you type in **Details**.
+- “10% off” and “10% more” are asked about. “No markup” means none.
+- **Say whose price it is.** “Charges me” is your cost, “bill him” is your price. “Machine shop 1400” can be
+  both, so look at the line before you accept.
+- **Each job has its own labor line and hours:** “18 hours out and in, 14 to assemble”. A number counts once.
+  Later “15 to assemble” changes that line only.
+- The PDF shows no cost and no markup.
+
+### Several prices in one message
+
+Write them in a list or with commas: “clutch kit 508, flywheel 349.99, 8 pistons 80 each”. Each price goes to
+the line that its words name. One that isn't clear, such as “oil pump 180 or 190”, is asked about, and the
+others stay.
+
+### Work that may turn out to be needed
+
+Say “if needed, resurface the flywheel, 85” or “the tensioner only if it's worn”. The line gets its
+price like any other. It stands apart as “If needed, not in the total”, in the chat, here and in the
+PDF. It is in no subtotal, tax, card fee or total.
+
+- “Include the flywheel” puts it in the total, and “the flywheel only if needed” takes it out again.
+  Here, tick **If needed, not in the total** on the line. Either way the quote needs a new yes.
+- The AI can't decide this by itself: your words must hold a condition. The line shows those words, so
+  check them before you accept.
+- Without a price it stops nothing: the quote has a total and can be accepted. The line is left off
+  the PDF, and the chat and **Before export** say so.
+- A quote needs at least one line that is in the total.
+- A part that the customer supplies costs nothing, so it can't be “if needed”.
+- A copy and a template keep the mark. A comparison with an invoice doesn't count the line as quoted.
+
+### Two versions and a budget
+
+- Say “make a second version with stock heads”. The chat copies the whole quote, with every price, under a
+  new number, and your changes go to the copy. The first one stays as it was and keeps its yes.
+- The chat works on the newest version only, and a yes there counts for that one. Open the other one here to
+  change it or make its PDF. The list of estimates shows the name of a version.
+- Say “his budget is 15 grand”. The reply then shows how much is left after tax, or how much the quote is
+  over it. The budget changes no price and is never on the PDF. “Forget the budget” takes it off.
+
 ### Accept a quote
 
 A quote from the chat can hold values that nobody typed: hours and prices from past
@@ -360,7 +415,7 @@ To accept:
   every line has a price. Type over a suggested value to use your own. Ticking **Hours
   confirmed** takes the suggested hours of that line.
 - A later change in the chat needs a new yes, except to the customer's name. Your own
-  edits here don't.
+  edits here don't, except when a line goes into the total or out of it as “if needed”.
 - **Save a copy** always waits for a yes of its own, also when the quote was accepted. A new job
   from history and a branch keep waiting if the quote does. Accepting a copy doesn't accept the
   quote it came from.

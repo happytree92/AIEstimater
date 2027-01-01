@@ -8,8 +8,10 @@ import { cardFee, feeSetting, feeTyped, laborTaxed, percentage, startingMarkup }
 import {
   acceptNote,
   copyOf,
+  counts,
   dropSetPrice,
   dropSuggested,
+  linesApart,
   onlyTouched,
   quantityOf,
   suggestedNote,
@@ -121,6 +123,7 @@ function headings() {
   $("heading").textContent = $("crumb").textContent = current.id
     ? "Estimate " +
       num(current.id) +
+      (current.document?.version ? " · " + current.document.version : "") +
       (current.parent ? " · from " + num(current.parent.id) + " R" + current.parent.revision : "")
     : "New estimate";
 }
@@ -194,7 +197,7 @@ async function refreshList() {
           " · " +
           esc(e.customer || "Draft") +
           "<small>" +
-          esc(e.vehicle || "No vehicle") +
+          esc([e.vehicle || "No vehicle", e.version].filter(Boolean).join(" · ")) +
           "</small></button>",
       )
       .join("") || "<p>No saved estimates</p>";
@@ -321,6 +324,28 @@ function renderTotals(pricing, error) {
   if (d.card_fee) $("feelabel").textContent = "Card fee (" + d.card_fee.percent + "%)";
   $("taxlabel").textContent = "Sales tax (" + (d.tax_percent || "—") + "%)";
   $("rests").hidden = !total?.suggested;
+  const room = total?.budget_left;
+  $("budget").hidden = room == null;
+  if (room != null)
+    $("budget").textContent = "Budget " + money(d.budget) + " · " + money(room.replace("-", "")) +
+      (room.startsWith("-") ? " over it" : " left");
+  const sections = (total && pricing.sections) || [];
+  $("sections").hidden = !sections.length;
+  $("sections").innerHTML = sections
+    .map((one) => "<div><span>" + esc(one.name) + "</span><b>" + money(one.subtotal) + "</b></div>")
+    .join("");
+  const apart = linesApart(d.lines, pricing?.lines);
+  $("apart").hidden = !apart.length;
+  $("apartLines").innerHTML = apart
+    .map(
+      ({ number, name, amount }) =>
+        "<div><span>" +
+        esc(number + " · " + (name || "No description")) +
+        "</span><b>" +
+        (amount == null ? "no price yet" : money(amount)) +
+        "</b></div>",
+    )
+    .join("");
   const waiting = waits(d);
   $("accept").hidden = !waiting;
   const inDoubt = d.lines.flatMap((l, i) => (conflict(context(l)) && !l.decision ? [i + 1] : []));
@@ -334,42 +359,53 @@ function renderTotals(pricing, error) {
   const year = yearProblem(typedCar($("car")));
   if (year) issues.push(year);
   if (!d.lines.length) issues.push("Add at least one line item");
+  else if (!d.lines.some(counts))
+    issues.push("Every line is only “if needed”. Include one in the total");
   if (d.tax_percent == null) issues.push("Enter the sales tax rate");
   if (pricing?.partial)
     issues.push(
       "Priced lines only · " +
         pricing.count +
         " of " +
-        d.lines.length +
+        d.lines.filter(counts).length +
         " · " +
         money(pricing.partial) +
         " before tax",
     );
   if (error) issues.push(error);
   if (d.card_fee && feeTyped(d.lines)) issues.push("Card fee added twice? Check the fee lines");
-  const seen = new Set();
+  const seen = new Set(),
+    notes = [];
   d.lines.forEach((line, i) => {
     const row = $("lines").children[i],
       p = pricing?.lines[i];
     row.querySelector(".money").textContent = money(p?.amount);
     const label = "Line " + (i + 1) + " · ";
     if (!line.description.trim()) issues.push(label + "Add a description");
-    if (conflict(context(line)) && !line.decision)
+    // An "if needed" line without a price isn't on the PDF, so a doubt about it stops nothing.
+    if ((counts(line) || p?.amount != null) && conflict(context(line)) && !line.decision)
       issues.push(label + "Check that this part fits, in Details");
-    if (!quantityOf(line)) issues.push(label + "Enter quantity");
+    if (!counts(line)) {
+      // It stops neither the total nor the PDF.
+      if (pricing && p?.amount == null)
+        notes.push(label + "If needed, without a price. It is left off the PDF");
+    } else if (!quantityOf(line)) issues.push(label + "Enter quantity");
     if (line.code && seen.has(line.code.trim().toLowerCase()))
       issues.push(label + "Check duplicate part number");
     if (line.code) seen.add(line.code.trim().toLowerCase());
-    if (p) for (const issue of p.issues) issues.push(label + problems[issue]);
+    if (p && counts(line)) for (const issue of p.issues) issues.push(label + problems[issue]);
     row.querySelector("[data-key=unit_price]")?.classList.toggle("problem", !!p?.issues.length);
     if (line.markup_percent != null && p?.unit_price)
       row.querySelector("[data-key=unit_price]").placeholder = p.unit_price;
   });
   if (!issues.length && !total) issues.push("Checking prices…");
   if (waiting && total) issues.push("Accept this quote");
-  $("issues").innerHTML = issues.length
-    ? issues.map((t) => "<p><i>" + icon("warn") + "</i>" + esc(t) + "</p>").join("")
-    : '<p class="ok"><i>' + icon("check") + "</i>Ready to export</p>";
+  const listed = (texts) =>
+    texts.map((t) => "<p><i>" + icon("warn") + "</i>" + esc(t) + "</p>").join("");
+  $("issues").innerHTML =
+    (issues.length
+      ? listed(issues)
+      : '<p class="ok"><i>' + icon("check") + "</i>Ready to export</p>") + listed(notes);
 }
 function add(kind = "part", extra = {}, target = current.document) {
   target.lines.push({
@@ -456,8 +492,18 @@ function draw() {
             (l.hours_confirmed ? "checked" : "") +
             ">Hours confirmed</label>"
           : "") +
+        (free
+          ? ""
+          : '<label class="inline"><input type="checkbox" data-key="if_needed" ' +
+            (l.if_needed ? "checked" : "") +
+            ">If needed, not in the total</label>") +
+        "<input " +
+        attr("Section", "section") +
+        ' value="' +
+        esc(l.section ?? "") +
+        '" placeholder="Section" maxlength="160">' +
         (l.markup_percent != null
-          ? "<small data-basis>Cost + " + esc(l.markup_percent) + "% markup</small>"
+          ? "<small data-basis>Cost + " + esc(l.markup_percent) + "% markup" + (l.markup_said?.percent === l.markup_percent ? ", this line only" : "") + "</small>"
           : "") +
         "</div></div>"
       );
@@ -511,14 +557,17 @@ $("app").addEventListener("input", (e) => {
       l.kind = el.value;
       delete l.source;
       delete l.suggested;
+      if (l.kind === "customer_supplied") delete l.if_needed;
       draw();
+    } else if (key === "if_needed") {
+      l.if_needed = el.checked ? {} : null;
     } else if (key === "hours_confirmed" && el.checked && l.suggested) {
       Object.assign(l, { quantity: l.suggested.quantity, hours_confirmed: true });
       dropSuggested(l, "quantity");
       draw();
     } else {
       l[key] =
-        el.type === "checkbox" ? el.checked : key === "description" ? el.value : el.value || null;
+        el.type === "checkbox" ? el.checked : ["description", "section"].includes(key) ? el.value : el.value || null;
       if (l.suggested?.[key] != null) {
         dropSuggested(l, key);
         el.classList.remove("suggested");
@@ -701,7 +750,7 @@ function searchList() {
     const q = $("filter").value.toLowerCase();
     $("results").innerHTML =
       recent
-        .filter((e) => [num(e.id), e.vehicle, e.customer].join(" ").toLowerCase().includes(q))
+        .filter((e) => [num(e.id), e.vehicle, e.customer, e.version].join(" ").toLowerCase().includes(q))
         .map(
           (e) =>
             '<button class="result" data-act="open" data-id="' +
@@ -711,7 +760,7 @@ function searchList() {
             " · " +
             esc(e.customer || "Untitled") +
             "<small>" +
-            esc(e.vehicle) +
+            esc([e.vehicle, e.version].filter(Boolean).join(" · ")) +
             "</small></span><span>" +
             new Date(e.modified).toLocaleDateString() +
             "<small>" +

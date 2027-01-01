@@ -44,6 +44,7 @@ from estimator.tools.answers import (
     clean_number,
     own_price,
 )
+from estimator.tools.big_jobs import budget, condition, own_markup
 from estimator.tools.cart_lines import (
     check_vehicle,
     core_follows,
@@ -64,7 +65,7 @@ from estimator.tools.fit import (
     numbers_on,
     taken_over,
 )
-from estimator.tools.held import has_value, hold
+from estimator.tools.held import has_value, hold, release
 from estimator.tools.items import names, same_item
 from estimator.tools.job_lists import (
     MOST_LINES,
@@ -106,13 +107,14 @@ from estimator.tools.left_out import (
 )
 from estimator.tools.list_store import standing_lists
 from estimator.tools.list_words import read
-from estimator.tools.owner_words import numbers
+from estimator.tools.owner_words import RefusedError, numbers
 from estimator.tools.price_words import What
 from estimator.tools.render import (
     ALSO_HAD,
     NOTHING_SIMILAR,
     PLUS_MARKUP,
     block,
+    cell,
     from_a_job,
     missing,
     own_prose,
@@ -124,17 +126,20 @@ from estimator.tools.schemas import (
     Accept,
     AddLines,
     ChangeLine,
+    CopyQuote,
     FindParts,
     FindPastJobs,
     LeaveOut,
     LookUp,
     NewLine,
     OwnerWords,
+    SetBudget,
     SetCardPayment,
     SetHours,
     SetJob,
     SetPrice,
     SetRate,
+    SetSection,
     ShowQuote,
 )
 from estimator.tools.searches import Job, Searches, customers
@@ -149,12 +154,15 @@ from estimator.workspace.documents import (
     Doubted,
     Entry,
     Held,
+    IfNeeded,
     Listed,
+    OwnMarkup,
     Preferences,
     Said,
     Suggested,
     TakenOff,
     saved,
+    section_name,
     with_markup,
 )
 from estimator.workspace.listed import cars_left, on_other_car, without_numbers
@@ -222,6 +230,15 @@ def no_amounts(*texts: str) -> None:
     """The model names things. It can't put a price or hours into the quote as a name."""
     if any(_AMOUNT.search(text) for text in texts):
         raise ToolError("Leave prices and hours out of names. Use set_price or set_hours.")
+
+
+_YES = re.compile(r"\s*(?:yes|yeah|yep|yup|right|correct|exactly)\b", re.I)
+
+
+def _name(text: str) -> str:
+    """The AI's name for a section or a version: one line, without an amount."""
+    no_amounts(text)
+    return clean(section_name(text))
 
 
 def _item(text: str, kind: str) -> str:
@@ -359,10 +376,13 @@ class Toolbox:
             "set_job": (SetJob, self._set_job),
             "add_lines": (AddLines, self._add_lines),
             "change_line": (ChangeLine, self._change_line),
+            "set_section": (SetSection, self._set_section),
             "set_price": (SetPrice, self._set_price),
             "set_hours": (SetHours, self._set_hours),
             "set_rate": (SetRate, self._set_rate),
             "set_card_payment": (SetCardPayment, self._set_card_payment),
+            "set_budget": (SetBudget, self._set_budget),
+            "copy_quote": (CopyQuote, self._copy_quote),
             "leave_out": (LeaveOut, self._leave_out),
             "save_job_list": (OwnerWords, self._save_job_list),
             "use_job_list": (OwnerWords, self._use_job_list),
@@ -611,7 +631,8 @@ class Toolbox:
             if ln.kind == "labour" and (count := counts[ln.line_id])
         }
         self.has_quote = True
-        self.names += [doc.vehicle, *(line.description for line in doc.lines)]
+        self.names += [doc.vehicle, doc.version, *(line.description for line in doc.lines)]
+        self.names += [line.section for line in doc.lines if line.section]
         self.counts |= {
             (f"{count:f}", word)
             for line in doc.lines
@@ -632,6 +653,9 @@ class Toolbox:
                     "part_number": _item(line.code, line.kind),
                     "quantity": None if count is None else f"{count:f}",
                     "status": "needs " + ", ".join(needs) if needs else settled,
+                    **({"if_needed": True} if line.if_needed else {}),
+                    **({"own_markup": True} if line.markup_said else {}),
+                    **({"section": line.section} if line.section else {}),
                 }
             )
         had = await self._also_had(db, record, doc) if may_name else None
@@ -648,6 +672,8 @@ class Toolbox:
             "work": clean(doc.brief),
             "lines": lines,
             "card_fee": doc.card_fee is not None,
+            **({"version": clean(doc.version)} if doc.version else {}),
+            **({"has_budget": True} if doc.budget is not None else {}),
             "finished": totals is not None,
             "needs_acceptance": not doc.accepted(),
             **({"ask_for": ask} if ask else {}),
@@ -813,6 +839,10 @@ class Toolbox:
             await run_in_threadpool(self._with_concern, record.id, new, line, doc, jobs)
             for new, line in zip(body.lines, added, strict=True)
         ]
+        added = [
+            self._marked(line, new, [other for other in (*doc.lines, *added) if other is not line])
+            for line, new in zip(added, body.lines, strict=True)
+        ]
         added, left = self._waiting_again(doc, added, [new.description for new in body.lines])
         for index, new in enumerate(body.lines):
             line = added[index]
@@ -827,6 +857,16 @@ class Toolbox:
         self._fresh |= {line.line_id for line in added}
         state = await self._save(db, record, await self._with_hours(doc, jobs, added))
         return state | ({"ask": self._doubts} if self._doubts else {})
+
+    def _marked(self, line: Entry, new: NewLine, others: Sequence[Entry]) -> Entry:
+        """Out of the total if the owner said "if needed". Without their words it is in it."""
+        if not new.if_needed or line.kind == "customer_supplied":
+            return line
+        found = (condition(said, line, others) for said in reversed(self._said))
+        if words := next(filter(None, found), ""):
+            return line.model_copy(update={"if_needed": IfNeeded(words=clean(words))})
+        self._doubts.append(f"Is {clean(line.description)} only if needed? It is in the total now.")
+        return line
 
     def _waiting_again(
         self, doc: Document, added: Sequence[Entry], called: Sequence[str]
@@ -853,6 +893,7 @@ class Toolbox:
             "kind": new.kind,
             "description": new.description,
             "taxable": True,
+            "section": _name(new.section),
         }
         if new.kind == "labour":
             usual = (await preferences(db)).tax_labor
@@ -1164,13 +1205,15 @@ class Toolbox:
             if line.kind not in ("part", "material", "customer_supplied"):
                 raise ToolError("Only a part or material can be customer supplied.")
             kept = {"line_id", "description", "code", "unit", "taxable", "quantity", "suggested"}
-            kept |= {"web_number", "listed"}
+            kept |= {"web_number", "listed", "section"}
             values = line.model_dump(include=kept) | {"kind": "customer_supplied"}
             if line.effective_quantity is None:
                 values["quantity"] = Decimal(1)
             supplied = self._replace(doc, line, Entry.model_validate(values))
             supplied = core_follows(supplied, line, None)
             return await self._save(db, record, self._still_held(supplied, line))
+        if body.action in ("if_needed", "include"):
+            return await self._save(db, record, self._moved(doc, line, body))
         if line.kind == "labour":
             raise ToolError("Use set_hours for labor.")
         try:
@@ -1184,6 +1227,66 @@ class Toolbox:
             changed = hold(changed, Held(message=since, price=line.unit_price is not None))
         doc = self._replace(doc, line, changed.without_kept())
         doc = core_follows(doc, line, changed.effective_quantity)
+        return await self._save(db, record, doc)
+
+    def _moved(self, doc: Document, line: Entry, body: ChangeLine) -> Document:
+        """The quote with this line out of the total, or in it again. Either needs a new yes."""
+        latest = self._said[-1] if self._said else ""
+        others = [other for other in doc.lines if other is not line]
+        words = condition(latest, line, others)
+        if not words and _YES.match(latest) and condition(own_prose(self._reply)):
+            words = latest  # "Is the flywheel only if it's worn?" "Yes"
+        if body.action == "include":
+            if words:
+                raise ToolError("The user still says “if”. Ask whether it goes in the total.")
+            return self._replace(doc, line, line.model_copy(update={"if_needed": None}))
+        if line.kind == "customer_supplied":
+            raise ToolError("A part that the customer supplies costs nothing and is on the quote.")
+        if not words:
+            raise ToolError("The user did not say that it is only if needed. Ask them.")
+        return self._replace(
+            doc, line, line.model_copy(update={"if_needed": IfNeeded(words=clean(words))})
+        )
+
+    async def _set_section(self, db: AsyncSession, body: SetSection) -> dict[str, Any]:
+        record, doc = await self._open(db)
+        chosen = {self._find(doc, line_id).line_id for line_id in body.lines}
+        name = {"section": _name(body.section)}
+        lines = [ln.model_copy(update=name) if ln.line_id in chosen else ln for ln in doc.lines]
+        return await self._save(db, record, doc.model_copy(update={"lines": tuple(lines)}))
+
+    async def _set_budget(self, db: AsyncSession, body: SetBudget) -> dict[str, Any]:
+        """What the customer wants to spend. It changes no price, so a yes stays."""
+        record, doc = await self._open(db)
+        try:
+            read_budget = budget(body.words, self._said[-1] if self._said else "")
+        except RefusedError as exc:
+            raise ToolError(str(exc)) from None
+        self._answers.taken(read_budget.place, doc.lines)
+        return await self._save(db, record, doc.model_copy(update={"budget": read_budget.value}))
+
+    async def _copy_quote(self, db: AsyncSession, body: CopyQuote) -> dict[str, Any]:
+        """A second version in the same chat. What comes next changes it, and not the first."""
+        before, doc = await self._open(db)
+        if not doc.lines:
+            raise ToolError("This quote has no lines to copy yet.")
+        doc = doc.model_copy(update={"version": _name(body.version), "needs_acceptance": True})
+        parent = {"id": before.id, "revision": before.revision, "last_turn": 0}
+        record = Estimate(
+            generation=0,
+            revision=0,
+            chat_ref=self._chat,
+            document=doc.model_dump(mode="json"),
+            build=before.build,
+            ancestors=[*(before.ancestors or []), parent],
+        )
+        await build.identities(db, record, doc)
+        db.add(record)
+        await db.flush()
+        self._say(
+            f"This is a new version, “{cell(doc.version)}”, copied from quote {before.id}. "
+            f"Changes now go to this one. Quote {before.id} stays as it was, in the workspace."
+        )
         return await self._save(db, record, doc)
 
     async def _set_price(self, db: AsyncSession, body: SetPrice) -> dict[str, Any]:
@@ -1227,12 +1330,12 @@ class Toolbox:
         else:
             if markup:
                 self._answers.check_markup(line)
-            usual = _markup(doc, await preferences(db))
+            own, usual = line.markup_said, _markup(doc, await preferences(db))
             update = {
                 "unit_price": None,
                 "unit_cost": amount,
-                "markup_percent": usual,
-                "usual_markup": usual is not None,
+                "markup_percent": own.percent if own else usual,
+                "usual_markup": own is None and usual is not None,
                 "source": f"{words}{PLUS_MARKUP}",
                 "said": None,
                 "cost_said": spot,
@@ -1339,6 +1442,8 @@ class Toolbox:
     async def _set_rate(self, db: AsyncSession, body: SetRate) -> dict[str, Any]:
         """A rate in the owner's words, for this quote only. The settings never change here."""
         record, doc = await self._open(db)
+        if body.line:
+            return await self._save(db, record, await self._with_own_markup(db, doc, body))
         rates = {"tax": doc.tax_percent, "labor": doc.hourly_rate}
         rates["markup"] = _markup(doc, await preferences(db))
         old = rates[body.which]
@@ -1354,6 +1459,35 @@ class Toolbox:
         state = await self._save(db, record, doc)
         self._rates[body.which] = rate.clause
         return state
+
+    def _released(self, doc: Document, line: Entry) -> tuple[Entry, Document]:
+        free = release(line)
+        return free, self._replace(doc, line, free)
+
+    async def _with_own_markup(self, db: AsyncSession, doc: Document, body: SetRate) -> Document:
+        """The quote with a markup for one line, or with the usual one on it again."""
+        line = self._find(doc, body.line)
+        if body.which != "markup" or not own_price(line) or passes_on(line):
+            raise ToolError("Only a markup can be for one line, and not for labor or shipping.")
+        others = [other for other in doc.lines if other is not line]
+        try:
+            size = own_markup(body.words, self._said[-1] if self._said else "", line, others)
+        except RefusedError as exc:
+            raise ToolError(str(exc)) from None
+        if line.held and "mark" in line.held.words.casefold():
+            line, doc = self._released(doc, line)  # it waited for this markup
+        if line.unit_price is not None:
+            raise ToolError(
+                "This line has a selling price, and a markup goes on what the shop pays. Ask what "
+                "the line costs them."
+            )
+        self._answers.taken(size.place, doc.lines)
+        own = None
+        if size.value is not None:
+            own = OwnMarkup(percent=size.value, words=clean(size.clause)[:160].strip())
+        update: dict[str, Any] = {"markup_said": own, "markup_percent": None, "usual_markup": False}
+        usual = _markup(doc, await preferences(db))
+        return self._replace(doc, line, with_markup(line.model_copy(update=update), usual))
 
     # --- Job lists (ADR-0048) --------------------------------------------------------
 

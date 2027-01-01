@@ -5,7 +5,7 @@ None of them takes a price (ADR-0005). `quote.Toolbox` runs them.
 
 from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import Field, StrictBool
 
 from estimator.engine.preview import Kind, Record
 from estimator.tools.rate_words import Which
@@ -38,6 +38,8 @@ class NewLine(Record):
     part_id: Short
     hours_words: Annotated[str, Field(max_length=200)]
     concern: Annotated[str, Field(max_length=300)] = ""
+    if_needed: StrictBool = False
+    section: Short = ""
 
 
 class AddLines(Record):
@@ -46,8 +48,21 @@ class AddLines(Record):
 
 class ChangeLine(Record):
     line: LineId
-    action: Literal["remove", "customer_supplies", "set_quantity"]
+    action: Literal["remove", "customer_supplies", "set_quantity", "if_needed", "include"]
     quantity: Annotated[str, Field(max_length=16)]
+
+
+class SetSection(Record):
+    lines: list[LineId] = Field(min_length=1, max_length=200)
+    section: Short
+
+
+class SetBudget(Record):
+    words: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class CopyQuote(Record):
+    version: Annotated[str, Field(min_length=1, max_length=80)]
 
 
 class SetPrice(Record):
@@ -63,6 +78,7 @@ class SetHours(Record):
 
 class SetRate(Record):
     which: Which
+    line: Annotated[str, Field(max_length=64)] = ""  # only for a markup
     words: Annotated[str, Field(min_length=1, max_length=200)]
 
 
@@ -136,8 +152,26 @@ _NEW_LINE = {
             "What to check before this part goes on this vehicle, in a few words, else empty. The "
             "app shows it, and makes no PDF until the user says that the part fits."
         ),
+        "if_needed": {
+            "type": "boolean",
+            "description": "True only if the user said that this work is only if needed, such as "
+            "resurface the flywheel if it is worn. It then has a price and is not in the total.",
+        },
+        "section": _text(
+            "The part of a big job that this line belongs to: the user's own name for it, or a "
+            "plain one such as Short block. No numbers. Empty if the quote needs no sections."
+        ),
     },
-    "required": ["kind", "description", "quantity", "part_id", "hours_words", "concern"],
+    "required": [
+        "kind",
+        "description",
+        "quantity",
+        "part_id",
+        "hours_words",
+        "concern",
+        "if_needed",
+        "section",
+    ],
     "additionalProperties": False,
 }
 _WORDS = _text("The exact words in the user's latest message that say so.")
@@ -178,10 +212,29 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         ),
         _tool(
             "change_line",
-            "Remove a line, mark that the customer supplies the part, or set a quantity.",
+            "Remove a line, mark that the customer supplies the part, or set a quantity. Or take a "
+            "line out of the total because the user says that it is only if needed, and include it "
+            "again when they say so.",
             line=_LINE,
-            action=_text("What to do.", enum=["remove", "customer_supplies", "set_quantity"]),
+            action=_text(
+                "What to do.",
+                enum=["remove", "customer_supplies", "set_quantity", "if_needed", "include"],
+            ),
             quantity=_text("The new quantity for set_quantity, else empty."),
+        ),
+        _tool(
+            "set_section",
+            "Put lines under a section of the quote, or take them out of it. Each section has its "
+            "own subtotal. No price changes.",
+            lines={
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "The IDs of the lines, such as L2.",
+            },
+            section=_text(
+                "The user's own name for the section, or a plain one such as Short block. No "
+                "numbers of your own. Empty for no section."
+            ),
         ),
         _tool(
             "set_price",
@@ -210,11 +263,16 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         _tool(
             "set_rate",
             "Set the sales tax, the labor rate or the parts markup for this quote only, when the "
-            "user gives it. Quote the user's exact words and the app reads the number. If it "
+            "user gives it. Or set the markup of one line, such as outside work, if the user gave "
+            "it for that line. Quote the user's exact words and the app reads the number. If it "
             "can't use them, ask for the rate.",
             which=_text(
                 "tax, labor (what the shop charges an hour), or markup (on parts).",
                 enum=["tax", "labor", "markup"],
+            ),
+            line=_text(
+                "Only for a markup that the user gave for one line: its ID, such as L2. Also when "
+                "they want the usual markup on it again. Empty for the whole quote."
             ),
             words=_text("The few exact words the user wrote around the one number."),
         ),
@@ -222,6 +280,18 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             "set_card_payment",
             "Add or remove the shop's card fee.",
             by_card={"type": "boolean", "description": "True if the customer pays by card."},
+        ),
+        _tool(
+            "set_budget",
+            "Note what the customer wants to spend, when the user says so. The app shows what is "
+            "left. It is never a price of a line. Also when the user drops the budget.",
+            words=_text("The few exact words around the one amount, with the word budget."),
+        ),
+        _tool(
+            "copy_quote",
+            "Start another version of this quote, when the user wants to compare two. It copies "
+            "every line. Later changes go to the copy, and the quote before it stays as it is.",
+            version=_text("A short name for the new version, such as Stock heads. No numbers."),
         ),
         _tool(
             "leave_out",

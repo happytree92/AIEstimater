@@ -299,6 +299,12 @@ It also accepts `tax_labor` (true by default): whether new labor lines are taxed
 
 ## Suggested values and accepting a quote
 
+A line may carry `if_needed`, with the owner's `words` or empty. It has a price and is in no total.
+`GET /estimates/{id}` gives its price in the usual fields. A document that is sent may have it there,
+or inside `if_needed` as in a saved draft. If a `PUT` changes the mark of a line that was there, the
+quote needs a new yes. A line that comes back under another ID, with the same name or code, is the
+same line. In `GET /templates/{id}/{revision}` the `quantity` is null if the line had none. `POST /progress` gives the totals also while such a line has no price.
+
 A line of a document may carry `suggested`, with `quantity`, `unit_price`, `source`, `jobs`,
 `differs` and `cars`, the vehicles of those past jobs, and `one_set`, if a past price is for a whole set. A document may carry `needs_acceptance`. All are left out when unused
 ([data model](data-model.md#suggested-values-and-accepting-migration-0012)).
@@ -337,7 +343,10 @@ rate to 140" names the new rate. Other words for more or less, such as "plus 10 
 10", are refused: they may not be the whole rate. Only "add 6% tax" counts, on a quote that has no tax yet. A number beside
 "times", "points" or "over" is no price of a line either. Each number has
 one use, so a rate is never also a price or hours, in either order and in later messages. Anything
-else is refused, and nothing changes. The reply shows each rate as the app read it, and the lines that keep a
+else is refused, and nothing changes. With `line`, the ID of a line, `set_rate` sets the markup of that
+line only. The words must not name another line, all parts or a condition. The usual markup is given
+back the same way. The line then has `own_markup` in the result, without the number. A number is never
+taken for a line and for the quote. The reply shows each rate as the app read it, and the lines that keep a
 markup of their own. A tool result has `ask_for` while a rate is missing. `past_job_also_had` names the parts and materials that the similar past job had and the quote
 lacks, never with a price. `check_fit` names the lines with a part that may not fit, and why. `leave_out` takes those names and the user's exact words, and works only for a plain no. It leaves out
 only parts that the user named, or that the last reply asked about or showed. `change_line` with `remove`
@@ -360,6 +369,14 @@ tools. 0.13.0 refuses to load it. So going back to 0.13.0 needs the version 4 pr
 ([ADR-0048](adr/0048-own-job-lists.md)). The app checks them against the latest message and takes the name
 of the list from there. What it did stands between the model's reply and the quote. The model gets the
 same text, and never a price.
+
+`add_lines` takes a `section` for a line, and `set_section` takes line IDs and a name, empty for none. A
+name with an amount is refused. `add_lines` takes `if_needed` for a line, and `change_line` takes
+`if_needed` or `include`. A line leaves the total only if the user's words hold a condition, such as "if
+needed" or "only if it's worn", in a sentence that doesn't name only other lines. Otherwise the line is in
+the total and the result has `ask`. `include` is refused while the latest message still says "if".
+`set_budget` takes the user's words for the one amount, and `copy_quote` a name for a new version of the
+quote in the same chat. Later calls change the newest version. None of them takes a number.
 
 The tool `accept` takes the user's exact words and, if they mean only some lines, the line IDs. It
 works only if the last assistant message in the request holds the quote as the app drew it. So the

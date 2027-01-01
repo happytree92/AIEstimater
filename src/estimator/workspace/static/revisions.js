@@ -1,6 +1,6 @@
 import { lineKey } from "./history.js";
 import { laborTaxed } from "./pricing.js";
-import { dropSuggested, quantityOf, suggestedNote } from "./suggested.js";
+import { counts, dropSuggested, quantityOf, suggestedNote } from "./suggested.js";
 // Stage a copy. The saved document changes only through the generation-checked PUT.
 export function stage(doc, additions, changes, settings = {}) {
   const lines = structuredClone(doc.lines),
@@ -25,6 +25,7 @@ export function stage(doc, additions, changes, settings = {}) {
       if (!["part", "material"].includes(line.kind))
         throw Error("Select a billable part or material.");
       line.kind = "customer_supplied";
+      delete line.if_needed;
       dropSuggested(line, "unit_price");
     } else if (action === "replace" && replacement) {
       delete line.suggested;
@@ -143,6 +144,7 @@ export function revisionTools({ api, esc, money, types, message, shop }) {
             l.unit_cost != null ? "cost " + money(l.unit_cost) : "",
             l.markup_percent != null ? l.markup_percent + "% markup" : "",
             suggestedNote(l),
+            counts(l) ? "" : "if needed, not in the total",
           ]
             .filter(Boolean)
             .join(" · ")
