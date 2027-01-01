@@ -115,6 +115,12 @@ class Settings(DatabaseSettings):
     # Whether the app opens a supplier's cart link that the owner pastes (ADR-0049). Off: it asks
     # for the page's text.
     open_cart_links: bool = True
+    # Where the owner's browser finds the workspace. Links to a PDF in the chat start with it.
+    workspace_url: str = Field(
+        default="http://localhost:8010",
+        max_length=200,
+        pattern=r"^https?://[A-Za-z0-9.-]+(:\d{1,5})?$",
+    )
     # Workspace routes are opt-in and independent of the internal API credential.
     workspace_password: SecretStr | None = Field(default=None, min_length=16)
     admin_password: SecretStr | None = Field(default=None, min_length=16)

@@ -24,12 +24,14 @@ from estimator.orchestrator import pasted as carts
 from estimator.orchestrator.chat import last_exchange, replies_before
 from estimator.orchestrator.llm import ProviderError, ProviderErrorKind, Usage
 from estimator.orchestrator.openai_llm import without_reasoning
+from estimator.settings import Settings
 from estimator.tools import look_up, prose
 from estimator.tools.addresses import without_addresses
 from estimator.tools.quote import LOOK_UP, Toolbox
 from estimator.tools.render import no_imitations
 from estimator.tools.searches import Searches
 from estimator.workspace.assistant import may_look_up, preferences
+from estimator.workspace.exports import Links
 
 log = get_logger(__name__)
 
@@ -48,6 +50,7 @@ class QuoteRun(ChatRun):
             replies_before(self.body.messages),
             self._searches(),
             self.private,
+            self._links(),
         )
         self._customer = ""
         self._may_search = False
@@ -60,6 +63,12 @@ class QuoteRun(ChatRun):
                 param="messages",
                 code="context_length_exceeded",
             )
+
+    def _links(self) -> Links | None:
+        settings: Settings = self._http.app.state.settings
+        if settings.workspace_password is None:
+            return None
+        return Links(settings.api_key, settings.workspace_url)
 
     def _searches(self) -> Searches:
         """How this reply looks something up on the web, if there is a key for it."""

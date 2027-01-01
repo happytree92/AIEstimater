@@ -65,6 +65,8 @@ The app opens a RockAuto cart link that you paste into the chat. To turn that of
 
 Messages to the AI are deleted after 90 days. To change that, add for example `PILOT_KEEP_AI_MESSAGES_DAYS=30` in the same place.
 
+After you accept a quote, the chat shows a link to its PDF. The link starts with `http://localhost:8010`, which works on the computer with the tunnel. If you open the workspace at another address, for example from a phone through the private gateway, add that address, without a path, as `PILOT_WORKSPACE_URL`.
+
 To work without the tunnel, set up the [private gateway](pilot.md#3-connect-the-private-gateway) and set `PILOT_CHAT_URL` to the chat's address. Here its network is called `estimator_gateway`. Never open either port to the shop's own network or to the internet.
 
 ## Back up

@@ -8,6 +8,12 @@ services:
     # Same settings as compose.yaml, explained in docs/open-webui.md. A test keeps them equal.
     environment:
       ENABLE_PERSISTENT_CONFIG: "false"
+      # The examples on the start screen. Invented, and the same for every shop.
+      DEFAULT_PROMPT_SUGGESTIONS: >-
+        [{"title": ["Quote a small job", "vehicle, work and hours"], "content": "Front brakes on a 2015 F-150, 2 hours."},
+        {"title": ["Quote a bigger job", "with work that may be needed"], "content": "Clutch on a 2015 Mustang GT, 8 hours. Resurface the flywheel if it's worn."},
+        {"title": ["Use an earlier job", "hours and parts from your invoices"], "content": "Water pump on a 2012 Silverado 5.3. Use what we did last time."},
+        {"title": ["Look it up first", "parts and fluids for the work"], "content": "Timing belt on a 2010 Accord V6. Look up what else it needs."}]
       WEBUI_SECRET_KEY: ${PILOT_CHAT_SECRET:?see docs/pilot.md section 6}
       WEBUI_URL: ${PILOT_CHAT_URL:-http://localhost:3000}
       # The only model connection: the estimator API. Open WebUI holds no provider key.

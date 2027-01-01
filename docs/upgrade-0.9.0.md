@@ -19,6 +19,10 @@ Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md)
 
 **What is new**
 
+- **The PDF is in the chat.** After your yes, and once the quote has a customer name, the chat shows **Open the PDF**.
+  The link needs no sign-in and works for 24 hours, **for everyone who has it**. Write “show the quote” for a new one. If
+  you open the workspace at any address other than `http://localhost:8010`, set `PILOT_WORKSPACE_URL` to it.
+- **The start screen of the chat shows example jobs.**
 - **“They all fit” settles the fit of every part** that the quote still asks about, and the quote says so.
 - **A water pump, brakes or a filter isn't looked up on the web** until you say “look it up”. Nor is a job that one of
   your own lists may cover: the chat asks about the list first.

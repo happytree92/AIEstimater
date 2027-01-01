@@ -322,7 +322,7 @@ def test_from_the_first_reply_to_the_pdf(quote: Quote) -> None:
             assert private not in pdf, private
     with quote.database() as db:
         snapshots = db.scalars(select(Export.snapshot)).all()
-    assert len(snapshots) == 2
+    assert len(snapshots) == 3  # the chat made the first one for its link
     for snapshot in snapshots:
         assert "suggested" not in json.dumps(snapshot)
         assert "needs_acceptance" not in json.dumps(snapshot)

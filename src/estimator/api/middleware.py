@@ -67,6 +67,12 @@ def _log_context(request: Request) -> dict[str, object]:
     return {k: v for k, v in context.items() if isinstance(k, str) and k not in _RESERVED_FIELDS}
 
 
+def _path(request: Request) -> str:
+    """The path for the log. A handler names another one if the path itself opens something."""
+    named = getattr(request.state, "log_path", None)
+    return named if isinstance(named, str) else request.url.path
+
+
 class RequestLogMiddleware(BaseHTTPMiddleware):
     """Log method, path, status and duration. Never bodies, headers or query strings.
 
@@ -93,7 +99,7 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
                 log.exception(
                     "unhandled_error",
                     method=request.method,
-                    path=request.url.path,
+                    path=_path(request),
                     route=getattr(route, "path", None),
                     status=500,
                     duration_ms=round((time.perf_counter() - start) * 1000, 1),
@@ -108,7 +114,7 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
             duration_ms = round((time.perf_counter() - start) * 1000, 1)
             fields = {
                 "method": request.method,
-                "path": request.url.path,
+                "path": _path(request),
                 "status": status,
                 "duration_ms": duration_ms,
             }

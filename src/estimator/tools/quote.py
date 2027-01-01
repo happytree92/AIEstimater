@@ -6,6 +6,7 @@ model can't repeat or change one. The quote itself is drawn by `render.block`.
 
 import json
 import re
+import time
 from collections.abc import Callable, Collection, Coroutine, Mapping, Sequence, Set
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -168,6 +169,7 @@ from estimator.workspace.documents import (
     section_name,
     with_markup,
 )
+from estimator.workspace.exports import Links, current_pdf
 from estimator.workspace.listed import cars_left, on_other_car, without_numbers
 from estimator.workspace.similar import (
     Charge,
@@ -340,6 +342,7 @@ class Toolbox:
         asked: Sequence[str] = (),
         searches: Searches | None = None,
         private: Private | None = None,
+        links: Links | None = None,
     ) -> None:
         """`said` are the owner's messages, and `asked` the reply before each as they saw it.
 
@@ -347,6 +350,7 @@ class Toolbox:
         """
         self.searches = searches or Searches(sessions, said)
         self._private = private or Private(said)
+        self._links = links  # None: the workspace is off, so there is nothing to open
         self._sessions = sessions
         self._chat = chat_ref
         self._said = said
@@ -494,6 +498,7 @@ class Toolbox:
                 doc = saved(Document, record.document)
                 new = self._private.sure or (self._private.latest if not doc.customer else "")
                 if new and new != doc.customer and not self._starts:
+                    self._show = self._show or doc.accepted()  # now there can be a PDF
                     doc = doc.model_copy(update={"customer": new})
                     await build.identities(db, record, doc)
                     await self._save(db, record, doc)
@@ -513,6 +518,7 @@ class Toolbox:
             record = await self._current(db, lock=True)
             if record is None:
                 return None
+            pdf = await self._pdf_link(db, record)
             # Showing a quote is no change to it, so the date of the last change stays.
             shown = {"shown_generation": record.generation, "modified": Estimate.modified}
             await db.execute(update(Estimate).where(Estimate.id == record.id).values(shown))
@@ -533,7 +539,21 @@ class Toolbox:
                 self._rates,
                 (had.job, had.names()) if had else None,
                 no_labor=self._lacks_labor(doc),
+                pdf=pdf,
             )
+
+    async def _pdf_link(self, db: AsyncSession, record: Estimate) -> str:
+        """A link to the PDF of an accepted quote, or "". The PDF is made here if it's not there."""
+        doc = saved(Document, record.document)
+        if self._links is None or not doc.accepted() or not doc.customer:
+            return ""
+        try:
+            async with db.begin_nested():
+                revision = await current_pdf(db, record, doc, await preferences(db))
+            return self._links.to(record.id, revision, time.time())
+        except (SQLAlchemyError, ValueError, ArithmeticError, OSError) as exc:
+            log.error("pdf_not_made", error=type(exc).__name__)
+            return ""
 
     async def add_cart(self, cart: Cart) -> None:
         """Put a pasted cart on the quote, or start one with it. All of it, or CartError."""

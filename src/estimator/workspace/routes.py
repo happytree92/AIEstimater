@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, SecretStr
 from sqlalchemy import case, func, or_, select
@@ -41,8 +41,9 @@ from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize, read_catalogue
 from estimator.workspace.documents import FOR_PAGE, Document, Preferences, saved
 from estimator.workspace.evidence import components, project, relevant
+from estimator.workspace.exports import PDF_PATH, Links, write_pdf
 from estimator.workspace.listed import on_other_car
-from estimator.workspace.pdf import read_logo, render, sample, valid_until
+from estimator.workspace.pdf import read_logo, sample
 from estimator.workspace.suggest import Brief, resolve, review_payload
 from estimator.workspace.vehicle import Car, Entered
 
@@ -51,7 +52,16 @@ STATIC = Path(__file__).parent / "static"
 SESSION = "estimator_workspace"
 TTL = 8 * 3600
 WRONG_PASSWORDS, LOCKED = 5, 15 * 60  # then nobody at that address signs in for 15 minutes
+NO_PDF = (
+    "<!doctype html><html lang=en><meta charset=utf-8>"
+    "<meta name=viewport content='width=device-width,initial-scale=1'><title>Estimator</title>"
+    "<body style='font:18px/1.5 system-ui;margin:3rem auto;max-width:26rem;padding:0 1rem'>"
+    "<h1 style='font-size:1.4rem'>This link no longer works</h1>"
+    "<p>A link to a PDF works for 24 hours. Write <b>show the quote</b> in its chat for a new one."
+    "</p></body></html>"
+)
 router = APIRouter(prefix=ROOT + "/api")
+public = APIRouter()
 
 
 class Login(Record):
@@ -513,35 +523,34 @@ async def export(number: int, body: Version, db: DB) -> Response:
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from None
     shop = await preferences(db)
-    revision = record.revision + 1
-    # Export and chat completion serialize on the draft row.
-    last_turn = await db.scalar(
-        select(func.max(Event.id)).where(Event.estimate_id == number, Event.kind == "turn")
-    )
-    day = datetime.now(UTC).date()
-    pdf = await run_in_threadpool(render, number, revision, day, doc, result, shop)
-    db.add(
-        Export(
-            estimate_id=number,
-            revision=revision,
-            pdf=pdf,
-            snapshot={
-                "last_turn": last_turn or 0,
-                "document": record.document,
-                "decisions": record.build or {},
-                "pricing": result.model_dump(mode="json"),
-                "business": shop.business,
-                "contact": shop.contact,
-                "date": day.isoformat(),
-                "valid_until": until.isoformat() if (until := valid_until(day, shop)) else None,
-                "terms": shop.terms,
-                "show_codes": shop.show_codes,
-            },
-        )
-    )
-    record.revision = revision
+    revision, pdf = await write_pdf(db, record, doc, result, shop)
     record.generation += 1
     return download(number, revision, pdf)
+
+
+@public.get(PDF_PATH + "{token}", include_in_schema=False)
+async def shared_pdf(token: str, request: Request) -> Response:
+    """The PDF behind a link from the chat (ADR-0052). Only what the link names."""
+    request.state.log_path = PDF_PATH + "…"  # who reads the log can't open it
+    settings: Settings = request.app.state.settings
+    sessions = request.app.state.services.sessions
+    named = Links(settings.api_key, settings.workspace_url).read(token, time.time())
+    data = None
+    if named and sessions:
+        async with sessions() as db:
+            data = await db.scalar(
+                select(Export.pdf).where(
+                    Export.estimate_id == named[0], Export.revision == named[1]
+                )
+            )
+    if named is None or data is None:
+        response: Response = HTMLResponse(NO_PDF, status_code=404)
+    else:
+        response = download(*named, data)
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Robots-Tag"] = "noindex"
+    return response
 
 
 @private.get("/estimates/{number}/revisions")
@@ -1083,6 +1092,7 @@ def install(app: FastAPI) -> None:
     app.state.workspace_sessions = {}
     app.state.workspace_wrong = {}
     app.include_router(router)
+    app.include_router(public)
     app.include_router(private, prefix=ROOT + "/api")
     app.mount(ROOT + "/static", StaticFiles(directory=STATIC), name="workspace_assets")
 
