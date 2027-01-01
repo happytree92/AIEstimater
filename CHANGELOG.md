@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.15.0](https://github.com/happytree92/AIEstimater/compare/v0.14.0...v0.15.0) (2027-01-01)
+
+
+### Features
+
+* a better-looking PDF, with its settings in Administration ([#99](https://github.com/happytree92/AIEstimater/issues/99)) ([8db387b](https://github.com/happytree92/AIEstimater/commit/8db387b9018504286c10abd1d0261e619f845a1f))
+* load the ordinary QuickBooks export, and correct saved invoices ([#97](https://github.com/happytree92/AIEstimater/issues/97)) ([f5a1a5f](https://github.com/happytree92/AIEstimater/commit/f5a1a5f147b72e45123ae9c8148b9cab242c7807))
+* sections, outside work, if-needed lines, two versions and a budget ([#98](https://github.com/happytree92/AIEstimater/issues/98)) ([13db7f4](https://github.com/happytree92/AIEstimater/commit/13db7f41d651fb916fa6970eb1f87567098d0d7c))
+
+
+### Bug Fixes
+
+* close what the live test of 0.14.0 found ([#95](https://github.com/happytree92/AIEstimater/issues/95)) ([a9b666d](https://github.com/happytree92/AIEstimater/commit/a9b666da3f8e64a20d086482a79e977e880781da))
+* close what the review and the test of 0.15.0 found ([#100](https://github.com/happytree92/AIEstimater/issues/100)) ([31580e9](https://github.com/happytree92/AIEstimater/commit/31580e97f5e61696c275ef408c7699fc3122e899))
+
 ## [0.14.0](https://github.com/happytree92/AIEstimater/compare/v0.13.0...v0.14.0) (2026-12-31)
 
 
