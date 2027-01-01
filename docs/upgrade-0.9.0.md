@@ -12,6 +12,23 @@ five small jobs reached the exact total. No real AI has run 0.12.0 to 0.14.0 yet
 with a script in the AI's place. Don't use it for real quotes or real customer records yet. See the
 [roadmap](ROADMAP.md).
 
+## From 0.15.0 to 0.16.0
+
+Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md).
+**If you use your own profile files,** take the new ones from this version.
+
+**What is new**
+
+- **“They all fit” settles the fit of every part** that the quote still asks about, and the quote says so.
+- **A water pump, brakes or a filter isn't looked up on the web** until you say “look it up”. Nor is a job that one of
+  your own lists may cover: the chat asks about the list first.
+- **Using a list replaces the empty lines** for the same parts and work, and the chat names them. A line with a price,
+  hours or a part number of yours stays.
+- **“You wrote …” shows the whole words around that price,** as you typed them.
+- **An accepted quote says “Accepted and saved”,** and no longer calls itself a draft.
+- **When no past job matches because saved invoices have no vehicle,** the quote says so. Add the vehicles under
+  **Review invoice pairs**.
+
 ## From 0.14.0 to 0.15.0
 
 Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md).

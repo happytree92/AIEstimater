@@ -364,14 +364,14 @@ def test_a_new_quote_does_not_lift_the_limit(web: Web) -> None:
 def test_a_second_job_in_the_chat_is_searched(web: Web) -> None:
     web.shop.say("Clutch on a 2015 Mustang GT", [job()], [look()], AI_SAYS)
     web.ask("Which one fits?", topic="fit")
-    brakes = job(year="2010", model="F-150", work="Replace front brake pads", new_quote=True)
-    reply = web.shop.say("now brakes on a 2010 F-150", [brakes], [look()], AI_SAYS)
+    chain = job(year="2010", model="F-150", work="Replace timing chain", new_quote=True)
+    reply = web.shop.say("now a timing chain on a 2010 F-150", [chain], [look()], AI_SAYS)
     assert GASKET in reply
     assert len(web.search.requests) == 3
     # This one has its second search too, but no third, and a yes starts no other.
     assert GASKET in web.ask("yes", topic="fit")
     assert says_no_search(web.ask("yes", topic="forgotten"))
-    assert says_no_search(web.shop.say("yes", [brakes], [look()], AI_SAYS))
+    assert says_no_search(web.shop.say("yes", [chain], [look()], AI_SAYS))
     assert len(web.search.requests) == 4
 
 

@@ -31,6 +31,7 @@ from estimator.workspace.vehicle import Car
 type Reason = Literal[
     "begun",
     "changed",
+    "common",
     "covered",
     "failed",
     "month",
@@ -405,6 +406,9 @@ WHY: dict[Reason, str] = {
     "Say what it is for",
     "changed": "the vehicle or the work is not the same as in the last search. Say what you want "
     "to have looked up",
+    "common": "this is a common job. Put on the quote what the user named and the labor. Ask by "
+    "name about one or two other things it may need, such as a fluid, and don't add them. Don't "
+    "mention a search. If the user asks for one, call look_up again",
     "covered": "your own past jobs or lists cover this work. Say \u201clook it up\u201d to search "
     "anyway",
     "failed": "the search failed. You can ask again",
@@ -481,6 +485,30 @@ def no_imitations(text: str) -> str:
     text = _WAIT.sub("", _WHOLE.sub("", text))
     kept = [line for line in text.splitlines() if not marks.search(line)]
     return "\n".join(kept).strip()
+
+
+# --- When no search is needed ---------------------------------------------------------------------
+
+_COMMON = re.compile(
+    r"\b(?:water pump|alternator|starter|battery|(?:brake )?(?:pads?|rotors?|shoes?|drums?)|brakes?"
+    r"|caliper|(?:serpentine|drive|accessory) belt|belt tensioner|(?:radiator|heater|coolant) hose"
+    r"|radiator|thermostat|(?:air|cabin|oil|fuel) filter|oil change|(?:spark )?plugs?"
+    r"|(?:ignition )?coils?|wheel bearing|hub(?: assembly)?|struts?|shocks?|tie rod|ball joint"
+    r"|control arm|sway bar|axle|cv joint|(?:o2|oxygen|abs|maf|crank|cam) sensor|window regulator"
+    r"|blower motor|fuel pump|valve cover gasket|muffler|wipers?|headlights?|bulbs?|tires?"
+    r"|alignment)\b"
+)
+_BIG = re.compile(
+    r"\b(?:timing|rebuil[dt]|build|engine|motor swap|swap|stage|clutch|transmission|head ?gaskets?"
+    r"|heads?|camshafts?|turbo\w*|super ?charg\w*|conver\w+|upgrade|kit|performance|race|racing"
+    r"|custom|diagnos\w*|lift|lowering)\b"
+)
+
+
+def is_common(work: str) -> bool:
+    """Whether every shop knows what this work takes. Then only the owner's word starts a search."""
+    said = _plain(work)
+    return bool(_COMMON.search(said)) and not _BIG.search(said)
 
 
 # --- When the owner asks for it -------------------------------------------------------------------

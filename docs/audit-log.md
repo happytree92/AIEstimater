@@ -1274,3 +1274,15 @@ See ADR-0037 and D-078. No server deployment.
   an optional service or "he's doing a track build" hid the question about missing labor.
 - **Customer privacy is not in 0.15.0 (D-116).** What is left of it deletes data, sets how long data is kept, or touches
   sign-in. All three wait for the Owner.
+
+## 2027-01-01 — What the live test of 0.15.0 found (agent)
+
+- **Every total was right,** in small jobs and in one rebuild with two versions. The faults were in the words around them.
+- **"They all fit" was refused** when several parts were in doubt. Now it settles all the parts that were shown, and
+  not any other part that the chat just asked about.
+- **A saved list was only offered, so a search ran anyway,** and using the list left empty lines beside it. The
+  list now comes first, and takes the place of empty lines for the same thing.
+- **A water pump job searched the web at once** and put an extra on the quote. Common jobs now wait for "look it up".
+- **The words shown beside a price were cut in the wrong place** in long sentences without commas.
+- Left as it is: "looks good" answers the fit question when it is the only thing asked. The quote still needs its own yes.
+- Not tested live yet: the PDF, the QuickBooks export and the workspace.

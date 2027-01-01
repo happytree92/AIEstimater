@@ -10,7 +10,7 @@ A **profile** is what Open WebUI sees as a model. It pins the Claude model, the 
 │   ├── estimator.yaml          # file name must be <id>.yaml
 │   └── estimator-tasks.yaml
 └── prompts/
-    ├── estimator.v6.md
+    ├── estimator.v7.md
     └── estimator-tasks.v2.md
 ```
 

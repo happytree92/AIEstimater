@@ -12,8 +12,10 @@ from estimator.workspace.vehicle import Car, compare, differs
 
 START = "### Quote #"
 END = "_Saved as a draft. The app worked out every amount._"
+AGREED = "_Accepted and saved. The app worked out every amount._"
+_ENDS = f"(?:{re.escape(END)}|{re.escape(AGREED)})"
 # A quote in the chat history holds prices, which the model must not see.
-_WHOLE = re.compile(re.escape(START) + r"\d+.*?" + re.escape(END), re.S)
+_WHOLE = re.compile(re.escape(START) + r"\d+.*?" + _ENDS, re.S)
 _REST = re.compile(re.escape(START) + r"\d+.*\Z", re.S)
 _TABLE = re.compile(re.escape(START) + r"\d+[^\n]*(?:\n[ \t]*(?:\|[^\n]*)?(?=\n|\Z))*")
 SHOWN = "[The quote was shown here.]"
@@ -29,6 +31,11 @@ MOST_PARTS = 5
 ALSO_HAD = "also had"
 NO_LABOR = "**No labor on this quote.** Say how many hours to add, or say “parts only”."
 NOTHING_SIMILAR = "**Nothing similar on record** to take the hours from."
+# For past jobs that may be similar. Without their vehicle nothing is taken from them.
+NO_VEHICLE_ENTERED = (
+    "**Past jobs without a vehicle:** nothing is filled in from them. Enter it under Review "
+    "invoice pairs, in the workspace."
+)
 
 APART = "**If needed, not in the total** (before tax)"
 
@@ -50,7 +57,9 @@ def hide_quotes(text: str, *, by_user: bool) -> str:
 
 def own_prose(reply: str) -> str:
     """What the AI itself wrote in an earlier reply, without what the app put there."""
-    return hide_quotes(reply, by_user=False).replace(SHOWN, "").replace(NOTHING_SIMILAR, "")
+    for note in (NOTHING_SIMILAR, NO_VEHICLE_ENTERED):
+        reply = reply.replace(note, "")
+    return hide_quotes(reply, by_user=False).replace(SHOWN, "")
 
 
 def number_shown(reply: str) -> int | None:
@@ -61,7 +70,7 @@ def number_shown(reply: str) -> int | None:
 
 def no_imitations(text: str) -> str:
     """Drop anything in the model's reply that could pass for the app's own quote."""
-    text = _REST.sub("", _WHOLE.sub("", text)).replace(END, "")
+    text = _REST.sub("", _WHOLE.sub("", text)).replace(END, "").replace(AGREED, "")
     lines = [
         line
         for line in text.splitlines()
@@ -309,7 +318,8 @@ def _how_to_settle(doc: Document) -> str:
             also = f" For {cell(first.description)}," if said else " If it fits,"
             said.append(f"{also.strip()} say “{words}”.")
         else:
-            said.append(f"Name each {'other ' if said else ''}part that fits, such as “{words}”.")
+            each = f"Name each {'other ' if said else ''}part that fits, such as “{words}”"
+            said.append(f"{each}." if said else f"{each}, or say “they all fit”.")
     return " ".join(said)
 
 
@@ -387,6 +397,8 @@ def block(
     if unsaid := _unsaid(doc.car, stated):
         them = "them" if len(unsaid) > 1 else "it"
         rows += ["", f"**Check {' and '.join(unsaid)}.** You did not give {them}."]
+    if finished and doc.accepted():
+        return "\n".join([*rows, "", AGREED])
     rows += ["", "Check that each part fits before you send this.", "", END]
     return "\n".join(rows)
 

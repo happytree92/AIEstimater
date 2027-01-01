@@ -786,7 +786,7 @@ def test_an_old_chat_quote_can_still_be_exported(quote: Quote) -> None:
         db.execute(text("UPDATE estimates SET shown_generation = NULL"))
     assert TOTAL in export(quote)
     quote.send("PUT", quote.path, editable(opened(quote)))
-    assert "accept" not in quote.show().casefold()
+    assert "not accepted" not in quote.show().casefold()
     answer, _ = tell(quote, "Looks good", accept("Looks good"))
     assert "error" not in answer, "there is nothing to refuse"
     assert TOTAL in export(quote)

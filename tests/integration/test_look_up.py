@@ -425,7 +425,7 @@ def test_only_the_vehicle_the_work_and_the_topic_go_out(web: Web) -> None:
     assert [message["content"] in row and GASKET not in row for row in kept].count(True) == 1
 
     # Nothing about a quote hides in the part that the owner doesn't see.
-    truck = job(year="2019", model="F-150", work="Replace water pump", new_quote=True)
+    truck = job(year="2019", model="F-150", work="Replace timing chain", new_quote=True)
     web.shop.say("Another one", [truck], [look()], AI_SAYS)
     assert web.search.requests[1].system == request.system
 
@@ -550,7 +550,7 @@ def test_one_search_in_a_reply_and_two_for_a_quote(web: Web) -> None:
     assert "| 2 | Front seal | 1 |" in reply, "the quote goes on"
     web.ask("Look it up")
     assert len(web.search.requests) == 2, "asking for it doesn't lift the limit"
-    web.start(work="Replace water pump", new_quote=True)
+    web.start(work="Replace timing chain", new_quote=True)
     assert GASKET in web.ask()
     assert len(web.search.requests) == 3
 

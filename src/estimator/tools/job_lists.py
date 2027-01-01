@@ -392,11 +392,6 @@ def fitting(lists: Sequence[JobList], work: str, car: Car) -> Fit:
     return Fit(None, tuple(near), nothing=not near)
 
 
-def covers(lists: Sequence[JobList], work: str, car: Car) -> bool:
-    """Whether a list is for this very work, make, model and engine."""
-    return any(_same_work(one, work, car) and same_known_engine(one.car, car) for one in lists)
-
-
 def for_own_car(lists: Sequence[JobList], car: Car) -> list[JobList]:
     """Of the lists that the owner may mean, the one for the quote's own vehicle if there is one."""
     own = [one for one in lists if same_known_engine(one.car, car)]
@@ -509,22 +504,45 @@ def adds_to(there: Sequence[Entry], lines: Iterable[ListLine]) -> Added:
     return Added(tuple(new), tuple(skipped))
 
 
-def _alike(one: ListLine | Entry, other: Entry) -> bool:
+def _alike(one: ListLine | Entry, other: ListLine | Entry) -> bool:
     return (one.kind == "labour") == (other.kind == "labour")
 
 
-def _is_same(one: ListLine | Entry, other: Entry) -> bool:
+def _is_same(one: ListLine | Entry, other: ListLine | Entry) -> bool:
     names_same = _key(one.description) == _key(other.description)
     return _alike(one, other) and (names_same or _same_code(one.code, other.code))
 
 
-def _may_be_same(one: Entry, other: Entry) -> bool:
+def _may_be_same(one: ListLine | Entry, other: ListLine | Entry) -> bool:
     return _is_same(one, other) or (
         _alike(one, other)
         and (
             same_item(one.description, other.description, other.code)
             or same_item(other.description, one.description, one.code)
         )
+    )
+
+
+def is_blank(line: Entry) -> bool:
+    """Whether nobody has given this line a price, hours, a count or an answer yet."""
+    given = (line.unit_price, line.unit_cost, line.held, line.markup_said, line.if_needed)
+    return (
+        line.kind in ("part", "material", "labour")
+        and line.listed is None
+        and not line.source
+        and not line.code
+        and not line.hours_confirmed
+        and line.suggested is None
+        and all(value is None for value in given)
+        and line.quantity in (None, 1)
+    )
+
+
+def has_another_name_for(line: Entry, lines: Iterable[ListLine]) -> bool:
+    """Whether the list has this very work or part, but not by the same name."""
+    lines = list(lines)
+    return not any(_is_same(one, line) for one in lines) and any(
+        _may_be_same(line, one) for one in lines
     )
 
 
@@ -601,7 +619,7 @@ def made_for_text(car: Car) -> str:
     return f"This list was made for {_a(car.text())}, check what fits."
 
 
-def used_text(known: JobList, car: Car, added: Added) -> str:
+def used_text(known: JobList, car: Car, added: Added, gone: Sequence[str] = ()) -> str:
     name = cell(known.name)
     said = [
         f"**Used your “{name}”.** Check its lines on the quote."
@@ -610,6 +628,8 @@ def used_text(known: JobList, car: Car, added: Added) -> str:
     ]
     if not same_known_engine(known.car, car):
         said.append(made_for_text(known.car))
+    if gone:
+        said.append(f"It took the place of these open lines: {_named(gone)}.")
     if added.new and added.skipped:
         said.append(f"Left out, because it is already on the quote: {_named(added.skipped)}.")
     return " ".join(said)
