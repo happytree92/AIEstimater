@@ -59,7 +59,6 @@ from estimator.tools.fit import (
     after_a_change,
     called_lines,
     doubts,
-    has_no_vehicle,
     is_ours,
     noted,
     numbers_on,
@@ -74,13 +73,14 @@ from estimator.tools.job_lists import (
     RefusedListError,
     adds_to,
     broken_text,
-    covers,
     draft,
     fitting,
     for_own_car,
     for_vehicle,
     forgotten_text,
     full_text,
+    has_another_name_for,
+    is_blank,
     is_clear,
     made_for_text,
     maybe_twice,
@@ -111,6 +111,7 @@ from estimator.tools.owner_words import RefusedError, numbers
 from estimator.tools.price_words import What
 from estimator.tools.render import (
     ALSO_HAD,
+    NO_VEHICLE_ENTERED,
     NOTHING_SIMILAR,
     PLUS_MARKUP,
     block,
@@ -191,6 +192,7 @@ from estimator.workspace.vehicle import (
     only_adds,
     same_fields,
     same_known_engine,
+    same_model,
 )
 
 log = get_logger(__name__)
@@ -353,6 +355,7 @@ class Toolbox:
         # The quote that this reply took a yes to, as it was right after that.
         self._agreed: tuple[int, int] | None = None
         self._show = False
+        self._lacks_vehicle = False  # whether a similar past job has no vehicle
         self._starts = False  # whether this reply has started the quote
         # The past jobs that a quote may learn from, and whose own invoices are not among them.
         self._past: tuple[tuple[str | None, Car], Sequence[PastJob]] | None = None
@@ -442,7 +445,12 @@ class Toolbox:
             return None
         doc = saved(Document, record.document)
         past = await self._past_jobs(db, record, doc)
-        has_list = covers(await standing_lists(db), doc.brief, doc.car or Car())
+        # Also one that is only offered, for the same model with another or no known engine: the
+        # owner says whether to use it before a search.
+        car = doc.car or Car()
+        fit = fitting(await standing_lists(db), doc.brief, car)
+        offered = any(same_model(one.car, car) for one in fit.offered)
+        has_list = fit.itself is not None or offered
         return Job(record.id, doc, past, await customers(db, self._chat), self._chat, has_list)
 
     async def current(self) -> str | None:
@@ -488,7 +496,8 @@ class Toolbox:
             if self._starts:
                 jobs = await self._past_jobs(db, record, doc)
                 nothing = not (await run_in_threadpool(work_on_record, doc, jobs)).is_known
-            return f"{NOTHING_SIMILAR}\n\n" * nothing + block(
+            note = NO_VEHICLE_ENTERED if self._lacks_vehicle else NOTHING_SIMILAR
+            return f"{note}\n\n" * nothing + block(
                 record.id,
                 doc,
                 numbers_written(self._stated),
@@ -751,6 +760,7 @@ class Toolbox:
                     }
                 )
         shown = jobs[:3]
+        self._lacks_vehicle = any(not job["vehicle"] for job in shown)
         self.hours |= {
             item["quantity"] for job in shown for item in job["billed"] if item["kind"] == "hours"
         }
@@ -1309,7 +1319,7 @@ class Toolbox:
         if markup:
             self._answers.check_cost(line, number, others)
         before, line = line, self._answers.tried_again(line, number)
-        amount, words = self._shown(number.value, number.clause)
+        amount, words = self._shown(number.value, self._as_written(number.clause))
         spot = Said(message=number.at, number=number.place, each=number.each)
         update: dict[str, Any]
         if selling:
@@ -1434,7 +1444,7 @@ class Toolbox:
     def _timed(self, record: Estimate, words: str, line: Entry, others: Sequence[Entry]) -> Entry:
         """The labor line with the hours in these words."""
         number = self._answers.heard(record.id, words, "hours", line, others)
-        hours, source = self._shown(number.value, number.clause)
+        hours, source = self._shown(number.value, self._as_written(number.clause))
         spot = Said(message=number.at, number=number.place)
         values = {"quantity": hours, "hours_confirmed": True, "source": source, "said": spot}
         return line.model_copy(update=values | {"held": None})
@@ -1527,12 +1537,13 @@ class Toolbox:
     ) -> Document:
         """The quote with the lines of this list that it doesn't have yet. All of them or none."""
         car = doc.car or Car()
+        taken = [int(m[1]) for line in doc.lines if (m := re.fullmatch(r"L(\d+)", line.line_id))]
+        first = max(taken, default=0) + 1
+        doc, gone = self._without_blanks(doc, for_vehicle(known, car))
         added = adds_to(doc.lines, for_vehicle(known, car))
         if len(doc.lines) + len(added.new) > MOST_LINES:
             self._say(full_text(known))
             return doc
-        taken = [int(m[1]) for line in doc.lines if (m := re.fullmatch(r"L(\d+)", line.line_id))]
-        first = max(taken, default=0) + 1
         texts = [text for line in added.new for text in (line.code, line.description)]
         own = approvals.chain(record)
         jobs = await history.past_jobs(db, [car], texts, exclude_chain=own)
@@ -1545,9 +1556,20 @@ class Toolbox:
         self._fresh |= {line.line_id for line in lines}
         # "Use my cam list" as the first message: it came by itself, and then nothing is new.
         if added.new or known.number not in self._put:
-            self._say(used_text(known, car, added))
+            self._say(used_text(known, car, added, gone))
         self._put.add(known.number)
         return await self._with_hours(doc, jobs, lines)
+
+    def _without_blanks(
+        self, doc: Document, lines: Sequence[ListLine]
+    ) -> tuple[Document, tuple[str, ...]]:
+        """The quote without the lines that the list has under another name, and their names.
+
+        Only lines on which the owner has said nothing yet: no price, hours or answer.
+        """
+        gone = [old for old in doc.lines if is_blank(old) and has_another_name_for(old, lines)]
+        left = tuple(line for line in doc.lines if line not in gone)
+        return doc.model_copy(update={"lines": left}), tuple(line.description for line in gone)
 
     async def _from_list(
         self,
@@ -1868,7 +1890,7 @@ class Toolbox:
             fits |= {
                 line.line_id
                 for line in waiting
-                if is_clear or (has_no_vehicle(line) and not said.is_they)
+                if is_clear or not said.is_they or not asks_another(reply, names=names - vehicle)
             }
         return fits
 
@@ -1927,6 +1949,14 @@ class Toolbox:
     def _shown(value: Decimal, quoted: str) -> tuple[Decimal, str]:
         """The number for the line, and the owner's words to show beside it."""
         return value, f"{YOU_WROTE}\u201c{quoted}\u201d"
+
+    def _as_written(self, quoted: str) -> str:
+        """The owner's words with their own capitals."""
+        for said in reversed(self._said):
+            at = said.casefold().find(quoted)
+            if at >= 0 and len(said.casefold()) == len(said):
+                return said[at : at + len(quoted)]
+        return quoted
 
     @staticmethod
     def _find(doc: Document, line_id: str) -> Entry:

@@ -241,7 +241,7 @@ def test_replace_the_clutch(shop: Shop) -> None:
         "Both are in. Is the customer supplying anything?",
     )
     # 680 + 40 x 1.25 + 10 x 100 = 1730, plus 10 % tax.
-    source = "You wrote “the bearing costs me $40”"
+    source = "You wrote “The bearing costs me $40”"
     source += ", your cost $40.00, plus 25 % markup"
     assert f"| 2 | Throwout bearing | 1 | $50.00 | $50.00 | {source} |" in reply
     source = "You wrote “use 10 hours”"

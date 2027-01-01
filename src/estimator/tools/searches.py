@@ -26,6 +26,7 @@ from estimator.tools.look_up import (
     asks_to_look_up,
     block,
     for_ai,
+    is_common,
     no_search,
     plain,
     search_text,
@@ -60,7 +61,7 @@ class Job(NamedTuple):
     past: Sequence[PastJob]
     names: Collection[str] = ()  # every customer that a quote of this chat ever had
     chat: str | None = None
-    has_list: bool = False  # the shop saved a list for the same work, vehicle and engine
+    has_list: bool = False  # the shop saved a list for work like this
 
 
 type Read = Callable[[AsyncSession], Awaitable[Job | None]]
@@ -143,7 +144,8 @@ class Searches:
             self._why = "failed"
         self._sent = self._ready is not None
         if not self._sent:
-            self.block = no_search(self._why)
+            # The owner didn't ask for a search, so nothing is missing from the reply.
+            self.block = "" if self._why == "common" else no_search(self._why)
         return self._sent
 
     async def _decide(self, body: LookUp, read: Read) -> tuple[int, str] | None:
@@ -203,8 +205,11 @@ class Searches:
         """Why not to search, or else the text that goes out."""
         if job is None or not (job.doc.vehicle.strip() and job.doc.brief.strip()):
             return "no_quote", ""
-        if on_record(job) and not asks_to_look_up(self._said[-1] if self._said else ""):
-            return "covered", ""
+        if not asks_to_look_up(self._said[-1] if self._said else ""):
+            if on_record(job):
+                return "covered", ""
+            if is_common(job.doc.brief):
+                return "common", ""
         doc = job.doc
         try:
             searched = search_text(

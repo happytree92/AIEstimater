@@ -692,20 +692,20 @@ def test_lines_already_there_are_skipped_and_named(shop: Shop) -> None:
     mine = add(
         new("part", "Main seal, rear"),  # the same part number as the seal
         new("part", "valve  spring kit"),  # the same name
-        new("part", "Hydraulic lifters"),  # maybe the same
+        new("part", "Hydraulic lifters"),  # the same under another name, and still open
     )
     open_chat(shop, "chat-2", job(CAMARO | {"year": "2012"}, work="Cam and lifters"), mine)
     in_workspace(shop, {"code": "gkt-7781", "unit_price": "44.00"})
     said = notes(say(shop, USE, use(), name="chat-2"))
     found = lines(shop)
-    # Its own three first, in their order.
-    assert list(found)[3:] == [CAM, LIFTERS, WORK]
+    # Its own two first, in their order.
+    assert list(found)[2:] == [CAM, LIFTERS, WORK]
     assert found["Main seal, rear"]["unit_price"] == "44.00"
     assert found["Main seal, rear"]["quantity"] == "1"
     assert "seal" in said
     assert "valve spring kit" in said
-    assert "twice" in said
-    assert "lifter" in said
+    assert "took the place of these open lines: hydraulic lifters" in said
+    assert "twice" not in said
 
 
 def test_parts_that_the_ai_adds_beside_the_list_are_not_charged_twice_unseen(shop: Shop) -> None:

@@ -490,8 +490,6 @@ def test_a_quote_without_the_new_fields_looks_as_before() -> None:
             "Sales tax (6%) $40.80  ",
             "**Total $720.80**",
             "",
-            "Check that each part fits before you send this.",
-            "",
-            "_Saved as a draft. The app worked out every amount._",
+            "_Accepted and saved. The app worked out every amount._",
         ]
     )

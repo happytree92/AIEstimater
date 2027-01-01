@@ -133,6 +133,12 @@ _MAY_CHANGE = re.compile(
     r"|all|both|plus|off|less|minus|more|extra|instead|sorry|rather|maybe|about|around|roughly"
     r"|same|markup|discount|included?|including|with|without|until|for cash)\b"
 )
+# Those that belong to the number behind them, or to the one before.
+_OF_ITS_OWN = re.compile(
+    r"\b(?P<guess>maybe|about|around|roughly)\b"
+    r"|\bwith (?:an? )?\d+(?:\.\d+)? ?(?:%|percent) mark[ -]?up\b|\bwith\b(?! \$?\d)"
+    r"|\band all\b(?=\s*(?:$|[.!?;,\n]))"
+)
 _DENIED = re.compile(r"(?<!why )\b(?:not|instead of) $")  # "8.5 hours, not 10"
 # "Never mind the 450, keep the old price". In "forget the 450 is for cash" it may still count.
 _REJECTS = re.compile(
@@ -178,7 +184,10 @@ _NOT_THIS = re.compile(r"\b(?:skip|no|not|leave|forget|brought|supplied|reus\w+)
 _ITS_PRICE = re.compile(r"(?:'s|[ :=@-]|\b(?:is|are|was|be|should|at|for|to|about|around|now)\b)*")
 _FOR_ITEM = re.compile(r" ?\b(?:for|on)(?: (?:the|that|this|his|her|my|an?|each|new|both))* ")
 _IT = re.compile(r"\b(?:it|its|it's|that|that's|em)\b")
-_BREAK = re.compile(r"[.!?;]+|[,()&+/]|(?<!\S)-(?!\S)|\b(?:and|n|but|then|plus|with|so)\b")
+_BREAK = re.compile(
+    r"[.!?;]+|[,()&+/]|(?<!\S)-(?!\S)"
+    r"|\b(?:(?<!\bout )and|(?<=\bout )and(?! in\b)|n|but|then|plus|with|so)\b"  # "out and in"
+)
 _TIGHT = re.compile(r"and|\bn\b|with|plus|[&+]")
 
 
@@ -484,8 +493,27 @@ class _Message:
         if not others:
             return start, end
         cut = (row[first].start, row[last - 1].end)
-        gone = f"{self.text[start : cut[0]]} ; {self.text[cut[1] : end]}"
-        return (start, end) if _MAY_CHANGE.search(gone) else cut
+        return (
+            start if _MAY_CHANGE.search(self._beside(start, cut[0])) else cut[0],
+            end if _MAY_CHANGE.search(self._beside(cut[1], end)) else cut[1],
+        )
+
+    def _beside(self, start: int, end: int) -> str:
+        """A part of the sentence, without the words that surely belong to the numbers in it.
+
+        In "18 bucks and maybe half an hour" the "maybe" is about the hours. In "kit 210, block
+        1400 with 10% markup" the markup goes with the block.
+        """
+        inside = [one for one in self.amounts if start <= one.start < end]
+        text = list(self.text[start:end])
+        for found in _OF_ITS_OWN.finditer(self.text, start, end):
+            before = any(one.end <= found.start() for one in inside)
+            after = any(found.end() <= one.start for one in inside)
+            if after if found["guess"] else before:
+                text[found.start() - start : found.end() - start] = " " * len(found[0])
+        for one in inside:
+            text[one.start - start : one.end - start] = " " * (min(one.end, end) - one.start)
+        return "".join(text)
 
     def around(self, place: int) -> tuple[str, str]:
         """The words before and after a number in its clause, up to the next number."""

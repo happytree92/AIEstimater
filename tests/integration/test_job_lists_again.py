@@ -108,10 +108,9 @@ def test_a_list_for_the_same_job_means_no_search(web: Web) -> None:
     assert len(web.search.requests) == 1
 
 
-@pytest.mark.parametrize("car", [MUSTANG, CAMARO | {"engine": ""}])
-def test_a_list_for_another_vehicle_doesnt_stop_the_search(web: Web, car: dict[str, str]) -> None:
+def test_a_list_for_another_vehicle_doesnt_stop_the_search(web: Web) -> None:
     cam_list(web.shop)
-    lists.open_chat(web.shop, "chat-2", lists.job(car))
+    lists.open_chat(web.shop, "chat-2", lists.job(MUSTANG))
     assert GASKET in say(web.shop, "What else does it need?", look(), name="chat-2")
 
 

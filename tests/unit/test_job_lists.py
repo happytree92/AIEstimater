@@ -20,7 +20,6 @@ from estimator.tools.job_lists import (
     RefusedListError,
     adds_to,
     called,
-    covers,
     draft,
     fitting,
     for_own_car,
@@ -799,15 +798,6 @@ def test_it_is_said_when_the_correction_takes_the_list_away() -> None:
     assert cars_left(before, after) == [CAMARO]
     assert cars_left(after, after) == []
     assert cars_left(after, before) == []
-
-
-def test_a_list_for_this_very_job_covers_it() -> None:
-    lists = [job_list()]
-    assert covers(lists, "Cam swap", CAMARO.model_copy(update={"year": 2012}))
-    assert not covers(lists, "Cam and lifters", CAMARO)
-    assert not covers(lists, "Cam swap", CAMARO.model_copy(update={"engine": ""}))
-    assert not covers(lists, "Cam swap", MUSTANG)
-    assert not covers([], "Cam swap", CAMARO)
 
 
 def test_the_list_for_the_quotes_own_vehicle_is_preferred() -> None:
