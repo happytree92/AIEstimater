@@ -33,6 +33,8 @@ Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md)
 - **Big jobs.** Lines can stand in [sections](workspace.md#sections) with subtotals. Work that is only “if needed” has a
   price and stays out of the total. Outside work can have a markup of its own. One message can hold prices for many
   lines. Say “make a second version” to compare two quotes, and “his budget is 15 grand” to see what is left.
+- **A better-looking PDF.** Under **Administration → Customer PDF** you add your
+  [logo, terms, how many days a quote is valid, and whether customers see part numbers](workspace.md#how-the-customers-pdf-looks).
 
 **Known problems.** Those of 0.14.0 below still apply.
 
@@ -44,7 +46,8 @@ Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md)
 
 **Going back to 0.14.0** needs no restore. Put your own profile files back as they were. An “if needed” line then
 has no price and asks for one, and what you enter there counts in the total. Sections, names of versions and
-budgets don't show, and a quote that you save there loses them.
+budgets don't show, and a quote that you save there loses them. PDFs have no logo, terms or end date
+there, and saving the settings in 0.14.0 removes them. Keep your logo file and a copy of your terms.
 
 ## From 0.13.0 to 0.14.0
 

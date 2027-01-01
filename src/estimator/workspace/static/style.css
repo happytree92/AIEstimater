@@ -1251,3 +1251,13 @@ dialog h2 {
 #savedInvoices .note {
   color: #8a5a1c;
 }
+img.logo {
+  display: block;
+  max-width: 220px;
+  max-height: 90px;
+  margin: 6px 0;
+}
+#logoOff {
+  justify-self: start;
+  text-align: left;
+}

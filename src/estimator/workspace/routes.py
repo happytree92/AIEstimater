@@ -42,7 +42,7 @@ from estimator.workspace.catalogue import normalize, read_catalogue
 from estimator.workspace.documents import FOR_PAGE, Document, Preferences, saved
 from estimator.workspace.evidence import components, project, relevant
 from estimator.workspace.listed import on_other_car
-from estimator.workspace.pdf import render
+from estimator.workspace.pdf import read_logo, render, sample, valid_until
 from estimator.workspace.suggest import Brief, resolve, review_payload
 from estimator.workspace.vehicle import Car, Entered
 
@@ -139,9 +139,15 @@ async def update_settings(body: Preferences, db: DB) -> Preferences:
     # Keep the legacy JSON readable on rollback, including after an admin edit.
     separate = {"knowledge", "provider", "monthly_calls"}
     pricing = {"markup_percent", "card_fee", "tax_labor"}
+    pricing |= {"logo", "terms", "valid_days", "show_codes"}
     previous = await preferences(db)
     kept = (separate | pricing) - body.model_fields_set
     body = body.model_copy(update={key: getattr(previous, key) for key in kept})
+    if body.logo and body.logo != previous.logo:
+        try:
+            await run_in_threadpool(read_logo, body.logo)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
     if (previous.guidance, previous.knowledge) != (body.guidance, body.knowledge):
         db.add(
             Event(
@@ -158,6 +164,17 @@ async def update_settings(body: Preferences, db: DB) -> Preferences:
         )
     )
     return body
+
+
+@private.get("/settings/sample", dependencies=[Depends(admin)])
+async def sample_pdf(db: DB) -> Response:
+    """An invented quote with the saved settings, to see how the PDF looks."""
+    pdf = await run_in_threadpool(sample, datetime.now(UTC).date(), await preferences(db))
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "inline; filename=sample.pdf", "Cache-Control": "no-store"},
+    )
 
 
 class Inventory(Record):
@@ -502,6 +519,9 @@ async def export(number: int, body: Version, db: DB) -> Response:
                 "business": shop.business,
                 "contact": shop.contact,
                 "date": day.isoformat(),
+                "valid_until": until.isoformat() if (until := valid_until(day, shop)) else None,
+                "terms": shop.terms,
+                "show_codes": shop.show_codes,
             },
         )
     )
