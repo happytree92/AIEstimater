@@ -4,6 +4,7 @@ import { library } from "./references.js";
 import { draftKeys, jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
 import { pastInvoices } from "./quickbooks.js";
+import { customerRemoval } from "./removal.js";
 import { looksTools } from "./looks.js";
 import { cardFee, feeSetting, feeTyped, laborTaxed, percentage, startingMarkup } from "./pricing.js";
 import {
@@ -791,6 +792,7 @@ const assemble = assemblyTools({
     changed();
   },
 });
+const openRemoval = customerRemoval({ api, show, message });
 const openPastInvoices = pastInvoices({ api, show, money });
 const jobs = jobHistory({ api, show, field, esc, money, message });
 const manuals = library({ api, show, esc, field, message, read: jobs.read });
@@ -844,7 +846,7 @@ async function settings() {
       "<h3>QuickBooks inventory · " +
       user.parts +
       " items</h3><p>Review a UTF-8 CSV before importing. Existing IDs are updated, missing ones are kept.</p>" +
-      '<input id="csv" type="file" accept=".csv,text/csv" aria-label="Inventory file"><p id="changes"></p><button class="plain" data-act="import">Check CSV</button><h3>Historical jobs</h3><button class="plain" data-act="pair">Import a QuickBooks pair</button><button class="plain" data-act="batch">Import multiple pairs</button><button class="plain" data-act="benchmark">Test history suggestions</button><div id="historyScore" aria-live="polite"></div><h3>Past invoices from QuickBooks</h3><p>Load hundreds of past invoices from one CSV file.</p><button class="plain" data-act="pastInvoices">Load past invoices</button><h3>Technical library</h3><button class="plain" data-act="manual">Add reference PDF</button>',
+      '<input id="csv" type="file" accept=".csv,text/csv" aria-label="Inventory file"><p id="changes"></p><button class="plain" data-act="import">Check CSV</button><h3>Historical jobs</h3><button class="plain" data-act="pair">Import a QuickBooks pair</button><button class="plain" data-act="batch">Import multiple pairs</button><button class="plain" data-act="benchmark">Test history suggestions</button><div id="historyScore" aria-live="polite"></div><h3>Past invoices from QuickBooks</h3><p>Load hundreds of past invoices from one CSV file.</p><button class="plain" data-act="pastInvoices">Load past invoices</button><h3>Technical library</h3><button class="plain" data-act="manual">Add reference PDF</button><h3>Customer privacy</h3><p>Delete what is saved about a customer.</p><button class="plain" data-act="removeCustomer">Delete a customer</button>',
   );
   looks.bind();
   $("csv").onchange = () => {
@@ -1271,6 +1273,9 @@ async function perform(action, b) {
     case "pair":
       jobs.start();
       return;
+    case "removeCustomer":
+      openRemoval();
+      break;
     case "pastInvoices":
       await openPastInvoices();
       return;

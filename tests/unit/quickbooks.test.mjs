@@ -25,6 +25,7 @@
 //   calls leaveOut(ref, off) with what it changes the invoice to.
 //
 // `api` is that of app.js. Its errors carry the `status` of the answer. Without one there was none.
+import { foundParts, warnings } from "../../src/estimator/workspace/static/removal.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -886,4 +887,18 @@ test("the message stands in the row that was changed, or where it was", (t) => {
   assert.equal(at.children[1].textContent, text);
   assert.deepEqual(rowsWith([], said), [true]);
   assert.deepEqual(rowsWith(["T-1", "T-3"], null), [false, false]);
+});
+
+test("what is saved about a customer is told in plain words", () => {
+  const none = { quotes: [], pdfs: 0, pairs: [], invoices: [], messages: 0 };
+  assert.deepEqual(foundParts(none), []);
+  const [quote, pdfs, pair, invoice, messages] = foundParts({
+    quotes: [4], pdfs: 2, pairs: [1, 2], invoices: ["T-1"], messages: 1,
+  });
+  assert.match(quote, /^1 quote \(#4\) will lose the name/);
+  assert.equal(pdfs, "2 finished PDFs will be deleted.");
+  assert.match(pair, /^2 invoice pairs \(#1, #2\) will be deleted/);
+  assert.match(invoice, /and will be deleted: T-1\.$/);
+  assert.equal(messages, "1 saved AI message will be deleted.");
+  assert.match(warnings({ unread: [7], whole_name: false }).join(" "), /single word.*#7.*can't be undone/);
 });

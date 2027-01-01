@@ -110,6 +110,8 @@ class Settings(DatabaseSettings):
     # Runs the chat when there is no Anthropic key (ADR-0040), and workspace research.
     openai_key: SecretStr | None = Field(default=None, min_length=1)
     openai_model: str = Field(default="gpt-4.1", pattern=r"^[A-Za-z0-9._-]{1,100}$")
+    # Messages to the AI company are deleted after this many days (ADR-0051).
+    keep_ai_messages_days: int = Field(default=90, ge=1, le=3650)
     # Whether the app opens a supplier's cart link that the owner pastes (ADR-0049). Off: it asks
     # for the page's text.
     open_cart_links: bool = True

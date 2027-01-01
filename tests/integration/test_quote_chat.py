@@ -7,9 +7,11 @@ the database, the pricing engine and the text the user sees.
 import json
 import re
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
+from unittest.mock import patch
 
 import httpx2
 import pytest
@@ -32,6 +34,7 @@ from estimator.orchestrator.llm import (
     Usage,
 )
 from estimator.orchestrator.openai_llm import OpenAIChatClient
+from estimator.tools import private
 from estimator.tools.quote import SCHEMAS
 from estimator.tools.render import END, START
 from tests.conftest import MemoryRecorder, auth_headers, make_settings
@@ -106,6 +109,30 @@ def noting(store: list[dict[str, Any]], reply: str) -> Callable[[dict[str, Any]]
     return step
 
 
+def _customers(steps: Sequence[Step]) -> tuple[list[Step], list[str]]:
+    """The steps without the customer. The app finds the name itself (ADR-0051)."""
+    names, kept = [], list[Step]()
+    for step in steps:
+        if isinstance(step, list):
+            names += [v["customer"] for tool, v in step if tool == "set_job" and v.get("customer")]
+            step = [(tool, {k: v[k] for k in v if k != "customer"}) for tool, v in step]
+        kept.append(step)
+    return kept, names
+
+
+@contextmanager
+def _said(text: str, customers: Sequence[str]) -> Iterator[None]:
+    """As if the owner had also written "customer: …" in this message."""
+    found = private.names_in
+
+    def names_in(message: str) -> list[private.Found]:
+        more = [private.Found(name, True, True) for name in customers[-1:] if text in message]
+        return [*found(message), *more]
+
+    with patch.object(private, "names_in", names_in):
+        yield
+
+
 class Shop:
     def __init__(self, client: TestClient, script: Script, recorder: MemoryRecorder) -> None:
         self.client, self.script, self.recorder = client, script, recorder
@@ -116,11 +143,12 @@ class Shop:
         self, text: str, *steps: Step, chat: str | None = "chat-1", stream: bool = False
     ) -> str:
         """Send a message the way Open WebUI does, with everything said before."""
-        self.script.steps = list(steps)
+        self.script.steps, named = _customers(steps)
         self.history.append({"role": "user", "content": text})
         headers = auth_headers() | ({"X-OpenWebUI-Chat-Id": chat} if chat else {})
         body = {"model": "estimator", "messages": self.history, "stream": stream}
-        response = self.client.post("/v1/chat/completions", json=body, headers=headers)
+        with _said(text, named):
+            response = self.client.post("/v1/chat/completions", json=body, headers=headers)
         assert response.status_code == 200, response.text
         if stream:
             chunks = [

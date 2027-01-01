@@ -214,11 +214,13 @@ def test_a_page_that_drops_the_new_field_breaks_nothing(shop: Shop) -> None:
     assert "**needs" in say(shop, "Show it", ("show_quote", {}), name="chat-2")
 
 
-def test_the_reply_shows_the_work_that_it_saved(shop: Shop) -> None:
-    """Without a customer on the quote nobody knows that this is a name, so they can see it."""
+def test_a_name_in_the_work_is_not_saved_in_a_list(shop: Shop) -> None:
+    """The app finds it in the owner's words (ADR-0051), also before it is on the quote."""
     ask = "Cam swap for Quillax"
     lists.open_chat(shop, "chat-1", lists.job(work=ask), add(new("part", SEAL)), message=ask)
-    assert "cam swap for quillax" in lists.notes(say(shop, SAVE, lists.save()))
+    saved_list = lists.notes(say(shop, SAVE, lists.save()))
+    assert "the work: cam swap" in saved_list
+    assert "quillax" not in saved_list
 
 
 def stored(shop: Shop, **values: Any) -> None:

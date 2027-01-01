@@ -112,6 +112,14 @@ async def customers(db: AsyncSession, chat: str | None) -> set[str]:
     return {name for name in found if name}
 
 
+async def customers_in(db: AsyncSession, texts: Iterable[str]) -> set[str]:
+    """Every saved customer whose whole name is in these texts. A single word proves nothing."""
+    words = set(_pieces(" ".join(texts)).split())
+    every = await db.scalars(select(Customer.label).distinct())
+    names = ((name, _pieces(name).split()) for name in every if name)
+    return {name for name, parts in names if len(parts) > 1 and words.issuperset(parts)}
+
+
 class Searches:
     """What one reply looks up. At most one search goes out."""
 

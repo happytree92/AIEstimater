@@ -253,6 +253,8 @@ def test_draft_suggestions_are_private_and_unpriced_by_model(fresh_db: str) -> N
         assert LINE["unit_cost"] not in str(params)
         private = request | {"brief": "test@example.com"}
         assert client.post(API + "/suggest", json=private).status_code == 400
+        named = request | {"brief": "Fit new hose for Mike Jones"}
+        assert client.post(API + "/suggest", json=named).status_code == 400
         for pasted in PASTED_CARTS:
             for part in ("brief", "vehicle"):
                 if len(pasted) < 100 or part == "brief":

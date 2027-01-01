@@ -35,7 +35,7 @@ from estimator.engine.comparison import delivered
 from estimator.engine.preview import Preview, Record
 from estimator.observability.logging import get_logger
 from estimator.settings import Environment, Settings
-from estimator.workspace import approvals, assistant, build, past_invoices, references
+from estimator.workspace import approvals, assistant, build, past_invoices, references, removal
 from estimator.workspace import history as evidence
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize, read_catalogue
@@ -50,6 +50,7 @@ ROOT = "/workspace"
 STATIC = Path(__file__).parent / "static"
 SESSION = "estimator_workspace"
 TTL = 8 * 3600
+WRONG_PASSWORDS, LOCKED = 5, 15 * 60  # then nobody at that address signs in for 15 minutes
 router = APIRouter(prefix=ROOT + "/api")
 
 
@@ -86,6 +87,17 @@ private = APIRouter(dependencies=[Depends(session)])
 @router.post("/login")
 async def login(body: Login, request: Request, response: Response) -> dict[str, bool]:
     settings: Settings = request.app.state.settings
+    now = time.monotonic()
+    # In memory, like the sign-ins. Behind a proxy everybody has its address, and is locked out
+    # together: a header that says otherwise can be made up.
+    wrong: dict[str, tuple[int, float]] = request.app.state.workspace_wrong
+    for address, (_, forgotten) in list(wrong.items()):
+        if forgotten <= now:
+            del wrong[address]
+    caller = request.client.host if request.client else ""
+    count = wrong.get(caller, (0, 0.0))[0]
+    if count >= WRONG_PASSWORDS:
+        raise HTTPException(429, "Too many wrong passwords. Try again in 15 minutes.")
     supplied = body.password.get_secret_value().encode()
 
     def matches(value: SecretStr | None) -> bool:
@@ -95,9 +107,10 @@ async def login(body: Login, request: Request, response: Response) -> dict[str, 
 
     elevated = matches(settings.admin_password)
     if not (matches(settings.workspace_password) or elevated):
+        wrong[caller] = count + 1, now + LOCKED
         raise HTTPException(401, "Check your workspace password.")
+    wrong.pop(caller, None)
     tokens: dict[str, tuple[float, bool]] = request.app.state.workspace_sessions
-    now = time.monotonic()
     for key, (expiry, _) in list(tokens.items()):
         if expiry <= now or key == request.cookies.get(SESSION):
             del tokens[key]
@@ -577,6 +590,32 @@ async def revision_pdf(number: int, revision: int, db: DB) -> Response:
     return download(number, revision, row.pdf)
 
 
+@private.post("/customers", dependencies=[Depends(admin)])
+async def find_customers(body: removal.Query, db: DB) -> list[dict[str, Any]]:
+    """A POST, so that no name ends up in a web address or a log."""
+    return await removal.customers(db, body)
+
+
+@private.post("/customers/saved", dependencies=[Depends(admin)])
+async def saved_about_customer(body: removal.Named, db: DB) -> dict[str, Any]:
+    return await removal.look(db, body)
+
+
+@private.post("/customers/delete", dependencies=[Depends(admin)])
+async def delete_customer(body: removal.Confirmed, db: DB) -> dict[str, Any]:
+    return await removal.remove(db, body)
+
+
+@private.post("/past-invoices/delete", dependencies=[Depends(admin)])
+async def delete_past_invoice(body: removal.Invoice, db: DB) -> dict[str, str]:
+    return await removal.remove_invoice(db, body)
+
+
+@private.post("/pairs/{key}/delete", dependencies=[Depends(admin)])
+async def delete_pair(key: int, body: removal.PairVersion, db: DB) -> dict[str, int]:
+    return await removal.remove_pair(db, key, body)
+
+
 @private.post("/references", dependencies=[Depends(admin)])
 async def upload_reference(body: references.Upload, db: DB) -> dict[str, Any]:
     return await references.store_reference(db, body)
@@ -1041,6 +1080,7 @@ async def suggest(body: Question, request: Request) -> dict[str, Any]:
 
 def install(app: FastAPI) -> None:
     app.state.workspace_sessions = {}
+    app.state.workspace_wrong = {}
     app.include_router(router)
     app.include_router(private, prefix=ROOT + "/api")
     app.mount(ROOT + "/static", StaticFiles(directory=STATIC), name="workspace_assets")

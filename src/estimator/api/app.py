@@ -5,6 +5,7 @@ Run locally with:
     uvicorn estimator.api.app:create_app --factory --host 127.0.0.1 --port 8000
 """
 
+import asyncio
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -16,6 +17,7 @@ from estimator.api.errors import install_error_handlers
 from estimator.api.middleware import RequestLogMiddleware
 from estimator.api.services import Services, build_services
 from estimator.observability.logging import configure_logging, get_logger
+from estimator.observability.retention import keep_deleting
 from estimator.orchestrator.profiles import ProfileRegistry
 from estimator.settings import Environment, Settings
 
@@ -34,7 +36,15 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        cleaning, stop = None, asyncio.Event()
+        if services.sessions is not None:
+            days = settings.keep_ai_messages_days
+            cleaning = asyncio.create_task(keep_deleting(services.sessions, days, stop))
         yield
+        if cleaning is not None:
+            stop.set()
+            await asyncio.wait([cleaning], timeout=10)  # it may be in the middle of deleting
+            cleaning.cancel()
         if services.close is not None:
             await services.close()
 
