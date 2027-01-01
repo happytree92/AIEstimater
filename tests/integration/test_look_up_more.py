@@ -47,7 +47,7 @@ def test_a_copy_of_the_quote_keeps_the_mark(web: Web) -> None:
     web.search.answer = found(("Clutch kit QVX-30110 fits this one", PAGE))
     web.start(customer="Pat Example")
     bearing = {"line": "L1", "action": "remove", "quantity": ""}
-    assert FROM_THE_WEB in web.ask("What else?", [("change_line", bearing), KIT])
+    assert FROM_THE_WEB in web.ask("Parts only. What else?", [("change_line", bearing), KIT])
     web.shop.say("Looks good", [("accept", {"lines": [], "words": "Looks good"})], AI_SAYS)
     path, client = web.path(), web.shop.client
     quote = web.saved()

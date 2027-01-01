@@ -59,11 +59,11 @@ def test_a_yes_to_the_part_only_changes_that_line(shop: Garage) -> None:
 @pytest.mark.parametrize("words", ["Yes, it fits", "yes, that part fits"])
 def test_a_yes_to_the_fit_is_none_to_the_part_or_the_quote(shop: Garage, words: str) -> None:
     both_questions(shop)
-    for call in (accept(words), accept(words, "L1")):
-        found, reply = answer(shop, words, call)
-        assert "error" in found
-        assert "Pilot bearing" in doubts(reply)
-    found, reply = answer(shop, words, accept(words, "L2"))
+    found, reply = answer(shop, words, accept(words, "L1"))
+    assert "error" in found
+    assert "Pilot bearing" in doubts(reply)
+    # Only the bearing is in doubt, so it doesn't matter that the AI takes this for the quote.
+    found, reply = answer(shop, words, accept(words))
     assert "error" not in found
     assert doubts(reply) == ""
     assert ASKS in row(reply, 1)
@@ -73,10 +73,9 @@ def test_a_yes_to_the_fit_is_none_to_the_part_or_the_quote(shop: Garage, words: 
 def test_a_yes_to_the_fit_leaves_the_quote_open(shop: Garage) -> None:
     lines = add(new("part", "Pilot bearing"))
     start(shop, "A pilot bearing", [job(OLDER, "Bearing", customer="Demo Shop"), lines])
-    found, _ = answer(shop, "Yes, it fits", accept("Yes, it fits"))
-    assert "error" in found
-    waits_for_the_fit(newest(shop))
-    tell(shop, "Yes, it fits", [accept("Yes, it fits", "L1")])
+    found, reply = answer(shop, "Yes, it fits", accept("Yes, it fits"))
+    assert "error" not in found
+    assert doubts(reply) == ""
     assert "accept" in refused(newest(shop)).casefold()
 
 

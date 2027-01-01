@@ -60,7 +60,7 @@ def asked(shop: Garage, question: str) -> None:
 def test_a_yes_to_the_concern_of_the_ai_is_none_to_the_quote(shop: Garage, concern: str) -> None:
     pads = listed("Front brake pads", "BPD-410") | {"concern": concern}
     known = job(F150, "Front pads", customer="Demo Customer")
-    start(shop, "2016 F-150, front pads", [known, add(pads)])
+    start(shop, "2016 F-150, front pads, parts only", [known, add(pads)])
     found, reply = answer(shop, "Yes", accept("Yes"))
     assert "error" in found
     assert "Front brake pads" in doubts(reply)
@@ -398,6 +398,7 @@ def test_a_new_vehicle_makes_it_a_real_reason(shop: Garage) -> None:
 
 def test_the_quote_can_still_be_accepted_in_one_word(shop: Garage) -> None:
     front_end(shop)
+    tell(shop, "parts only", [("show_quote", {})])
     tell(shop, "looks good", [YES])
     assert export(newest(shop))
 
@@ -418,7 +419,7 @@ def test_a_trim_that_can_mean_another_engine_is_checked(shop: Garage, model: str
     bill(shop, "ECO", "Clutch", small, [["CK-23", "Clutch disc", "1", "210.00", "part"]])
     plain = MUSTANG | {"model": "Mustang"}
     known = job(plain, "Clutch", customer="Demo Customer")
-    before = start(shop, "2015 Mustang", [known, add(new("part", "Clutch disc"))])
+    before = start(shop, "2015 Mustang, parts only", [known, add(new("part", "Clutch disc"))])
     assert doubts(before) == ""
     tell(shop, "looks good", [YES])
     reply = tell(shop, "It's the GT", [job(plain | {"model": model}, "Clutch")])

@@ -25,6 +25,7 @@ from estimator.tools import list_store, prose
 from estimator.tools.agreed import (
     LABOR_WORDS,
     FitAnswer,
+    asks_another,
     asks_by_name,
     called,
     doubt,
@@ -137,6 +138,7 @@ from estimator.tools.schemas import (
     ShowQuote,
 )
 from estimator.tools.searches import Job, Searches, customers
+from estimator.tools.shop_words import is_parts_only, names_another_car
 from estimator.workspace import approvals, build, history
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
@@ -278,11 +280,27 @@ def readable(line: Entry, doc: Document) -> Entry:
     return line
 
 
+def _has_work(doc: Document) -> bool:
+    return any(line.kind in ("labour", "service") for line in doc.lines)
+
+
+def _is_same_vehicle(seen: Document, doc: Document) -> bool:
+    """Whether it says no less than before. "It fits, it's the 2.5" adds the engine first."""
+    return seen.vehicle == doc.vehicle or (
+        seen.car is not None and doc.car is not None and only_adds(seen.car, doc.car)
+    )
+
+
 def _fields(exc: ValidationError) -> str:
     fields = sorted({".".join(map(str, e["loc"])) or "input" for e in exc.errors()})
     return "Check these fields: " + ", ".join(fields)
 
 
+_CHECK_THE_FIT = "Check that it fits."
+_NO_LABOR = (
+    "No labor is on this quote. Unless the user said that it is parts only, add a labor line now, "
+    "and ask for the hours if it needs them."
+)
 NO_VEHICLE_IN_CART = (
     "I couldn't read the cart's vehicle. Nothing was added. Write the vehicle and the work first, "
     "then paste the cart again."
@@ -457,6 +475,7 @@ class Toolbox:
                 self._answers.not_used(doc),
                 self._rates,
                 (had.job, had.names()) if had else None,
+                no_labor=self._lacks_labor(doc),
             )
 
     async def add_cart(self, cart: Cart) -> None:
@@ -520,11 +539,15 @@ class Toolbox:
             raise ToolError("There is no quote yet. Call set_job first.")
         doc = await self._filled(db, saved(Document, record.document))
         doc = doc.model_copy(update={"lines": tuple(map(self._answers.placed, doc.lines))})
+        self._remember(record, doc)
+        return record, doc
+
+    def _remember(self, record: Estimate, doc: Document) -> None:
+        """The quote as it was before this message changed it, and whether it was on screen."""
         if not self._opened:
             self._opened = True
             self._seen = (record.id, doc) if self._was_shown(record, doc) else None
             self._answers.before = doc
-        return record, doc
 
     async def _past_jobs(
         self, db: AsyncSession, record: Estimate, doc: Document
@@ -630,6 +653,7 @@ class Toolbox:
             **({"ask_for": ask} if ask else {}),
             **({"past_job_also_had": had.names()} if had else {}),
             **({"check_fit": check} if check else {}),
+            **({"no_labor": _NO_LABOR} if self._lacks_labor(doc) else {}),
         }
 
     # --- Lookups -------------------------------------------------------------------
@@ -669,7 +693,12 @@ class Toolbox:
         reviews = {key: review for key, _, _, review in rows}
         jobs: list[dict[str, Any]] = []
         for match in ("same", "other_year", "other_engine", "other"):
-            candidates = [row for row in rows if compare(body, cars[row[0]]) == match]
+            candidates = [
+                row
+                for row in rows
+                if compare(body, cars[row[0]]) == match
+                and (cars[row[0]].text() or not names_another_car(reviews[row[0]]["label"], body))
+            ]
             # The words of the vehicle say nothing about the work. "Turbo" in the engine box may.
             query = f"{body.model_copy(update={'engine': ''}).text()} {body.work}"
             for found in history.rank(candidates, query, for_draft=True, scope=body.work):
@@ -741,6 +770,8 @@ class Toolbox:
                 self._answers.begun[record.id] = self._answers.latest
         else:
             old = await self._filled(db, saved(Document, record.document))
+            placed = tuple(map(self._answers.placed, old.lines))
+            self._remember(record, old.model_copy(update={"lines": placed}))
             doc = old.model_copy(
                 update={
                     "brief": body.work,
@@ -841,10 +872,11 @@ class Toolbox:
     ) -> Entry:
         """The new line with what to check about its fit: what code knows, and what the AI says."""
         said = " ".join(new.concern.split())
-        given = " ".join([*self._said, *self.names, doc.vehicle, line.code])
+        found = self.searches.words  # the web gave these, without prices and hours
+        given = " ".join([*self._said, *self.names, doc.vehicle, line.code, found])
         known = prose.known([given], codes=[line.code])
         if numbers([said]) - numbers([given]) or prose.checked(said, known, price="")[0] != said:
-            raise ToolError("Leave numbers that nobody gave out of `concern`.")
+            said = _CHECK_THE_FIT  # a number that nobody gave doesn't show
         concern = f"{BY_THE_AI}{said}" if said else ""
         # A pick from the parts list was found for this vehicle, but not one that is in doubt.
         if line.kind in ("part", "material") and not (new.part_id and line.catalogue_id):
@@ -1522,6 +1554,7 @@ class Toolbox:
             names=names,
             numbers=known,
             whole=not body.lines,
+            parts_only=not _has_work(doc),
         ):
             if in_doubt and not body.lines:
                 return await self._accept_fit(db, record, doc, body)
@@ -1555,6 +1588,11 @@ class Toolbox:
                 "quote. Nothing is accepted. Do what they agreed to, if your tools can. Then ask "
                 "only whether they accept the quote."
             )
+        if not body.lines and self._lacks_labor(doc):
+            raise ToolError(
+                "This quote has no labor. Nothing is accepted. Ask how many hours to add, or "
+                "whether it is parts only. They settle it with the words “parts only”."
+            )
         try:
             after = doc.accept(body.lines, words=self._answer)
         except ValueError as exc:
@@ -1573,6 +1611,11 @@ class Toolbox:
             self._agreed = (record.id, record.generation)
         self._answers.accepted |= known
         return state
+
+    def _lacks_labor(self, doc: Document) -> bool:
+        """Whether labor may have been forgotten: parts, no work, and no word of the owner's."""
+        has_parts = any(line.kind in ("part", "material") for line in doc.lines)
+        return has_parts and not _has_work(doc) and not any(map(is_parts_only, self._said))
 
     def _says_no_more(
         self,
@@ -1677,7 +1720,10 @@ class Toolbox:
         elif said.is_it:
             # Without a line, the AI took it for a yes to something else.
             is_clear = bool(chosen) and is_about_it(reply, names=names)
-            only = asked or (in_doubt if is_clear else set())
+            # "It fits" says itself what it is about, if only one part is in doubt and the reply
+            # asked about the fit of no other one.
+            is_one = len(in_doubt) == 1 and not asks_another(reply, names=names - vehicle)
+            only = asked or (in_doubt if is_clear or is_one else set())
             fits |= only if len(only) == 1 else set()
         fits &= chosen or in_doubt
         if said.is_all and not (said.is_both and len(in_doubt) != 2):
@@ -1694,7 +1740,7 @@ class Toolbox:
         if self._seen is None or self._seen[0] != record.id:
             return False
         seen = self._seen[1]
-        return seen.vehicle == doc.vehicle and any(
+        return _is_same_vehicle(seen, doc) and any(
             old.line_id == line.line_id and old.about_fit() == line.about_fit()
             for old in seen.lines
             if old.needs_review(seen.vehicle)
@@ -1709,7 +1755,7 @@ class Toolbox:
             return False
         seen = self._seen[1]
         before = {line.line_id: line for line in seen.lines}
-        return all(
+        return _is_same_vehicle(seen, doc) and all(
             before.get(line.line_id) == line for line in doc.lines if line.line_id in line_ids
         )
 

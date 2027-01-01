@@ -241,10 +241,10 @@ def test_replace_the_clutch(shop: Shop) -> None:
         "Both are in. Is the customer supplying anything?",
     )
     # 680 + 40 x 1.25 + 10 x 100 = 1730, plus 10 % tax.
-    source = "You wrote “the bearing costs me $40 and use 10 hours”"
+    source = "You wrote “the bearing costs me $40”"
     source += ", your cost $40.00, plus 25 % markup"
     assert f"| 2 | Throwout bearing | 1 | $50.00 | $50.00 | {source} |" in reply
-    source = "You wrote “the bearing costs me $40 and use 10 hours”"
+    source = "You wrote “use 10 hours”"
     assert f"| 3 | Replace clutch | 10 hr | $100.00/hr | $1,000.00 | {source} |" in reply
     assert "**Total $1,903.00**" in reply
 
@@ -712,7 +712,7 @@ def test_every_reply_starts_from_the_current_quote(shop: Shop) -> None:
 
 def test_a_downgrade_leaves_drafts_the_earlier_version_can_open(shop: Shop, fresh_db: str) -> None:
     build = [job(customer="Demo Customer"), add(new("part", "Clutch kit", part_id="7001"))]
-    shop.say("Kit, 2015 Mustang GT", build, "Added.")
+    shop.say("Kit, 2015 Mustang GT, parts only", build, "Added.")
     accept: Call = ("accept", {"lines": [], "words": "Looks good"})
     shop.say("Looks good", [accept], "Accepted.")
     generation = shop.client.get(API + "/estimates/1").json()["generation"]

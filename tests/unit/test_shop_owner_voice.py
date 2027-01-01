@@ -37,6 +37,7 @@ OLD_PROMPTS = {
     "estimator.v2.md": "08f4481bf10982afbfd00336c942e6e7a970377b00941443b41702b35dbb6bc8",
     "estimator.v3.md": "0b46bec2f44b31745c41df5fdc1d5b9989a578f3d8fd591ab3478e7a2f4a239b",
     "estimator.v4.md": "385859405dd47580acaf1c8a302050a26854a2cf6147114c614031b6b4906d03",
+    "estimator.v5.md": "620a31bf154a1154088a07add455c5c56bf3bb9eaa819e0a600a5e9fec33ab49",
     "estimator-tasks.v1.md": "6427c7bc2581ca1526bb8f1c7c74a7f35da942e3bcc6d0958e58886fd141e648",
 }
 

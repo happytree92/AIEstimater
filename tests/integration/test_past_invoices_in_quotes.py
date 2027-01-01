@@ -194,7 +194,7 @@ def test_a_pair_without_a_day_comes_after_every_invoice_with_one(shop: Shop, las
 def bill_our_quote(shop: Shop, ref: str, price: str) -> Quote:
     """A quote of ours that was accepted, exported, billed with a bearing and approved."""
     ask(shop, KIT)
-    tell(shop, "looks good", accept("looks good"))
+    tell(shop, "parts only, looks good", accept("parts only, looks good"))
     quote = newest(shop)
     quote.send("POST", quote.path + "/export", {"generation": quote.saved()["generation"]})
     paper: dict[str, Any] = {"estimate_id": quote.number, "revision": 1}

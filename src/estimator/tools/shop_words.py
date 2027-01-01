@@ -11,6 +11,7 @@ from decimal import Decimal
 from itertools import pairwise
 
 from estimator.workspace.terms import ALIASES
+from estimator.workspace.vehicle import Car
 
 LONGEST = 120  # characters of the work
 
@@ -594,3 +595,28 @@ def is_begun(before: Iterable[str], now: Iterable[str], messages: Iterable[str])
     if new - old:
         return is_named(old, new, messages)
     return any(told.names(word) for word in new - _NO_JOB)
+
+
+def names_another_car(label: str, car: Car) -> bool:
+    """Whether the name of a past job without a vehicle has another make or model than this one.
+
+    "Mustang Clutch Job" is nothing for a Ranger. A word such as "Fit" or "Focus" can be either, so
+    only a name that is no plain word of the trade counts.
+    """
+    if not (car.make or car.model):
+        return False
+    said = {word for word in re.findall(r"[a-z0-9]+", label.casefold()) if word.isalpha()}
+    cars = {word for word in said & _NAMES if len(word) > 3} - _PLAIN_WORK
+    return bool(cars) and cars.isdisjoint(re.findall(r"[a-z0-9]+", car.text().casefold()))
+
+
+_PARTS_ONLY = re.compile(
+    r"\b(?:parts? only|only (?:the )?parts?|just (?:the |some )?parts?(?!\w| and\b)"
+    r"|(?:no|without|skip the|don't need|not doing the) (?:labou?r|install(?:ation)?)"
+    r"|over the counter|(?:he|she|they)(?:'s| is|'re| are)? (?:doing|installing|putting) )"
+)
+
+
+def is_parts_only(message: str) -> bool:
+    """Whether the owner says that nobody at the shop does the work."""
+    return bool(_PARTS_ONLY.search(message.casefold().replace("\u2019", "'")))

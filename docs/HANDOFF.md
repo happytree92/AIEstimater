@@ -2,7 +2,7 @@
 
 **Read [`GOAL.md`](../GOAL.md) before this page.** This page says where the work stands and what comes next. Every session rewrites it and keeps it to about a page. History belongs in [`audit-log.md`](audit-log.md).
 
-Last updated: 2026-12-31, with release 0.14.0.
+Last updated: 2027-01-01, during the work on 0.15.0.
 
 ## 1. Where things stand
 
@@ -18,14 +18,17 @@ Last updated: 2026-12-31, with release 0.14.0.
 
 ## 2. The next pull requests
 
-**The Owner tests 0.14.0 with a real AI. What that finds comes first.** Nothing else starts without the Owner's word. Claim a change with a draft pull request before starting.
+**All of these go into 0.15.0 (D-113, D-114),** in this order, each in its own pull request. One review and one test of the whole follow, as in D-111.
 
-| # | What is next, on the Owner's word | Where it stands |
+| # | What | Where it stands |
 |---|---|---|
+| - | Fixes from the live test of 0.14.0 | This pull request |
+| 5, Load | The ordinary QuickBooks Online export, search in Job history, corrections | Next |
 | 3.3 | "If needed" lines | `feat/if-needed-lines`, unfinished |
 | 3.1, 3.2 | Sections and outside work | `feat/outside-work`, half built |
 | 3.4, 3.5 | Many prices in one message, two versions, a budget | Tests only, on `test/price-lists` |
-| 5, Load | The rest of the QuickBooks import: search, Job history, spreadsheets, corrections | Waits until after milestone 3 (D-107) |
+| 4 | The looks of the PDF, with its settings in Administration | Not started |
+| 5, Protect | Customer privacy. Deleting and keeping data need the Owner's answers (§3) | Not started |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).
 

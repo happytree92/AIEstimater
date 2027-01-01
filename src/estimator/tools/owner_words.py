@@ -127,6 +127,12 @@ _LOOSE_END = re.compile(r" *(?:$|off\b|[.,;!])")
 # --- Words around a number --------------------------------------------------------------------
 
 _CORRECTED = re.compile(r"[\s.!?;,]*(?:no|nope|wait|actually|make that)\b")
+# Words that may be about a number beside them, so the owner sees them with it.
+_MAY_CHANGE = re.compile(
+    r"n't\b|\b(?:no|nope|not|wait|actually|make|if|unless|except|but|or|each|ea|apiece|per|total"
+    r"|all|both|plus|off|less|minus|more|extra|instead|sorry|rather|maybe|about|around|roughly"
+    r"|same|markup|discount|included?|including|with|without|until|for cash)\b"
+)
 _DENIED = re.compile(r"(?<!why )\b(?:not|instead of) $")  # "8.5 hours, not 10"
 # "Never mind the 450, keep the old price". In "forget the 450 is for cash" it may still count.
 _REJECTS = re.compile(
@@ -453,6 +459,7 @@ class _Message:
         after = self.sentence(at + 1)
         if _between(self.amounts, *after) or (after[1] and _CORRECTED.match(self.text, after[0])):
             end = after[1]
+        start, end = self._own_part(place, start, end)
         if end - start > _SHOWN:
             first = max(start, min(amount.end + _TAIL, end) - _SHOWN)
             if first > start:
@@ -462,6 +469,23 @@ class _Message:
                 space = self.text.rfind(" ", amount.end, start + _SHOWN)
                 end = space if space >= 0 else start + _SHOWN
         return re.sub(r" (?=[;,])", "", self.text[start:end].strip())
+
+    def _own_part(self, place: int, start: int, end: int) -> tuple[int, int]:
+        """Without the parts of a sentence that are about other numbers: "kit is 285, 9 hours".
+
+        All of it stays if what would go may say something about this number, such as a condition.
+        """
+        amount = self.amounts[place]
+        row = [one for one in self.clauses if start <= one.start and one.end <= end]
+        at = row.index(self.clause(amount))
+        others = {row.index(c) for c in map(self.clause, self.amounts) if c in row} - {at}
+        first = max((other + 1 for other in others if other < at), default=0)
+        last = min((other for other in others if other > at), default=len(row))
+        if not others:
+            return start, end
+        cut = (row[first].start, row[last - 1].end)
+        gone = f"{self.text[start : cut[0]]} ; {self.text[cut[1] : end]}"
+        return (start, end) if _MAY_CHANGE.search(gone) else cut
 
     def around(self, place: int) -> tuple[str, str]:
         """The words before and after a number in its clause, up to the next number."""

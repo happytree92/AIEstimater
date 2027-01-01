@@ -162,7 +162,7 @@ def test_a_yes_to_the_concern_of_the_ai_is_none_to_the_fit(shop: Garage) -> None
 def test_a_fit_is_settled_before_the_price_is_known(shop: Garage) -> None:
     bearing = new("part", "Throwout bearing") | {"concern": "Check the splines"}
     known = job(OLDER, "Bearing", customer="Demo Shop")
-    reply = start(shop, "Throwout bearing", [known, add(bearing)])
+    reply = start(shop, "Throwout bearing, parts only", [known, add(bearing)])
     assert "needs your price" in row(reply, 1)
     found, reply = answer(shop, "it fits", accept("it fits", "L1"))
     assert "error" not in found
@@ -248,7 +248,7 @@ def test_a_part_found_by_name_is_checked_against_a_new_engine(shop: Garage) -> N
     bill(shop, "FORK", "Shift fork", JOBS["clutch"]["car"], rows)
     lines = add(new("part", "Shift fork"))
     known = job(MUSTANG, "Shift fork", customer="Demo Shop")
-    assert doubts(start(shop, "Shift fork, 2015 GT", [known, lines])) == ""
+    assert doubts(start(shop, "Shift fork, 2015 GT, parts only", [known, lines])) == ""
     tell(shop, "looks good", [YES])
     reply = tell(shop, "It has the 5.2", [job(MUSTANG | {"engine": "5.2L"}, "Shift fork")])
     assert "$48.00" in row(reply, 1)
@@ -355,8 +355,9 @@ def test_a_concern_holds_no_number_that_nobody_gave(shop: Garage, concern: str) 
     pads = listed("Front brake pads", "BPD-410") | {"concern": concern}
     pads["description"] = "Front brake pads"
     found, reply = answer(shop, "Add the pads", add(pads))
-    assert "nobody gave" in found["error"]
+    assert "error" not in found, "the part is added all the same"
     assert concern not in reply
+    assert "Check that it fits." in reply
 
 
 def test_a_concern_can_repeat_the_vehicle(shop: Garage) -> None:
