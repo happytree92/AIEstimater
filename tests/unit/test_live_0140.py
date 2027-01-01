@@ -72,7 +72,16 @@ def test_parts_only(message: str) -> None:
     assert is_parts_only(message)
 
 
-@pytest.mark.parametrize("message", ["just the parts and labor", "4 spark plugs", "looks good"])
+@pytest.mark.parametrize(
+    "message",
+    [
+        "just the parts and labor",
+        "4 spark plugs",
+        "looks good",
+        "he's doing a track build, clutch kit 450",
+        "they're putting a cam in it",
+    ],
+)
 def test_not_parts_only(message: str) -> None:
     assert not is_parts_only(message)
 

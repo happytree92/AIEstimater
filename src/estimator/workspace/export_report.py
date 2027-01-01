@@ -1,8 +1,9 @@
 """Read the ordinary QuickBooks Online exports as if they had the app's own headings.
 
 Two kinds: a report with one row for each line of a sale, such as Sales by Product/Service Detail,
-and a list of invoices with their lines. Pure: text in, rows out. The customer's column and the
-names of groups are never picked up. Messages name only places, because a cell may hold a name.
+and a list of invoices with their lines. Pure: text in, rows out. The customer's column is never
+picked up, and the name of a group only if it is surely a product (`_products`). Messages name only
+places, because a cell may hold a name.
 """
 
 import re
@@ -55,8 +56,10 @@ def headings_at(rows: Sequence[Row]) -> tuple[int, dict[str, int]] | None:
         if "invoice_number" in row:
             return None  # the app's own headings
         found: dict[str, int] = {}
-        for place, cell in enumerate(row):
-            name = _NAMES.get(re.sub("[^a-z]", "", cell.casefold()))
+        called = [re.sub("[^a-z]", "", cell.casefold()) for cell in row]
+        # A memo is often a note to the customer. It counts only if nothing else says the work.
+        for place in sorted(range(len(row)), key=lambda at: called[at] == "memo"):
+            name = _NAMES.get(called[place])
             if name:
                 found.setdefault(name, place)
         if all(name in found for name in _MUST) and found.keys() & {
@@ -74,7 +77,11 @@ def own_layout(rows: Sequence[Row], at: int, columns: dict[str, int]) -> Iterato
     the reader refuses that invoice and not the file.
     """
     yield rows[at][0], list(HEADINGS)
+    products = {} if "product_service" in columns else _products(rows, at, columns)
     lines = _lines(rows[at + 1 :], columns)
+    for place, cells in lines:
+        if place in products:
+            cells["product_service"] = products[place]
     sums: defaultdict[str, Decimal] = defaultdict(Decimal)
     for _, cells in lines:
         for name in ("quantity", "rate", "amount"):
@@ -95,6 +102,33 @@ def own_layout(rows: Sequence[Row], at: int, columns: dict[str, int]) -> Iterato
             "invoice_total": total,
         }
         yield place, list(values.values())
+
+
+def _products(rows: Sequence[Row], at: int, columns: dict[str, int]) -> dict[int, str]:
+    """The product of each row, where a report names it only above its group.
+
+    In another report, or in this one grouped by customer, such a name is the customer's. So the
+    title has to say products, and the customer has to stand in every row and never in such a name.
+    The column of the customer is only compared here.
+    """
+    title = " ".join(cell for _, row in rows[:at] for cell in row)
+    called = [re.sub("[^a-z]", "", cell.casefold()) for cell in rows[at][1]]
+    who = [i for i, name in enumerate(called) if name.startswith("customer") or name == "name"]
+    if "productservice" not in re.sub("[^a-z]", "", title.casefold()) or not who or called[0]:
+        return {}
+    found: dict[int, str] = {}
+    customers: set[str] = set()
+    group = ""
+    for place, row in rows[at + 1 :]:
+        if _cell(row, columns["invoice_date"]):
+            names = [_cell(row, column).casefold() for column in who]
+            if not all(names):
+                return {}
+            customers.update(part.strip() for name in names for part in (name, *name.split(":")))
+            found[place] = group
+        elif first := _cell(row, 0):
+            group = "" if first.casefold().startswith("total") or any(row[1:]) else first
+    return {} if any(name.casefold() in customers for name in found.values() if name) else found
 
 
 def _lines(rows: Sequence[Row], columns: dict[str, int]) -> list[tuple[int, dict[str, str]]]:

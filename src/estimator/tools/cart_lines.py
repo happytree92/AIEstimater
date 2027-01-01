@@ -178,6 +178,9 @@ def _filled(line: Entry, row: CartLine, markup: Decimal | None, source: str) -> 
     known = _is_known(line, row)
     own_price = line.unit_price is not None and is_owners(line.source)
     own_markup = line.markup_percent is not None and not line.usual_markup and not own_price
+    own_percent = line.markup_percent
+    if line.markup_said:  # it may have waited for this cost
+        own_markup, own_percent = True, line.markup_said.percent
     likely = Suggested(quantity=row.quantity) if row.worked_out and row.quantity != 1 else None
     values: dict[str, object] = {
         # A copied cart doesn't say which word is the number. A line that has it keeps it.
@@ -196,7 +199,7 @@ def _filled(line: Entry, row: CartLine, markup: Decimal | None, source: str) -> 
     if not row.number and not known:
         values["description"] = _described(row)
     if not own_price:
-        usual = line.markup_percent if own_markup else markup
+        usual = own_percent if own_markup else markup
         values |= {"unit_price": None, "said": None, "source": source}
         values |= {"markup_percent": usual, "usual_markup": usual is not None and not own_markup}
     return Entry.model_validate(line.model_dump() | values)

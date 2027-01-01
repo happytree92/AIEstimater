@@ -613,7 +613,8 @@ def names_another_car(label: str, car: Car) -> bool:
 _PARTS_ONLY = re.compile(
     r"\b(?:parts? only|only (?:the )?parts?|just (?:the |some )?parts?(?!\w| and\b)"
     r"|(?:no|without|skip the|don't need|not doing the) (?:labou?r|install(?:ation)?)"
-    r"|over the counter|(?:he|she|they)(?:'s| is|'re| are)? (?:doing|installing|putting) )"
+    r"|over the counter|(?:he|she|they)(?:'s| is|'re| are)? (?:doing|installing|putting)"
+    r" (?:it|them|those|these|that|the (?:work|labou?r|install(?:ation)?|job))\b)"
 )
 
 

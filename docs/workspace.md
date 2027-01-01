@@ -813,8 +813,10 @@ QuickBooks**.
 1. In QuickBooks Online, open **Reports**, then **Sales by Product/Service Detail**. Choose all dates, and
    export it as CSV. Choose that file here as it is. The app finds the headings by itself and needs the
    number, the date, the amount, and the product or the description. Sales by Customer Detail works too.
-   Such an export has no sales tax, so its totals are before tax. The app never reads the customer's
-   column or the names of groups. It does keep the descriptions, so look for names in them.
+   Such an export has no sales tax, so its totals are before tax. The app never keeps anything from the
+   customer's column. It does keep the descriptions, so look for names in them. In Sales by Product/Service
+   Detail the product stands above its rows. The app uses it only if the customer stands in every row, and
+   none has the name of a product. Leave that column in: without it no hours are read.
    A file in the [app's own layout](#layout-of-the-past-invoices-file) works as before. The page has an empty example.
 2. Choose **Check file**. The answer says what is new, already saved, different from what is saved,
    imported as PDFs, refused and why, or possibly there twice. Nothing is saved yet. Lists show the

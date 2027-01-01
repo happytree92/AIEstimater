@@ -213,6 +213,17 @@ def test_the_next_quote_for_the_same_work_starts_with_the_list(shop: Shop) -> No
         assert secret not in seen, secret
 
 
+def test_a_line_if_needed_stays_outside_the_total(shop: Shop) -> None:
+    cam_quote(shop)
+    words = "the seal only if needed"
+    only = {"line": line_id(shop, SEAL), "action": "if_needed", "quantity": ""}
+    say(shop, words, ("change_line", only))
+    assert "Only if needed, outside the total: " in say(shop, SAVE, save())
+    open_chat(shop, "chat-2", job(CAMARO), message="Cam, 2010 Camaro")
+    found = lines(shop)
+    assert [name for name, line in found.items() if line.get("if_needed")] == [SEAL]
+
+
 def test_the_reply_shows_what_it_saved(shop: Shop) -> None:
     said = notes(cam_list(shop))
     for shown in ("cam list", "2010 chevrolet camaro 6.2l", *map(str.casefold, NAMES)):

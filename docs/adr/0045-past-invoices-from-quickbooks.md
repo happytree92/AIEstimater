@@ -48,6 +48,8 @@ Option 2: the table `past_invoices` (migration 0013).
   the PDF can show them. Customer and price columns, notes and invoice numbers don't go to the AI.
 - An invoice that was corrected in QuickBooks can be replaced since 0.15.0, if the owner says so. What was left out
   stays left out, and a vehicle that the saved one has stays too.
-- Since 0.15.0 the ordinary Sales by Product/Service Detail export loads too. It has no tax.
+- Since 0.15.0 the ordinary Sales by Product/Service Detail export loads too. It has no tax. It names a product only above
+  its rows, where another report names the customer. So that name counts only if the title says products, the customer
+  stands in every row, and no such name is a customer's. For this alone that column is compared, and nothing of it is kept.
 - **A downgrade below 0013 deletes the imported invoices,** and what the owner left out. Loading the file again brings back only the invoices. Going back to the version before needs no downgrade.
 - How we would know this was wrong: the owner has to load the same invoices as PDFs too, or many invoices are listed as changed that nobody corrected.

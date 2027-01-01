@@ -816,7 +816,7 @@ async function settings() {
       "<h3>Rates</h3>" +
       '<div class="pair">' +
       field("hourly", "Default labor rate ($/hr)", p.hourly_rate) +
-      field("taxRate", "Default tax (%)", p.tax_percent ?? "") +
+      field("taxRate", "Default tax (%)", p.tax_percent ?? "", "Asked in the chat") +
       "</div>" +
       '<div class="pair">' +
       field("markupRate", "Markup on special-order parts (%)", p.markup_percent, "Not set") +
@@ -1292,7 +1292,7 @@ async function perform(action, b) {
         {
           business: $("business").value,
           contact: $("contact").value,
-          tax_percent: $("taxRate").value,
+          tax_percent: $("taxRate").value.trim() || null,
           hourly_rate: $("hourly").value || null,
           markup_percent: percentage($("markupRate").value),
           card_fee: feeSetting($("cardRate").value, $("cardBase").value, $("cardTaxed").checked),
