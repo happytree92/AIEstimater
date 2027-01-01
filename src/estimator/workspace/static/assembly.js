@@ -80,11 +80,11 @@ export function assemblyTools({
               '<label class="choice"><input type="checkbox" data-reuse><span>' +
               esc(types[row.kind]) +
               " · " +
-              esc(row.quantity) +
-              " × " +
+              (row.quantity == null ? "" : esc(row.quantity) + " × ") +
               esc(row.code) +
               " " +
               esc(p ? p.description || p.name : row.description) +
+              (row.if_needed ? " · if needed, not in the total" : "") +
               "<br><small>" +
               note +
               "</small></span></label>"
@@ -101,6 +101,8 @@ export function assemblyTools({
         if (!box.checked) return;
         const { kind, quantity, product: p, unresolved, review } = rows[i];
         items.push({
+          ...(rows[i].if_needed ? { if_needed: {} } : {}),
+          ...(rows[i].section ? { section: rows[i].section } : {}),
           ...(p ? { kind, quantity, ...product(p) } : rowOf(rows[i])),
           concern: unresolved
             ? "Verify changed or missing catalogue item and unit."

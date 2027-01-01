@@ -13,6 +13,7 @@ from collections.abc import Sequence, Set
 from decimal import Decimal
 
 from estimator.tools.agreed import doubt, numbers_chosen
+from estimator.tools.big_jobs import budget_places, without
 from estimator.tools.held import (
     drops_change,
     had_value,
@@ -139,6 +140,7 @@ class Answers:
         self._refused: list[tuple[int, Entry, Held, list[Unused]]] = []
         self._not_said: set[str] = set()  # lines for which the AI quoted other words
         self._work: frozenset[str] = frozenset()  # the words that name the work of the quote
+        self._own: set[int] = set()  # those of them that are for one line, or a budget
         self._rates: set[int] = set()  # the numbers in the latest message that are now a rate
         self.accepted: set[Decimal] = set()  # numbers in a yes, which are no new prices
         self.before: Document | None = None  # the quote as it was when this reply began
@@ -274,14 +276,30 @@ class Answers:
     def rate(self, doc: Document, which: Which, words: str, *, is_set: bool) -> Rate:
         """The tax rate, labor rate or markup in the owner's latest message."""
         known = self._known(self.latest, doc.lines)
+        said, kept = self.said, None
+        if self._own:  # a markup for one line, or the budget, says nothing about this rate
+            left, kept = without(said[-1], self._own)
+            spots = frozenset(at for at, place in enumerate(kept) if place in known.places)
+            said, known = [*said[:-1], left], known._replace(places=spots)
         try:
-            rate = read_rate(words, self.said, which, self._asked, is_set=is_set, known=known)
+            rate = read_rate(words, said, which, self._asked, is_set=is_set, known=known)
         except RefusedError as exc:
             raise ToolError(str(exc)) from None
+        if kept is not None:
+            rate = rate._replace(places=frozenset(kept[place] for place in rate.places))
         if any(self._use((self.latest, place), doc.lines) == "line" for place in rate.places):
             raise ToolError("That number is a price or the hours of a line. Ask for the rate.")
         self._rates |= rate.places
         return rate
+
+    def taken(self, place: int | None, lines: Sequence[Entry]) -> None:
+        """A number of the latest message is a markup or a budget, and so no price of a line."""
+        if place is None:
+            return
+        if any((self.latest, place) in self._places(line) for line in lines):
+            raise ToolError("That number is a price or the hours of a line. Ask for the other one.")
+        self._rates.add(place)
+        self._own.add(place)
 
     # --- One use for each number ------------------------------------------------------
 
@@ -299,6 +317,7 @@ class Answers:
     def _rate_places(self, at: int, lines: Sequence[Entry]) -> frozenset[int]:
         """The numbers of message `at` that are a rate, also before the AI has set it."""
         now = frozenset(self._rates) if at == self.latest else frozenset()
+        now |= budget_places(self.said[at])  # what the customer wants to spend is no price either
         return now | rate_places(self.said[at], self._asked[at], self._known(at, lines))
 
     def _known(self, at: int, lines: Sequence[Entry]) -> Known:
@@ -686,6 +705,7 @@ class Answers:
         used = {n.place for line in lines for n in self._numbers(line) if n.at == at}
         # An earlier answer to "What markup should I use?" is no newer price for a line.
         used |= self._rates if at == self.latest else self._rate_places(at, lines)
+        used |= budget_places(self.said[at])
         question = hide_quotes(self._asked[at], by_user=False)
         found = unused(self.said[at], used, lines, question)
         for one in found:

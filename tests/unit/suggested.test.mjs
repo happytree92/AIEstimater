@@ -4,8 +4,10 @@ import { stage } from "../../src/estimator/workspace/static/revisions.js";
 import {
   acceptNote,
   copyOf,
+  counts,
   dropSetPrice,
   dropSuggested,
+  linesApart,
   quantityOf,
   onlyTouched,
   suggestedNote,
@@ -148,4 +150,20 @@ test("a copy of an accepted quote needs its own yes", () => {
   assert.equal(waits(copy), true);
   assert.equal(copy.lines[0].decision, null);
   assert.deepEqual([doc.needs_acceptance, doc.lines[0].decision], [false, { reason: "x" }]);
+});
+
+test("an if-needed line stands apart from the total, also without a price", () => {
+  const lines = [
+    { kind: "part", description: "Kit" },
+    { kind: "service", description: "Flywheel", if_needed: {} },
+    { kind: "part", description: "Seal", if_needed: { words: "if needed" } },
+    { kind: "customer_supplied", description: "Belt", if_needed: {} },
+  ];
+  assert.deepEqual(lines.map(counts), [true, false, false, true]);
+  const priced = [{ amount: "450.00" }, { amount: "85.00" }, null, { amount: "0.00" }];
+  assert.deepEqual(linesApart(lines, priced), [
+    { number: 2, name: "Flywheel", amount: "85.00" },
+    { number: 3, name: "Seal", amount: null },
+  ]);
+  assert.equal(linesApart(lines, undefined)[0].amount, null, "while the prices are checked");
 });

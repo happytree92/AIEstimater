@@ -1,5 +1,6 @@
 """Customer document. Only project fields explicitly intended for the customer."""
 
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 from html import escape
@@ -41,6 +42,46 @@ def paragraph(
 
 def money(amount: Decimal) -> str:
     return f"${amount:,.2f}"
+
+
+def _table(rows: list[list[Paragraph]], more: Sequence[tuple[Any, ...]] = ()) -> Table:
+    return Table(
+        rows,
+        colWidths=[25, 101, 164, 54, 86, 98],
+        repeatRows=1,
+        style=TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(INK)),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f6f5")]),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                *more,
+            ]
+        ),
+    )
+
+
+def _in_sections(
+    doc: Document, pricing: Preview, items: dict[str, list[Paragraph]]
+) -> tuple[list[list[Paragraph]], list[tuple[Any, ...]]]:
+    """The rows under the name of their section, with its subtotal, and how they look."""
+    rows: list[list[Paragraph]] = []
+    style: list[tuple[Any, ...]] = []
+    subtotals = {one.name: one.subtotal for one in pricing.sections}
+    for name, lines in doc.by_section():
+        # Row 0 is the heading of the table. A name stays with its first line, and a subtotal with
+        # its last one, so that no page ends or begins with one of them alone.
+        first = len(rows) + 1
+        rows.append([paragraph(name, 9, True, GREEN)] + [paragraph("")] * 5)
+        rows += [items[line.line_id] for _, line in lines]
+        last = len(rows) + 1
+        label = paragraph(f"Subtotal {name}", 8, True, right=True)
+        amount = paragraph(money(subtotals[name]), 8, True, right=True)
+        rows.append([label] + [paragraph("")] * 4 + [amount])
+        style += [("SPAN", (0, first), (-1, first)), ("SPAN", (0, last), (4, last))]
+        style += [("NOSPLIT", (0, first), (-1, first + 1)), ("NOSPLIT", (0, last - 1), (-1, last))]
+    return rows, style
 
 
 def render(
@@ -85,14 +126,21 @@ def render(
         ),
     )
     labels = ["#", "Product / service", "Description", "Qty", "Rate", "Amount"]
-    rows = [[paragraph(label, 8, True, "#ffffff", i > 2) for i, label in enumerate(labels)]]
-    for i, (entry, price) in enumerate(zip(doc.lines, pricing.lines, strict=True), 1):
+    heading = [paragraph(label, 8, True, "#ffffff", i > 2) for i, label in enumerate(labels)]
+    rows, apart = [heading], [heading]
+    drawn = {}
+    grouped = [line for _, lines in doc.by_section() for _, line in lines]
+    place = {line.line_id: at for at, line in enumerate(grouped, 1)}  # numbered as printed
+    for entry, price in zip(doc.lines, pricing.lines, strict=True):
         if price.amount is None or price.unit_price is None:
+            if not entry.counts:
+                continue  # without a price it would read as free. The chat and the page say so.
             raise ValueError("Unpriced line")
         kind = "Labor" if entry.kind == "labour" else entry.kind.replace("_", " ").title()
-        rows.append(
+        group = rows if entry.counts else apart
+        group.append(
             [
-                paragraph(str(i), 8),
+                paragraph(str(place.get(entry.line_id, len(group))), 8),
                 paragraph(entry.code or kind, 8, True),
                 paragraph(
                     entry.description
@@ -104,20 +152,11 @@ def render(
                 paragraph(money(price.amount), 8, True, right=True),
             ]
         )
-    items = Table(
-        rows,
-        colWidths=[25, 101, 164, 54, 86, 98],
-        repeatRows=1,
-        style=TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(INK)),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f6f5")]),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("TOPPADDING", (0, 0), (-1, -1), 8),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-            ]
-        ),
-    )
+        drawn[entry.line_id] = group[-1]
+    items = _table(rows)
+    if pricing.sections:
+        body, style = _in_sections(doc, pricing, drawn)
+        items = _table([heading, *body], style)
     fee = []
     if doc.card_fee and total.card_fee is not None:
         label = f"Card fee ({doc.card_fee.percent}%)"
@@ -147,6 +186,13 @@ def render(
         colWidths=[318, 210],
     )
     story: list[Any] = [header, Spacer(1, 18), items, KeepTogether([Spacer(1, 12), sums])]
+    if len(apart) > 1:
+        title_apart = paragraph("If needed, not in the total", 11, True, GREEN)
+        note = paragraph(
+            "We would charge these only if the work turns out to be needed. Prices are before tax."
+        )
+        top = KeepTogether([Spacer(1, 18), title_apart, Spacer(1, 4), note, Spacer(1, 6)])
+        story.extend([top, _table(apart)])
     if doc.notes:
         story.extend([Spacer(1, 18), paragraph(doc.notes)])
     story.append(KeepTogether([Spacer(1, 32), signature]))

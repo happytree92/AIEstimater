@@ -630,6 +630,13 @@ def _number(at: int, message: _Message, spots: Sequence[tuple[int, int]], item: 
     }
     if inside and inside.keys() <= message.of_car:
         raise VehicleError("That number names the vehicle, and is no price or time.")
+    if len(found) == 2:  # "8 pistons 80 each": how many, and then the price of one
+        count, each_one = sorted(found)
+        one = message.amounts[count]
+        named = re.match(r" ([a-z]+)", message.text[one.end :])
+        is_count = one.kind == "bare" and not one.each and named and stem(named[1]) in names(item)
+        if is_count and message.amounts[each_one].each:
+            del found[count]
     if len(found) != 1:
         raise RefusedError("Quote words that hold exactly one number, a price or time, or ask.")
     place, value = found.popitem()
@@ -1097,4 +1104,26 @@ def _fitting(
             for line in one.lines
         }
         found.append(told if len(best) > 1 == len(told) else best)
+    if hours and len(labor) > 1 and (does := _with_task(about.own, labor)):
+        # "18 hours to pull the engine" isn't for the line that assembles it.
+        found = [lines & does or lines for lines in found]
+        return found or ([does] if len(does) < len(labor) else [])
     return found
+
+
+# "Out and in" and "remove and reinstall" are the same work.
+_TASKS = (
+    re.compile(r"\b(?:out|pull(?:ed|ing)?|remov(?:e|al|ing)|r ?& ?r|tear ?down)\b"),
+    re.compile(r"\b(?:(?:re)?install(?:ing|ation)?|r ?& ?r)\b"),
+    re.compile(r"\b(?:(?:re)?assembl(?:e|y|ing))\b"),
+)
+
+
+def _with_task(text: str, labor: Mapping[str, str]) -> set[str]:
+    """The labor lines that do the kind of work in these words. None if the words don't say."""
+
+    def tasks(words: str) -> set[int]:
+        return {at for at, task in enumerate(_TASKS) if task.search(words.casefold())}
+
+    said = tasks(text)
+    return {line for line, name in labor.items() if said <= tasks(name)} if said else set()

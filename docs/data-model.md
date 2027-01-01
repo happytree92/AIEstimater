@@ -298,6 +298,18 @@ after the owner's yes, and a save clears that price if the quantity is not one.
 - `needs_acceptance` is set when the page changes the vehicle of a quote from the chat or of a copy, and
   when the chat changes the lines, vehicle, rate, tax or card fee, and
   left out otherwise. Any other save in the workspace keeps the stored value, whatever the page sends.
+- An "if needed" line has `if_needed` with the owner's `words`
+  ([ADR-0050](adr/0050-sections-options-and-versions.md)). In a saved draft its `unit_price`,
+  `unit_cost`, `markup_percent`, `usual_markup`, `source`, `said`, `cost_said`, `suggested` and `held`
+  are inside `if_needed`, and so are the hours of a labor line. The usual fields are empty, so 0.14.0
+  finds no price and asks. `Entry` moves them at every read and write, and the app itself sees them in
+  the usual place. A comparison with an invoice doesn't count such a line as quoted.
+- A line may have a `section`, without control characters. Names that differ only in case or spaces are
+  stored as the first line spells them, and "Other" is stored as none. It is left out when empty. 0.14.0
+  ignores it, shows the same total, and drops it when it saves. It is no part of what a yes is about.
+- `budget` is what the customer wants to spend, and `version` the shop's own name for this version of the
+  quote. Neither is on the PDF or part of what a yes is about. Both are left out when not set, and
+  0.14.0 ignores them and drops them when it saves.
 - `Document.accept` moves suggested values into the real fields, and `source` then says where
   they came from. `Document.for_customer` is the gate before a PDF, so an export never holds a
   suggested value or a mark.
@@ -347,6 +359,11 @@ the markup stay priced, because each line has its own `markup_percent`.
 quote reaches such a line, also while it waits (`held.kept`). One that the owner typed for the line stays.
 It is left out when not set, and 0.10.1 to 0.13.0 drop it. In a draft without it, a line with a `source`
 follows the quote, because the chat set its markup. Any other line keeps its markup, and the reply says so.
+
+`markup_said` on a line is a markup that the owner gave for that line alone: `percent` and their `words`. While the line has a cost and no price, `markup_percent` has the
+same number. It stays while the line waits, and goes when another markup is typed in the workspace. It is
+left out when not set. 0.14.0 ignores it and still reads `markup_percent`, so the total is the same. It
+drops the field when it saves, and gives the line the usual markup if the cost comes only there.
 
 `estimates.shown_generation` is the version of the quote that the chat drew last, written in the
 same transaction. It is null for a quote that the chat hasn't shown since the upgrade.

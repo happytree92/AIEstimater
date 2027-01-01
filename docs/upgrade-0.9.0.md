@@ -30,13 +30,21 @@ Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md)
   file in **Administration**. The app never reads the customer's column. You can search the saved invoices, open their
   rows, replace those that changed, and add a vehicle. **Invented invoices only,** until customer privacy is done.
 - **Numbers that a web page gave** stay readable when the chat asks about them.
+- **Big jobs.** Lines can stand in [sections](workspace.md#sections) with subtotals. Work that is only “if needed” has a
+  price and stays out of the total. Outside work can have a markup of its own. One message can hold prices for many
+  lines. Say “make a second version” to compare two quotes, and “his budget is 15 grand” to see what is left.
 
 **Known problems.** Those of 0.14.0 below still apply.
 
+- **The chat changes and accepts only the newest version of a quote.** Open the other one in the workspace.
+- **A discount in the middle of a list of prices,** as in “pump 189, chain 20 off, gasket 72”, makes the chat ask about
+  the prices beside it too.
 - **The ordinary export has no sales tax,** so those totals are before tax. Names in descriptions are kept.
   Excel files don't load, only CSV.
 
-**Going back to 0.14.0** needs no restore. Put your own profile files back as they were.
+**Going back to 0.14.0** needs no restore. Put your own profile files back as they were. An “if needed” line then
+has no price and asks for one, and what you enter there counts in the total. Sections, names of versions and
+budgets don't show, and a quote that you save there loses them.
 
 ## From 0.13.0 to 0.14.0
 

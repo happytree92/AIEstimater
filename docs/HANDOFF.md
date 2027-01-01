@@ -24,9 +24,7 @@ Last updated: 2027-01-01, during the work on 0.15.0.
 |---|---|---|
 | - | Fixes from the live test of 0.14.0 | Built |
 | 5, Load | The ordinary QuickBooks Online export, search and corrections | Built |
-| 3.3 | "If needed" lines | `feat/if-needed-lines`, unfinished |
-| 3.1, 3.2 | Sections and outside work | `feat/outside-work`, half built |
-| 3.4, 3.5 | Many prices in one message, two versions, a budget | Tests only, on `test/price-lists` |
+| 3.1 to 3.5 | Sections, outside work, "if needed" lines, many prices in one message, two versions and a budget | Built |
 | 4 | The looks of the PDF, with its settings in Administration | Not started |
 | 5, Protect | Customer privacy. Deleting and keeping data need the Owner's answers (§3) | Not started |
 

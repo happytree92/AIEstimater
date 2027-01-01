@@ -18,10 +18,13 @@ tools:
   - set_job
   - add_lines
   - change_line
+  - set_section
   - set_price
   - set_hours
   - set_rate
   - set_card_payment
+  - set_budget
+  - copy_quote
   - leave_out
   - look_up
   - save_job_list

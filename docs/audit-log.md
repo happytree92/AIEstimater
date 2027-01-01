@@ -1245,3 +1245,13 @@ See ADR-0037 and D-078. No server deployment.
 - **The customer is never read:** not the column, and not the names of groups, which are customers in one report.
 - **A vehicle is read only from one clear text.** A range of years or a second vehicle leaves it empty.
 - **A saved invoice can be replaced,** which ADR-0045 had left open. Nothing can be deleted yet.
+
+## 2027-01-01 — Big jobs: sections, outside work, "if needed", two versions, a budget (agent)
+
+- **Joined from the two saved branches.** Storage, the page, the PDF and the engine side are as they were designed. The
+  reading of the owner's words was written again, in one file of a tenth of the size (D-115).
+- **What the saved tests found in the new code:** a mark that the AI set for a line that the owner's sentence didn't name,
+  and a markup for one line that stopped the app from reading one for the whole quote in the same message.
+- **Ten prices in one message land on ten lines,** in eight layouts. Shifted by one line, all are refused.
+- **A version is a whole quote of its own.** So going back loses nothing but its name.
+- No real AI has used these tools yet.
