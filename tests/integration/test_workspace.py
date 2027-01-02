@@ -12,8 +12,7 @@ from sqlalchemy.orm import Session
 
 from estimator.api.app import create_app
 from estimator.db import migrate
-from estimator.db.models import Export, Reconciliation, Shop
-from estimator.workspace.assistant import PASTED
+from estimator.db.models import AssistantEvent, Export, Reconciliation, Shop
 from estimator.workspace.history import exported
 from tests.conftest import make_app, make_settings
 
@@ -65,13 +64,14 @@ def test_workspace_opt_in_and_admin(app: TestClient) -> None:
         login(client, ADMIN)
         assert (
             client.put(
-                API + "/settings", json={"business": "Demo", "guidance": "Internal only"}
+                API + "/settings", json={"business": "Demo", "knowledge": "Ask first"}
             ).status_code
             == 200
         )
-        assert client.get(API + "/start").json()["settings"]["guidance"] == "Internal only"
+        assert client.get(API + "/settings/usage").status_code == 200
         login(client)
-        assert "guidance" not in client.get(API + "/start").json()["settings"]
+        assert client.get(API + "/start").json()["settings"]["knowledge"] == "Ask first"
+        assert client.get(API + "/settings/usage").status_code == 403
         client.post(API + "/logout")
         assert client.get(API + "/estimates").status_code == 401
 
@@ -211,85 +211,6 @@ def test_import_is_idempotent_and_private(app: TestClient) -> None:
                 == 400
             )
         assert client.get(API + "/start").json()["parts"] == 1
-
-
-def test_draft_suggestions_are_private_and_unpriced_by_model(fresh_db: str) -> None:
-    from estimator.api.services import build_services
-    from tests.conftest import FakeLlm, MemoryRecorder, final
-
-    settings = make_settings(database_url=fresh_db, workspace_password=OWNER, admin_password=ADMIN)
-    services = build_services(settings)
-    llm = FakeLlm(
-        [
-            '{"items":[{"kind":"part","description":"Hose","code":"SIM-103"},'
-            '{"kind":"labour","description":"Fit hose"}]}',
-            final(),
-        ]
-    )
-    services.llm = llm
-    recorder = MemoryRecorder()
-    services.recorder = recorder
-    request = {"vehicle": "Example coupe", "brief": "Fit new hose"}
-    with TestClient(create_app(settings, services)) as client:
-        login(client, ADMIN)
-        client.post(API + "/inventory", json={"content": CSV + ROW, "confirm": True})
-        client.post(API + "/estimates", json=DOC)
-        login(client)
-        response = client.post(API + "/suggest", json=request)
-        assert response.status_code == 200
-        first, second = response.json()["items"]
-        assert first["unit_price"] == "3.50"
-        assert first["catalogue_id"] == "001"
-        assert "unit_price" not in second
-        assert len(client.get(API + "/estimates").json()) == 1
-        assert recorder.calls[0].input_tokens == 11
-        assert "brief" not in recorder.calls[0].request
-        assert recorder.calls[0].request_id == response.headers["x-request-id"]
-        assert recorder.calls[0].stop_reason == "end_turn"
-        params = llm.requests[0].provider_params()
-        assert params["tools"][0]["max_uses"] == 3
-        assert params["output_config"] == {"effort": "medium"}
-        assert DOC["customer"] not in str(params)
-        assert LINE["unit_cost"] not in str(params)
-        private = request | {"brief": "test@example.com"}
-        assert client.post(API + "/suggest", json=private).status_code == 400
-        named = request | {"brief": "Fit new hose for Mike Jones"}
-        assert client.post(API + "/suggest", json=named).status_code == 400
-        for pasted in PASTED_CARTS:
-            for part in ("brief", "vehicle"):
-                if len(pasted) < 100 or part == "brief":
-                    said = client.post(API + "/suggest", json=request | {part: pasted})
-                    assert (said.status_code, said.json()["detail"]) == (400, PASTED)
-        assert len(llm.requests) == 1
-        login(client, ADMIN)
-        duplicate = ROW.replace("001,", "002,")
-        client.post(API + "/inventory", json={"content": CSV + duplicate, "confirm": True})
-        login(client)
-        candidate = client.post(API + "/suggest", json=request).json()["items"][0]
-        assert "Multiple inventory records" in candidate["concern"]
-        assert "unit_price" not in candidate
-        for output in (
-            '{"items":[{"kind":"part","description":"test","unit_price":"500"}]}',
-            '{"items":[{"kind":"part","description":"test $125"}]}',
-            '{"items":[{"kind":"part","description":"Install 4 clamps"}]}',
-            '{"items":[{"kind":"labour","description":"Allow two hours"}]}',
-            '{"items":[{"kind":"part","description":"Hose","code":"4"}]}',
-            '{"items":[{"kind":"part","description":"Hose"}],"questions":["Allow ½ hour?"]}',
-            '{"items":[{"kind":"part","description":"Test","code":"4hrs"}]}',
-            '{"items":[],"answer":"Allow 5 L of oil"}',
-            '{"items":[],"answer":"Price USD 2024 model"}',
-            '{"items":[],"answer":"Allow 3.5L"}',
-            '{"items":[],"answer":"Use 5.0L engine oil"}',
-            '{"items":[],"answer":"Add 5.0L engine coolant"}',
-            '{"items":[],"questions":["Use 5.0L engine coolant?"]}',
-            '{"items":[{"kind":"material","description":"Add 5.0L engine coolant"}]}',
-            "not JSON",
-        ):
-            llm.script = [output, final()]
-            assert client.post(API + "/suggest", json=request).status_code == 502
-            assert recorder.calls[-1].error_type
-        assert recorder.calls[-1].error_type == "invalid_json"
-        assert recorder.calls[-1].output_tokens == 7
 
 
 def test_root_serves_login_without_redirect(app: TestClient) -> None:
@@ -589,29 +510,6 @@ def test_private_technical_pages(app: TestClient) -> None:
         assert client.get(path + f"/{key}").status_code == 401
 
 
-def test_decimal_dimensions_never_alias_catalogue_prices(fresh_db: str) -> None:
-    from estimator.api.services import build_services
-    from tests.conftest import FakeLlm, final
-
-    settings = make_settings(database_url=fresh_db, workspace_password=OWNER, admin_password=ADMIN)
-    services = build_services(settings)
-    services.llm = FakeLlm(
-        [
-            '{"items":[{"kind":"part","description":"Bolt","code":"M15"},'
-            '{"kind":"part","description":"Bolt","code":"m1.5"}]}',
-            final(),
-        ]
-    )
-    with TestClient(create_app(settings, services)) as client:
-        login(client, ADMIN)
-        csv = CSV + ROW.replace("SIM-103", "M1.5")
-        client.post(API + "/inventory", json={"content": csv, "confirm": True})
-        response = client.post(API + "/suggest", json={"vehicle": "Synthetic", "brief": "Bolt"})
-        wrong, exact = response.json()["items"]
-        assert "unit_price" not in wrong
-        assert exact["unit_price"] == "3.50"
-
-
 def test_admin_history_score_is_aggregate_only(app: TestClient) -> None:
     with app as client:
         path = API + "/history-check"
@@ -650,8 +548,6 @@ def test_local_pilot_without_provider(fresh_db: str) -> None:
     with TestClient(create_app(settings)) as client:
         login(client)
         assert client.get(API + "/start").json()["local_only"] is True
-        body = {"vehicle": "Example coupe", "brief": "Replace intake"}
-        assert client.post(API + "/suggest", json=body).status_code == 503
         assert client.post("/v1/chat/completions", json={}).status_code == 404
         assert client.get("/readyz").status_code == 200
 
@@ -735,207 +631,42 @@ def test_templates_reuse_work_without_customer_or_stale_prices(app: TestClient) 
         assert client.get(f"{path}/{number}/2").status_code == 404
 
 
-PASTED_CARTS = (
-    "https://www.rockauto.com/en/cart/?cartid=" + "0123456789abcdef" * 2,
-    "please check\nBZORBLAX X1234 Coated Info\nFront\n$42.50\n2\n$85.00 RemoveRemove",
-)
-
-
-def test_private_assistant_history_and_budget(fresh_db: str) -> None:
-    from estimator.api.services import build_services
-    from tests.conftest import FakeLlm, final
-
-    settings = make_settings(database_url=fresh_db, workspace_password=OWNER, admin_password=ADMIN)
-    services = build_services(settings)
-    llm = FakeLlm(['{"answer":"Check clearance","items":[],"questions":["Which kit?"]}', final()])
-    services.llm = llm
-    with TestClient(create_app(settings, services)) as client:
-        login(client, ADMIN)
-        prefs: dict[str, Any] = {
-            "guidance": "Prefer manufacturer catalogues",
-            "knowledge": "Private checklist",
-            "monthly_calls": 1,
-        }
-        client.put(API + "/settings", json={"guidance": "Old rule"}).raise_for_status()
-        client.put(API + "/settings", json=prefs).raise_for_status()
-        assert client.get(API + "/assistant").json()["history"][0]["guidance"] == "Old rule"
-        client.post(
-            API + "/inventory", json={"content": CSV + ROW, "confirm": True}
-        ).raise_for_status()
-        login(client)
-        assert "history" not in client.get(API + "/assistant").json()
-        assert client.post(API + "/assistant/test").status_code == 403
-        doc = client.post(API + "/estimates", json=DOC).json()
-        path = API + f"/estimates/{doc['id']}/conversation"
-        question = {"message": "Check private hose", "generation": doc["generation"]}
-        local = client.post(path, json=question)
-        local.raise_for_status()
-        assert local.json()["catalogue"][0]["unit_price"] == "3.50"
-        assert local.json()["checks"]
-        public = {
-            "provider": "anthropic",
-            "brief": "Review cooling",
-            "vehicle": "Sample coupe",
-            "guidance": prefs["guidance"],
-            "context": "Prior query",
-        }
-        for override, status in [
-            ({"provider": "openai"}, 409),
-            ({"brief": DOC["customer"]}, 400),
-            ({"context": "test@example.com"}, 400),
-        ]:
-            assert (
-                client.post(path, json=question | {"public": public | override}).status_code
-                == status
-            )
-        before = client.get(path).json()
-        for pasted in PASTED_CARTS:
-            asked = [question | {"message": pasted}]
-            asked += [
-                question | {"public": public | {part: pasted}}
-                for part in ("brief", "context", "guidance", "vehicle")
-                if len(pasted) < 100 or part != "vehicle"
-            ]
-            for body in asked:
-                said = client.post(path, json=body)
-                assert (said.status_code, said.json()["detail"]) == (400, PASTED)
-        assert client.get(path).json() == before
-        assert not llm.requests
-        post = question | {"public": public}
-        assert client.post(path, json=post | {"generation": 99}).status_code == 409
-        reply = client.post(path, json=post)
-        reply.raise_for_status()
-        assert reply.json()["turn"]["questions"] == ["Which kit?"]
-        provenance = reply.json()["turn"]["provenance"]
-        assert provenance["model"] == llm.requests[0].model
-        assert len(provenance["prompt_hash"]) == 64
-        assert provenance["adapter"] == "anthropic-1"
-        params = str(llm.requests[0].provider_params())
-        assert "Prior query" in params
-        assert prefs["guidance"] in params
-        for private in [
-            DOC["customer"],
-            prefs["knowledge"],
-            "SIM-103",
-            question["message"],
-            "Test kit",
-        ]:
-            assert private not in params
-        reopened = client.get(path).json()
-        assert len(reopened) == 2
-        assert reopened[-1]["message"] == question["message"]
-        assert reopened[-1]["shared"] == public["brief"]
-        assert client.get(path.removesuffix("/conversation")).json() == doc
-        assert client.post(path, json=post).status_code == 429
-        assert (
-            client.post(API + "/suggest", json={"vehicle": "Car", "brief": "check"}).status_code
-            == 429
-        )
-        assert client.post(path, json=question).status_code == 200
-        login(client, ADMIN)
-        assert client.get(API + "/assistant").json()["used"] == 1
-
-
-def test_openai_workspace_and_failed_attempt(
-    fresh_db: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import httpx2
-
-    settings = make_settings(
-        database_url=fresh_db,
-        workspace_password=OWNER,
-        admin_password=ADMIN,
-        ANTHROPIC_API_KEY=None,
-        openai_key="synthetic",
-    )
-    calls = []
-
-    async def post(
-        self: Any, url: str, *, headers: dict[str, str], json: dict[str, Any]
-    ) -> httpx2.Response:
-        assert url == "https://api.openai.com/v1/responses"
-        assert json["store"] is False
-        assert json["max_tool_calls"] == 3
-        calls.append(json)
-        block = {
-            "type": "output_text",
-            "text": '{"answer":"Check 5W-30 for the 2.0L I4 engine","items":[]}',
-            "annotations": [{"type": "url_citation", "url": "https://example.org/test"}],
-        }
-        return httpx2.Response(
-            200 if len(calls) < 3 else 503,
-            request=httpx2.Request("POST", url),
-            json={
-                "status": "completed",
-                "model": "synthetic-served",
-                "output": [{"type": "web_search_call"}, {"type": "message", "content": [block]}],
-                "usage": {"input_tokens": 10, "output_tokens": 8},
-            },
-        )
-
-    monkeypatch.setattr(httpx2.AsyncClient, "post", post)
-    with TestClient(create_app(settings)) as client:
-        login(client, ADMIN)
-        assert client.get(API + "/assistant").json()["provider"] == "openai"
-        assert client.post(API + "/assistant/test").json() == {"provider": "openai"}
-        payload = {"vehicle": "Synthetic", "brief": "Check"}
-        assert client.post(API + "/suggest", json=payload).json()["sources"] == [
-            "https://example.org/test"
-        ]
-        assert client.post(API + "/suggest", json=payload).status_code == 502
-        info = client.get(API + "/assistant").json()
-        assert info["used"] == 3
-        assert info["tokens"] == 36
-
-    from sqlalchemy import create_engine, select
-
-    from estimator.db.models import LlmCall
-
+def test_settings_and_conversations_of_0_15_0(app: TestClient, fresh_db: str) -> None:
+    """Its assistant had public instructions, and turns. Nothing reads them now."""
+    old = {"business": "Demo", "contact": "", "hourly_rate": None, "guidance": "Old rule"}
+    checklist = {"knowledge": "First", "provider": "anthropic", "monthly_calls": 5}
     engine = create_engine(fresh_db)
     try:
-        with engine.connect() as db:
-            rows = db.execute(select(LlmCall).order_by(LlmCall.ts)).mappings().all()
-            assert rows[1]["served_model"] == "synthetic-served"
-            assert rows[1]["response"] == {"search_calls": 1}
-            assert rows[2]["error_type"] == "provider_unavailable"
+        with app as client:
+            login(client, ADMIN)
+            number = client.post(API + "/estimates", json=DOC).json()["id"]
+            with Session(engine) as db, db.begin():
+                db.merge(Shop(id=1, preferences=old, assistant=checklist))
+                before = {"guidance": "Older rule", "knowledge": "Before that"}
+                db.add(AssistantEvent(kind="instructions", data=before))
+                turn = {"message": "Check the hose", "answer": "Check it"}
+                db.add(AssistantEvent(kind="turn", estimate_id=number, data=turn))
+            settings = client.get(API + "/start").json()["settings"]
+            assert "guidance" not in settings
+            assert (settings["knowledge"], settings["provider"]) == ("First", "anthropic")
+            assert client.get(f"{API}/estimates/{number}").status_code == 200
+            client.put(API + "/settings", json=settings | {"contact": "555"}).raise_for_status()
+            client.put(API + "/settings", json=settings | {"knowledge": "Next"}).raise_for_status()
+            assert client.put(API + "/settings", json={"guidance": "x"}).status_code == 422
+            usage = client.get(API + "/settings/usage").json()
+            assert (usage["used"], usage["tokens"]) == (0, 0)
+            # Only a changed checklist is kept as an earlier version.
+            assert [row["knowledge"] for row in usage["history"]] == ["First", "Before that"]
+        with Session(engine) as db:
+            shop = db.get_one(Shop, 1)
+            assert shop.preferences["guidance"] == "Old rule", "0.15.0 finds it again"
+            assert shop.assistant is not None
+            assert shop.assistant["provider"] == "anthropic"
+            kinds = select(AssistantEvent.data).where(AssistantEvent.kind == "instructions")
+            saved = db.scalars(kinds.order_by(AssistantEvent.id)).all()
+            assert saved == [before, {"guidance": "Old rule", "knowledge": "First"}]
     finally:
         engine.dispose()
-
-
-@pytest.mark.parametrize("timeout", [False, True])
-def test_failed_research_keeps_local_matches(fresh_db: str, timeout: bool) -> None:
-    from estimator.api.services import build_services
-    from tests.conftest import FakeLlm, final
-
-    settings = make_settings(database_url=fresh_db, workspace_password=OWNER, admin_password=ADMIN)
-    services = build_services(settings)
-    llm = FakeLlm([TimeoutError()] if timeout else ["malformed", final()])
-    services.llm = llm
-    with TestClient(create_app(settings, services)) as client:
-        login(client, ADMIN)
-        rows = ROW.replace("Hose, by the foot", "Ignition coil") + ROW.replace(
-            "001,", "002,"
-        ).replace("Hose, by the foot", "Engine oil")
-        client.post(
-            API + "/inventory", json={"content": CSV + rows, "confirm": True}
-        ).raise_for_status()
-        doc = client.post(API + "/estimates", json=DOC).json()
-        path = API + f"/estimates/{doc['id']}/conversation"
-        public = {
-            "provider": "anthropic",
-            "vehicle": "Demo coupe",
-            "brief": "Check oil",
-            "guidance": "",
-        }
-        body = {"generation": doc["generation"], "message": "oil", "public": public}
-        response = client.post(path, json=body)
-        response.raise_for_status()
-        data = response.json()
-        assert data["turn"]["provider"] == "local"
-        assert "research failed" in data["turn"]["answer"]
-        assert not data["turn"]["shared"]
-        assert [item["description"] for item in data["catalogue"]] == ["Engine oil"]
-        assert len(llm.requests) == 1
 
 
 def test_previous_settings_contract_after_save(app: TestClient, fresh_db: str) -> None:
@@ -1022,21 +753,10 @@ def test_private_build_revision_and_units(app: TestClient, fresh_db: str) -> Non
         checks = client.get(path + "/scope").json()
         assert "[rule] Review scope" in checks
         assert "Line 1 · check against excluded scope" in checks
-        turn = {"generation": 2, "message": "Replace test kit with cooling kit; remove line 1"}
-        result = client.post(path + "/conversation", json=turn).json()
-        assert [c["choices"] for c in result["changes"]] == [[0], [0]]
-        assert result["changes"][0]["replacement"] == "cooling kit"
-        assert len(result["labour"]) == 1
-        hours = result["labour"][0]
-        assert hours["indices"] == [1]
-        assert (hours["low"], hours["hours"], hours["high"]) == ("8", "10", "12")
-        assert len(hours["sources"]) == 3
-        assert client.get(path).json()["document"]["lines"][0]["description"] == "Test kit"
         pdf = client.post(path + "/export", json={"generation": 2})
         text = PdfReader(BytesIO(pdf.content)).pages[0].extract_text()
         assert "Private confirmation" not in text
         assert "Review scope" not in text
-        assert client.post(path + "/conversation", json=turn).status_code == 409
     try:
         with engine.connect() as db:
             for column in (Estimate.customer_id, Estimate.vehicle_id):
@@ -1059,88 +779,17 @@ def test_supplier_costs_require_shipping(app: TestClient) -> None:
         )
 
 
-def test_technical_edits_need_owner_action(fresh_db: str) -> None:
-    from estimator.api.services import build_services
-    from tests.conftest import FakeLlm, final
-
-    settings = make_settings(database_url=fresh_db, workspace_password=OWNER)
-    services = build_services(settings)
-    llm = FakeLlm(['{"items":[],"edits":[{"action":"supply","target":"Test kit"}]}', final()])
-    services.llm = llm
-    with TestClient(create_app(settings, services)) as client:
-        login(client)
-        doc = client.post(API + "/estimates", json=DOC).json()
-        path = API + f"/estimates/{doc['id']}"
-        public = {
-            "vehicle": "Coupe",
-            "brief": "Owner brings test kit",
-            "provider": "anthropic",
-            "guidance": "",
-        }
-        result = client.post(
-            path + "/conversation",
-            json={"message": "Revise this", "generation": 1, "public": public},
-        )
-        assert result.json()["changes"][0]["choices"] == [0]
-        assert client.get(path).json() == doc
-        assert DOC["customer"] not in str(llm.requests[0].provider_params())
-
-
-def test_conversation_across_exports_and_copy(app: TestClient) -> None:
-    with app as client:
-        login(client)
-
-        def create_job() -> str:
-            return API + "/estimates/" + str(client.post(API + "/estimates", json=DOC).json()["id"])
-
-        job = create_job()
-        path = job + "/conversation"
-        client.post(path, json={"message": "Check fitment", "generation": 1}).raise_for_status()
-        client.post(job + "/export", json={"generation": 1}).raise_for_status()
-        client.put(
-            job,
-            json={
-                "generation": 2,
-                "document": DOC | {"lines": []},
-                "decisions": {"exclude": "Test kit"},
-            },
-        ).raise_for_status()
-        for i in range(20):
-            client.post(
-                path, json={"message": f"Review option {i}", "generation": 3}
-            ).raise_for_status()
-        turns = client.get(path).json()
-        assert len(turns) == 20
-        assert turns[0]["after_revision"] == 1
-        assert turns[0]["revision_changes"] == ["Exclusions updated", "Removed · Test kit"]
-        earlier = client.get(path, params={"before": turns[0]["cursor"]}).json()
-        assert len(earlier) == 1
-        assert earlier[0]["after_revision"] == 0
-        assert earlier[0]["message"] == "Check fitment"
-        assert client.get(create_job() + "/conversation").json() == []
-
-
-def test_nested_revision_branches_keep_only_ancestor_context(
-    app: TestClient, fresh_db: str
-) -> None:
+def test_nested_revision_branches(app: TestClient, fresh_db: str) -> None:
     with app as client:
         login(client, ADMIN)
         root = API + "/estimates/"
         source = client.post(root, json=DOC).json()["id"]
         job = root + str(source)
 
-        def talk(path: str, generation: int, message: str) -> None:
-            client.post(
-                path + "/conversation", json={"message": message, "generation": generation}
-            ).raise_for_status()
-
         def fork(path: str, generation: int) -> dict[str, Any]:
             response = client.post(path + "/revisions/1/branch", json={"generation": generation})
             response.raise_for_status()
             return dict(response.json())
-
-        def messages(path: str) -> list[str]:
-            return [r["message"] for r in client.get(path + "/conversation").json()]
 
         def bill(number: int, ref: str) -> int:
             pair = {
@@ -1152,12 +801,10 @@ def test_nested_revision_branches_keep_only_ancestor_context(
             saved = client.post(API + "/pairs", json=pair | checked(preview, "Test kit install"))
             return int(saved.json()["id"])
 
-        talk(job, 1, "Original scope")
         client.put(
             job, json={"generation": 1, "document": DOC, "decisions": {"include": "Hose"}}
         ).raise_for_status()
         original = client.post(job + "/export", json={"generation": 2}).content
-        talk(job, 3, "Superseded proposal")
         client.put(
             job,
             json={
@@ -1173,13 +820,9 @@ def test_nested_revision_branches_keep_only_ancestor_context(
         assert branch["decisions"]["include"] == "Hose"
         assert not branch["document"]["brief"]
         path = root + str(branch["id"])
-        assert messages(path) == ["Original scope"]
-        talk(path, 1, "Alternate kit")
         client.post(path + "/export", json={"generation": 1}).raise_for_status()
-        talk(path, 2, "Later branch edit")
         child = fork(path, 2)
-        assert messages(root + str(child["id"])) == ["Original scope", "Alternate kit"]
-        assert messages(job) == ["Original scope", "Superseded proposal"]
+        assert child["parent"]["id"] == branch["id"]
         assert client.get(job + "/revisions/1").content == original
         assert client.get(job).json()["decisions"]["include"] == "Wheel"
         first = bill(source, "BRANCH-A")
@@ -1191,147 +834,8 @@ def test_nested_revision_branches_keep_only_ancestor_context(
             ).status_code
             == 409
         )
-        assert (
-            client.post(
-                path + "/conversation", json={"generation": 2, "message": "Test kit install"}
-            ).json()["comparisons"]
-            == []
-        )
         with pytest.raises(RuntimeError, match="Branch history exists"):
             migrate.downgrade(fresh_db, "0007")
-        assert messages(root + str(child["id"])) == ["Original scope", "Alternate kit"]
-
-
-@pytest.mark.parametrize(
-    ("budget", "vehicle", "swap"),
-    [(1, "2022 Demo Orion", False), (2, "Demo Orion", False), (2, "2022 Demo Orion", True)],
-)
-def test_component_review(
-    fresh_db: str, monkeypatch: pytest.MonkeyPatch, budget: int, vehicle: str, swap: bool
-) -> None:
-    import json as codec
-
-    import httpx2
-
-    settings = make_settings(
-        database_url=fresh_db,
-        workspace_password=OWNER,
-        admin_password=ADMIN,
-        ANTHROPIC_API_KEY=None,
-        openai_key="synthetic",
-    )
-    calls = []
-    pair_items = [
-        {"kind": "part", "description": "Oil filter", "code": "TEST-A1"},
-        {"kind": "part", "description": "Drain plug", "code": "TEST-B2"},
-    ]
-
-    async def post(
-        self: Any, url: str, *, headers: dict[str, str], json: dict[str, Any]
-    ) -> httpx2.Response:
-        calls.append(json)
-        content = codec.loads(json["input"][0]["content"])
-        for secret in ("SIM-103", "3.50", "SyntheticPrivate", "Q-LOCAL", DOC["customer"]):
-            assert secret not in str(json)
-        if len(calls) == 1:
-            assert "tools" in json
-            assert "local_review" not in content
-            reply = codec.dumps(
-                {
-                    "answer": "Check engine application",
-                    "items": pair_items if swap else [],
-                    "lookups": ["inventory", "history"],
-                }
-            )
-        else:
-            assert "tools" not in json
-            assert "max_tool_calls" not in json
-            assert content["local_review"]["components"] == {
-                "inventory": ["oil filter"],
-                "history": ["engine oil"],
-            }
-            reply = (
-                '{"answer":"Confirm engine variant",'
-                '"items":[{"description":"Oil filter","kind":"part"}]}'
-            )
-            if swap:
-                reply = codec.dumps(
-                    {
-                        "items": [
-                            item | {"code": other["code"]}
-                            for item, other in zip(pair_items, reversed(pair_items), strict=True)
-                        ]
-                    }
-                )
-        return httpx2.Response(
-            200,
-            request=httpx2.Request("POST", url),
-            json={
-                "status": "completed",
-                "usage": {"input_tokens": 10, "output_tokens": 8},
-                "output": [
-                    {"type": "message", "content": [{"type": "output_text", "text": reply}]}
-                ],
-            },
-        )
-
-    monkeypatch.setattr(httpx2.AsyncClient, "post", post)
-    with TestClient(create_app(settings)) as client:
-        login(client, ADMIN)
-        client.put(API + "/settings", json={"monthly_calls": budget}).raise_for_status()
-        rows = ROW.replace("Hose, by the foot", "SyntheticPrivate oil filter") + ROW.replace(
-            "001,", "002,"
-        ).replace("Hose, by the foot", "Filter clamp")
-        client.post(
-            API + "/inventory", json={"content": CSV + rows, "confirm": True}
-        ).raise_for_status()
-        for i, name in enumerate(("Orion", "Lunar")):
-            pair = {
-                "original": sample_pdf("Estimate", f"Q-LOCAL{i}", "45.00"),
-                "invoice": sample_pdf("Invoice", f"I-LOCAL{i}", "45.00"),
-            }
-            preview = client.post(API + "/pairs", json=pair).json()
-            preview["invoice"]["lines"][0]["description"] = "SyntheticPrivate engine oil"
-            preview["invoice"]["lines"][1]["description"] = "Brake hose"
-            body = pair | checked(preview, name + " oil change", "Synthetic correction")
-            body["car"] = {"make": "Demo", "model": name}
-            job = client.post(API + "/pairs", json=body).json()
-            approve(client, job["id"])
-        year = vehicle.removesuffix("Demo Orion").strip()
-        car = {"year": year, "make": "Demo", "model": "Orion"}
-        doc = client.post(
-            API + "/estimates", json=DOC | {"vehicle": vehicle, "car": car, "brief": "Oil change"}
-        ).json()
-        path = API + f"/estimates/{doc['id']}/conversation"
-        body = {
-            "generation": 1,
-            "message": "Oil change",
-            "public": {
-                "provider": "openai",
-                "vehicle": vehicle,
-                "brief": "Oil change",
-                "guidance": "",
-                "component_review": True,
-            },
-        }
-        response = client.post(path, json=body)
-        response.raise_for_status()
-        data = response.json()
-        assert len(calls) == budget
-        assert len(data["comparisons"]) == 1
-        assert data["comparisons"][0]["unmatched"] == ["SyntheticPrivate engine oil"]
-        assert len(data["catalogue"]) == 1
-        assert data["turn"]["provider"] == "openai"
-        if swap:
-            assert "unavailable" in data["turn"]["activity"]
-            assert [line["code"] for line in data["items"]] == ["TEST-A1", "TEST-B2"]
-        elif budget == 2:
-            assert data["turn"]["reviewed"] == ["inventory", "history"]
-            assert "category overlap" in data["reasons"][0]
-            assert data["items"][0]["concern"]
-        else:
-            assert "unavailable" in data["turn"]["activity"]
-        assert client.get(path.removesuffix("/conversation")).json() == doc
 
 
 def test_reprocess_and_reclassify(app: TestClient) -> None:
@@ -1424,15 +928,8 @@ def test_reprocess_export_rejects_conflicts(app: TestClient) -> None:
         assert client.get(edit + "/extract?version=0").json()["estimate"]["total"] == "105.00"
 
 
-def test_draft_checks_respect_fees_and_vehicle(fresh_db: str) -> None:
-    from estimator.api.services import build_services
-    from tests.conftest import FakeLlm, MemoryRecorder, final
-
-    settings = make_settings(database_url=fresh_db, workspace_password=OWNER, admin_password=ADMIN)
-    services = build_services(settings)
-    services.llm = FakeLlm(['{"items":[],"answer":"Check the hose."}', final()])
-    services.recorder = MemoryRecorder()
-    with TestClient(create_app(settings, services)) as client:
+def test_draft_checks_respect_fees_and_vehicle(app: TestClient) -> None:
+    with app as client:
         login(client, ADMIN)
         path = API + "/pairs"
         pair = {
@@ -1449,21 +946,16 @@ def test_draft_checks_respect_fees_and_vehicle(fresh_db: str) -> None:
         approve(client, client.post(path, json=body).json()["id"])
         login(client)
 
-        def prompts(route: str, make: str, model: str) -> list[list[str]]:
-            shared: dict[str, Any] = {"car": {"make": make, "model": model}}
-            if route == "/checks":
-                shared |= {"query": f"{make} {model} fit hose", "scope": "fit hose"}
-            else:
-                shared |= {"vehicle": f"{make} {model}", "brief": "fit hose"}
-            response = client.post(API + route, json=shared)
+        def prompts(make: str, model: str) -> list[list[str]]:
+            query = {"query": f"{make} {model} fit hose", "scope": "fit hose"}
+            response = client.post(
+                API + "/checks", json=query | {"car": {"make": make, "model": model}}
+            )
             response.raise_for_status()
-            result = response.json()
-            rows = result if route == "/checks" else result["comparisons"]
-            return [row["unmatched"] for row in rows]
+            return [row["unmatched"] for row in response.json()]
 
-        for route in ("/checks", "/suggest"):
-            assert prompts(route, "Demo", "Coupe") == [["Synthetic hose"]]
-            assert prompts(route, "Sample", "Truck") == []
+        assert prompts("Demo", "Coupe") == [["Synthetic hose"]]
+        assert prompts("Sample", "Truck") == []
 
 
 def test_markup_and_card_fee_settings(app: TestClient) -> None:

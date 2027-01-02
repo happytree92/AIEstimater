@@ -1,4 +1,4 @@
-"""The chat on OpenAI's Responses API (ADR-0040).
+"""OpenAI's Responses API: the chat (ADR-0040), and its search of the web (ADR-0047).
 
 The tool loop, the tools and the quote don't know which provider answers. This module turns
 an `LlmRequest` into a Responses request, and the reply into the same content blocks that the
@@ -11,7 +11,7 @@ import asyncio
 import json
 import re
 from collections.abc import AsyncIterator
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx2
@@ -179,7 +179,7 @@ def _asked_wait(response: httpx2.Response) -> float | None:
     return None
 
 
-class OpenAIChatClient:
+class _Responses:
     """One Responses call per request. Retries 429 and 5xx, waiting as long as OpenAI asks."""
 
     def __init__(
@@ -195,27 +195,16 @@ class OpenAIChatClient:
         self._backoff_s = backoff_s
         self._transport = transport
 
-    async def stream(self, request: LlmRequest) -> AsyncIterator[LlmEvent]:
-        response = await self._send(request)
-        try:
-            text, result = _result(response.json(), _safe(response.headers.get("x-request-id")))
-        except (ValueError, KeyError, TypeError, AttributeError) as exc:
-            raise ProviderError(ProviderErrorKind.UNAVAILABLE, type(exc).__name__) from None
-        if text:
-            yield TextDelta(text)
-        yield Final(result)
-
-    async def _send(self, request: LlmRequest) -> httpx2.Response:
-        body = payload(request)
+    async def _send(self, body: dict[str, Any], timeout_s: float) -> httpx2.Response:
         error = ProviderError(ProviderErrorKind.UNAVAILABLE, "no attempt")
         wait: float | None = None
         async with httpx2.AsyncClient(
-            timeout=request.timeout_s, trust_env=False, transport=self._transport
+            timeout=timeout_s, trust_env=False, transport=self._transport
         ) as client:
             for attempt in range(self._max_retries + 1):
                 if attempt:
                     pause = wait or self._backoff_s * 2 ** (attempt - 1)
-                    if pause >= request.timeout_s:
+                    if pause >= timeout_s:
                         break  # the reply would time out first, so say what is wrong now
                     # ChatRun's deadline covers the pauses and the calls together.
                     await asyncio.sleep(pause)
@@ -238,3 +227,104 @@ class OpenAIChatClient:
                 ):
                     break
         raise error
+
+
+def _unreadable(exc: Exception) -> ProviderError:
+    return ProviderError(ProviderErrorKind.UNAVAILABLE, type(exc).__name__)
+
+
+class OpenAIChatClient(_Responses):
+    async def stream(self, request: LlmRequest) -> AsyncIterator[LlmEvent]:
+        response = await self._send(payload(request), request.timeout_s)
+        try:
+            text, result = _result(response.json(), _safe(response.headers.get("x-request-id")))
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise _unreadable(exc) from None
+        if text:
+            yield TextDelta(text)
+        yield Final(result)
+
+
+@dataclass(frozen=True)
+class CitedSearch(LlmRequest):
+    """A web search whose answer is strict JSON, with every page that it read as its sources.
+
+    A JSON answer often has no citations of its own, so the search calls are asked for theirs.
+    """
+
+    answer_format: dict[str, Any] = field(default_factory=dict)
+
+
+def _search_payload(request: CitedSearch) -> dict[str, Any]:
+    return {
+        "model": request.model,
+        "instructions": request.system,
+        "input": request.messages,
+        "store": False,
+        "max_output_tokens": request.max_tokens,
+        "tools": [{"type": "web_search"}],
+        "max_tool_calls": 3,
+        "include": ["web_search_call.action.sources"],
+        "text": {"format": request.answer_format},
+    }
+
+
+def _pages(call: dict[str, Any]) -> list[str]:
+    """The addresses that one web search call found or opened."""
+    action = call.get("action")
+    if not isinstance(action, dict) or call.get("status") == "failed":
+        return []
+    if action.get("type") == "search":
+        found = [one.get("url") for one in action.get("sources") or () if isinstance(one, dict)]
+    else:
+        found = [action.get("url")] if action.get("type") in ("open_page", "find_in_page") else []
+    return [url for url in found if isinstance(url, str)]
+
+
+def _searched(data: dict[str, Any]) -> tuple[str, LlmResult]:
+    """The text and the pages of a finished search. Raises on a shape we don't know."""
+    if data["status"] not in ("completed", "incomplete"):
+        raise ValueError
+    texts: list[str] = []
+    sources: list[str] = []
+    searches = 0
+    for output in data["output"]:
+        if output["type"] == "web_search_call":
+            searches += 1
+            sources += _pages(output)
+        if output["type"] != "message":
+            continue
+        for block in output["content"]:
+            if block["type"] != "output_text" or not isinstance(block["text"], str):
+                raise ValueError
+            texts.append(block["text"])
+            for annotation in block.get("annotations", []):
+                if annotation["type"] == "url_citation" and isinstance(annotation["url"], str):
+                    sources.append(annotation["url"])
+    usage = data["usage"]
+    return "".join(texts), LlmResult(
+        stop_reason="end_turn" if data["status"] == "completed" else "incomplete",
+        served_model=_safe(data.get("model")),
+        provider_request_id=None,
+        usage=Usage(int(usage["input_tokens"]), int(usage["output_tokens"])),
+        sources=tuple(sources),
+        search_calls=searches,
+    )
+
+
+class OpenAISearchClient(_Responses):
+    """Takes a `CitedSearch`. Never tries twice, because each search is paid for."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__(key, max_retries=0)
+
+    async def stream(self, request: LlmRequest) -> AsyncIterator[LlmEvent]:
+        if not isinstance(request, CitedSearch):
+            raise TypeError("only a CitedSearch")
+        response = await self._send(_search_payload(request), request.timeout_s)
+        try:
+            text, result = _searched(response.json())
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise _unreadable(exc) from None
+        yield TextDelta(text)
+        yield Final(result)

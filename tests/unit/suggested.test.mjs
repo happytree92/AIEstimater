@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { stage } from "../../src/estimator/workspace/static/revisions.js";
 import {
   acceptNote,
   copyOf,
@@ -25,30 +24,6 @@ const part = () => ({
   taxable: true,
   suggested: { quantity: "2", unit_price: "10.00", source: "Example job", jobs: 1 },
 });
-const other = () => ({ ...part(), line_id: "L2", description: "Flywheel" });
-const change = (action, extra = {}) => {
-  const doc = { needs_acceptance: true, lines: [part(), other()] };
-  return stage(doc, [], [{ index: 0, action, ...extra }]);
-};
-
-test("a replaced line keeps nothing that was suggested for the old one", () => {
-  const after = change("replace", { replacement: "Throwout bearing" });
-  assert.equal(after.lines[0].description, "Throwout bearing");
-  assert.ok(!after.lines[0].suggested);
-});
-
-test("a part that the customer supplies keeps no suggested price", () => {
-  const after = change("supply");
-  assert.equal(after.lines[0].kind, "customer_supplied");
-  assert.ok(!after.lines[0].suggested?.unit_price);
-});
-
-test("other lines and the wait for a yes stay as they were", () => {
-  const after = change("replace", { replacement: "Throwout bearing" });
-  assert.deepEqual(after.lines[1], other());
-  assert.equal(after.needs_acceptance, true);
-});
-
 test("the owner's own value replaces only the suggested one it is for", () => {
   const line = part();
   dropSuggested(line, "unit_price");
@@ -113,12 +88,6 @@ test("a part number of a list that the server took off goes from the page too", 
   assert.deepEqual(cam, saved[0]);
   assert.equal(lines[1].code, "GKT-7781");
   assert.equal(takeBack(lines, saved), false);
-});
-
-test("a change of the vehicle keeps what the list gave", () => {
-  const listed = { name: "cam list", car: {}, code: "XCM-228" };
-  const doc = { lines: [{ ...part(), listed }] };
-  assert.deepEqual(stage(doc, [], []).lines[0].listed, listed);
 });
 
 test("a window writes only what was changed in it", () => {

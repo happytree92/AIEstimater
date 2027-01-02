@@ -455,7 +455,7 @@ test("the errors of app.js say what the server answered, or that it didn't", asy
   const app = readFileSync(new URL("../../src/estimator/workspace/static/app.js", import.meta.url), "utf8");
   const [source] = app.match(/^async function api\([^]*?^}/m);
   const answers = (fetch) =>
-    new Function("fetch", "hideAI", "modal", "$", source + "\nreturn api;")(
+    new Function("fetch", "hideNotes", "modal", "$", source + "\nreturn api;")(
       fetch, () => {}, { close() {} }, () => ({}),
     );
   for (const status of [400, 401, 409, 500]) {

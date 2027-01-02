@@ -6,9 +6,9 @@ from typing import Any
 import httpx2
 import pytest
 
-from estimator.orchestrator.llm import Final, LlmRequest, LlmResult, TextDelta
+from estimator.orchestrator.llm import Final, LlmRequest, LlmResult, ProviderError, TextDelta
+from estimator.orchestrator.openai_llm import CitedSearch, OpenAISearchClient
 from estimator.tools.look_up import FORMAT, SYSTEM
-from estimator.workspace.openai_client import CitedSearch, OpenAIClient
 
 VALUES: dict[str, Any] = {
     "model": "gpt-4.1",
@@ -18,7 +18,6 @@ VALUES: dict[str, Any] = {
     "effort": "medium",
     "refusal_fallback": False,
     "timeout_s": 60,
-    "research": True,
 }
 SITE = "https://example.com/"
 
@@ -57,7 +56,7 @@ def ask(monkeypatch: pytest.MonkeyPatch, request: LlmRequest) -> tuple[dict[str,
         return httpx2.Response(200, request=httpx2.Request("POST", url), json=body)
 
     async def run() -> LlmResult:
-        *texts, last = [event async for event in OpenAIClient("synthetic").stream(request)]
+        *texts, last = [event async for event in OpenAISearchClient("synthetic").stream(request)]
         assert texts == [TextDelta('{"findings":[]}')]
         assert isinstance(last, Final)
         return last.result
@@ -77,10 +76,38 @@ def test_a_cited_search(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.search_calls == len(CALLS)
 
 
-def test_the_workspace_assistant_stays_as_it_was(monkeypatch: pytest.MonkeyPatch) -> None:
-    sent, result = ask(monkeypatch, LlmRequest(**VALUES))
-    assert set(sent) == {
-        *("model", "instructions", "input", "store", "max_output_tokens"),
-        *("tools", "max_tool_calls"),
+def test_nothing_else_goes_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Version 0.15.0 sent the same. Neither the effort nor anything else comes along."""
+    sent, _ = ask(monkeypatch, CitedSearch(**VALUES, answer_format=FORMAT))
+    assert sent == {
+        "model": "gpt-4.1",
+        "instructions": SYSTEM,
+        "input": VALUES["messages"],
+        "store": False,
+        "max_output_tokens": 4096,
+        "tools": [{"type": "web_search"}],
+        "max_tool_calls": 3,
+        "include": ["web_search_call.action.sources"],
+        "text": {"format": FORMAT},
     }
-    assert result.sources == (SITE + "cited",)
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_a_failed_search_is_never_sent_again(monkeypatch: pytest.MonkeyPatch, status: int) -> None:
+    """Each one is paid for, and counts against the monthly limit."""
+    sent = []
+
+    async def post(self: Any, url: str, **_: Any) -> httpx2.Response:
+        sent.append(url)
+        return httpx2.Response(status, request=httpx2.Request("POST", url), json={})
+
+    async def run() -> None:
+        async for _ in OpenAISearchClient("synthetic").stream(
+            CitedSearch(**VALUES, answer_format=FORMAT)
+        ):
+            pass
+
+    monkeypatch.setattr(httpx2.AsyncClient, "post", post)
+    with pytest.raises(ProviderError):
+        asyncio.run(run())
+    assert len(sent) == 1

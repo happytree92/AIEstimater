@@ -17,10 +17,10 @@ from estimator.orchestrator.llm import (
     ProviderErrorKind,
     TextDelta,
 )
+from estimator.orchestrator.openai_llm import CitedSearch
 from estimator.orchestrator.profiles import Profile
 from estimator.tools.look_up import FORMAT, SYSTEM, Finding, read_findings
 from estimator.tools.searches import SECONDS
-from estimator.workspace.openai_client import CitedSearch
 
 log = get_logger(__name__)
 
@@ -55,7 +55,6 @@ class WebSearch:
             effort=spec.effort.value,
             refusal_fallback=False,
             timeout_s=SECONDS,
-            research=True,
             answer_format=FORMAT,
         )
         started, before = datetime.now(UTC), time.monotonic()
@@ -113,7 +112,7 @@ class WebSearch:
                 user_ref=self._user_ref,
                 conversation_ref=self._chat,
                 started_at=started,
-                purpose=CallPurpose.DRAFT,  # Administration counts its tokens with the assistant's
+                purpose=CallPurpose.DRAFT,  # Administration counts the tokens of these
                 profile_id=spec.id,
                 profile_version=spec.version,
                 profile_hash=hashlib.sha256((self._profile.sha256 + SYSTEM).encode()).hexdigest(),

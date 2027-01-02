@@ -13,7 +13,7 @@ from estimator.db.session import Database
 from estimator.ingest.cart_page import open_cart
 from estimator.observability.llm_calls import LlmCallRecorder, SqlLlmCallRecorder
 from estimator.orchestrator.llm import AnthropicLlmClient, LlmClient, LlmEvent, LlmRequest
-from estimator.orchestrator.openai_llm import OpenAIChatClient
+from estimator.orchestrator.openai_llm import OpenAIChatClient, OpenAISearchClient
 from estimator.settings import Settings
 
 
@@ -24,7 +24,7 @@ class Services:
     readiness_checks: dict[str, ReadinessCheck] = field(default_factory=dict)
     close: Callable[[], Awaitable[None]] | None = None
     sessions: async_sessionmaker[AsyncSession] | None = None
-    openai: LlmClient | None = None
+    openai: LlmClient | None = None  # searches the web for the chat
     # The model for every chat profile when OpenAI runs the chat. None: the profile's own.
     chat_model: str | None = None
     # Opens the supplier's page for a cart ID. None: links are off.
@@ -37,8 +37,6 @@ class DisabledClient:
 
 
 def build_services(settings: Settings) -> Services:
-    from estimator.workspace.openai_client import OpenAIClient
-
     database = Database(settings.database_url.get_secret_value())
     llm: LlmClient = DisabledClient()
     chat_model = None
@@ -50,7 +48,7 @@ def build_services(settings: Settings) -> Services:
     return Services(
         chat_model=chat_model,
         open_cart=open_cart if settings.open_cart_links else None,
-        openai=OpenAIClient(settings.openai_key.get_secret_value())
+        openai=OpenAISearchClient(settings.openai_key.get_secret_value())
         if settings.openai_key and not settings.local_only
         else None,
         recorder=SqlLlmCallRecorder(database.sessionmaker),

@@ -1,8 +1,8 @@
-import { assistantTools } from "./assistant.js";
 import { assemblyTools } from "./assembly.js";
 import { library } from "./references.js";
 import { draftKeys, jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
+import { lookUpSetting, notebook, noteSettings, wireNotes } from "./notebook.js";
 import { pastInvoices } from "./quickbooks.js";
 import { customerRemoval } from "./removal.js";
 import { looksTools } from "./looks.js";
@@ -74,7 +74,7 @@ async function api(path, data, method = data === undefined ? "GET" : "POST") {
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     if (res.status === 401 && path !== "login") {
-      hideAI();
+      hideNotes();
       modal.close();
       $("app").hidden = true;
       $("login").hidden = false;
@@ -129,13 +129,13 @@ function headings() {
       (current.parent ? " · from " + num(current.parent.id) + " R" + current.parent.revision : "")
     : "New estimate";
 }
-function hideAI() {
-  $("copilot").hidden = true;
-  $("copilot").replaceChildren();
+function hideNotes() {
+  $("notes").hidden = true;
+  $("notes").replaceChildren();
   $("app").classList.remove("working");
 }
 function openDraft(saved = {}) {
-  hideAI();
+  hideNotes();
   clearTimeout(timer);
   ++requestSeq;
   modal.close();
@@ -288,7 +288,6 @@ function changed() {
     if (line.decision && Object.entries(context(line)).some(([k, v]) => line.decision[k] !== v))
       line.decision = null;
   }
-  current.invalidate?.();
   current.edits++;
   current.dirty = true;
   $("saved").textContent = "Unsaved";
@@ -805,7 +804,7 @@ async function settings() {
     );
     return;
   }
-  const info = await api("assistant");
+  const info = await api("settings/usage");
   const p = user.settings;
   show(
     "Administration",
@@ -841,7 +840,7 @@ async function settings() {
       ">Charge sales tax on labor</label>" +
       "<p>The markup fills in when you enter a cost for a part that is not in your inventory. You can change it on any line. Tick “Customer pays by card” on an estimate to add the fee.</p>" +
       "<p>Defaults apply to new estimates. Current drafts and exports keep their rates.</p>" +
-      assistant.settings(p, info) +
+      noteSettings(p, info, esc) +
       '<button class="primary" data-act="preferences">Save settings</button>' +
       "<h3>QuickBooks inventory · " +
       user.parts +
@@ -857,10 +856,7 @@ async function settings() {
   if ($("restore"))
     $("restore").onchange = () => {
       const h = info.history[$("restore").value];
-      if (h) {
-        $("guidance").value = h.guidance;
-        $("knowledge").value = h.knowledge;
-      }
+      if (h) $("knowledge").value = h.knowledge;
     };
 }
 async function inventory(button) {
@@ -994,41 +990,26 @@ async function checkHistory() {
       }
     };
 }
-const assistant = assistantTools({
-  $,
-  esc,
-  api,
-  flush,
-  remembered(text) {
-    user.settings.knowledge = text;
-  },
-  message,
-  money,
-  types,
-  missing,
-  prompts,
-  jobs,
-  shop: () => user.settings,
-  active: (state) => current === state,
-  async apply(state, after, generation, pairs) {
-    if (current !== state || state.dirty || state.saving || state.generation !== generation)
-      throw Error("Draft changed. Refresh suggestions.");
-    $("app").inert = true;
-    try {
-      const saved = await api(
-        "estimates/" + state.id,
-        { generation, document: after, decisions: state.decisions, pairs },
-        "PUT",
-      );
-      if (current !== state) return;
-      openDraft(saved);
-      message("Reviewed changes saved.");
-      await assistant.open(current);
-    } finally {
-      $("app").inert = false;
-    }
-  },
-});
+async function openNotes() {
+  if (!current.id) changed(); // the decisions are saved with the estimate
+  await flush();
+  const state = current;
+  const { settings } = await api("start"); // another tab may have added to the checklist
+  if (state !== current) return;
+  user.settings = settings;
+  $("notes").innerHTML = notebook(state.decisions, user.settings.knowledge, esc);
+  wireNotes({
+    $,
+    api,
+    message,
+    remembered(text) {
+      user.settings.knowledge = text;
+    },
+  });
+  $("notes").hidden = false;
+  $("app").classList.add("working");
+  $("notes").scrollTop = 0;
+}
 async function exportPdf() {
   if (!current.document.lines.length) throw Error("Add items before exporting.");
   if (waits(current.document)) throw Error($("acceptNote").textContent);
@@ -1055,7 +1036,6 @@ async function exportPdf() {
     const blob = await api("estimates/" + current.id + "/export", {
       generation: current.generation,
     });
-    current.invalidate?.();
     current.revision++;
     current.generation++;
     const a = document.createElement("a");
@@ -1207,7 +1187,6 @@ async function perform(action, b) {
         if (source !== current) return;
         openDraft(saved);
         await refreshList();
-        if (current.id === saved.id) await assistant.open(current);
       } finally {
         modal.inert = false;
       }
@@ -1303,14 +1282,13 @@ async function perform(action, b) {
           card_fee: feeSetting($("cardRate").value, $("cardBase").value, $("cardTaxed").checked),
           tax_labor: $("laborTaxed").checked,
           ...looks.values(),
-          provider: $("provider").value,
+          provider: lookUpSetting(user.settings.provider, $("lookUp").checked),
           knowledge: $("knowledge").value,
           monthly_calls: $("cap").value,
-          guidance: $("guidance").value,
         },
         "PUT",
       );
-      hideAI();
+      hideNotes();
       if (!current.id && !current.dirty) openDraft();
       drawCard();
       modal.close();
@@ -1319,16 +1297,11 @@ async function perform(action, b) {
     case "import":
       await inventory(b);
       return;
-    case "hideAI":
-      hideAI();
+    case "hideNotes":
+      hideNotes();
       return;
-    case "assist":
-      if (!current.id) changed();
-      await flush();
-      await assistant.open(current);
-      return;
-    case "testAI":
-      message((await api("assistant/test", {})).provider + " responded successfully.");
+    case "notes":
+      await openNotes();
       return;
     case "logout":
       await flush();
@@ -1341,16 +1314,13 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-act]");
   if (b?.dataset.act !== "menu") document.querySelector("aside").classList.remove("open");
   if (!b || b.disabled) return;
-  const working = b.id === "assist";
   b.disabled = true;
-  if (working) b.textContent = "Opening…";
   try {
     await perform(b.dataset.act, b);
   } catch (err) {
     message(err.message);
   } finally {
     b.disabled = false;
-    if (working) b.innerHTML = icon("spark") + "Estimating assistant";
   }
 });
 window.addEventListener("beforeunload", (e) => {

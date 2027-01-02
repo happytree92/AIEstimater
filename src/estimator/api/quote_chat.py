@@ -29,7 +29,7 @@ from estimator.tools.addresses import without_addresses
 from estimator.tools.quote import LOOK_UP, Toolbox
 from estimator.tools.render import no_imitations
 from estimator.tools.searches import Searches
-from estimator.workspace.assistant import may_look_up, preferences
+from estimator.workspace.shop import may_look_up, preferences
 
 log = get_logger(__name__)
 

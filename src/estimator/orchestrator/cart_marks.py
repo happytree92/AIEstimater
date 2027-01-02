@@ -133,8 +133,3 @@ def without_links(text: str, *, site: bool = True) -> str:
             pieces[at] = _CART_ID.sub(LINK_NOTE, word)
         after_link = False
     return "".join(pieces)
-
-
-def is_pasted(text: str) -> bool:
-    """Whether a text for the AI holds a cart or a link to one. For places without a cart reader."""
-    return is_cart(text) or without_links(text, site=False) != text

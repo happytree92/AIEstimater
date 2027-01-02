@@ -158,14 +158,6 @@ def test_showing_a_quote_does_not_count_as_a_change(quote: Quote) -> None:
     assert modified() == before, "the list of quotes is sorted by this"
 
 
-def test_the_local_assistant_says_which_lines_are_only_suggested(quote: Quote) -> None:
-    """It asks for a check, not for a price or hours that are there."""
-    question = {"generation": quote.saved()["generation"], "message": "Replace clutch"}
-    checks = quote.send("POST", quote.path + "/conversation", question)["checks"]
-    lines = [check for check in checks if check.startswith("Line ")]
-    assert [check.partition(" — ")[2] for check in lines] == ["check the suggested value"] * 2
-
-
 def test_the_pdf_itself_refuses_a_quote_that_nobody_accepted(quote: Quote) -> None:
     """Even code that forgets the gate can't draw one."""
     doc = Document.model_validate(quote.saved()["document"])

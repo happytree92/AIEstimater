@@ -163,6 +163,10 @@ _NO_STREET_WORDS = (
 _NO_STREET = frozenset(_NO_STREET_WORDS.split())
 
 
+# What never goes out or stands in a record: an e-mail address, a VIN or a plain phone number.
+IDENTIFIER = re.compile(r"@|\b[A-HJ-NPR-Z0-9]{13}[0-9]{4}\b|\b\d{3}[ .-]?\d{3}[ .-]?\d{4}\b", re.I)
+
+
 class Found(NamedTuple):
     """A name in the owner's words. `sure` means that they said it is the customer's."""
 

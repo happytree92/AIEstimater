@@ -21,9 +21,9 @@ from typing import Any
 from pydantic import ConfigDict, ValidationError
 
 from estimator.engine.preview import Record
+from estimator.tools.private import IDENTIFIER
 from estimator.workspace.export_report import car_named, headings_at, own_layout
 from estimator.workspace.row_kinds import guess_kind
-from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import Car
 
 # Raise it when the cleaning or the digest changes: then an old digest says nothing about a change.

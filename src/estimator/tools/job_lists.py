@@ -17,13 +17,13 @@ from pydantic import Field, StrictBool, field_serializer
 from estimator.engine.preview import Quantity, Record
 from estimator.tools.items import known_as, names, same_item, word_set
 from estimator.tools.list_words import Action, Command, plain
+from estimator.tools.private import IDENTIFIER
 from estimator.tools.render import cell
 from estimator.workspace.documents import Document, Entry, Short
 from estimator.workspace.listed import space, without_numbers
 from estimator.workspace.quickbooks import has_phone
 from estimator.workspace.row_kinds import LAST_WORD, WORK
 from estimator.workspace.similar import same_request
-from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.terms import ALIASES
 from estimator.workspace.vehicle import (
     Car,

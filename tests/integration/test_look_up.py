@@ -6,8 +6,8 @@ Nothing here uses the network or a key.
 What the tests hold on to, for whoever builds it:
 
 - The chat tool is `look_up`, with one input: `topic`, which is parts, fit or forgotten.
-- A search is one `services.openai.stream(LlmRequest(..., research=True))`. That client exists
-  already, and `Search` below stands in for it. The request has no tools and one user message.
+- A search is one `services.openai.stream(CitedSearch(...))`, and
+  `Search` below stands in for that client. The request has no tools and one user message.
   That message is what the owner reads after "Searched for:", word for word. The system prompt
   is the same for every quote.
 - The search answers with JSON: {"findings": [{"text": "...", "url": "..."}]}. `url` may be
@@ -52,6 +52,7 @@ from estimator.orchestrator.llm import (
     TextDelta,
     Usage,
 )
+from estimator.orchestrator.openai_llm import CitedSearch
 from estimator.tools.render import START
 from tests.conftest import REPO_ROOT, MemoryRecorder, auth_headers, make_settings
 from tests.integration import test_quote_chat as chat
@@ -393,14 +394,14 @@ def test_a_finding_cannot_end_the_block_early(web: Web) -> None:
 
 def test_only_the_vehicle_the_work_and_the_topic_go_out(web: Web) -> None:
     chat.past_clutch_job(web.shop)
-    web.settings(business="Marlow Example Garage", guidance="Ask the Tamsin branch first")
+    web.settings(business="Marlow Example Garage", knowledge="Ask the Tamsin branch first")
     web.start(new("part", "Clutch kit", part_id="7001"), customer=CUSTOMER)
     price = {"line": "L1", "words": "sell the kit at $913", "meaning": "selling_price"}
     web.shop.say("It has blue stripes, sell the kit at $913", [("set_price", price)], AI_SAYS)
     before = len(web.recorder.calls)
     reply = web.ask("Look it up on the web, never mind the stripes")
     (request,) = web.search.requests
-    assert request.research is True
+    assert isinstance(request, CitedSearch)
     assert request.tools == ()
     assert request.timeout_s <= 60
     (message,) = request.messages
@@ -556,7 +557,7 @@ def test_one_search_in_a_reply_and_two_for_a_quote(web: Web) -> None:
 
 
 def test_the_monthly_limit_counts_here_too(web: Web) -> None:
-    """One limit for the chat and for the workspace's assistant."""
+    """Every look-up of the month counts, also one of the workspace's assistant before 0.16.0."""
     engine = create_engine(web.shop.database)
     attempts = select(func.count(AssistantEvent.id)).where(AssistantEvent.kind == "attempt")
     try:
@@ -580,7 +581,7 @@ def test_the_monthly_limit_counts_here_too(web: Web) -> None:
     ("answer", "stop"),
     [
         pytest.param(ProviderError(ProviderErrorKind.TIMEOUT, "X"), "end_turn", id="timeout"),
-        # What the search client raises today.
+        # The app's own limit.
         pytest.param(TimeoutError(), "end_turn", id="plain timeout"),
         pytest.param(ProviderError(ProviderErrorKind.UNAVAILABLE, "X"), "end_turn", id="down"),
         pytest.param("Sorry, use a gasket.", "end_turn", id="not the JSON"),
