@@ -51,10 +51,10 @@ _ENGINE_ONLY = re.compile(
     r"|ecoboost|hemi|[vilh]-?\d{1,2}|\d-?cyl(?:inders?)?|\d\.\d ?l?(?:iters?)?)[\s,:()/-]*)+",
     re.I,
 )
-_YEARS = r"(?P<first>(?:19|20)\d\d)(?:\s*(?:-|{_DASH}|to)\s*(?P<last>(?:19|20)?\d\d))?"
+_DASH = "\u2013"  # a long one, as in 2015\u20132017
+_YEARS = rf"(?P<first>(?:19|20)\d\d)(?:\s*(?:-|{_DASH}|to)\s*(?P<last>(?:19|20)?\d\d))?"
 _TWO_WORDS = ("alfa romeo", "aston martin", "land rover", "mercedes[ -]benz")
 _MAKE = "|".join([*_TWO_WORDS, *sorted(MAKES.split(), key=len, reverse=True)])
-_DASH = "\u2013"  # a long one, as in 2015\u20132017
 _VEHICLE = re.compile(rf"(?<!\d){_YEARS}\s+(?P<make>{_MAKE})\s+(?P<rest>[^|;:]+)", re.I)
 _YEAR_LAST = re.compile(rf"\b(?P<make>{_MAKE})\s+(?P<rest>[^|;:]+?)\s*[,(]?\s*{_YEARS}(?!\d)", re.I)
 _FIELD = re.compile(r"(?:^|\s{2,})(year|make|model|engine)\s*:\s*(\S+(?:\s\S+)*)", re.I)
@@ -63,6 +63,13 @@ _BODY = re.compile(
     r"|extended cab|[24]d(?:oor)?|[24]-door|rwd|fwd|awd|4wd|2wd|automatic|manual)\b",
     re.I,
 )
+# "V6" or "4WD" above some rows or in front of a time: which cars the rows are for.
+_SOME = re.compile(
+    r"(?:(?:with|w/|for|engines?|models?|[24]wd|[24]x[24]|awd|rwd|fwd|[vil]-?\d{1,2}"
+    r"|\d{1,2}[ -]?cyl(?:inders?)?)[\s,:()/-]*)+",
+    re.I,
+)
+_HOW_MANY = re.compile(r"\b(?:[vil]-?(\d{1,2})|(\d{1,2})[ -]?cyl)", re.I)
 _CYLINDERS = re.compile(r"\b(?:[vilh]-?\d{1,2}|\d-?cyl(?:inders?)?)\b", re.I)
 
 # A heading has only words like these. "Oil pan gasket, replace" is an operation.
@@ -202,6 +209,14 @@ def _section(text: str) -> str:
     return next((name for name, pattern in _HEADINGS if pattern.search(text)), "")
 
 
+def _same_cylinders(text: str, quote: Car) -> bool | None:
+    """Whether "V6" is the quote's engine. None if one of them doesn't say."""
+    told, ours = (
+        {int(one or two) for one, two in _HOW_MANY.findall(where)} for where in (text, quote.text())
+    )
+    return not told.isdisjoint(ours) if told and ours else None
+
+
 class _Reader:
     def __init__(self, quote: Car, vehicle: str) -> None:
         self.page = Page(vehicle, [])
@@ -209,6 +224,7 @@ class _Reader:
         self._section = ""
         self._operation = ""  # the heading above rows that only name an engine
         self._engine_fits = True
+        self._some = ""  # "4WD", above rows for such cars only
         self._columns: list[Cell] = []  # the headings of columns with a time or a quantity
         self._last: Row | None = None
         self._open = False  # whether a list of what is included may go on in the next line
@@ -231,7 +247,15 @@ class _Reader:
             return
         sizes = _sizes(row.name if row.kind == "material" else row.words)
         ours = set(self._quote.sizes())
-        if not self.fits or (sizes and sizes.isdisjoint(ours)) or not (sizes or self._engine_fits):
+        other = row.kind == "labour" and _same_cylinders(row.name, self._quote) is False
+        if self._some and self._some not in row.name:
+            row.name = f"{row.name} ({self._some})"
+        if (
+            not self.fits
+            or other
+            or (sizes and sizes.isdisjoint(ours))
+            or not (sizes or self._engine_fits)
+        ):
             self.page.left_out += 1
             self._last = None
             return
@@ -255,7 +279,12 @@ class _Reader:
     def _heading(self, cells: Sequence[Cell]) -> bool:
         first = cells[0].text
         if len(cells) == 1 and _ENGINE_ONLY.fullmatch(first) and (sizes := _sizes(first)):
-            self._engine_fits = not sizes.isdisjoint(self._quote.sizes())
+            self._engine_fits, self._some = not sizes.isdisjoint(self._quote.sizes()), ""
+            return True
+        if len(cells) == 1 and _SOME.fullmatch(first) and re.search(r"\d|wd", first, re.I):
+            fits = _same_cylinders(first, self._quote)
+            # If the quote can't tell, the rows say what they are for.
+            self._engine_fits, self._some = fits is not False, "" if fits else first.strip(" :")
             return True
         if any(re.search(r"\d", cell.text) for cell in cells):
             return False
@@ -265,13 +294,15 @@ class _Reader:
             if len(cells) == 1 or timed or section == "labor" or not self._section:
                 self._section = "labor" if timed else section
                 self._operation, self._engine_fits, self._last = "", True, None
+                self._some = ""
             self._columns = list(cells[1:])
             return True
         if any(_COLUMN.match(cell.text) for cell in cells[1:]):
             self._columns = list(cells[1:])
             return True
         if len(cells) == 1 and self._section == "labor":
-            self._operation, self._engine_fits = first, True
+            self._operation = first
+            self._engine_fits = self._engine_fits if self._some else True
             return True
         return False
 
@@ -307,9 +338,13 @@ class _Reader:
             usual = [hours for heading, hours in under if heading and not _OTHER.search(heading)]
         return usual[0] if len(usual) == 1 else None
 
-    def _operation_row(self, name: str, hours: Decimal, text: str) -> Row:
+    def _operation_row(self, name: str, hours: Decimal, text: str) -> Row | None:
         name = _BULLET.sub("", name).strip(" .:")
-        if self._operation and (_ENGINE_ONLY.fullmatch(name) or _ADDS.match(name)):
+        only = _ENGINE_ONLY.fullmatch(name) or _SOME.fullmatch(name)
+        if only and not self._operation:
+            self.page.unread += 1
+            return None
+        if self._operation and (only or _ADDS.match(name)):
             name = f"{self._operation}, {name}"
         elif _ADDS.match(name) and self._last is not None and self._last.kind == "labour":
             name = f"{self._last.name.split(', ')[0]}, {name}"

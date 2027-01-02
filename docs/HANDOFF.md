@@ -2,11 +2,11 @@
 
 **Read [`GOAL.md`](../GOAL.md) before this page.** This page says where the work stands and what comes next. Every session rewrites it and keeps it to about a page. History belongs in [`audit-log.md`](audit-log.md).
 
-Last updated: 2027-01-01, during the work on 0.16.0.
+Last updated: 2027-01-02, with 0.16.0 built and under test.
 
 ## 1. Where things stand
 
-**Current milestone: 2, small jobs finish easily, and 3, big jobs.** Everything for both is built and released up to 0.15.0 (D-099 to D-116). They wait for the Owner's live test.
+**Current milestone: 2, with 3, 4, 7 and 8 beside it.** All are built. 2 and 3 are released up to 0.15.0. The Owner asked for 4, 7 and 8 in 0.16.0. Each waits for the Owner's live test.
 
 - **The live test of 0.15.0 had every total right,** for three small jobs and an engine rebuild with two versions. Its faults were in the words around them, and are fixed for 0.16.0. Not tested live yet: the PDF, the QuickBooks export and the workspace.
 - **A real AI has run 0.10.0.** With invented records, four of four small jobs reached the right total. None of four big jobs did.
@@ -19,15 +19,17 @@ Last updated: 2027-01-01, during the work on 0.16.0.
 
 ## 2. The next pull requests
 
-**0.16.0 holds the first two.** One review and one test of the whole, as in D-111. The Owner approves the merge and the release.
+**0.16.0 holds all that is built.** One review and one test of the whole, as in D-111. The Owner asked for its release with these milestones in it.
 
 | # | What | Where it stands |
 |---|---|---|
-| - | Fixes from the live test of 0.15.0 (D-117) | Built |
-| 5, Protect | Customer privacy: names stay here, 90 days, deleting, the sign-in lock (D-118, ADR-0051) | Built |
+| - | Fixes from the live test of 0.15.0 (D-117) | Merged |
+| 5, Protect | Customer privacy (D-118, ADR-0051) | Merged |
+| 4 | The PDF by a private link in the chat (D-119, ADR-0052), examples on the start screen, one assistant (ADR-0055) | Built |
+| 7 | Hours and parts from one repair page, read without an AI (D-120, ADR-0053) | Built, tested with ten invented pages |
+| 8 | The engine from the VIN, own manuals, trusted sites (D-121, ADR-0054) | Built, tested with ten invented answers |
 | 5, Protect | A cap on AI spending for the chat | Next |
 | 5, Recover | An alert when the app is down, and a rehearsed restore on the Owner's server | Needs the Owner |
-| 4 | The PDF from the chat without a second sign-in, and a phone layout | After that |
 
 Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).
 
@@ -44,12 +46,12 @@ Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).
 | What is missing from the cam, rebuild and stroker parts lists? | 3 | The AI's lists |
 | Is a rebuild quoted as one price or in sections? What markup goes on outside machine work? | 3 | Sections, and the usual markup |
 | PDF: fill in logo, terms, days valid and part numbers in Administration | 4 | None, and part numbers shown |
-| How the chat hands over the PDF without a second sign-in | 4 | The workspace |
 | May past invoices without customer details be loaded before the rest of milestone 5 is done? | 5 | No, invented records only |
 | Backups (ADR-0031), and Open WebUI letting users add models (`security.md` §3) | 5 | As written |
 | A changed hour row doesn't change an approved pair's edition | 5 | Unchanged |
 | How shipping and core charges are billed, and how the chat window's own copy of a pasted cart is removed. The Owner has shown a sample page, which isn't in this repository. | 6 | The app asks for shipping. A core charge is its own taxed line without markup. The copy: not started |
-| Written permission to send a repair-information page to an AI | 7 | Not started |
+| Check that the provider's terms allow reading a repair-information page, and try three real ones | 7 | Read on the server only. No AI gets the page |
+| Ten VINs of cars you know, to compare the engine | 8 | Invented answers only |
 | Confirm the ADRs still marked Proposed: 0006, 0013, 0015, 0016, 0029 to 0034 | Any time | Followed as written |
 
 When you squash-merge, keep GitHub's default message or write your own. Never paste the PR description (D-035, D-038).

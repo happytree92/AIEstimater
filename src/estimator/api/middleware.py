@@ -9,6 +9,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from estimator.observability.logging import get_logger
+from estimator.workspace.exports import PDF_PATH
 
 log = get_logger("estimator.request")
 
@@ -68,9 +69,9 @@ def _log_context(request: Request) -> dict[str, object]:
 
 
 def _path(request: Request) -> str:
-    """The path for the log. A handler names another one if the path itself opens something."""
-    named = getattr(request.state, "log_path", None)
-    return named if isinstance(named, str) else request.url.path
+    """The path for the log. The link to a PDF opens it, so the log gets only the start of it."""
+    path = request.url.path
+    return PDF_PATH + "\u2026" if path.startswith(PDF_PATH) else path
 
 
 class RequestLogMiddleware(BaseHTTPMiddleware):

@@ -54,6 +54,7 @@ Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md)
 - **Backups, QuickBooks files and the chats in the chat window aren't touched** by deleting a customer.
 
 - **A manual counts only if its title or a page names the model.** The app compares words and numbers, so open the page.
+- **Build notes aren't shown in the chat.** The PDF link there doesn't remind you of an open question in them.
 - **Scanned pages and manuals** have no text, so the app can't read them.
 
 **Going back to 0.15.0** needs no restore. It sends names to the AI again. What was deleted stays deleted.

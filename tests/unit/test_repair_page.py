@@ -109,3 +109,48 @@ def test_one_time_use_is_kept() -> None:
 
 def test_no_price_is_taken() -> None:
     assert not [row for row in opened(CLUTCH.text, MUSTANG).rows if "$" in row.words]
+
+
+@pytest.mark.parametrize("dash", ["-", "\u2013", " \u2013 ", " to "])
+def test_a_range_of_years_in_any_form(dash: str) -> None:
+    rows = "\nLabor Times\nClutch assembly, replace      4.6\n"
+    for top in (f"2015{dash}2017 Ford Mustang 5.0L", f"Ford Mustang 5.0L 2015{dash}2017"):
+        assert len(opened(top + rows, MUSTANG).rows) == 1
+    labelled = f"Year: 2015{dash}2017   Make: Ford   Model: Mustang   Engine: 5.0L"
+    assert len(opened(labelled + rows, MUSTANG).rows) == 1
+
+
+V6_V8 = """2015 Ford F-150
+Labor Times
+V6
+Water pump, replace           3.1
+V8
+Water pump, replace           4.2
+Brakes
+Front pads, replace           1.1
+"""
+WHEELS = """2015 Ford F-150
+Labor Times
+Clutch, replace
+2WD                           6.1
+4WD                           7.4
+2WD
+Transfer case, replace        2.5
+"""
+
+
+def test_rows_for_some_cars_only_say_so() -> None:
+    def hours(text: str, engine: str) -> dict[str, str]:
+        page = opened(text, Car(year=2015, make="Ford", model="F-150", engine=engine))
+        return {row.name: str(row.hours) for row in page.rows}
+
+    assert hours(V6_V8, "5.0L V8")["Water pump, replace"] == "4.2"
+    assert "3.1" not in hours(V6_V8, "5.0L V8").values()
+    unsure = hours(V6_V8, "5.0L")
+    assert unsure["Water pump, replace (V6)"] == "3.1"
+    assert unsure["Water pump, replace (V8)"] == "4.2"
+    assert hours(WHEELS, "5.0L") == {
+        "Clutch, replace, 2WD": "6.1",
+        "Clutch, replace, 4WD": "7.4",
+        "Transfer case, replace (2WD)": "2.5",
+    }

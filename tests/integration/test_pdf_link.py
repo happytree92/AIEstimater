@@ -5,14 +5,15 @@ import re
 import time
 from io import BytesIO
 
-import pytest
 from pydantic import SecretStr
 from pypdf import PdfReader
+from structlog.testing import capture_logs
 
 from estimator.workspace.exports import LINK_SECONDS, PDF_PATH, Links
 from tests.integration import test_quote_chat as chat
 from tests.integration.test_customer_privacy import CLUTCH, NAME, start
 from tests.integration.test_past_invoices import rows
+from tests.integration.test_pdf_look import png
 from tests.integration.test_quote_chat import Shop
 from tests.integration.test_suggested_quotes import accept
 from tests.integration.test_workspace import ADMIN, API, login
@@ -33,6 +34,7 @@ def text(shop: Shop, path: str) -> str:
     response = shop.client.get(path)
     assert response.status_code == 200, response.text
     assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-disposition"].startswith("inline")
     assert response.headers["cache-control"] == "private, no-store"
     return "\n".join(page.extract_text() for page in PdfReader(BytesIO(response.content)).pages)
 
@@ -77,7 +79,7 @@ def test_without_a_name_the_link_waits_for_it(shop: Shop) -> None:
     assert "Pat Example" in text(shop, link(shop.say("customer: Pat Example", "Noted.")))
 
 
-def test_a_wrong_or_old_link_opens_nothing(shop: Shop, capsys: pytest.CaptureFixture[str]) -> None:
+def test_a_wrong_or_old_link_opens_nothing(shop: Shop) -> None:
     start(shop)
     path = link(shop.say("looks good", [accept("looks good")], "Done."))
     token = path.removeprefix(PDF_PATH)
@@ -96,9 +98,11 @@ def test_a_wrong_or_old_link_opens_nothing(shop: Shop, capsys: pytest.CaptureFix
         response = shop.client.get(PDF_PATH + bad)
         assert response.status_code == 404, bad
         assert "no longer works" in response.text
-    capsys.readouterr()
-    assert shop.client.get(path).status_code == 200
-    assert sign not in capsys.readouterr().out  # the log can't open it
+    with capture_logs() as log:
+        assert shop.client.get(path).status_code == 200
+        shop.client.head(path)  # as a mail scanner does
+    assert str(log).count(PDF_PATH) == 2
+    assert sign not in str(log)  # the log can't open it
     # A link opens nothing else.
     shop.client.cookies.clear()
     assert shop.client.get(f"{API}/estimates/{number}").status_code in (401, 403)
@@ -106,6 +110,20 @@ def test_a_wrong_or_old_link_opens_nothing(shop: Shop, capsys: pytest.CaptureFix
     # Once the quote is deleted, its link is dead.
     rows(shop.database, "DELETE FROM estimate_exports")
     assert shop.client.get(path).status_code == 404
+
+
+def test_a_new_logo_gives_a_new_pdf(shop: Shop) -> None:
+    start(shop)
+    first = link(shop.say("looks good", [accept("looks good")], "Done."))
+    login(shop.client, ADMIN)
+    prefs = shop.client.get(API + "/start").json()["settings"]
+    shop.client.put(API + "/settings", json=prefs | {"logo": png()}).raise_for_status()
+    shop.client.cookies.clear()
+    second = link(shop.say("show the quote", [("show_quote", {})], "Here."))
+    assert exports(shop) == 2
+    assert shop.client.get(first).content != shop.client.get(second).content
+    shop.say("show the quote", [("show_quote", {})], "Here.")
+    assert exports(shop) == 2
 
 
 def test_the_workspace_still_makes_its_own_pdf(shop: Shop) -> None:

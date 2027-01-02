@@ -133,3 +133,33 @@ def test_trusted_sites_are_kept_as_plain_names(shop: Shop) -> None:
     assert shop.client.put(API + "/settings", json=settings).json() == saved.json()
     bad = shop.client.put(API + "/settings", json=settings | {"trusted_sites": ["no site"]})
     assert bad.status_code == 422
+
+
+def test_an_old_vin_leaves_another_engine_alone(shop: Shop, asked: list[str]) -> None:
+    def car(number: int) -> dict[str, object]:
+        document = shop.client.get(f"{API}/estimates/{number}").json()["document"]
+        return dict(document["car"])
+
+    shop.say(f"Clutch on VIN {GOOD}", [job(model="Mustang", engine="")], "Started.")
+    assert car(1)["engine"] == "5.0L V8"
+    # The AI drops it later in the same quote.
+    shop.say("brakes too", [job(model="Mustang", engine="", work="Clutch and brakes")], "Done.")
+    assert car(1)["engine"] == "5.0L V8"
+    # A correction counts, and so does another car of the same model.
+    shop.say("no, it has the 2.3", [job(model="Mustang", engine="2.3L")], "Changed.")
+    assert car(1)["engine"] == "2.3L"
+    other = job(model="Mustang", engine="3.7L", work="Water pump", new_quote=True)
+    shop.say("New quote, water pump on a 2015 Mustang 3.7", [other], "Started.")
+    assert car(2)["engine"] == "3.7L"
+    again = job(model="Mustang", engine="", year="", work="Brakes", new_quote=True)
+    shop.say("Now brakes on another Mustang", [again], "Started.")
+    assert car(3) == {"year": None, "make": "Ford", "model": "Mustang", "engine": ""}
+    assert set(asked) == {GOOD}
+
+
+def test_the_vin_beats_an_engine_that_only_the_ai_says(shop: Shop, asked: list[str]) -> None:
+    shop.say(f"Clutch on VIN {GOOD}", [job(model="Mustang", engine="4.6L")], "Started.")
+    car = quote(shop)["car"]
+    assert isinstance(car, dict)
+    assert car["engine"] == "5.0L V8"
+    assert asked == [GOOD]

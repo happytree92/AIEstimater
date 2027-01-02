@@ -66,6 +66,8 @@ def _about(shop: Preferences, day: date) -> dict[str, Any]:
         "valid_until": until.isoformat() if until else None,
         "terms": shop.terms,
         "show_codes": shop.show_codes,
+        # Not the picture itself, which would be saved with each PDF.
+        "logo": hashlib.sha256(shop.logo.encode()).hexdigest() if shop.logo else None,
     }
 
 

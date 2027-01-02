@@ -413,14 +413,22 @@ class Toolbox:
         self._stated.append(car.text())
         self.searches.facts.append(car.text())
 
-    def _by_vin(self, car: Car) -> Car:
+    def _by_vin(self, car: Car, *, new_quote: bool) -> Car:
         """The same model with the year and engine of the VIN, which the AI may have dropped."""
         known = self._vin
         if known is None or not known.engine:
             return car
         bare = [one.model_copy(update={"year": None, "engine": ""}) for one in (known, car)]
-        if compare(*bare) == "other" or not (self._vin_is_new or car.year in (None, known.year)):
+        if compare(*bare) == "other":
             return car
+        if not self._vin_is_new:
+            # Later it only fills in what the AI dropped. A new quote is often for another car.
+            if new_quote or car.engine or car.year not in (None, known.year):
+                return car
+        elif (own := set(car.sizes()) - set(known.sizes())) and any(
+            size in text for size in own for text in self._stated[:-1]
+        ):
+            return car  # the owner wrote another engine beside the VIN
         return car.model_copy(update={"year": known.year, "engine": known.engine})
 
     async def manuals(self) -> tuple[list[Manual], Car | None]:
@@ -866,7 +874,7 @@ class Toolbox:
         car = await self._with_engine(
             db, Car(year=body.year, make=body.make, model=body.model, engine=body.engine), body
         )
-        car = self._by_vin(car)
+        car = self._by_vin(car, new_quote=body.new_quote)
         no_amounts(car.text(), body.work)
         if not car.text():
             raise ToolError("Ask the user for the year, make and model first.")

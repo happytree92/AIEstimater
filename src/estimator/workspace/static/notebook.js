@@ -17,14 +17,14 @@ export function noteSettings(p, info, esc) {
     <label>Look-ups a month · UTC<input id="cap" type="number" min="0" max="10000" value="${esc(p.monthly_calls)}"></label>
     <p>${esc(info.used)} used this month · ${esc(info.tokens)} reported input and output tokens</p>
     <h3>Shop checklist</h3>
-    <label>Private · shown before a PDF<textarea id="knowledge" maxlength="1200" rows="3">${esc(p.knowledge)}</textarea></label>
+    <label>Private · shown before a PDF made here<textarea id="knowledge" maxlength="1200" rows="3">${esc(p.knowledge)}</textarea></label>
     ${info.history.length ? `<label>Load a previous checklist · save to restore<select id="restore"><option value="">Choose previous version</option>${info.history.map((h, i) => `<option value="${i}">Before ${new Date(h.saved).toLocaleString()}</option>`).join("")}</select></label>` : ""}`;
 }
 
 export function notebook(decisions, knowledge, esc) {
   return `<div class="section-title"><h2>Build notes</h2><button data-act="hideNotes">Close</button></div>
   <details open><summary>Build decisions · private</summary>
-  <p>Use commas between components. The app checks supplied and excluded items before a PDF.</p>
+  <p>Use commas between components. The app checks supplied and excluded items before a PDF made here. The chat doesn't show these notes.</p>
   ${Object.entries(fields)
     .map(
       ([key, label]) =>

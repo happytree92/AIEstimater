@@ -509,12 +509,12 @@ async def accept(number: int, body: Version, db: DB) -> dict[str, Any]:
     return await store(db, record, doc)
 
 
-def download(number: int, revision: int, data: bytes) -> Response:
+def download(number: int, revision: int, data: bytes, how: str = "attachment") -> Response:
     return Response(
         content=data,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'attachment; filename="estimate-{number:04d}-r{revision}.pdf"',
+            "Content-Disposition": f'{how}; filename="estimate-{number:04d}-r{revision}.pdf"',
             "Cache-Control": "private, no-store",
         },
     )
@@ -538,7 +538,6 @@ async def export(number: int, body: Version, db: DB) -> Response:
 @public.get(PDF_PATH + "{token}", include_in_schema=False)
 async def shared_pdf(token: str, request: Request) -> Response:
     """The PDF behind a link from the chat (ADR-0052). Only what the link names."""
-    request.state.log_path = PDF_PATH + "…"  # who reads the log can't open it
     settings: Settings = request.app.state.settings
     sessions = request.app.state.services.sessions
     named = Links(settings.api_key, settings.workspace_url).read(token, time.time())
@@ -553,7 +552,7 @@ async def shared_pdf(token: str, request: Request) -> Response:
     if named is None or data is None:
         response: Response = HTMLResponse(NO_PDF, status_code=404)
     else:
-        response = download(*named, data)
+        response = download(*named, data, "inline")  # a phone shows it at once
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Robots-Tag"] = "noindex"
@@ -658,7 +657,7 @@ async def reference_pdf(key: int, db: DB) -> Response:
         data,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'attachment; filename="reference-{key}.pdf"',
+            "Content-Disposition": f'inline; filename="reference-{key}.pdf"',
             "Cache-Control": "private, no-store",
         },
     )
