@@ -163,17 +163,16 @@ Never expose port 8010 on the LAN or internet.
    trials on a separate project or host if the pilot will become permanent.
    Confirmed history has no deletion UI.
 
-## 5. Optional external research
+## 5. Connect an AI
 
-The base stack stays local. Review existing admin guidance before upgrading.
-Public guidance is visible to the owner. Move internal reminders to the private
-checklist. Set provider billing controls separately. Keep keys only in the
-private .env.pilot file on the host. Never put credentials into chat or prompts.
+The base stack stays local. The chat needs a key. Set provider billing controls
+separately. Keep keys only in the private .env.pilot file on the host. Never put
+credentials into chat or prompts.
 
 | Service | Private environment variable | Extra Compose file |
 | --- | --- | --- |
-| OpenAI Responses with web search | `PILOT_OPENAI_KEY` | `compose.openai.yaml` |
-| Anthropic with web search | `PILOT_PROVIDER_KEY` | `compose.research.yaml` |
+| OpenAI: the chat and its web look-ups | `PILOT_OPENAI_KEY` | `compose.openai.yaml` |
+| Anthropic: the chat | `PILOT_PROVIDER_KEY` | `compose.research.yaml` |
 
 For OpenAI, also set `PILOT_OPENAI_MODEL` to a current model that supports the
 Responses API and web search, such as `gpt-6.2-sol`. The Compose file has no
@@ -192,22 +191,14 @@ research config -q
 research up -d --no-build --pull never --wait --wait-timeout 180
 ```
 
-Sign in again. In Administration choose a provider, save, then test the saved
-provider with a paid synthetic request. Auto prefers Anthropic when both are
-configured. Local disables workspace research. Remove overlays and recreate
-the API to disable external access across the stack.
+The chat looks things up on the web with the OpenAI key only. Sign in as
+administrator to turn that on or off and to set its monthly limit. The limit
+starts at 100 look-ups per UTC month and counts failed ones too. Zero blocks
+them. Each look-up can search up to three times, and the provider may charge
+for each search. The chat's other calls are outside this limit.
 
-The workspace cap defaults to 100 attempts per UTC month across both
-providers, including failed calls, tests and the legacy suggestion endpoint.
-OpenAI component review can use two attempts per turn. Zero blocks new attempts. A reservation is consumed before network access.
-Retries, up to three search tool calls and provider fees can affect cost.
-The token summary includes recorded draft input and output only. The
-separate developer chat API is outside this limit. See the
-[assistant walkthrough](workspace.md#estimating-assistant) before use.
-
-Try a synthetic brief. Readiness does not test provider
-billing, availability or response quality. To switch back, run the base
-`pilot up` command in step 2 and confirm local mode. Remove the unused key
+Readiness does not test provider billing, availability or response quality. To
+switch back, run the base `pilot up` command in step 2. Remove the unused key
 from the private file. Use the same choice of files during upgrades.
 
 ## 6. The chat window
@@ -215,8 +206,8 @@ from the private file. Use the same choice of files during upgrades.
 [compose.chat.yaml](../compose.chat.yaml) adds Open WebUI, where users type a job
 and get a quote (ADR-0039). It runs on OpenAI or Anthropic (ADR-0040), with the
 key and Compose file from section 5. With both, the chat uses Anthropic. Set a
-spending limit on the key, because the workspace's monthly call limit does not
-cover the chat. The provider ends local-only mode. Finish steps 1 to 4 first, and
+spending limit on the key, because the monthly limit in Administration
+covers web look-ups only. The provider ends local-only mode. Finish steps 1 to 4 first, and
 set the labor rate, tax and markup.
 
 On OpenAI, every chat message, title and tag uses `PILOT_OPENAI_MODEL`. Installations created before 0.9.0 also need a session secret:
@@ -312,19 +303,12 @@ for routine shutdown. **Never use down -v** on a valued installation.
 | Migration fails | Check `pilot ps -a`, then inspect `pilot logs --tail 50 migrate` privately. Verify original database credentials and disk space. Preserve the volume. |
 | Sign-in loops | Verify HTTPS, gateway path, cookies and a single API process. Restarting invalidates sessions. |
 | Gateway cannot connect | Test readiness on the host. Confirm Newt shares the gateway network and resolves the API service. |
-| Research unavailable | Verify the overlay, provider access and spend limit. Continue manual estimation while offline. |
+| The chat or its look-ups fail | Verify the overlay, provider access and spend limit. Continue manual estimation while offline. |
 | PDF import looks wrong | Use a text PDF, compare the preview to the original and correct it before confirmation. Scanned pages need external OCR. |
 
-## Research diagnostics
+## Diagnostics of web look-ups
 
-In 0.7.1 a failed provider response or timeout in conversation yields
-a labeled local check. No automatic retry occurs. Check the turn before
-resending. The separate suggestion endpoint still returns 502 or 504.
-
-Filter API container logs by the X-Request-ID response header. The
-research_result event reports validation or provider errors and timing.
-The estimate_lookup event counts local candidates, references and jobs.
-A successful HTTP conversation can still report fallback=true.
+A failed look-up is never tried again by itself. The line below the reply says why there is none.
 Keep logs local. Inspect only metadata in PostgreSQL with
 
 ```sql
@@ -336,5 +320,5 @@ ORDER BY ts DESC LIMIT 10;
 
 A null search count means unknown. Zero means no search call was present
 in the OpenAI response. A call alone does not establish verified fitment.
-An end_turn with invalid_json, invalid_schema or unsafe_text means the
-provider finished and local validation declined the reply.
+`invalid_json` or `incomplete` means the provider answered and the app could not
+use the answer.

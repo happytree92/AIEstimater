@@ -184,10 +184,6 @@ def test_one_without_a_price_stops_nothing_and_is_never_free(shop: Garage) -> No
     assert WITHOUT in reply
     assert "**needs your price**" in row(reply, 3)
     assert "**Not on the PDF yet:** Resurface flywheel. It still needs your price." in reply
-    question = {"generation": newest(shop).saved()["generation"], "message": "Resurface flywheel"}
-    quote = newest(shop)
-    checks = quote.send("POST", quote.path + "/conversation", question)["checks"]
-    assert "enter cost and markup or price, if needed, not in the total" in checks[0]
 
     assert WITHOUT in tell(shop, "looks good", [accept("looks good")])
     pdf = export(newest(shop))

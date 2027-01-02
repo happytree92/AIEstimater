@@ -46,11 +46,11 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
+from estimator.tools.private import IDENTIFIER
 from estimator.workspace import quickbooks
 from estimator.workspace.export_report import car_named
 from estimator.workspace.quickbooks import PastInvoice, Reading, read_invoices
 from estimator.workspace.row_kinds import guess_kind
-from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import Car
 
 HEADINGS = [

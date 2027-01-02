@@ -57,3 +57,4 @@ Every significant decision is recorded here as an ADR (ADR-0001). To add one, co
 | [0052](0052-pdf-link-in-the-chat.md) | The chat gives the PDF through a private link that works for 24 hours | Accepted |
 | [0053](0053-repair-page-read-here.md) | A repair-information page is read on the owner's server and not kept | Accepted |
 | [0054](0054-engine-facts-with-a-source.md) | Engine facts come from the VIN, the shop's manuals or a linked page | Accepted |
+| [0055](0055-the-chat-is-the-only-assistant.md) | The chat is the only assistant | Accepted |

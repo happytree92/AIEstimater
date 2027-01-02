@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, 
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, SecretStr
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
@@ -25,7 +25,6 @@ from estimator.db.models import AssistantEvent as Event
 from estimator.db.models import (
     Estimate,
     Export,
-    LlmCall,
     Part,
     Reconciliation,
     Shop,
@@ -33,27 +32,24 @@ from estimator.db.models import (
 )
 from estimator.engine.comparison import delivered
 from estimator.engine.preview import Preview, Record
-from estimator.observability.logging import get_logger
 from estimator.settings import Environment, Settings
 from estimator.workspace import (
     approvals,
-    assistant,
     build,
     past_invoices,
     references,
     removal,
     repair_page,
+    shop,
 )
 from estimator.workspace import history as evidence
-from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize, read_catalogue
 from estimator.workspace.documents import FOR_PAGE, Document, Preferences, saved
-from estimator.workspace.evidence import components, project, relevant
 from estimator.workspace.exports import PDF_PATH, Links, write_pdf
 from estimator.workspace.listed import on_other_car
 from estimator.workspace.pdf import read_logo, sample
-from estimator.workspace.suggest import Brief, resolve, review_payload
-from estimator.workspace.vehicle import Car, Entered
+from estimator.workspace.shop import preferences
+from estimator.workspace.vehicle import Car
 
 ROOT = "/workspace"
 STATIC = Path(__file__).parent / "static"
@@ -161,7 +157,7 @@ async def start(
     return {
         "admin": elevated,
         "local_only": request.app.state.settings.local_only,
-        "settings": prefs.model_dump(mode="json", exclude=set() if elevated else {"guidance"}),
+        "settings": prefs.model_dump(mode="json"),
         "parts": await db.scalar(select(func.count()).select_from(Part)),
     }
 
@@ -180,17 +176,15 @@ async def update_settings(body: Preferences, db: DB) -> Preferences:
             await run_in_threadpool(read_logo, body.logo)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
-    if (previous.guidance, previous.knowledge) != (body.guidance, body.knowledge):
-        db.add(
-            Event(
-                kind="instructions",
-                data={"guidance": previous.guidance, "knowledge": previous.knowledge},
-            )
-        )
+    row = await db.get(Shop, 1)
+    # Nothing reads the instructions for the older assistant now. Version 0.15.0 finds them again.
+    unread = {"guidance": row.preferences.get("guidance", "") if row else ""}
+    if previous.knowledge != body.knowledge:
+        db.add(Event(kind="instructions", data=unread | {"knowledge": previous.knowledge}))
     await db.merge(
         Shop(
             id=1,
-            preferences=body.model_dump(mode="json", exclude=separate | pricing),
+            preferences=unread | body.model_dump(mode="json", exclude=separate | pricing),
             assistant=body.model_dump(mode="json", include=separate),
             pricing=body.model_dump(mode="json", include=pricing),
         )
@@ -207,6 +201,11 @@ async def sample_pdf(db: DB) -> Response:
         media_type="application/pdf",
         headers={"Content-Disposition": "inline; filename=sample.pdf", "Cache-Control": "no-store"},
     )
+
+
+@private.get("/settings/usage", dependencies=[Depends(admin)])
+async def usage(db: DB) -> dict[str, Any]:
+    return await shop.usage(db)
 
 
 class Inventory(Record):
@@ -530,8 +529,8 @@ async def export(number: int, body: Version, db: DB) -> Response:
         result = doc.for_customer()
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from None
-    shop = await preferences(db)
-    revision, pdf = await write_pdf(db, record, doc, result, shop)
+    prefs = await preferences(db)
+    revision, pdf = await write_pdf(db, record, doc, result, prefs)
     record.generation += 1
     return download(number, revision, pdf)
 
@@ -583,7 +582,7 @@ async def branch(number: int, revision: int, body: Version, db: DB) -> dict[str,
     )
     if not snapshot:
         raise HTTPException(404, "Revision not found.")
-    # Older exports have no reliable chat boundary. Never guess from timestamps.
+    # Nothing reads `last_turn` any more, but version 0.15.0 needs it to open the branch.
     parent = {"id": number, "revision": revision, "last_turn": snapshot.get("last_turn", 0)}
     # An export holds no mark. While the quote itself waits for the owner, so does a copy of it.
     waits = not saved(Document, source.document).accepted()
@@ -799,52 +798,6 @@ async def remember(body: build.Memory, db: DB) -> dict[str, str]:
     return {"knowledge": prefs.knowledge}
 
 
-@private.get("/assistant")
-async def setup(
-    request: Request, db: DB, elevated: Annotated[bool, Depends(session)]
-) -> dict[str, Any]:
-    prefs = await preferences(db)
-    result: dict[str, Any] = {
-        "provider": assistant.available(request.app.state.settings, prefs),
-        "guidance": prefs.guidance,
-        "knowledge": prefs.knowledge,
-    }
-    if elevated:
-        result["used"] = await assistant.used(db)
-        result["history"] = [
-            {"saved": row.created, **row.data}
-            for row in await db.scalars(
-                select(Event)
-                .where(Event.kind == "instructions")
-                .order_by(Event.id.desc())
-                .limit(10)
-            )
-        ]
-        result["tokens"] = (
-            await db.scalar(
-                select(
-                    func.sum(
-                        func.coalesce(LlmCall.input_tokens, 0)
-                        + func.coalesce(LlmCall.output_tokens, 0)
-                    )
-                ).where(LlmCall.ts >= assistant.month(), LlmCall.purpose == "draft")
-            )
-        ) or 0
-    return result
-
-
-@private.post("/assistant/test", dependencies=[Depends(admin)])
-async def test_provider(request: Request) -> dict[str, str]:
-    _, _, provider, _ = await assistant.investigate(
-        request,
-        Brief(
-            vehicle="Example coupe", brief="Ask a clarification about a fictional cooling upgrade."
-        ),
-        test=True,
-    )
-    return {"provider": provider}
-
-
 @private.get("/estimates/{number}/scope")
 async def scope_review(number: int, db: DB) -> list[str]:
     record = await find(db, number)
@@ -853,253 +806,6 @@ async def scope_review(number: int, db: DB) -> list[str]:
     return rules + build.conflicts(
         saved(Document, record.document), saved(build.Decisions, record.build or {})
     )
-
-
-@private.get("/estimates/{number}/conversation")
-async def transcript(number: int, db: DB, before: int | None = None) -> list[dict[str, Any]]:
-    job = await find(db, number)
-    inherited = [
-        (Event.estimate_id == ancestor["id"]) & (Event.id <= ancestor["last_turn"])
-        for ancestor in job.ancestors or []
-        if ancestor["last_turn"]
-    ]
-    rows = await db.execute(
-        select(Event.id, Event.estimate_id, Event.data)
-        .where(
-            Event.kind == "turn",
-            or_(Event.estimate_id == number, *inherited),
-            Event.id < before if before is not None else Event.id > 0,
-        )
-        .order_by(Event.id.desc())
-        .limit(20)
-    )
-    return [dict(data, cursor=key, origin=origin) for key, origin, data in reversed(rows.all())]
-
-
-@private.post("/estimates/{number}/conversation")
-async def discuss(number: int, body: assistant.Turn, request: Request) -> dict[str, Any]:
-    services: Services = request.app.state.services
-    if not services.sessions:
-        raise HTTPException(503, "Storage unavailable.")
-    assistant.refuse_cart(body.message)
-    if body.public:
-        shared = body.public
-        assistant.refuse_cart(shared.vehicle, shared.brief, shared.context, shared.guidance)
-    async with services.sessions.begin() as db:
-        record = await find(db, number, body.generation)
-        doc = saved(Document, record.document)
-    proposals = None
-    provider = "local"
-    sources: tuple[str, ...] = ()
-    stamp: dict[str, str | None] = {}
-    public = body.public
-    initial_proposal = None
-    reviewed: dict[str, list[str]] = {}
-    reviewed_ids: list[tuple[int, int]] = []
-    status = "Local only"
-    decisions = saved(build.Decisions, record.build or {})
-    chain = approvals.chain(record)
-    if public:
-        text = " ".join((public.vehicle, public.brief, public.context, public.guidance)).casefold()
-        if any(value and value.casefold() in text for value in (doc.customer, doc.address)):
-            raise HTTPException(400, "Remove customer information before research.")
-        try:
-            brief = Brief(vehicle=public.vehicle, brief=public.brief)
-            proposals, sources, provider, stamp = await assistant.investigate(
-                request,
-                brief,
-                public,
-                tools=public.provider == "openai" and public.component_review,
-            )
-            status = f"{provider} responded · web searches: {stamp.get('searches')}"
-            if proposals.lookups:
-                initial_proposal = proposals
-                async with services.sessions.begin() as db:
-                    await find(db, number, body.generation)
-                    initial = await assistant.local(
-                        db, doc, body.message, proposals, decisions.include, chain
-                    )
-                    requested = project(initial, proposals.lookups)
-                    ids = [(r["id"], r["edition"]) for r in initial["comparisons"]]
-                status += " · no matching component categories"
-                if any(requested.values()):
-                    try:
-                        refined, _, _, second = await assistant.investigate(
-                            request,
-                            brief,
-                            public,
-                            synthesis=review_payload(proposals, requested),
-                        )
-                    except HTTPException as error:
-                        if error.status_code not in (400, 429, 502, 504):
-                            raise
-                        status = "OpenAI initial reply only · local evidence review unavailable"
-                    else:
-                        reviewed = requested
-                        reviewed_ids = ids
-                        stamp["initial_hash"] = stamp["prompt_hash"]
-                        stamp["prompt_hash"] = second["prompt_hash"]
-                        proposals = refined
-                        status = (
-                            f"OpenAI · web searches: {stamp['searches']} · reviewed "
-                            + ", ".join(reviewed)
-                        )
-        except HTTPException as exc:
-            if exc.status_code not in (502, 504):
-                raise
-            public = None
-            status = "Research failed · local only"
-    async with services.sessions.begin() as db:
-        record = await find(db, number, body.generation)
-        decisions = saved(build.Decisions, record.build or {})
-        result = await assistant.local(
-            db,
-            doc,
-            body.message,
-            initial_proposal or proposals,
-            decisions.include,
-            approvals.chain(record),
-        )
-        if reviewed and (
-            project(result, list(reviewed)) != reviewed
-            or reviewed_ids != [(r["id"], r["edition"]) for r in result["comparisons"]]
-        ):
-            raise HTTPException(409, "Evidence changed. Ask again.")
-        scope = " ".join((doc.brief, decisions.include, body.message))
-        result["labour"] = [
-            line
-            for line in await build.labour(db, result["comparisons"], number, doc)
-            if relevant(scope, line["description"])
-        ]
-        result["changes"] = build.revisions(doc, body.message)
-        if proposals and not result["changes"]:
-            result["changes"] = [
-                build.change(doc, e.action, e.target, e.replacement) for e in proposals.edits
-            ]
-        result["checks"].extend(build.conflicts(doc, decisions))
-        result["items"] = await resolve(db, proposals) if proposals else []
-        if components(scope) == {"oil change"}:
-            clean = []
-            for line in result["items"]:
-                identified = components(line["description"])
-                if identified and not relevant(scope, line["description"]):
-                    continue
-                clean.append(line)
-            result["items"] = clean
-        result["reasons"] = []
-        existing = {evidence.description_key(line.description) for line in doc.lines}
-        for item in result["items"]:
-            reasons = [provider + " proposal"]
-            for source, names in reviewed.items():
-                if components(item["description"]).intersection(names):
-                    reasons.append(source + " · category overlap only")
-            if item.get("catalogue_id"):
-                reasons.append("Inventory · exact code")
-            if evidence.description_key(item["description"]) in existing:
-                item["optional"] = True
-                reasons.append("Already in draft")
-            for label, note in (
-                ("Excluded", decisions.exclude),
-                ("Installed", decisions.installed),
-                ("Supplied", decisions.supplied),
-            ):
-                if note and (
-                    relevant(note, item["description"])
-                    or any(
-                        term.strip() and term.strip().casefold() in item["description"].casefold()
-                        for term in note.replace(",", "\n").splitlines()
-                    )
-                ):
-                    item["optional"] = True
-                    reasons.append(label + " · check build decision")
-            if item.get("concern"):
-                item["optional"] = True
-            if item["kind"] in {"part", "material"} and not item.get("concern"):
-                item["concern"] = "Confirm application and specification before export."
-            result["reasons"].append(" · ".join(reasons))
-        linked = {item.get("catalogue_id") for item in result["items"]}
-        result["catalogue"] = [
-            item for item in result["catalogue"] if item["catalogue_id"] not in linked
-        ]
-        for item in result["catalogue"]:
-            item["concern"] = "Inventory wording match only. Verify fitment before export."
-        fallback = body.public is not None and public is None
-        get_logger(__name__).info(
-            "estimate_lookup",
-            fallback=fallback,
-            inventory=len(result["catalogue"]),
-            history=len(result["comparisons"]),
-            references=len(result["pages"]),
-            request_id=request.state.request_id,
-        )
-        reply = (
-            proposals.answer
-            if proposals
-            else (
-                f"Local check · {len(result['catalogue'])} inventory candidates, "
-                f"{len(result['pages'])} hits and {len(result['comparisons'])} related jobs. "
-                f"{len(result['checks'])} checks to review."
-            )
-        )
-        if fallback:
-            reply = "Public research failed. Showing local results only. " + reply
-        changes = []
-        baseline = {"id": number, "revision": record.revision}
-        if not record.revision and record.ancestors:
-            baseline = record.ancestors[-1]
-        if baseline["revision"]:
-            snapshot = await db.scalar(
-                select(Export.snapshot).where(
-                    Export.estimate_id == baseline["id"], Export.revision == baseline["revision"]
-                )
-            )
-            if snapshot:
-                changes = build.since_export(snapshot, doc, decisions)
-        turn = {
-            "activity": status,
-            "reviewed": list(reviewed),
-            "revision_changes": changes[:10],
-            "change_count": len(changes),
-            "after_revision": baseline["revision"],
-            "baseline_job": baseline["id"],
-            "provenance": {**stamp, "adapter": provider + "-1", "proposal_schema": 1, "rules": 2},
-            "evidence_ids": [row["id"] for row in result["comparisons"]],
-            "generation": record.generation,
-            "provider": provider,
-            "message": body.message,
-            "answer": reply,
-            "questions": proposals.questions if proposals else [],
-            "sources": sources,
-            "shared": public.brief if public else "",
-        }
-        db.add(Event(estimate_id=number, kind="turn", data=turn))
-        return dict(turn=turn, **result)
-
-
-class Question(Brief):
-    car: Entered = None  # to compare past jobs here, never sent to the AI
-
-
-@private.post("/suggest")
-async def suggest(body: Question, request: Request) -> dict[str, Any]:
-    services: Services = request.app.state.services
-    if services.sessions is None:
-        raise HTTPException(503, "Storage unavailable.")
-    brief = Brief(vehicle=body.vehicle, brief=body.brief)
-    proposals, sources, _, _ = await assistant.investigate(request, brief)
-    async with services.sessions() as db:
-        return {
-            "items": await resolve(db, proposals),
-            "questions": proposals.questions,
-            "comparisons": await evidence.matches(
-                db,
-                body.vehicle + " " + body.brief,
-                for_draft=True,
-                scope=body.brief,
-                car=body.car,
-            ),
-            "sources": sources,
-        }
 
 
 def install(app: FastAPI) -> None:

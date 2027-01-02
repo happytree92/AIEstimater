@@ -3,7 +3,6 @@
 A label on an invoice is never read as a vehicle. Invented data only.
 """
 
-import json
 from typing import Any
 
 import pytest
@@ -280,11 +279,6 @@ def test_the_workspace_compares_the_fields_and_not_the_labels(shop: Shop) -> Non
     past(shop, "C", "2016 Ford F-150 5.0L brakes")
     query = {"query": f"2016 Ford F-150 5.0L {WORK}", "scope": WORK, "car": TRUCK}
     assert [row["id"] for row in send(shop, "POST", "/checks", query)] == [same]
-    assert shown(shop.say(WORK, [job(TRUCK)], "Started."))
-    opened = newest(shop)
-    question = {"generation": opened["generation"], "message": WORK}
-    answer = send(shop, "POST", f"/estimates/{opened['id']}/conversation", question)
-    assert [row["id"] for row in answer["comparisons"]] == [same]
 
 
 def test_the_vehicle_of_an_approved_job_can_be_entered_and_corrected(shop: Shop) -> None:
@@ -376,17 +370,6 @@ def test_the_closest_vehicle_comes_first(shop: Shop) -> None:
     for number in "234":
         past(shop, number, f"Invoice_{number}", MUSTANG)
     assert next(iter(find(shop, TRUCK))) == "Invoice_1"
-
-
-def test_research_compares_the_fields_and_never_sends_them(shop: Shop) -> None:
-    same = past(shop, "A", "Invoice_1042", TRUCK)
-    past(shop, "B", "Invoice_1043", OLDER)
-    question = {"vehicle": "Ford truck", "brief": WORK, "car": TRUCK}
-    shop.script.steps = ['{"items": [], "answer": "Check the pads."}']
-    answer = send(shop, "POST", "/suggest", question)
-    assert [row["id"] for row in answer["comparisons"]] == [same]
-    (sent,) = shop.script.requests[-1].messages
-    assert json.loads(sent["content"]) == {"vehicle": "Ford truck", "brief": WORK}
 
 
 # --- A past job without a vehicle --------------------------------------------------------

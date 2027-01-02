@@ -57,64 +57,17 @@ test("template history checks send the draft vehicle as fields", async () => {
   ]);
 });
 
-import { stage } from "../../src/estimator/workspace/static/revisions.js";
+import { lookUpSetting } from "../../src/estimator/workspace/static/notebook.js";
 
-test("grouped changes leave the source intact and clear invalid prices", () => {
-  const line = {
-    kind: "part",
-    code: "KIT1",
-    description: "Original",
-    line_id: "a",
-    quantity: "2",
-    unit_price: "8",
-    unit_cost: "3",
-    decision: {},
-    expected_code: "KIT1",
-  };
-  const doc = { lines: [line, { ...line, line_id: "b" }, { ...line, line_id: "c" }] };
-  const updated = stage(
-    doc,
-    [],
-    [
-      { index: 0, action: "supply" },
-      { index: 1, action: "remove" },
-      { index: 2, action: "replace", replacement: "Cooling kit" },
-    ],
-  );
-  assert.equal(doc.lines.length, 3);
-  assert.equal(line.unit_price, "8");
-  assert.equal(updated.lines.length, 2);
-  assert.equal(updated.lines[0].kind, "customer_supplied");
-  assert.equal(updated.lines[1].description, "Cooling kit");
-  assert.equal(updated.lines[1].code, "");
-  assert.equal(updated.lines[1].expected_code, "KIT1");
-  for (const item of updated.lines) {
-    assert.equal(item.unit_price, null);
-    assert.equal(item.unit_cost, null);
-    assert.equal(item.decision, null);
+test("the look-up box keeps a saved choice that it doesn't change", () => {
+  for (const provider of ["auto", "openai"]) {
+    assert.equal(lookUpSetting(provider, true), provider);
+    assert.equal(lookUpSetting(provider, false), "local");
   }
-  assert.throws(() =>
-    stage(
-      doc,
-      [],
-      [
-        { index: 0, action: "remove" },
-        { index: 0, action: "supply" },
-      ],
-    ),
-  );
-  assert.throws(() => stage(doc, [], [{ index: 0, action: "hours", hours: "5" }]));
-});
-
-test("confirmed hours update the matched draft task without adding a line", () => {
-  const task = { kind: "labour", description: "Fit hose KIT 123", quantity: "4", source: "old" };
-  assert.equal(lineKey(task.description), lineKey("Fit  hose kit-123"));
-  const next = stage({ lines: [task] }, [], [{ action: "hours", index: 0, hours: "10" }]);
-  assert.equal(next.lines.length, 1);
-  assert.equal(next.lines[0].quantity, "10");
-  assert.equal(next.lines[0].hours_confirmed, true);
-  assert.equal(next.lines[0].source, undefined);
-  assert.equal(task.quantity, "4");
+  for (const provider of ["local", "anthropic"]) {
+    assert.equal(lookUpSetting(provider, false), provider);
+    assert.equal(lookUpSetting(provider, true), "auto");
+  }
 });
 
 import {
@@ -145,8 +98,6 @@ test("more labor is taxed like the labor on the estimate, or else as the shop do
   assert.equal(laborTaxed([labor(true)], untaxed), true);
   assert.equal(laborTaxed([labor(false), null], {}), false);
   assert.equal(laborTaxed([labor(true), labor(false)], untaxed), false);
-  const added = stage({ lines: [] }, [{ kind: "labour" }, { kind: "part" }], [], untaxed);
-  assert.deepEqual(added.lines.map((line) => line.taxable), [false, true]);
 });
 
 test("the card fee is copied, optional and never misread", () => {
@@ -298,7 +249,6 @@ test("labor from a job template is taxed as the setting says", () => {
   const row = { kind: "labour", quantity: "2", description: "Clutch", code: "", unit: "hr" };
   const labor = rowOf({ ...row, taxable: true, review: true });
   assert.ok(!("taxable" in labor));
-  const added = stage({ lines: [] }, [labor], [], { tax_labor: false });
-  assert.equal(added.lines[0].taxable, false);
+  assert.equal(laborTaxed([], { tax_labor: false }), false);
   assert.equal(rowOf({ ...row, kind: "part", taxable: false }).taxable, false);
 });

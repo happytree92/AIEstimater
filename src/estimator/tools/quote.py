@@ -112,7 +112,7 @@ from estimator.tools.list_words import read
 from estimator.tools.manuals import Manual
 from estimator.tools.owner_words import RefusedError, numbers
 from estimator.tools.price_words import What
-from estimator.tools.private import NAME, Private
+from estimator.tools.private import IDENTIFIER, NAME, Private
 from estimator.tools.render import (
     ALSO_HAD,
     NO_VEHICLE_ENTERED,
@@ -151,7 +151,6 @@ from estimator.tools.schemas import (
 from estimator.tools.searches import Job, Searches, customers
 from estimator.tools.shop_words import is_parts_only, names_another_car
 from estimator.workspace import approvals, build, history
-from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
 from estimator.workspace.documents import (
     YOU_WROTE,
@@ -173,6 +172,7 @@ from estimator.workspace.documents import (
 )
 from estimator.workspace.exports import Links, current_pdf
 from estimator.workspace.listed import cars_left, on_other_car, without_numbers
+from estimator.workspace.shop import preferences
 from estimator.workspace.similar import (
     Charge,
     PastJob,
@@ -188,7 +188,6 @@ from estimator.workspace.similar import (
     same_request,
     same_size,
 )
-from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import (
     Car,
     adds_a_trim,

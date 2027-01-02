@@ -87,7 +87,6 @@ class Preferences(Record):
     # earlier versions can still read the settings.
     tax_percent: Tax | None = Field(default=None, exclude_if=lambda value: value is None)
     hourly_rate: Money | None = None
-    guidance: Notes = ""
     knowledge: Notes = ""
     # Suggested when a cost is entered on a part that is not in the inventory.
     markup_percent: Percent | None = None

@@ -33,8 +33,8 @@ from estimator.tools.look_up import (
 )
 from estimator.tools.schemas import LookUp
 from estimator.tools.shop_words import is_begun, is_everyday, is_named, is_part_number, words_of
-from estimator.workspace.assistant import may_look_up, preferences, used
 from estimator.workspace.documents import Document, Entry, bare_code
+from estimator.workspace.shop import may_look_up, preferences, used
 from estimator.workspace.similar import PastJob, part_numbers
 
 log = get_logger(__name__)
@@ -163,7 +163,7 @@ class Searches:
             self._why = "off"
             return None
         async with self._sessions.begin() as db:
-            # The workspace's assistant takes the same lock, because the limit is for both.
+            # One after the other, so that two at once cannot both be the last of the month.
             await db.execute(text("SELECT pg_advisory_xact_lock(8040501)"))
             prefs = await preferences(db)
             self._trusted = prefs.trusted_sites
@@ -203,7 +203,6 @@ class Searches:
         mine = [data for number, data in before if number == job.number]
         if len(mine) >= FOR_A_QUOTE:
             return "quote"
-        # The workspace's assistant keeps no job. It has no chat, and a limit of its own.
         jobs = [data for data in mine or [data for _, data in before] if "job" in data]
         if not jobs:
             return None

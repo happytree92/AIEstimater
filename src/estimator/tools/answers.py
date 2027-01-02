@@ -50,6 +50,7 @@ from estimator.tools.price_words import (
     takes_off,
     wants_markup,
 )
+from estimator.tools.private import IDENTIFIER
 from estimator.tools.rate_words import (
     Known,
     Rate,
@@ -71,7 +72,6 @@ from estimator.workspace.documents import (
     needs_price,
 )
 from estimator.workspace.similar import part_numbers
-from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import Car, numbers_written
 
 AND = " · "  # between the user's words for a price and for the cost of the same line

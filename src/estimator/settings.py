@@ -107,7 +107,7 @@ class Settings(DatabaseSettings):
     # repo's `config/` is mounted here read-only.
     config_dir: Path = Path()
 
-    # Runs the chat when there is no Anthropic key (ADR-0040), and workspace research.
+    # Runs the chat when there is no Anthropic key (ADR-0040), and looks things up on the web.
     openai_key: SecretStr | None = Field(default=None, min_length=1)
     openai_model: str = Field(default="gpt-4.1", pattern=r"^[A-Za-z0-9._-]{1,100}$")
     # Messages to the AI company are deleted after this many days (ADR-0051).
