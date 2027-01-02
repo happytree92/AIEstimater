@@ -5,6 +5,7 @@ import { draftKeys, jobHistory, lineKey } from "./history.js";
 import { icon } from "./icons.js";
 import { pastInvoices } from "./quickbooks.js";
 import { customerRemoval } from "./removal.js";
+import { chosenRows, pageQuestion, rowNotes, writeChanges } from "./repair.js";
 import { looksTools } from "./looks.js";
 import { cardFee, feeSetting, feeTyped, laborTaxed, percentage, startingMarkup } from "./pricing.js";
 import {
@@ -424,6 +425,85 @@ function add(kind = "part", extra = {}, target = current.document) {
     unit: kind === "labour" ? "hr" : "",
     ...extra,
   });
+}
+// A page of repair information. The server reads it each time and keeps nothing of it.
+async function repairPage() {
+  if (!current.document.car?.year || !current.document.car?.make || !current.document.car?.model)
+    return message("Enter the year, make, model and engine first. Another vehicle's page is refused.");
+  const state = current;
+  show(
+    "Hours and parts from a repair page",
+    '<p>Choose a PDF of the page for this vehicle, such as one that you printed from your repair information service. Your server reads it. <b>The page goes to no AI and is not kept.</b> What you add becomes part of the quote, like a line that you type.</p>' +
+      '<label>Repair page<input id="repairFile" type="file" accept=".pdf"></label><div id="repairRows" aria-live="polite"></div><div class="modal-actions"><button class="primary" id="repairAdd" disabled>Add to the quote</button></div>',
+  );
+  const file = $("repairFile"),
+    box = $("repairRows"),
+    button = $("repairAdd");
+  let pdf, page;
+  const ask = (chosen = []) =>
+    api("repair-page", pageQuestion(pdf, state.document, chosen));
+  const refresh = () => {
+    const chosen = chosenRows(box);
+    for (const input of box.querySelectorAll("input")) {
+      const row = page.rows[input.value];
+      input.disabled = !!row.blocked || row.included_in.some((one) => chosen.includes(one));
+      if (input.disabled) input.checked = false;
+    }
+    button.disabled = !chosenRows(box).length;
+  };
+  file.onchange = async () => {
+    box.replaceChildren();
+    button.disabled = true;
+    page = null;
+    if (!file.files[0]) return;
+    try {
+      pdf = await jobs.read(file.files[0]);
+      const answer = await ask();
+      if (!box.isConnected || current !== state) return;
+      page = answer;
+      box.innerHTML =
+        "<p>For <b>" +
+        esc(page.vehicle) +
+        "</b>. Tick what this job needs.</p>" +
+        page.rows
+          .map(
+            (row, i) =>
+              '<label class="choice"><input type="checkbox" value="' +
+              i +
+              '"><span><b>' +
+              esc(row.name) +
+              "</b><small>" +
+              rowNotes(row, page.rows).map(esc).join(" · ") +
+              "</small></span></label>",
+          )
+          .join("") +
+        (page.left_out ? "<p>Left out for another engine or vehicle: " + page.left_out + "</p>" : "") +
+        (page.unread
+          ? "<p><b>Not read, because the number could mean two things: " +
+            page.unread +
+            "</b>. Check the page and type those yourself.</p>"
+          : "");
+      refresh();
+    } catch (error) {
+      box.textContent = error.message; // where no message of the quote itself replaces it
+    }
+  };
+  box.onchange = refresh;
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      const { changes } = await ask(chosenRows(box));
+      if (current !== state || !box.isConnected) return;
+      writeChanges(state.document.lines, changes, add);
+      modal.close();
+      draw();
+      changed();
+      message("Added. Parts still need your price.");
+    } catch (error) {
+      message(error.message);
+      refresh();
+    }
+  };
 }
 function draw() {
   const d = current.document;
@@ -1171,6 +1251,9 @@ async function perform(action, b) {
     case "catalogue":
     case "templates":
       assemble(d, action === "templates");
+      return;
+    case "repairPage":
+      await repairPage();
       return;
     case "line":
       editLine(d.lines[row]);

@@ -23,6 +23,9 @@ Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md)
   The link needs no sign-in and works for 24 hours, **for everyone who has it**. Write “show the quote” for a new one. If
   you open the workspace at any address other than `http://localhost:8010`, set `PILOT_WORKSPACE_URL` to it.
 - **The start screen of the chat shows example jobs.**
+- **Hours and parts from a repair page.** In the workspace, open the quote, enter the vehicle with its engine, and choose
+  **Repair page**. Tick what the job needs. The page is read on your server, goes to no AI and isn't kept. A page for
+  another vehicle is refused. Check that your provider's terms allow this. **Don't attach such a page in the chat.**
 - **“They all fit” settles the fit of every part** that the quote still asks about, and the quote says so.
 - **A water pump, brakes or a filter isn't looked up on the web** until you say “look it up”. Nor is a job that one of
   your own lists may cover: the chat asks about the list first.

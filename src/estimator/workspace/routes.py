@@ -35,7 +35,15 @@ from estimator.engine.comparison import delivered
 from estimator.engine.preview import Preview, Record
 from estimator.observability.logging import get_logger
 from estimator.settings import Environment, Settings
-from estimator.workspace import approvals, assistant, build, past_invoices, references, removal
+from estimator.workspace import (
+    approvals,
+    assistant,
+    build,
+    past_invoices,
+    references,
+    removal,
+    repair_page,
+)
 from estimator.workspace import history as evidence
 from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize, read_catalogue
@@ -634,6 +642,12 @@ async def upload_reference(body: references.Upload, db: DB) -> dict[str, Any]:
 @private.post("/references/search")
 async def search_references(body: references.Query, db: DB) -> list[dict[str, Any]]:
     return await references.lookup(db, body)
+
+
+@private.post("/repair-page")
+async def read_repair_page(body: repair_page.Question) -> dict[str, Any]:
+    """Nothing is saved: it has no database."""
+    return await repair_page.answer(body)
 
 
 @private.get("/references/{key}")
