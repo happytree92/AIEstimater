@@ -75,7 +75,7 @@ def test_a_new_setting_changes_no_pdf_that_was_made(shop: Garage) -> None:
     quote = newest(shop)
     made = export(quote)
     save(shop, terms="New terms.").raise_for_status()
-    again = shop.client.get(f"{API}{quote.path}/revisions/1")
+    again = shop.client.get(f"{API}{quote.path}/revisions/2")  # the chat made the first
     assert text_of(again.content) == made
 
 

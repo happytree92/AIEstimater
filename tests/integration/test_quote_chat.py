@@ -751,12 +751,14 @@ def test_a_downgrade_leaves_drafts_the_earlier_version_can_open(shop: Shop, fres
     try:
         with engine.connect() as db:
             (line,) = db.scalars(select(Estimate.document)).one()["lines"]
-            snapshot = db.scalars(select(Export.snapshot)).one()
+            snapshots = db.scalars(select(Export.snapshot)).all()
     finally:
         engine.dispose()
     assert "source" not in line
-    assert "source" not in snapshot["document"]["lines"][0]
-    assert snapshot["pricing"]["totals"]["total"] == "748.00"
+    assert len(snapshots) == 2  # one from the chat, one from the workspace
+    for snapshot in snapshots:
+        assert "source" not in snapshot["document"]["lines"][0]
+        assert snapshot["pricing"]["totals"]["total"] == "748.00"
     assert line["unit_price"] == "680.00"
 
 

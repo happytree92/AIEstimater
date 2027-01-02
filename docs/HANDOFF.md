@@ -27,7 +27,7 @@ Last updated: 2027-01-02, with 0.16.0 built and under test.
 | 5, Protect | Customer privacy (D-118, ADR-0051) | Merged |
 | 4 | The PDF by a private link in the chat (D-119, ADR-0052), examples on the start screen, one assistant (ADR-0055) | Built |
 | 7 | Hours and parts from one repair page, read without an AI (D-120, ADR-0053) | Built, tested with ten invented pages |
-| 8 | The engine from the VIN, own manuals, trusted sites (D-121, ADR-0054) | Built, tested with ten invented answers |
+| 8 | The engine from the VIN, own manuals, trusted sites (D-121, ADR-0054) | Built. The engine was right for twelve VINs on the real service |
 | 5, Protect | A cap on AI spending for the chat | Next |
 | 5, Recover | An alert when the app is down, and a rehearsed restore on the Owner's server | Needs the Owner |
 
@@ -51,7 +51,6 @@ Numbers and "done when" are in [`ROADMAP.md`](ROADMAP.md).
 | A changed hour row doesn't change an approved pair's edition | 5 | Unchanged |
 | How shipping and core charges are billed, and how the chat window's own copy of a pasted cart is removed. The Owner has shown a sample page, which isn't in this repository. | 6 | The app asks for shipping. A core charge is its own taxed line without markup. The copy: not started |
 | Check that the provider's terms allow reading a repair-information page, and try three real ones | 7 | Read on the server only. No AI gets the page |
-| Ten VINs of cars you know, to compare the engine | 8 | Invented answers only |
 | Confirm the ADRs still marked Proposed: 0006, 0013, 0015, 0016, 0029 to 0034 | Any time | Followed as written |
 
 When you squash-merge, keep GitHub's default message or write your own. Never paste the PR description (D-035, D-038).

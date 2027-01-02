@@ -443,6 +443,7 @@ CALLS: dict[str, tuple[str, dict[str, Any]]] = {
     "find_parts": ("Which kit is it?", {"query": "clutch kit"}),
     "find_past_jobs": ("And last time?", {"work": "Replace clutch"} | FIELDS),
     "set_job": ("Clutch and seal", job(work="Replace clutch and seal")[1]),
+    "look_in_manuals": ("What's the torque?", {"words": "flywheel bolts torque"}),
     "add_lines": ("Add a seal", add(new("part", "Seal"))[1]),
     "change_line": (
         "Make it 4 bearings",
@@ -555,7 +556,7 @@ def test_every_tool_works_on_a_newer_quote(quote: Quote) -> None:
 
 def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
     """A new route must be added here, so none can read saved records strictly unnoticed."""
-    no_records = {"POST /login", "POST /logout", "POST /offers"}
+    no_records = {"POST /login", "POST /logout", "POST /offers", "POST /repair-page"}
     no_records |= {"POST /references", "GET /references/{key}"}
     now = quote.saved()["generation"]
     scope = {"query": f"{CAR} clutch", "scope": "clutch", "car": FIELDS}
