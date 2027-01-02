@@ -138,6 +138,8 @@ class Searches:
         self._why: Reason = "off"
         self._found: list[str] = []  # by this reply, whatever happens to the database
         self.block = ""  # what the owner sees below the reply
+        self.facts: list[str] = []  # the vehicle that a VIN gave, as if the owner had written it
+        self._trusted: tuple[str, ...] = ()
         self.words = ""  # what was found, without the links. Code took prices and hours out
 
     async def prepare(self, body: LookUp, read: Read) -> bool:
@@ -164,6 +166,7 @@ class Searches:
             # The workspace's assistant takes the same lock, because the limit is for both.
             await db.execute(text("SELECT pg_advisory_xact_lock(8040501)"))
             prefs = await preferences(db)
+            self._trusted = prefs.trusted_sites
             job = await read(db)
             why, searched = self._check(body, job) if may_look_up(prefs) else ("off", "")
             if why is None and job is not None:
@@ -227,7 +230,7 @@ class Searches:
                 customer=doc.customer,
                 others=job.names,
                 car=doc.car,
-                said=self._said,
+                said=[*self.facts, *self._said],
             )
         except PrivateError:
             return "private", ""
@@ -246,7 +249,7 @@ class Searches:
         found = await self._ask(searched)
         if found is None:
             return {"looked_up": False, "why": WHY["failed"]}
-        self.block = block(searched, found)
+        self.block = block(searched, found, self._trusted)
         if not found:
             return {"looked_up": False, "why": WHY["nothing"]}
         self._found = [_pieces(one.text) for one in found]

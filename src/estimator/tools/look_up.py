@@ -9,7 +9,7 @@ price or hours of the shop's own.
 import html
 import re
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import Any, Literal, NamedTuple
 from urllib.parse import quote, urlsplit
 
@@ -398,6 +398,9 @@ START, END = f"**{_TITLE}**", f"_{_LAST}_"
 SEARCHED = "Searched for:"
 # The search may list a page that says something else, so a link proves nothing.
 FOUND = "Each link was found in the same search; open it to check. The page may not say this."
+TRUSTED = ", a site you trust"
+ASK = "Not on your list of trusted sites:"
+WHERE = "If you trust one, add it in the workspace under Administration."
 LOOKING = "Looking this up..."
 SHOWN = "[Findings from the web were shown here.]"
 NOTHING = "Nothing was looked up on the web"
@@ -434,7 +437,13 @@ def _literal(text: str) -> str:
     return re.sub(r"(?i)([\\`*_\[\]<>|#~!$&@]|(?<=www)\.|:(?=//))", r"\\\1", text)
 
 
-def block(searched: str, findings: Sequence[Finding]) -> str:
+def is_trusted(link: str, trusted: Iterable[str]) -> bool:
+    """Whether the link goes to a site on the owner's list, or to a part of it."""
+    site = _site(link)
+    return any(site == one or site.endswith("." + one) for one in trusted)
+
+
+def block(searched: str, findings: Sequence[Finding], trusted: Collection[str] = ()) -> str:
     """What the owner sees below the reply: the search word for word, and what it found.
 
     Every finding is on a line that starts with a dash, so none can pass for the last line.
@@ -443,11 +452,20 @@ def block(searched: str, findings: Sequence[Finding]) -> str:
         return no_search("nothing", searched)
     rows = [
         f"- {_literal(one.text)} "
-        + (f"([{_site(one.link)}]({one.link}))" if one.link else NOT_CHECKED)
+        + (
+            f"([{_site(one.link)}]({one.link}){TRUSTED * is_trusted(one.link, trusted)})"
+            if one.link
+            else NOT_CHECKED
+        )
         for one in findings
     ]
     note = [FOUND, ""] if any(one.link for one in findings) else []
-    return "\n".join([START, "", f"{SEARCHED} {_literal(searched)}", "", *note, *rows, "", END])
+    new = dict.fromkeys(
+        _site(one.link) for one in findings if one.link and not is_trusted(one.link, trusted)
+    )
+    asked = [f"{ASK} {', '.join(map(_literal, new))}. {WHERE}", ""] if new else []
+    top = [START, "", f"{SEARCHED} {_literal(searched)}", ""]
+    return "\n".join([*top, *note, *rows, "", *asked, END])
 
 
 def no_search(reason: Reason, searched: str = "") -> str:
@@ -463,7 +481,7 @@ _WHOLE = re.compile(rf"{_OPENS}.*?{_CLOSES}", re.S | re.M)
 _WAIT = re.compile(rf"^[ \t]*{re.escape(LOOKING)}[ \t\r]*(?:\n\s*|\Z)", re.M)
 _REST = re.compile(rf"{_OPENS}.*?(?=^{re.escape(QUOTE)}|\Z)", re.S | re.M)
 _ROWS = re.compile(
-    rf"{_OPENS}[^\n]*(?:\n[ \t>]*(?:(?:[-*\u2022] |{SEARCHED}|{NOTHING}|{FOUND[:20]})[^\n]*)?"
+    rf"{_OPENS}[^\n]*(?:\n[ \t>]*(?:(?:[-*\u2022] |{SEARCHED}|{NOTHING}|{FOUND[:20]}|{ASK})[^\n]*)?"
     r"(?=\n|\Z))*"
 )
 

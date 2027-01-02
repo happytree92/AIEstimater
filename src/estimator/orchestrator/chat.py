@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from estimator.orchestrator.llm import LlmRequest
 from estimator.orchestrator.profiles import Profile, RefusalFallback
+from estimator.tools import manuals
 from estimator.tools.look_up import hide_findings
 from estimator.tools.private import Private
 from estimator.tools.quote import SCHEMAS
@@ -71,7 +72,8 @@ def without_customer(messages: Sequence[ChatMessage], private: Private) -> list[
 def _without_findings(message: ChatMessage) -> str:
     """The text without what the web said. A question in it is not one that the chat asked."""
     by_user = message.role == "user"
-    return hide_findings(text_of(message.content), by_user=by_user, instead="").strip()
+    text = manuals.hide(text_of(message.content), by_user=by_user, instead="")
+    return hide_findings(text, by_user=by_user, instead="").strip()
 
 
 def _turns(messages: list[ChatMessage]) -> list[tuple[str, str, str]]:
@@ -82,7 +84,8 @@ def _turns(messages: list[ChatMessage]) -> list[tuple[str, str, str]]:
             continue  # system, developer, tool, function: the server owns these
         # Quotes shown earlier hold the shop's prices, which the model must not see.
         by_user = message.role == "user"
-        text = hide_findings(text_of(message.content), by_user=by_user)
+        text = manuals.hide(text_of(message.content), by_user=by_user)
+        text = hide_findings(text, by_user=by_user)
         text = hide_quotes(text, by_user=by_user)
         whole = _without_findings(message)
         if not text:

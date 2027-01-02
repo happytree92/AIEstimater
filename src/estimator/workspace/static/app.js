@@ -921,6 +921,10 @@ async function settings() {
       ">Charge sales tax on labor</label>" +
       "<p>The markup fills in when you enter a cost for a part that is not in your inventory. You can change it on any line. Tick “Customer pays by card” on an estimate to add the fee.</p>" +
       "<p>Defaults apply to new estimates. Current drafts and exports keep their rates.</p>" +
+      "<h3>Trusted web sites</h3><p>When the chat looks something up, a finding on one of these sites is marked as from a site that you trust. Up to 20.</p>" +
+      '<label>One site on each line<textarea id="trusted" rows="3" maxlength="2000" placeholder="example.com">' +
+      esc((p.trusted_sites || []).join("\n")) +
+      "</textarea></label>" +
       assistant.settings(p, info) +
       '<button class="primary" data-act="preferences">Save settings</button>' +
       "<h3>QuickBooks inventory · " +
@@ -1386,6 +1390,7 @@ async function perform(action, b) {
           card_fee: feeSetting($("cardRate").value, $("cardBase").value, $("cardTaxed").checked),
           tax_labor: $("laborTaxed").checked,
           ...looks.values(),
+          trusted_sites: $("trusted").value.split(/[\s,]+/).filter(Boolean),
           provider: $("provider").value,
           knowledge: $("knowledge").value,
           monthly_calls: $("cap").value,

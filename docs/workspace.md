@@ -213,6 +213,43 @@ search the web for the parts that the job needs, what fits, or what is often for
 - “Local only” and “Anthropic” as the provider in Administration turn it off.
 - **The AI's own words never hold a web address.** The app takes them out, and says “(link left out)”.
 
+- **Trusted sites.** List up to 20 sites under **Administration**, such as a parts maker's. A finding there says
+  “a site you trust”, and the search looks there first. Below the findings, the chat names the sites that aren't on
+  your list. It never adds one by itself, and a finding from a trusted site is still worth a look.
+
+### The vehicle from a VIN
+
+Write the VIN in the chat and the quote gets its year, model and engine. The app asks NHTSA, the US road safety agency,
+which is free. The reply says which vehicle it is, with a link to check it.
+
+- **Only the VIN goes there.** The AI gets the vehicle and never the VIN, and the app doesn't save the VIN.
+- **A VIN with a wrong letter or digit isn't sent.** The reply says so.
+- **If NHTSA doesn't answer or doesn't know it,** the chat asks for the vehicle. Older cars, before 1981, have no such VIN.
+- Your administrator can turn this off with `ESTIMATOR_LOOK_UP_VINS=false` (`PILOT_LOOK_UP_VINS` in the pilot and Portainer).
+
+### Your own manuals in the chat
+
+The chat reads the PDFs that you added under **Administration → Add reference PDF**. The title or a page must name the
+model of the quote's vehicle, and a year range in the title must include its year.
+
+- **Ask for a torque, a capacity or a procedure.** The app shows up to three places below the reply, each with a link to
+  the page. The link needs the workspace sign-in. The AI doesn't see what the pages say.
+- **A number from the AI that a manual has too gets a link to that page** instead of “(not checked)”. The number, its unit
+  and the part's name must all stand together there. Any other number stays “(not checked)”. Open the page before you
+  rely on it: the app compares words, and can't tell front from rear if the page doesn't.
+
+### Hours and parts from a repair page
+
+Open the quote in the workspace, enter the vehicle with its engine, and choose **Repair page**. Pick the PDF of one page
+from your repair information, and tick the rows that the job needs.
+
+- **The page is read on your server.** No AI gets it and nothing keeps it. A ticked row becomes a line of the quote, and the
+  AI sees that line if you go on in the chat. **Don't attach such a page in the chat,** because the chat would send it.
+- **A page for another year, model or engine is refused.** Rows for another engine are left out.
+- **Hours that another operation already includes can't be ticked,** so they aren't on the quote twice.
+- **Prices aren't taken.** Rows that the app can't read for certain are counted, so that you know to look at the page.
+- **A scan has no text** and can't be read. Check that your provider's terms allow this use.
+
 ### Part numbers that look like phone numbers
 
 The app takes phone numbers, email addresses and VINs out of what the AI reads. Ten digits in a row in the
@@ -333,6 +370,12 @@ PDF. It is in no subtotal, tax, card fee or total.
   change it or make its PDF. The list of estimates shows the name of a version.
 - Say “his budget is 15 grand”. The reply then shows how much is left after tax, or how much the quote is
   over it. The budget changes no price and is never on the PDF. “Forget the budget” takes it off.
+
+### The PDF in the chat
+
+After your yes, and once the quote has a customer name, the chat shows **Open the PDF**. The link needs no sign-in, so it
+opens on a phone too, and works for 24 hours **for everyone who has it**. Write “show the quote” for a new one. A change to
+the quote needs a new yes, and then there is a new PDF.
 
 ### Accept a quote
 

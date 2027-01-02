@@ -115,6 +115,8 @@ class Settings(DatabaseSettings):
     # Whether the app opens a supplier's cart link that the owner pastes (ADR-0049). Off: it asks
     # for the page's text.
     open_cart_links: bool = True
+    # Ask the free service of the US road safety agency about a VIN in the chat (ADR-0054).
+    look_up_vins: bool = True
     # Where the owner's browser finds the workspace. Links to a PDF in the chat start with it.
     workspace_url: str = Field(
         default="http://localhost:8010",

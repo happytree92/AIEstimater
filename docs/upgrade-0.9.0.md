@@ -26,6 +26,11 @@ Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md)
 - **Hours and parts from a repair page.** In the workspace, open the quote, enter the vehicle with its engine, and choose
   **Repair page**. Tick what the job needs. The page is read on your server, goes to no AI and isn't kept. A page for
   another vehicle is refused. Check that your provider's terms allow this. **Don't attach such a page in the chat.**
+- **Write a VIN and the quote gets its year, model and engine** from NHTSA, the US road safety agency. Only the VIN goes
+  there. `PILOT_LOOK_UP_VINS=false` turns it off.
+- **Your own manuals answer in the chat.** Ask for a torque and the app shows the page. A number of the AI that stands in
+  a manual gets a link to the page instead of “(not checked)”.
+- **Trusted web sites** in **Administration** mark the findings that come from them.
 - **“They all fit” settles the fit of every part** that the quote still asks about, and the quote says so.
 - **A water pump, brakes or a filter isn't looked up on the web** until you say “look it up”. Nor is a job that one of
   your own lists may cover: the chat asks about the list first.
@@ -45,6 +50,9 @@ Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md)
 
 - **An unusual name in an unusual place may still go to the AI.** “customer: …” always works.
 - **Backups, QuickBooks files and the chats in the chat window aren't touched** by deleting a customer.
+
+- **A manual counts only if its title or a page names the model.** The app compares words and numbers, so open the page.
+- **Scanned pages and manuals** have no text, so the app can't read them.
 
 **Going back to 0.15.0** needs no restore. It sends names to the AI again. What was deleted stays deleted.
 

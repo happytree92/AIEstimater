@@ -67,7 +67,7 @@ _CYLINDERS = re.compile(r"\b(?:[vilh]-?\d{1,2}|\d-?cyl(?:inders?)?)\b", re.I)
 
 # A heading has only words like these. "Oil pan gasket, replace" is an operation.
 _OF_HEADINGS = """parts part list required needed related recommended gaskets gasket seals seal
-    components labor labour times time operations operation flat rate hours standard fluids fluid
+    components labor times time operations operation flat rate hours standard fluids fluid
     capacities capacity lubricants refill specifications specification and or service information
     one-time-use one-time use single-use single do not reuse re-use always replace replacement
     items description name"""

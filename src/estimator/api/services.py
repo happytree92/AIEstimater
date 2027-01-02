@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from estimator.api.health import ReadinessCheck
 from estimator.db.session import Database
 from estimator.ingest.cart_page import open_cart
+from estimator.ingest.vin import LookUpVin, VinService
 from estimator.observability.llm_calls import LlmCallRecorder, SqlLlmCallRecorder
 from estimator.orchestrator.llm import AnthropicLlmClient, LlmClient, LlmEvent, LlmRequest
 from estimator.orchestrator.openai_llm import OpenAIChatClient
@@ -29,6 +30,8 @@ class Services:
     chat_model: str | None = None
     # Opens the supplier's page for a cart ID. None: links are off.
     open_cart: Callable[[str], Awaitable[str]] | None = None
+    # The vehicle behind a VIN. None: it is off.
+    vin: LookUpVin | None = None
 
 
 class DisabledClient:
@@ -50,6 +53,7 @@ def build_services(settings: Settings) -> Services:
     return Services(
         chat_model=chat_model,
         open_cart=open_cart if settings.open_cart_links else None,
+        vin=VinService() if settings.look_up_vins else None,
         openai=OpenAIClient(settings.openai_key.get_secret_value())
         if settings.openai_key and not settings.local_only
         else None,

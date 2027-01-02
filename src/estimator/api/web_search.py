@@ -39,6 +39,7 @@ class WebSearch:
         conversation_ref: str | None,
     ) -> None:
         self._services, self._profile, self._model = services, profile, model
+        self.sites: tuple[str, ...] = ()  # where to look first, from Administration
         self._request_id, self._user_ref, self._chat = request_id, user_ref, conversation_ref
 
     async def __call__(self, searched: str) -> tuple[Finding, ...] | None:
@@ -47,9 +48,10 @@ class WebSearch:
         if client is None:
             return None
         spec = self._profile.spec
+        first = f"\n\nLook first on these sites: {', '.join(self.sites)}." if self.sites else ""
         request = CitedSearch(
             model=self._model,
-            system=SYSTEM,
+            system=SYSTEM + first,
             messages=[{"role": "user", "content": searched}],
             max_tokens=min(_MOST_TOKENS, spec.max_tokens),
             effort=spec.effort.value,

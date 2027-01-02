@@ -63,6 +63,8 @@ ssh -L 8010:127.0.0.1:8010 -L 3000:127.0.0.1:3000 YOU@YOUR-SERVER
 
 The app opens a RockAuto cart link that you paste into the chat. To turn that off, add `PILOT_OPEN_CART_LINKS=false` to the environment variables and click **Update the stack**.
 
+The app asks NHTSA which vehicle a VIN is, when you write one in the chat. To turn that off, add `PILOT_LOOK_UP_VINS=false` in the same place.
+
 Messages to the AI are deleted after 90 days. To change that, add for example `PILOT_KEEP_AI_MESSAGES_DAYS=30` in the same place.
 
 After you accept a quote, the chat shows a link to its PDF. The link starts with `http://localhost:8010`, which works on the computer with the tunnel. If you open the workspace at another address, for example from a phone through the private gateway, add that address, without a path, as `PILOT_WORKSPACE_URL`.
