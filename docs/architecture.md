@@ -71,11 +71,11 @@ Values from past jobs, and quantities the model picks, are suggested: they count
 | `estimator.orchestrator.profiles` | Profile schema, loader, SHA-256 | 0020 |
 | `estimator.orchestrator.chat` | OpenAI → provider message conversion | 0022 |
 | `estimator.orchestrator.llm` | The only code that calls Anthropic | 0022 |
-| `estimator.orchestrator.openai_llm` | The chat on OpenAI, when there is no Anthropic key | 0040 |
+| `estimator.orchestrator.openai_llm` | The only code that calls OpenAI: the chat, when there is no Anthropic key, and its web look-ups | 0040, 0047 |
 | `estimator.tools.prose` | Takes amounts out of the model's sentences and marks what nobody checked | 0042 |
 | `estimator.tools.agreed` | Whether the owner's words can be a yes to the quote | 0044 |
 | `estimator.workspace.documents` | The quote: real and suggested values, accepting, and the gate before a PDF | 0042, 0044 |
-| `estimator.orchestrator.numbers_guard` | The older filter, only for the workspace's assistant until milestone 4 | 0022 |
+| `estimator.workspace.shop` | The saved settings, and the web look-ups of this month | 0047 |
 | `estimator.db` | Models, async sessions, migrations (`python -m estimator.db.migrate`) | 0021 |
 | `estimator.observability` | JSON logging; the `llm_calls` recorder | 0019, 0021 |
 
@@ -90,12 +90,7 @@ One image (`Dockerfile`) for every process mode (ADR-0023):
 
 Releases are built for amd64 and arm64, attested and signed (`publish.yml`, ADR-0026).
 
-### Workspace component review
-
-The public research pass may request inventory and approved history tools.
-The workspace filters those sources locally. A separate OpenAI pass can
-review fixed component names without web tools. See ADR-0035. A changed
-evidence set invalidates the refined answer. Pricing stays in the engine.
+### Invoice reprocessing
 
 Invoice reprocessing reuses the bounded local reader. A preview makes no
 writes. Correction and approval serialize on the reconciliation row.

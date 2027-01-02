@@ -31,6 +31,8 @@ Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md)
 - **Messages to the AI are deleted after 90 days,** starting with the first start of this version.
 - **Delete a customer for good** under **Administration → Customer privacy**, or one invoice or pair where it is listed.
 - **Five wrong passwords block the workspace sign-in** for 15 minutes.
+- **The workspace's own assistant is gone.** The chat does this work. Build decisions, the shop checklist and comparing
+  supplier quotes are now under **Build notes**. Reload a workspace page that was open during the update.
 - **When no past job matches because saved invoices have no vehicle,** the quote says so. Add the vehicles under
   **Review invoice pairs**.
 

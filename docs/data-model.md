@@ -44,7 +44,7 @@ One row per call to the model provider. It is the source of truth for cost, debu
 - **Contains user content.** `request` and `response` hold the full prompt and answer bodies. They must never be copied into logs (§2.3).
 - **Traceability:** `profile_id` + `profile_version` + `profile_hash` identify the exact configuration, and `served_model` the model that actually answered. `engine_version` is added by an expand migration when the engine exists (M5).
 - **Status values** are application enums (`CallStatus` in `estimator.observability.llm_calls`). There is no database `CHECK` constraint, so new values need no migration.
-- **Retention:** rows older than `ESTIMATOR_KEEP_AI_MESSAGES_DAYS` (90) are deleted at every start and once a day, and so are the workspace's stored turns with the AI (`assistant_events`, kind `turn`). Deleting a customer deletes the rows of their chats (ADR-0051).
+- **Retention:** rows older than `ESTIMATOR_KEEP_AI_MESSAGES_DAYS` (90) are deleted at every start and once a day, and so are stored turns of the workspace's assistant, which was removed in 0.16.0 (`assistant_events`, kind `turn`). Deleting a customer deletes the rows of their chats (ADR-0051).
 - **No customer names:** code takes names and contact details out before a request is built, so they aren't stored here.
 
 ## Money and rounding

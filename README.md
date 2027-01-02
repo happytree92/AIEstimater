@@ -4,7 +4,7 @@
 
 Today the chat builds a quote from the shop's parts list and approved past jobs, and a deterministic engine calculates the totals. The [estimate workspace](docs/workspace.md) is the back office for settings, imports, edits and the customer PDF. A real AI has run it with invented records: the small jobs finished, and the big ones didn't. **Don't use it for real quotes or real customer records yet.** The [roadmap](docs/ROADMAP.md) says what comes first.
 
-The assistant groups proposed changes and labels local evidence. Optional OpenAI component review can use a second call without web access. See [data boundaries](docs/workspace.md#data-boundaries).
+See what stays local and what goes to the AI in the [data boundaries](docs/workspace.md#data-boundaries).
 
 Admins can [correct invoice classifications and reprocess stored PDFs](docs/workspace.md#correct-or-reprocess-a-pair) before approving reuse.
 
@@ -12,7 +12,7 @@ Admins can [correct invoice classifications and reprocess stored PDFs](docs/work
 
 Use the **[Docker pilot guide](docs/pilot.md)** and [first-start stack](compose.first-start.yaml) for a private shop trial.
 It runs the estimating workspace and PostgreSQL without an AI key.
-The optional research overlay enables external requests. Use invented
+An optional overlay connects an AI for the chat. Use invented
 records only. Real ones wait for milestone 5 of the [roadmap](docs/ROADMAP.md).
 
 | Task | Guide |
@@ -20,8 +20,8 @@ records only. Real ones wait for milestone 5 of the [roadmap](docs/ROADMAP.md).
 | Install with Portainer, update, back up or restore | [Portainer guide](docs/portainer.md) |
 | Install, connect Pangolin, update or recover | [Pilot operations](docs/pilot.md) |
 | Upgrade from 0.8.x and test the chat | [Upgrade notes](docs/upgrade-0.9.0.md) |
-| Chat about a job and review proposed lines | [Estimating assistant](docs/workspace.md#estimating-assistant) |
-| Preview revisions and confirm historical hours | [Revision workflow](docs/workspace.md#revise-a-draft) |
+| Set up the chat | [The chat window](docs/pilot.md#6-the-chat-window) |
+| Keep private decisions and compare supplier quotes | [Build notes](docs/workspace.md#build-notes) |
 | Set rates, import inventory, check work and export | [Workspace guide](docs/workspace.md) |
 | Check suggestions against confirmed invoices | [History evaluation](docs/workspace.md#testing-history-suggestions) |
 | Run synthetic checks | [Evaluation guide](evals/README.md) |
