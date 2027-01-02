@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.16.0](https://github.com/happytree92/AIEstimater/compare/v0.15.0...v0.16.0) (2027-01-02)
+
+
+### Features
+
+* customer privacy before real records ([#102](https://github.com/happytree92/AIEstimater/issues/102)) ([4c34fec](https://github.com/happytree92/AIEstimater/commit/4c34fecebc4ccd742f575ac2993c34c1a210e607))
+* the PDF in the chat, repair pages, and engine facts with a source ([#104](https://github.com/happytree92/AIEstimater/issues/104)) ([fdc9d1e](https://github.com/happytree92/AIEstimater/commit/fdc9d1eda1fda5873865b117f133d24c4fcd66c9))
+
+
+### Bug Fixes
+
+* answer the faults of the live test of 0.15.0 ([#101](https://github.com/happytree92/AIEstimater/issues/101)) ([#101](https://github.com/happytree92/AIEstimater/issues/101)) ([cd060fe](https://github.com/happytree92/AIEstimater/commit/cd060fe6bd04689a9ef0ab23b36630cc3e3e0648))
+
 ## [0.15.0](https://github.com/happytree92/AIEstimater/compare/v0.14.0...v0.15.0) (2027-01-01)
 
 
