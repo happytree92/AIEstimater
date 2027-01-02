@@ -19,6 +19,7 @@ TOOL_NAMES: frozenset[str] = frozenset(
         "copy_quote",
         "leave_out",
         "look_up",
+        "look_in_manuals",
         "save_job_list",
         "use_job_list",
         "forget_job_list",

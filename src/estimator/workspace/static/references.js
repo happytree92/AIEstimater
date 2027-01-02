@@ -73,9 +73,9 @@ export function library({ api, show, message, esc, read, field }) {
                 esc(r.excerpt || "No searchable text. Check the PDF.") +
                 '</p><button class="text" data-cite="' +
                 i +
-                '">Use this page</button> · <a href="api/references/' +
+                '">Use this page</button> · <a target="_blank" rel="noopener" href="api/references/' +
                 r.id +
-                '">Download PDF</a></div>',
+                '">Open PDF</a></div>',
             )
             .join("") || "<p>No matching pages. Try the document title or part number.</p>";
         box.onclick = (e) => {

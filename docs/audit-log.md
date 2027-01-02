@@ -1300,3 +1300,18 @@ See ADR-0037 and D-078. No server deployment.
 - **The review found nine faults, all fixed:** names nobody knows before "on" or "with", surnames and addresses in small
   letters, short phone numbers, "same price as for Mike" on the wrong quote, a longer name deleted with a shorter one,
   makers such as Dana 44 taken for people, and a way around the sign-in lock.
+
+## 2027-01-02 — Milestones 4, 7 and 8 for 0.16.0 (agent)
+
+- **The Owner asked for all three in 0.16.0,** chose a private 24-hour link for the PDF, and said "build it in" for the
+  repair page. No written permission for an AI to read such a page was named, so code alone reads it.
+- **The page is chosen in the workspace, not in the chat.** The chat window would have kept it and sent its text to the AI.
+- **The VIN never reaches the AI.** Code asks NHTSA and hands on the vehicle only.
+- **A manual is a source only if its page has the same numbers with the same units beside the same part's name.** A
+  looser match put the pressure plate's torque on the flywheel.
+- **The workspace's older assistant is gone,** about 4,000 lines with its tests. One module talks to OpenAI.
+- No migration and no new dependency. One new outgoing host, for VINs.
+- Not tried: a real repair page, a real manual and a real phone.
+- **The review found six faults, all fixed:** an old VIN could put its engine on a later quote, year ranges with a long
+  dash were refused, "V6" and "4WD" above a row were lost, a new logo didn't give a new PDF, the log could hold a PDF
+  link, and the page promised checks that the chat doesn't make.

@@ -28,7 +28,6 @@ class LlmRequest:
     effort: str
     refusal_fallback: bool
     timeout_s: float
-    research: bool = False
     tools: tuple[dict[str, Any], ...] = ()
     allow_tools: bool = True  # False asks for a final answer without any more tool calls
 
@@ -46,8 +45,6 @@ class LlmRequest:
             params["tool_choice"] = {"type": "auto" if self.allow_tools else "none"}
             # Each step of the loop repeats everything before it.
             params["cache_control"] = {"type": "ephemeral"}
-        if self.research:
-            params["tools"] = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 3}]
         if self.refusal_fallback:
             params["betas"] = [REFUSAL_FALLBACK_BETA]
             params["fallbacks"] = "default"
@@ -68,7 +65,7 @@ class LlmResult:
     served_model: str | None
     provider_request_id: str | None
     usage: Usage = field(default_factory=Usage)
-    sources: tuple[str, ...] = ()
+    sources: tuple[str, ...] = ()  # the pages that a web search read
     search_calls: int | None = None
     # The whole reply as content blocks, to send back unchanged with tool results.
     content: tuple[dict[str, Any], ...] = ()
@@ -160,17 +157,9 @@ class AnthropicLlmClient:
         except anthropic.AnthropicError as exc:
             raise _classify(exc) from exc
         usage = message.usage
-        sources: dict[str, None] = {}
-        if request.research:
-            for block in message.content:
-                if block.type == "web_search_tool_result" and isinstance(block.content, list):
-                    for result in block.content:
-                        if result.url.startswith("https://"):
-                            sources[result.url] = None
         yield Final(
             LlmResult(
                 stop_reason=message.stop_reason,
-                sources=tuple(sources),
                 content=tuple(block.to_dict(mode="json") for block in message.content)
                 if request.tools
                 else (),

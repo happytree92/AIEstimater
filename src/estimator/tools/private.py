@@ -163,6 +163,10 @@ _NO_STREET_WORDS = (
 _NO_STREET = frozenset(_NO_STREET_WORDS.split())
 
 
+# What never goes out or stands in a record: an e-mail address, a VIN or a plain phone number.
+IDENTIFIER = re.compile(r"@|\b[A-HJ-NPR-Z0-9]{13}[0-9]{4}\b|\b\d{3}[ .-]?\d{3}[ .-]?\d{4}\b", re.I)
+
+
 class Found(NamedTuple):
     """A name in the owner's words. `sure` means that they said it is the customer's."""
 
@@ -347,6 +351,10 @@ class Private:
 
     def __init__(self, said: Sequence[str], known: Iterable[str] = ()) -> None:
         """`said` are the owner's messages. `known` are names from the quotes of this chat."""
+        # The VIN that the app may look up by itself, and whether the latest message has it.
+        vins = [[one.upper() for one in _VIN.findall(text)] for text in said]
+        self.vin = next((found[-1] for found in reversed(vins) if found), "")
+        self.vin_is_new = bool(vins and vins[-1])
         found = [names_in(text) for text in said]
         every = [name for message in found for name in message]
         # "customer: Sarah" counts more than a later "for Mike".

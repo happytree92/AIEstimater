@@ -37,7 +37,7 @@ from tests.integration import test_quote_chat as chat
 from tests.integration.test_newer_drafts import Quote
 from tests.integration.test_past_invoices import Imports, rows
 from tests.integration.test_quote_chat import CAR, FIELDS, Call, Shop, add, new, past_clutch_job
-from tests.integration.test_retrieval_boundary import JOB, decide
+from tests.integration.test_retrieval_boundary import decide
 from tests.integration.test_suggested_quotes import accept, export, row, try_export
 from tests.integration.test_workspace import API, sample_pdf
 from tests.unit.test_quickbooks import PHONE, Cells, Line, invoice, secrets_in, write
@@ -620,29 +620,24 @@ def test_nothing_about_the_customer_reaches_the_ai_or_the_quote(shop: Shop) -> N
 def test_nothing_else_learns_from_the_file_yet(shop: Shop) -> None:
     """Guard. The search, Job history, templates and the check of the history know only pairs."""
     past_clutch_job(shop)
-    draft = shop.client.post(API + "/estimates", json=JOB).json()["id"]
     look: Call = ("find_past_jobs", FIELDS | {"work": "Replace clutch"})
 
     def known() -> list[Any]:
-        shop.script.steps = ['{"answer":"Check the clutch.","items":[]}'] * 2
         query = {"query": "Replace clutch"}
         cars = query | {"scope": "Replace clutch", "car": FIELDS}
         asked = [
             ("/comparisons", query),
             ("/checks", cars),
-            ("/suggest", {"vehicle": CAR, "brief": "Replace clutch", "car": FIELDS}),
             ("/history-check", {}),
             ("/templates", {}),
         ]
         answers = [shop.client.post(API + path, json=body) for path, body in asked]
-        message = {"generation": 1, "message": "Replace clutch"}
-        said = shop.client.post(f"{API}/estimates/{draft}/conversation", json=message)
         listed = shop.client.get(API + "/approvals")
-        assert [answer.text for answer in (*answers, said, listed) if answer.is_error] == []
+        assert [answer.text for answer in (*answers, listed) if answer.is_error] == []
         shop.history.clear()
         shop.say("Any jobs like it?", [look], "One.")
         found = [answer.json() for answer in (*answers, listed)]
-        return [*found, said.json()["comparisons"], said.json()["labour"], shop.script.last()]
+        return [*found, shop.script.last()]
 
     before = known()
     assert before[-1]["jobs"]

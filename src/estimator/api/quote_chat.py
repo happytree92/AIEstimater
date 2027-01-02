@@ -11,27 +11,36 @@ from collections.abc import AsyncIterator
 from dataclasses import replace
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from estimator.api.chat_completions import ChatRun
 from estimator.api.errors import OpenAIError
 from estimator.api.web_search import WebSearch
+from estimator.db.models import TechnicalReference
 from estimator.ingest.cart import CartError, read_page
 from estimator.ingest.cart_text import read_text
+from estimator.ingest.vin import PAGE, is_valid
 from estimator.observability.llm_calls import CallStatus
 from estimator.observability.logging import get_logger
 from estimator.orchestrator import pasted as carts
 from estimator.orchestrator.chat import last_exchange, replies_before
 from estimator.orchestrator.llm import ProviderError, ProviderErrorKind, Usage
 from estimator.orchestrator.openai_llm import without_reasoning
-from estimator.tools import look_up, prose
+from estimator.settings import Settings
+from estimator.tools import look_up, manuals, prose
 from estimator.tools.addresses import without_addresses
+from estimator.tools.private import VIN
 from estimator.tools.quote import LOOK_UP, Toolbox
 from estimator.tools.render import no_imitations
 from estimator.tools.searches import Searches
-from estimator.workspace.assistant import may_look_up, preferences
+from estimator.workspace.exports import Links
+from estimator.workspace.shop import may_look_up, preferences
 
 log = get_logger(__name__)
+
+VIN_WRONG = "**This VIN has a mistake in it,** so I didn't look it up. Check each letter and digit."
+VIN_UNKNOWN = "**I couldn't look up this VIN.** Tell me the year, make, model and engine."
 
 
 class QuoteRun(ChatRun):
@@ -48,9 +57,11 @@ class QuoteRun(ChatRun):
             replies_before(self.body.messages),
             self._searches(),
             self.private,
+            self._links(),
         )
         self._customer = ""
         self._may_search = False
+        self._has_manuals = False
         self._usage = Usage(0, 0, 0, 0)
         self.steps = 0
         if self._too_long(self.llm_request.messages):
@@ -61,9 +72,15 @@ class QuoteRun(ChatRun):
                 code="context_length_exceeded",
             )
 
+    def _links(self) -> Links | None:
+        settings: Settings = self._http.app.state.settings
+        if settings.workspace_password is None:
+            return None
+        return Links(settings.api_key, settings.workspace_url)
+
     def _searches(self) -> Searches:
         """How this reply looks something up on the web, if there is a key for it."""
-        ask = WebSearch(
+        ask = self._web = WebSearch(
             self.services,
             self.profile,
             self._http.app.state.settings.openai_model,
@@ -93,10 +110,12 @@ class QuoteRun(ChatRun):
         try:
             async with self.services.sessions() as db:
                 prefs = await preferences(db)
+                self._has_manuals = bool(await db.scalar(select(TechnicalReference.id).limit(1)))
         except (SQLAlchemyError, ValueError) as exc:
             # The chat can still answer. It just can't repeat a rate.
             log.error("rates_unavailable", error=type(exc).__name__)
             return
+        self._web.sites = prefs.trusted_sites
         self._may_search = self.services.openai is not None and may_look_up(prefs)
         card = prefs.card_fee.percent if prefs.card_fee else None
         rates = {"tax": prefs.tax_percent, "markup": prefs.markup_percent, "card": card}
@@ -143,6 +162,7 @@ class QuoteRun(ChatRun):
         price = "(see the quote)" if self._tools.has_quote else "(price left out)"
         # First so that no address hides an imitation, and last because lines and prices went out.
         text = look_up.no_imitations(no_imitations(without_addresses(text)))
+        text = manuals.no_imitations(text)
         text, removed = prose.checked(text, self._known(), price=price)
         text = without_addresses(text)
         self.numbers_removed += removed
@@ -200,15 +220,44 @@ class QuoteRun(ChatRun):
         """What the app writes under the reply: on job lists, what the web said, and the quote."""
         self._customer = await self._tools.name_customer()
         quote = await self._tools.quote_block()
-        return "\n\n".join(filter(None, [*self._tools.notes, self._tools.searches.block, quote]))
+        found = [self._tools.manual_block, self._tools.searches.block]
+        return "\n\n".join(filter(None, [*self._tools.notes, *found, quote]))
+
+    async def _read_vin(self) -> str:
+        """Look up a VIN that the owner typed, and what the AI gets to know of it."""
+        ask, vin, is_new = self.services.vin, self.private.vin, self.private.vin_is_new
+        if ask is None or not vin:
+            return ""
+        car = await ask(vin) if is_valid(vin) else None
+        if car is None:
+            if is_new:
+                self._tools.notes.append(VIN_UNKNOWN if is_valid(vin) else VIN_WRONG)
+            return ""
+        self._tools.use_vin(car, is_new=is_new)
+        self._given |= prose.known([car.text()], vehicles=[car.text()])
+        if is_new:
+            self._tools.notes.append(f"**The VIN is a {car.text()}** ([NHTSA]({PAGE})).")
+        return f"\n\n[From the app, not the user: {VIN} in this chat is a {car.text()}.]"
+
+    async def _with_sources(self, text: str) -> str:
+        """Where one of the shop's manuals has a number that nobody checked, a link to its page."""
+        links = self._links()
+        if links is None or not self._has_manuals or prose.NOT_CHECKED not in text:
+            return text
+        every, car = await self._tools.manuals()
+        return await asyncio.to_thread(manuals.sourced, text, every, car, links.base)
 
     async def _converse(self) -> AsyncIterator[str]:
         deadline = self._t0 + self.llm_request.timeout_s
         messages = list(self.llm_request.messages)
         await self._read_given()
-        if not self._may_search:
-            offered = tuple(tool for tool in self.llm_request.tools if tool["name"] != LOOK_UP)
+        absent = {LOOK_UP} if not self._may_search else set()
+        absent |= set() if self._has_manuals else {"look_in_manuals"}
+        if absent:
+            offered = tuple(tool for tool in self.llm_request.tools if tool["name"] not in absent)
             self.llm_request = replace(self.llm_request, tools=offered)
+        if note := await self._read_vin():
+            messages[-1] = {**messages[-1], "content": messages[-1]["content"] + note}
         if quote := await self._tools.current():
             # Earlier tool results are not in the chat history, so the model needs the line IDs.
             note = (
@@ -238,7 +287,7 @@ class QuoteRun(ChatRun):
             try:
                 await step.receive()
                 before = self.numbers_removed
-                text = self._filter(step.text).strip()
+                text = await self._with_sources(self._filter(step.text).strip())
                 step.numbers_removed = self.numbers_removed - before
             except ProviderError as exc:
                 step.fail(exc)

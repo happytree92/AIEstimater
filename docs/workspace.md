@@ -11,7 +11,7 @@ access. Generate separate random values of at least 16 characters each.
 Omit unused variables. Never reuse service credentials.
 
 Open <http://127.0.0.1:8000/workspace/>. Enter the administrator password to
-configure the PDF header, hourly rate, tax percentage and technical guidance.
+configure the PDF header, hourly rate, tax percentage and shop checklist.
 The owner password allows estimating. Access uses a password per role.
 Sessions last up to eight hours in one API process and end on restart.
 Keep development local with synthetic data. A private pilot needs HTTPS,
@@ -35,25 +35,11 @@ quotes have no logo, no terms and no end date, and part numbers show. PDFs that 
 Use **Revisions → Branch from R…** to start a separate draft from an exported
 revision. Its new number identifies the alternative. The heading points to
 the parent. Original work stays intact. Each branch keeps the selected
-document and its saved decisions. The assistant can read messages from
-ancestors up to each selected export. Exports before 0.7.0 lack this cutoff
-and start without inherited messages. Only one final pair across all
-branches can be approved. The assistant excludes its own chain when finding
-independent historical jobs.
+document and its saved decisions. Only one final pair across all
+branches can be approved. The chat leaves out a quote's own chain when it
+looks for past jobs.
 
-On a chat message, open **Keep for this build**, edit the private decision
-and select its purpose. Include it in local matching or record exclusions,
-supplied parts, installed work or an open question. Edit the build decisions
-to replace obsolete guidance. This action does not send text to a provider
-or add a shop-wide rule.
-
-Reopen the same estimate and use **Earlier conversation** to page through
-older messages. New messages identify the most recent export. Expand a
-change summary to review up to ten scope and line changes since that export.
-Earlier exports without saved build notes still support line comparison.
-The current draft and current build decisions drive local checks. Previous
-messages and deleted work stay out of automatic private matching. Public
-context still requires review before sending. A copy starts a new thread.
+Build decisions stay with each branch. Change them under **Build notes**.
 
 ## Estimate a job
 
@@ -62,7 +48,7 @@ context still requires review before sending. A copy starts a new thread.
    Imports update matching IDs and retain omitted records. An import leaves
    saved quotes unchanged.
 2. Start an estimate, enter the year, make, model, engine and job scope, then search inventory
-   or add lines manually. Research is optional. Review source links, fitment,
+   or add lines manually. Review source links, fitment,
    open questions and alternatives before selecting suggestions.
 3. Verify quantities, prices, taxability and hours. Enter cost and markup when
    needed. Resolve missing decisions before export. The pricing engine computes
@@ -210,8 +196,45 @@ search the web for the parts that the job needs, what fits, or what is often for
 - **Limits:** one search in a reply and two for a quote. Each counts against the monthly limit in
   Administration, also if it fails. It can take a minute.
 - **If nothing was looked up,** the line below the reply says why, and the quote goes on.
-- “Local only” and “Anthropic” as the provider in Administration turn it off.
+- **To turn it off,** clear **The chat may look up a job on the web** in Administration.
 - **The AI's own words never hold a web address.** The app takes them out, and says “(link left out)”.
+
+- **Trusted sites.** List up to 20 sites under **Administration**, such as a parts maker's. A finding there says
+  “a site you trust”, and the search looks there first. Below the findings, the chat names the sites that aren't on
+  your list. It never adds one by itself, and a finding from a trusted site is still worth a look.
+
+### The vehicle from a VIN
+
+Write the VIN in the chat and the quote gets its year, model and engine. The app asks NHTSA, the US road safety agency,
+which is free. The reply says which vehicle it is, with a link to check it.
+
+- **Only the VIN goes there.** The AI gets the vehicle and never the VIN, and the app doesn't save the VIN.
+- **A VIN with a wrong letter or digit isn't sent.** The reply says so.
+- **If NHTSA doesn't answer or doesn't know it,** the chat asks for the vehicle. Older cars, before 1981, have no such VIN.
+- Your administrator can turn this off with `ESTIMATOR_LOOK_UP_VINS=false` (`PILOT_LOOK_UP_VINS` in the pilot and Portainer).
+
+### Your own manuals in the chat
+
+The chat reads the PDFs that you added under **Administration → Add reference PDF**. The title or a page must name the
+model of the quote's vehicle, and a year range in the title must include its year.
+
+- **Ask for a torque, a capacity or a procedure.** The app shows up to three places below the reply, each with a link to
+  the page. The link needs the workspace sign-in. The AI doesn't see what the pages say.
+- **A number from the AI that a manual has too gets a link to that page** instead of “(not checked)”. The number, its unit
+  and the part's name must all stand together there. Any other number stays “(not checked)”. Open the page before you
+  rely on it: the app compares words, and can't tell front from rear if the page doesn't.
+
+### Hours and parts from a repair page
+
+Open the quote in the workspace, enter the vehicle with its engine, and choose **Repair page**. Pick the PDF of one page
+from your repair information, and tick the rows that the job needs.
+
+- **The page is read on your server.** No AI gets it and nothing keeps it. A ticked row becomes a line of the quote, and the
+  AI sees that line if you go on in the chat. **Don't attach such a page in the chat,** because the chat would send it.
+- **A page for another year, model or engine is refused.** Rows for another engine are left out.
+- **Hours that another operation already includes can't be ticked,** so they aren't on the quote twice.
+- **Prices aren't taken.** Rows that the app can't read for certain are counted, so that you know to look at the page.
+- **A scan has no text** and can't be read. Check that your provider's terms allow this use.
 
 ### Part numbers that look like phone numbers
 
@@ -334,6 +357,12 @@ PDF. It is in no subtotal, tax, card fee or total.
 - Say “his budget is 15 grand”. The reply then shows how much is left after tax, or how much the quote is
   over it. The budget changes no price and is never on the PDF. “Forget the budget” takes it off.
 
+### The PDF in the chat
+
+After your yes, and once the quote has a customer name, the chat shows **Open the PDF**. The link needs no sign-in, so it
+opens on a phone too, and works for 24 hours **for everyone who has it**. Write “show the quote” for a new one. A change to
+the quote needs a new yes, and then there is a new PDF.
+
 ### Accept a quote
 
 A quote from the chat can hold values that nobody typed: hours and prices from past
@@ -435,114 +464,39 @@ To accept:
 - Quotes made in the chat before this version can be exported as before, until the chat
   changes them.
 
-## Estimating assistant
+## Build notes
 
-Open **Estimating assistant** in a new or saved job. Opening saves the draft.
-Start with a vehicle, the proposed work, what is already installed and
-what the customer supplies. For example, try a fictional coupe with a
-customer-supplied radiator and ask “What supporting parts should I check?”
+**Build notes** in an open job holds what belongs to the job but not on the PDF. Opening it saves the draft.
+To describe work, revise a quote or look something up on the web, use the chat.
 
-1. Choose **Local check only** for private matching. The assistant compares
-   approved jobs, inventory wording and reference pages. A wording match
-   never proves compatibility.
-2. With research enabled, review the editable vehicle, question, context
-   and public instructions. Remove any sensitive details. Send the request
-   to prepare a proposal. Web search runs at the provider's discretion.
-   The reply reports provider activity and any returned citations.
-3. OpenAI can request inventory and approved invoice component names. The
-   server maps matching descriptions to a fixed vocabulary. A second call
-   reviews these categories with web tools disabled. Clear **Allow component
-   review** to skip it. Each attempt counts against the monthly limit.
-   If the second call fails or exceeds the cap, review the initial answer.
-   The last three public exchanges supply editable context. For answers
-   refined with local evidence, only the sent question carries forward.
-4. Review the proposed group. Duplicate, optional and conflicting items
-   can stay unselected. Check the source on each line. Expand local checks
-   for inventory alternatives, reference pages and approved history.
-   A new reply replaces the current proposal. Confirm historical hours
-   separately. Save important constraints in private build decisions.
-5. **Preview selected changes** shows the affected lines and totals. An
-   incomplete draft shows a priced subtotal when available. Check the box
-   for changes to existing lines, then **Apply reviewed changes**. A changed
-   draft invalidates the preview. An edit saved in another tab blocks the save.
+- **Build decisions:** intended use, installed components, supplied parts, inclusions, exclusions and open
+  questions. They save with this draft. Separate components with commas. Open questions and possible scope
+  conflicts appear under **Before export**. Different wording can miss a match.
+- **Shop checklist:** save a note for future jobs. A standing rule also asks for a review before export. An
+  administrator can edit or remove lines, and load one of the last ten versions, in **Administration**. Keep
+  the `[rule]` prefix to retain a reminder.
+- **Compare supplier quotes:** works out the delivered cost of up to three offers that you checked yourself.
+  Enter zero for free shipping. Missing shipping stays unknown. Offers are temporary and never set a selling
+  price.
 
-### Revise a draft
+None of this goes to an AI or onto the PDF. **Save a copy** leaves build decisions behind.
 
-Try “Replace clutch with street clutch” or “Make line 2 customer supplied”.
-Separate commands with a semicolon or a new line. Select the affected line
-for each change. Local matching understands remove, replace and supply
-requests. External research can interpret other phrasing and suggest changes.
-It sees the approved question. The workspace identifies possible matches
-locally. Unresolved targets stay skipped. Try a line number instead.
+### Hours of an older pair
 
-A replacement keeps the line type, tax setting and existing fitment checks.
-It clears the old code, quantity, pricing, catalogue link and prior fitment
-approval. Recheck reference details. Customer-supplied conversions clear
-billing inputs. A replacement also drops suggested values. Removing a line removes its details. Only the current
-draft changes. Already exported revisions are frozen.
-
-### Private build decisions and memory
-
-Open **Build decisions** to record intended use, installed components,
-supplied parts, inclusions, exclusions and open questions. These autosave
-with this draft. List separate components with commas. Included work helps
-local matching. Open questions and possible scope conflicts appear during
-checks and before PDF export. Wording differences can miss a match.
-
-Use **Shop checklist** to confirm a note for future jobs. A preference
-appears in the checklist. A standing rule also prompts for review before
-export in the workspace. They are reminders for the estimator. An admin
-can edit or remove lines in the private checklist. Keep the `[rule]` prefix
-to retain a reminder. Use public instructions only for guidance safe to
-send to a provider.
-
-The assistant displays the latest 20 saved turns. Copying an estimate
-leaves behind build decisions and chat. These stay outside PDF snapshots.
-Review selected line descriptions for private information before export.
-
-### Labor recommendations and sourcing
-
-For older pairs without classifications an administrator can mark
-invoice rows where quantity represents hours. Save the units. Clear a
-checkbox and save again to correct a classification. These labels leave the
-original invoice and reviewed amounts intact.
-
-The assistant uses up to three locally matched jobs. At least two distinct
-jobs must have the same normalized task description marked as hours. Repeated
-task rows within a job are summed. The current estimate and sibling revisions
-of the same job cannot provide extra observations. Check the source jobs,
-range and median. Select an existing matching labor line or confirm a new
-line before applying. The current estimate supplies the hourly rate.
-
-Use **Find supplier options** to preview a public sourcing request.
-Check linked pages for fitment, pricing and stock. **Compare supplier quotes**
-calculates costs for up to three manually verified offers in the panel.
-Enter zero for free shipping. Missing shipping stays unknown. Offer details
-are temporary and never set a selling price automatically.
-
-### Administration
-
-The private checklist is displayed locally. Public instructions are visible
-to the owner and go to the selected provider. Save changes to apply them.
-Load an earlier instruction set from the last ten changes and save to restore.
-The packaged [automotive instructions](../src/estimator/workspace/automotive.md)
-cover technical judgment. Code controls the data boundary, allowed response
-fields, price calculations and export checks.
+For a pair without classifications an administrator can mark the invoice rows whose quantity is hours. Save
+the units. Clear a checkbox and save again to correct one. The original invoice and the reviewed amounts stay
+as they are.
 
 ## Data boundaries
 
-Research sends the approved technical fields and public instructions to the
-model provider with public web search available. Use technical details only.
-Omit names, contact details, vehicle identifiers and confidential information.
-Basic filters cannot detect every identifier. The app does not attach customer
-fields or raw catalogue rows. OpenAI component review sends only the fixed
-category names described above as local evidence. Model suggestions cannot supply numeric pricing inputs.
-Check evidence yourself. Search results may be missing or incomplete.
+The chat sends your messages to the AI without names and contact details
+([customer privacy](#customer-privacy)). A web look-up sends the vehicle, the work and the topic only. Basic
+filters cannot recognize every identifier, so leave out what you don't want to send. The AI never supplies a
+price. Editing in the workspace sends nothing.
 
 A parts cart that you paste into the chat isn't sent to the model provider: a note takes its place, without
 prices, link or address. The chat window keeps your paste, and whoever has the link can see the cart. Delete
-the chat when the quote is done. The quote stays. The estimating assistant here refuses a pasted cart or its
-link, also with **Local check only**, and stores nothing of it. A few lines cut out of a cart look like your
+the chat when the quote is done. The quote stays. A few lines cut out of a cart look like your
 own list and are sent as one.
 
 Private drafts, inventory, settings and exports live in the application database.
@@ -604,8 +558,7 @@ Only one pair per app estimate can guide other jobs. For PDF imports the
 estimate reference identifies the chain after trimming and case folding.
 Different reference numbers count separately. Withdraw the old approval
 before approving a replacement. Withdrawal removes future lookup and reuse.
-It does not erase saved lines, previous conversations or exported documents.
-Close any open suggestion panels after changing approvals.
+It does not erase saved lines or exported documents.
 
 ### Correct or reprocess a pair
 
@@ -706,17 +659,10 @@ is skipped. Enter them in **Review invoice pairs** if an expected job is missing
 Typing in the boxes writes **Vehicle on the quote**. A text that was there before stays until
 make and model are filled in. You can still change that text, but
 then the boxes are cleared, because the app can't read a vehicle from a text.
-**Job history** searches every vehicle. A draft with empty boxes matches on the work alone, except
-in the assistant, which needs them to suggest past work. In the chat the AI
+**Job history** searches every vehicle. A draft with empty boxes matches on the work alone. In the chat the AI
 also sees jobs on another vehicle, and is told what differs. Values come only from the same model. Matching uses
 words and simple plurals. Different names for the same component can
 miss. Try another term in **Job history** for a broader search.
-
-Research accepts part identifiers separately from prose. Numeric suggestions
-in descriptions or questions are rejected. Enter quantities and hours after
-selecting items. Automatic price lookup requires one catalogue item with a
-matching name or SKU, preserving punctuation and ignoring case. Verify
-unmatched codes manually.
 
 ### Automotive terminology
 
@@ -791,16 +737,6 @@ After confirmation both files leave the queue. Closing discards pending
 selections and keeps all confirmed pairs. Each file has the same size and
 page limits as single imports. Use the revision history for app exports.
 
-### Synthetic retry check
-
-In a test stack enable research and set the monthly limit to zero. Start
-a fictional job and preview a question. Change the vehicle, rewrite the
-question and remove the previous context. Send and check that the limit
-message appears with all three edited fields intact. The transcript and
-quote must stay unchanged. With a simulated provider, repeat with a failed
-response followed by a success. Check that retry sends the edited fields
-and that reopening shows the sent question.
-
 ## Customer privacy
 
 - **The customer's name stays here.** When you write “for Mike Jones” or “customer: Mike Jones” in the chat, the
@@ -808,7 +744,7 @@ and that reopening shows the sent question.
   street addresses stay here too. You still read the name in the replies.
 - **If a name isn't picked up,** write “customer:” and the name. That always works, and it also corrects a name.
   An unusual name somewhere else in a sentence may still be sent.
-- **Messages to the AI are deleted after 90 days.** So are the estimating assistant's earlier conversations.
+- **Messages to the AI are deleted after 90 days.** So are conversations with the assistant that the workspace had before 0.16.0.
 - **Delete a customer** under **Administration → Customer privacy**. Find the name, read what would go, tick the
   box and delete. The quotes stay with their prices, but without the name, address and notes. Finished PDFs, invoice
   pairs, saved invoices that name the customer and their AI messages are deleted for good.

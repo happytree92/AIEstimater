@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from estimator.tools.look_up import (
+    ASK,
     END,
     FORMAT,
     FOUND,
@@ -17,6 +18,7 @@ from estimator.tools.look_up import (
     SEARCHED,
     SHOWN,
     START,
+    WHERE,
     WHY,
     Finding,
     PrivateError,
@@ -24,6 +26,7 @@ from estimator.tools.look_up import (
     block,
     for_ai,
     hide_findings,
+    is_trusted,
     no_imitations,
     no_search,
     read_findings,
@@ -341,8 +344,13 @@ def test_the_block_shows_the_search_and_each_finding_on_its_line() -> None:
     assert shown(("Pilot bearing", PAGE), ("Bolts #8", "")).splitlines() == [
         *(START, "", f"{SEARCHED} 2015 Ford: Replace clutch.", "", FOUND, ""),
         f"- Pilot bearing ([example.com]({PAGE}))",
-        *("- Bolts \\#8 (not checked)", "", END),
+        *("- Bolts \\#8 (not checked)", "", f"{ASK} example.com. {WHERE}", "", END),
     ]
+    trusted = block("2015 Ford", found(("Pilot bearing", PAGE)), ("example.com",))
+    assert f"- Pilot bearing ([example.com]({PAGE}), a site you trust)" in trusted
+    assert ASK not in trusted
+    assert is_trusted("https://parts.example.com/a", ["example.com"])
+    assert not is_trusted("https://badexample.com/a", ["example.com"])
     assert for_ai(found(("Pilot bearing", PAGE), ("Bolts #8", ""))) == [
         {"text": "Pilot bearing", "found_with": "example.com"},
         {"text": "Bolts #8", "found_with": "not checked"},

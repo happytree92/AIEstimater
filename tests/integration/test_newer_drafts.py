@@ -245,16 +245,6 @@ def test_an_old_revision_can_start_a_new_quote(quote: Quote) -> None:
     quote.send("PUT", f"/estimates/{copy['id']}", editable(copy))
 
 
-def test_the_local_assistant_answers_the_same(quote: Quote) -> None:
-    question = {"generation": quote.saved()["generation"], "message": "Replace clutch"}
-    before = quote.send("POST", quote.path + "/conversation", question)
-    assert before["turn"]["after_revision"] == 1
-    assert before["turn"]["change_count"] == 0, "nothing changed since the export"
-    saved = quote.use_a_newer_version()
-    assert quote.send("POST", quote.path + "/conversation", question) == before
-    assert quote.saved() == saved
-
-
 @pytest.mark.parametrize("source", ["typed", "/approvals/{0}", "/pairs/{0}/extract?version=2"])
 def test_a_newer_review_can_be_corrected(quote: Quote, source: str) -> None:
     """The browser sends a frozen estimate back exactly as it received it."""
@@ -387,8 +377,6 @@ def test_a_draft_without_a_tax_rate_opens(untaxed: Quote) -> None:
     assert opened == {key: saved["document"][key] for key in opened}
     assert [line["line_id"] for line in opened["lines"]] == ["L1", "L2", "L3"]
     assert "Line 2 · check against excluded scope" in untaxed.send("GET", untaxed.path + "/scope")
-    question = {"generation": saved["generation"], "message": "Replace clutch"}
-    untaxed.send("POST", untaxed.path + "/conversation", question)
     assert untaxed.saved() == saved
 
 
@@ -455,6 +443,7 @@ CALLS: dict[str, tuple[str, dict[str, Any]]] = {
     "find_parts": ("Which kit is it?", {"query": "clutch kit"}),
     "find_past_jobs": ("And last time?", {"work": "Replace clutch"} | FIELDS),
     "set_job": ("Clutch and seal", job(work="Replace clutch and seal")[1]),
+    "look_in_manuals": ("What's the torque?", {"words": "flywheel bolts torque"}),
     "add_lines": ("Add a seal", add(new("part", "Seal"))[1]),
     "change_line": (
         "Make it 4 bearings",
@@ -517,7 +506,6 @@ def test_the_browser_still_cannot_send_unknown_fields(quote: Quote) -> None:
         ("PUT", f"/pairs/{quote.pair}", correction),
         ("POST", quote.path + "/accept", {"generation": 3}),
         ("POST", quote.path + "/export", {"generation": 3}),
-        ("POST", quote.path + "/conversation", {"generation": 3, "message": "Clutch"}),
     ]
     saved = quote.saved()
     for method, path, body in bodies:
@@ -568,7 +556,7 @@ def test_every_tool_works_on_a_newer_quote(quote: Quote) -> None:
 
 def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
     """A new route must be added here, so none can read saved records strictly unnoticed."""
-    no_records = {"POST /login", "POST /logout", "POST /offers"}
+    no_records = {"POST /login", "POST /logout", "POST /offers", "POST /repair-page"}
     no_records |= {"POST /references", "GET /references/{key}"}
     now = quote.saved()["generation"]
     scope = {"query": f"{CAR} clutch", "scope": "clutch", "car": FIELDS}
@@ -583,11 +571,10 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
     # In the order they are called. The later ones change the quote or the pair.
     routes: dict[str, Any] = {
         "GET /start": None,
-        "GET /assistant": None,
+        "GET /settings/usage": None,
         "GET /estimates": None,
         "GET /estimates/{number}": None,
         "GET /estimates/{number}/scope": None,
-        "GET /estimates/{number}/conversation": None,
         "GET /estimates/{number}/revisions": None,
         "GET /estimates/{number}/revisions/{revision}": None,
         "GET /templates/{number}/{revision}": None,
@@ -606,8 +593,6 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
         "POST /progress": WORK,
         "POST /estimates": WORK,
         "POST /from-history": {"generation": 0, "document": WORK, "template": template},
-        "POST /suggest": {"vehicle": CAR, "brief": "Replace clutch"},
-        "POST /assistant/test": {},
         "POST /remember": {"scope": "preference", "note": "Ask about the flywheel"},
         "PUT /settings": settings,
         "GET /settings/sample": None,
@@ -616,7 +601,6 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
         "POST /past-invoices": {"content": past},
         "PUT /past-invoices/vehicle": {"ref": "T-1", "car": FIELDS},
         "PUT /past-invoices": {"ref": "T-1", "off": True},
-        "POST /estimates/{number}/conversation": {"generation": now, "message": "Clutch"},
         "POST /estimates/{number}/revisions/{revision}/branch": {"generation": now},
         "PUT /estimates/{number}": {"generation": now, "document": WORK, "decisions": DECISIONS},
         "POST /estimates/{number}/accept": {"generation": now + 1},
@@ -648,7 +632,6 @@ def test_every_workspace_route_accepts_newer_records(quote: Quote) -> None:
         method, path = route.split(" ")
         url = API + path.format(number=quote.number, revision=1, key=quote.pair)
         quote.use_a_newer_version()
-        quote.shop.script.steps = ['{"items": [], "answer": "Check the clutch."}']
         response = quote.shop.client.request(
             method, url, **{"params" if method == "GET" else "json": body}
         )

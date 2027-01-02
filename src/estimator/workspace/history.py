@@ -133,7 +133,7 @@ def read(encoded: str, kind: str) -> tuple[bytes, dict[str, Any]]:
             raise ValueError
         return source, values
     except ValueError, subprocess.SubprocessError:
-        if kind == "technical":
+        if kind in ("technical", "repair"):
             raise HTTPException(
                 400, "Use an unencrypted PDF of at most 20 pages and 5 MB."
             ) from None

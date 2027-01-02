@@ -107,7 +107,7 @@ class Settings(DatabaseSettings):
     # repo's `config/` is mounted here read-only.
     config_dir: Path = Path()
 
-    # Runs the chat when there is no Anthropic key (ADR-0040), and workspace research.
+    # Runs the chat when there is no Anthropic key (ADR-0040), and looks things up on the web.
     openai_key: SecretStr | None = Field(default=None, min_length=1)
     openai_model: str = Field(default="gpt-4.1", pattern=r"^[A-Za-z0-9._-]{1,100}$")
     # Messages to the AI company are deleted after this many days (ADR-0051).
@@ -115,6 +115,14 @@ class Settings(DatabaseSettings):
     # Whether the app opens a supplier's cart link that the owner pastes (ADR-0049). Off: it asks
     # for the page's text.
     open_cart_links: bool = True
+    # Ask the free service of the US road safety agency about a VIN in the chat (ADR-0054).
+    look_up_vins: bool = True
+    # Where the owner's browser finds the workspace. Links to a PDF in the chat start with it.
+    workspace_url: str = Field(
+        default="http://localhost:8010",
+        max_length=200,
+        pattern=r"^https?://[A-Za-z0-9.-]+(:\d{1,5})?$",
+    )
     # Workspace routes are opt-in and independent of the internal API credential.
     workspace_password: SecretStr | None = Field(default=None, min_length=16)
     admin_password: SecretStr | None = Field(default=None, min_length=16)

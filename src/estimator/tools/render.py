@@ -343,12 +343,14 @@ def block(
     past: tuple[str, Sequence[str]] | None = None,
     *,
     no_labor: bool = False,
+    pdf: str = "",
 ) -> str:
     """`stated` holds the numbers the user wrote. Another year or engine size is pointed out.
 
     `unused` are the prices and times in their latest message that no line took.
     `rates` are their words for each rate that this reply has set. `past` is a similar past job,
     and what it had and this quote doesn't. `no_labor` means that it may have been forgotten.
+    `pdf` is the link to the PDF of an accepted quote.
     """
     totals = price(doc)[1]
     rows, finished = _drawn(number, doc), totals is not None
@@ -397,6 +399,9 @@ def block(
     if unsaid := _unsaid(doc.car, stated):
         them = "them" if len(unsaid) > 1 else "it"
         rows += ["", f"**Check {' and '.join(unsaid)}.** You did not give {them}."]
+    if finished and doc.accepted() and pdf:
+        rows += ["", f"**[Open the PDF]({pdf})**", ""]
+        rows += ["The link works for 24 hours, for everyone who has it."]
     if finished and doc.accepted():
         return "\n".join([*rows, "", AGREED])
     rows += ["", "Check that each part fits before you send this.", "", END]

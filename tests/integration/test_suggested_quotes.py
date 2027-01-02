@@ -301,7 +301,6 @@ def test_every_route_that_can_change_a_quote_is_known_here(shop: Shop) -> None:
         f"POST {one}/revisions/{{revision}}/branch",
         f"POST {one}/accept",
         f"POST {one}/export",
-        f"POST {one}/conversation",  # answers, and leaves the quote alone
     }
 
 
@@ -322,7 +321,7 @@ def test_from_the_first_reply_to_the_pdf(quote: Quote) -> None:
             assert private not in pdf, private
     with quote.database() as db:
         snapshots = db.scalars(select(Export.snapshot)).all()
-    assert len(snapshots) == 2
+    assert len(snapshots) == 3  # the chat made the first one for its link
     for snapshot in snapshots:
         assert "suggested" not in json.dumps(snapshot)
         assert "needs_acceptance" not in json.dumps(snapshot)

@@ -9,6 +9,7 @@ from struct import unpack
 from typing import Annotated, Any, Literal
 
 from pydantic import (
+    BeforeValidator,
     Field,
     SerializationInfo,
     SerializerFunctionWrapHandler,
@@ -67,6 +68,18 @@ def saved[T: Record](kind: type[T], values: object) -> T:
     return kind.model_validate(values, extra="ignore")
 
 
+def _site(text: str) -> str:
+    """ "https://www.Example.com/page" is the site example.com."""
+    return re.sub(r"^(?:https?://)?(?:www\.)?|[/?#].*$", "", text.strip().casefold())
+
+
+type Site = Annotated[
+    str,
+    BeforeValidator(lambda value: _site(value) if isinstance(value, str) else value),
+    Field(max_length=100, pattern=r"^[a-z0-9-]+(\.[a-z0-9-]+)+$"),
+]
+
+
 class Preferences(Record):
     business: Short = ""
     contact: Notes = ""
@@ -74,7 +87,6 @@ class Preferences(Record):
     # earlier versions can still read the settings.
     tax_percent: Tax | None = Field(default=None, exclude_if=lambda value: value is None)
     hourly_rate: Money | None = None
-    guidance: Notes = ""
     knowledge: Notes = ""
     # Suggested when a cost is entered on a part that is not in the inventory.
     markup_percent: Percent | None = None
@@ -88,6 +100,10 @@ class Preferences(Record):
         default=None, exclude_if=lambda value: value is None
     )
     show_codes: StrictBool = Field(default=True, exclude_if=lambda value: value)
+    # Web sites whose findings count as checked, such as that of a parts maker (ADR-0054).
+    trusted_sites: Annotated[tuple[Site, ...], Field(max_length=20)] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
     provider: Literal["auto", "anthropic", "openai", "local"] = "auto"
     monthly_calls: int = Field(default=100, ge=0, le=10000)
 

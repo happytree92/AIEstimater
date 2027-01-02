@@ -56,6 +56,8 @@ services:
       ESTIMATOR_ADMIN_PASSWORD:
       ESTIMATOR_LOG_LEVEL: ${ESTIMATOR_LOG_LEVEL:-INFO}
       ESTIMATOR_OPEN_CART_LINKS: ${ESTIMATOR_OPEN_CART_LINKS:-true}
+      ESTIMATOR_LOOK_UP_VINS: ${ESTIMATOR_LOOK_UP_VINS:-true}
+      ESTIMATOR_WORKSPACE_URL: ${ESTIMATOR_WORKSPACE_URL:-http://localhost:8010}
       ESTIMATOR_KEEP_AI_MESSAGES_DAYS: ${ESTIMATOR_KEEP_AI_MESSAGES_DAYS:-90}
       ESTIMATOR_API_KEY: ${ESTIMATOR_API_KEY:?set ESTIMATOR_API_KEY in .env}
       ESTIMATOR_DATABASE_URL: *estimator-db-url
@@ -73,6 +75,12 @@ services:
     environment:
       # Environment (and so git) stays authoritative over values saved in its DB.
       ENABLE_PERSISTENT_CONFIG: "false"
+      # The examples on the start screen. Invented, and the same for every shop.
+      DEFAULT_PROMPT_SUGGESTIONS: >-
+        [{"title": ["Quote a small job", "vehicle, work and hours"], "content": "Front brakes on a 2015 F-150, 2 hours."},
+        {"title": ["Quote a bigger job", "with work that may be needed"], "content": "Clutch on a 2015 Mustang GT, 8 hours. Resurface the flywheel if it's worn."},
+        {"title": ["Use an earlier job", "hours and parts from your invoices"], "content": "Water pump on a 2012 Silverado 5.3. Use what we did last time."},
+        {"title": ["Look it up first", "parts and fluids for the work"], "content": "Timing belt on a 2010 Accord V6. Look up what else it needs."}]
       WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?set WEBUI_SECRET_KEY in .env}
       WEBUI_URL: http://localhost:3000
       DATABASE_URL: postgresql://openwebui:${OPENWEBUI_DB_PASSWORD:?set OPENWEBUI_DB_PASSWORD in .env}@postgres:5432/openwebui

@@ -9,6 +9,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from estimator.observability.logging import get_logger
+from estimator.workspace.exports import PDF_PATH
 
 log = get_logger("estimator.request")
 
@@ -67,6 +68,12 @@ def _log_context(request: Request) -> dict[str, object]:
     return {k: v for k, v in context.items() if isinstance(k, str) and k not in _RESERVED_FIELDS}
 
 
+def _path(request: Request) -> str:
+    """The path for the log. The link to a PDF opens it, so the log gets only the start of it."""
+    path = request.url.path
+    return PDF_PATH + "\u2026" if path.startswith(PDF_PATH) else path
+
+
 class RequestLogMiddleware(BaseHTTPMiddleware):
     """Log method, path, status and duration. Never bodies, headers or query strings.
 
@@ -93,7 +100,7 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
                 log.exception(
                     "unhandled_error",
                     method=request.method,
-                    path=request.url.path,
+                    path=_path(request),
                     route=getattr(route, "path", None),
                     status=500,
                     duration_ms=round((time.perf_counter() - start) * 1000, 1),
@@ -108,7 +115,7 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
             duration_ms = round((time.perf_counter() - start) * 1000, 1)
             fields = {
                 "method": request.method,
-                "path": request.url.path,
+                "path": _path(request),
                 "status": status,
                 "duration_ms": duration_ms,
             }

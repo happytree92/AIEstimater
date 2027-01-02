@@ -21,6 +21,7 @@ Settings are stored in a key/value `config` table. With `ENABLE_PERSISTENT_CONFI
 | Variable | Value | Why / default |
 |---|---|---|
 | `ENABLE_PERSISTENT_CONFIG` | `false` | Environment (git) stays authoritative |
+| `DEFAULT_PROMPT_SUGGESTIONS` | JSON list of `title` (two lines) and `content` | The examples on the start screen. Invented shop jobs instead of Open WebUI's own |
 | `WEBUI_SECRET_KEY` | secret | Required; see above |
 | `DATABASE_URL` | `postgresql://…/openwebui` | Default is SQLite in the data dir |
 | `ENABLE_OPENAI_API` | `true` | Our only connection |

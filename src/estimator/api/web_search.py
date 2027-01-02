@@ -17,10 +17,10 @@ from estimator.orchestrator.llm import (
     ProviderErrorKind,
     TextDelta,
 )
+from estimator.orchestrator.openai_llm import CitedSearch
 from estimator.orchestrator.profiles import Profile
 from estimator.tools.look_up import FORMAT, SYSTEM, Finding, read_findings
 from estimator.tools.searches import SECONDS
-from estimator.workspace.openai_client import CitedSearch
 
 log = get_logger(__name__)
 
@@ -39,6 +39,7 @@ class WebSearch:
         conversation_ref: str | None,
     ) -> None:
         self._services, self._profile, self._model = services, profile, model
+        self.sites: tuple[str, ...] = ()  # where to look first, from Administration
         self._request_id, self._user_ref, self._chat = request_id, user_ref, conversation_ref
 
     async def __call__(self, searched: str) -> tuple[Finding, ...] | None:
@@ -47,15 +48,15 @@ class WebSearch:
         if client is None:
             return None
         spec = self._profile.spec
+        first = f"\n\nLook first on these sites: {', '.join(self.sites)}." if self.sites else ""
         request = CitedSearch(
             model=self._model,
-            system=SYSTEM,
+            system=SYSTEM + first,
             messages=[{"role": "user", "content": searched}],
             max_tokens=min(_MOST_TOKENS, spec.max_tokens),
             effort=spec.effort.value,
             refusal_fallback=False,
             timeout_s=SECONDS,
-            research=True,
             answer_format=FORMAT,
         )
         started, before = datetime.now(UTC), time.monotonic()
@@ -113,7 +114,7 @@ class WebSearch:
                 user_ref=self._user_ref,
                 conversation_ref=self._chat,
                 started_at=started,
-                purpose=CallPurpose.DRAFT,  # Administration counts its tokens with the assistant's
+                purpose=CallPurpose.DRAFT,  # Administration counts the tokens of these
                 profile_id=spec.id,
                 profile_version=spec.version,
                 profile_hash=hashlib.sha256((self._profile.sha256 + SYSTEM).encode()).hexdigest(),

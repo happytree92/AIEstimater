@@ -115,6 +115,10 @@ class LookUp(Record):
     topic: Topic
 
 
+class LookInManuals(Record):
+    words: Annotated[str, Field(min_length=2, max_length=160)]
+
+
 class ShowQuote(Record):
     pass
 
@@ -327,6 +331,13 @@ SCHEMAS: dict[str, dict[str, Any]] = {
                 "for what is often forgotten.",
                 enum=["parts", "fit", "forgotten"],
             ),
+        ),
+        _tool(
+            "look_in_manuals",
+            "Look in the shop's own manuals for a fact about the vehicle on the quote, such as a "
+            "torque, a capacity or a procedure. The app shows the pages to the user below your "
+            "reply. You don't see what they say.",
+            words=_text("The part and what to know, such as flywheel bolt torque."),
         ),
         _tool(
             "save_job_list",

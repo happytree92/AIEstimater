@@ -185,13 +185,12 @@ on every line. `suggested_quantity` and `suggested_unit_price` stand in for a mi
 quantity or price, and the line and totals then say `suggested`. Missing decisions yield HTTP 200 and null totals. Invalid
 inputs or overflow yield HTTP 400. See [rounding rules](data-model.md).
 
-## Workspace conversation
+## Shop settings
 
-The workspace conversation POST accepts an optional boolean
-`public.component_review` (default false). OpenAI can request one additional
-call for sanitized inventory and approved invoice categories. The response
-includes `turn.activity`, `turn.reviewed` and per-item `reasons`. Older
-turns may omit these fields. The approval and generation checks still apply.
+`PUT /settings` (admin) replaces the settings. `knowledge` (the checklist), `provider` and `monthly_calls`
+keep their value if they are left out. The chat may look things up on the web with `auto` or `openai`, and
+never with `anthropic` or `local`. `GET /settings/usage` (admin) returns `used` (the look-ups of this month),
+`tokens` and `history`, the last ten versions of the checklist.
 
 ## Invoice review editions
 
@@ -285,9 +284,7 @@ characters each). Four empty fields are the same as `null`.
 `POST /checks` accepts `query`, `scope` and an optional `car`. With one, only approved
 pairs on the same vehicle are returned. See the
 [matching limits](workspace.md#check-quantities-and-fitment).
-Without one, the work alone decides. `POST /suggest` accepts the same `car` next to its
-required `vehicle` text. `car` is never sent to the AI. In both, `unmatched` and
-`increases` omit invoice rows classified as `fee`.
+Without one, the work alone decides. `unmatched` and `increases` omit invoice rows classified as `fee`.
 
 ## Markup and card fee
 

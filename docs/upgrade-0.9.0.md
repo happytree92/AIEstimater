@@ -19,6 +19,18 @@ Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md)
 
 **What is new**
 
+- **The PDF is in the chat.** After your yes, and once the quote has a customer name, the chat shows **Open the PDF**.
+  The link needs no sign-in and works for 24 hours, **for everyone who has it**. Write “show the quote” for a new one. If
+  you open the workspace at any address other than `http://localhost:8010`, set `PILOT_WORKSPACE_URL` to it.
+- **The start screen of the chat shows example jobs.**
+- **Hours and parts from a repair page.** In the workspace, open the quote, enter the vehicle with its engine, and choose
+  **Repair page**. Tick what the job needs. The page is read on your server, goes to no AI and isn't kept. A page for
+  another vehicle is refused. Check that your provider's terms allow this. **Don't attach such a page in the chat.**
+- **Write a VIN and the quote gets its year, model and engine** from NHTSA, the US road safety agency. Only the VIN goes
+  there. `PILOT_LOOK_UP_VINS=false` turns it off.
+- **Your own manuals answer in the chat.** Ask for a torque and the app shows the page. A number of the AI that stands in
+  a manual gets a link to the page instead of “(not checked)”.
+- **Trusted web sites** in **Administration** mark the findings that come from them.
 - **“They all fit” settles the fit of every part** that the quote still asks about, and the quote says so.
 - **A water pump, brakes or a filter isn't looked up on the web** until you say “look it up”. Nor is a job that one of
   your own lists may cover: the chat asks about the list first.
@@ -31,6 +43,8 @@ Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md)
 - **Messages to the AI are deleted after 90 days,** starting with the first start of this version.
 - **Delete a customer for good** under **Administration → Customer privacy**, or one invoice or pair where it is listed.
 - **Five wrong passwords block the workspace sign-in** for 15 minutes.
+- **The workspace's own assistant is gone.** The chat does this work. Build decisions, the shop checklist and comparing
+  supplier quotes are now under **Build notes**. Reload a workspace page that was open during the update.
 - **When no past job matches because saved invoices have no vehicle,** the quote says so. Add the vehicles under
   **Review invoice pairs**.
 
@@ -38,6 +52,10 @@ Follow [Upgrade](#upgrade), or **Update** in the [Portainer guide](portainer.md)
 
 - **An unusual name in an unusual place may still go to the AI.** “customer: …” always works.
 - **Backups, QuickBooks files and the chats in the chat window aren't touched** by deleting a customer.
+
+- **A manual counts only if its title or a page names the model.** The app compares words and numbers, so open the page.
+- **Build notes aren't shown in the chat.** The PDF link there doesn't remind you of an open question in them.
+- **Scanned pages and manuals** have no text, so the app can't read them.
 
 **Going back to 0.15.0** needs no restore. It sends names to the AI again. What was deleted stays deleted.
 

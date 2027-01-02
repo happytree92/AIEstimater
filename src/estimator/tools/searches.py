@@ -33,8 +33,8 @@ from estimator.tools.look_up import (
 )
 from estimator.tools.schemas import LookUp
 from estimator.tools.shop_words import is_begun, is_everyday, is_named, is_part_number, words_of
-from estimator.workspace.assistant import may_look_up, preferences, used
 from estimator.workspace.documents import Document, Entry, bare_code
+from estimator.workspace.shop import may_look_up, preferences, used
 from estimator.workspace.similar import PastJob, part_numbers
 
 log = get_logger(__name__)
@@ -138,6 +138,8 @@ class Searches:
         self._why: Reason = "off"
         self._found: list[str] = []  # by this reply, whatever happens to the database
         self.block = ""  # what the owner sees below the reply
+        self.facts: list[str] = []  # the vehicle that a VIN gave, as if the owner had written it
+        self._trusted: tuple[str, ...] = ()
         self.words = ""  # what was found, without the links. Code took prices and hours out
 
     async def prepare(self, body: LookUp, read: Read) -> bool:
@@ -161,9 +163,10 @@ class Searches:
             self._why = "off"
             return None
         async with self._sessions.begin() as db:
-            # The workspace's assistant takes the same lock, because the limit is for both.
+            # One after the other, so that two at once cannot both be the last of the month.
             await db.execute(text("SELECT pg_advisory_xact_lock(8040501)"))
             prefs = await preferences(db)
+            self._trusted = prefs.trusted_sites
             job = await read(db)
             why, searched = self._check(body, job) if may_look_up(prefs) else ("off", "")
             if why is None and job is not None:
@@ -200,7 +203,6 @@ class Searches:
         mine = [data for number, data in before if number == job.number]
         if len(mine) >= FOR_A_QUOTE:
             return "quote"
-        # The workspace's assistant keeps no job. It has no chat, and a limit of its own.
         jobs = [data for data in mine or [data for _, data in before] if "job" in data]
         if not jobs:
             return None
@@ -227,7 +229,7 @@ class Searches:
                 customer=doc.customer,
                 others=job.names,
                 car=doc.car,
-                said=self._said,
+                said=[*self.facts, *self._said],
             )
         except PrivateError:
             return "private", ""
@@ -246,7 +248,7 @@ class Searches:
         found = await self._ask(searched)
         if found is None:
             return {"looked_up": False, "why": WHY["failed"]}
-        self.block = block(searched, found)
+        self.block = block(searched, found, self._trusted)
         if not found:
             return {"looked_up": False, "why": WHY["nothing"]}
         self._found = [_pieces(one.text) for one in found]

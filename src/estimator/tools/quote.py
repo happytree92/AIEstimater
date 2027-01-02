@@ -6,6 +6,7 @@ model can't repeat or change one. The quote itself is drawn by `render.block`.
 
 import json
 import re
+import time
 from collections.abc import Callable, Collection, Coroutine, Mapping, Sequence, Set
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -17,11 +18,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.concurrency import run_in_threadpool
 
-from estimator.db.models import Estimate, Part
+from estimator.db.models import Estimate, Part, TechnicalReference
 from estimator.engine.preview import Record
 from estimator.ingest.cart import Cart, CartError
 from estimator.observability.logging import get_logger
-from estimator.tools import list_store, prose
+from estimator.tools import list_store, manuals, prose
 from estimator.tools.agreed import (
     LABOR_WORDS,
     FitAnswer,
@@ -108,9 +109,10 @@ from estimator.tools.left_out import (
 )
 from estimator.tools.list_store import standing_lists
 from estimator.tools.list_words import read
+from estimator.tools.manuals import Manual
 from estimator.tools.owner_words import RefusedError, numbers
 from estimator.tools.price_words import What
-from estimator.tools.private import NAME, Private
+from estimator.tools.private import IDENTIFIER, NAME, Private
 from estimator.tools.render import (
     ALSO_HAD,
     NO_VEHICLE_ENTERED,
@@ -133,6 +135,7 @@ from estimator.tools.schemas import (
     FindParts,
     FindPastJobs,
     LeaveOut,
+    LookInManuals,
     LookUp,
     NewLine,
     OwnerWords,
@@ -148,7 +151,6 @@ from estimator.tools.schemas import (
 from estimator.tools.searches import Job, Searches, customers
 from estimator.tools.shop_words import is_parts_only, names_another_car
 from estimator.workspace import approvals, build, history
-from estimator.workspace.assistant import preferences
 from estimator.workspace.catalogue import normalize
 from estimator.workspace.documents import (
     YOU_WROTE,
@@ -168,7 +170,9 @@ from estimator.workspace.documents import (
     section_name,
     with_markup,
 )
+from estimator.workspace.exports import Links, current_pdf
 from estimator.workspace.listed import cars_left, on_other_car, without_numbers
+from estimator.workspace.shop import preferences
 from estimator.workspace.similar import (
     Charge,
     PastJob,
@@ -184,7 +188,6 @@ from estimator.workspace.similar import (
     same_request,
     same_size,
 )
-from estimator.workspace.suggest import IDENTIFIER
 from estimator.workspace.vehicle import (
     Car,
     adds_a_trim,
@@ -340,6 +343,7 @@ class Toolbox:
         asked: Sequence[str] = (),
         searches: Searches | None = None,
         private: Private | None = None,
+        links: Links | None = None,
     ) -> None:
         """`said` are the owner's messages, and `asked` the reply before each as they saw it.
 
@@ -347,6 +351,7 @@ class Toolbox:
         """
         self.searches = searches or Searches(sessions, said)
         self._private = private or Private(said)
+        self._links = links  # None: the workspace is off, so there is nothing to open
         self._sessions = sessions
         self._chat = chat_ref
         self._said = said
@@ -369,6 +374,9 @@ class Toolbox:
         self.names: list[str] = []  # names it may repeat, with the numbers in them
         self.counts: set[tuple[str, str]] = set()  # such as ("4", "plug")
         self.has_quote = False
+        self._vin: Car | None = None  # the vehicle of the VIN in this chat
+        self._vin_is_new = False
+        self.manual_block = ""  # pages of the shop's manuals, above the quote
         self.notes: list[str] = []  # what the app says about job lists, above the quote
         self._put: set[int] = set()  # the lists that this reply has put on the quote
         self._fresh: set[str] = set()  # the lines that this reply has added
@@ -394,9 +402,59 @@ class Toolbox:
             "save_job_list": (OwnerWords, self._save_job_list),
             "use_job_list": (OwnerWords, self._use_job_list),
             "forget_job_list": (OwnerWords, self._forget_job_list),
+            "look_in_manuals": (LookInManuals, self._look_in_manuals),
             "show_quote": (ShowQuote, self._show_quote),
             "accept": (Accept, self._accept),
         }
+
+    def use_vin(self, car: Car, *, is_new: bool) -> None:
+        """The vehicle that a VIN in the chat stands for. It counts as written by the owner."""
+        self._vin, self._vin_is_new = car, is_new
+        self._stated.append(car.text())
+        self.searches.facts.append(car.text())
+
+    def _by_vin(self, car: Car, *, new_quote: bool) -> Car:
+        """The same model with the year and engine of the VIN, which the AI may have dropped."""
+        known = self._vin
+        if known is None or not known.engine:
+            return car
+        bare = [one.model_copy(update={"year": None, "engine": ""}) for one in (known, car)]
+        if compare(*bare) == "other":
+            return car
+        if not self._vin_is_new:
+            # Later it only fills in what the AI dropped. A new quote is often for another car.
+            if new_quote or car.engine or car.year not in (None, known.year):
+                return car
+        elif (own := set(car.sizes()) - set(known.sizes())) and any(
+            size in text for size in own for text in self._stated[:-1]
+        ):
+            return car  # the owner wrote another engine beside the VIN
+        return car.model_copy(update={"year": known.year, "engine": known.engine})
+
+    async def manuals(self) -> tuple[list[Manual], Car | None]:
+        """The shop's own manuals, and the vehicle to look for."""
+        if self._sessions is None:
+            return [], None
+        try:
+            async with self._sessions() as db:
+                source = TechnicalReference
+                rows = await db.execute(select(source.id, source.label, source.pages))
+                record = await self._current(db)
+                car = saved(Document, record.document).car if record else None
+                return [Manual(*row) for row in rows], car or self._vin
+        except (SQLAlchemyError, ValueError) as exc:
+            log.error("manuals_unavailable", error=type(exc).__name__)
+            return [], None
+
+    async def _look_in_manuals(self, _: AsyncSession, body: LookInManuals) -> dict[str, Any]:
+        every, car = await self.manuals()
+        if car is None:
+            raise ToolError("Ask for the vehicle first, so that no page of another one is shown.")
+        hits = await run_in_threadpool(manuals.find, body.words, every, car)
+        if hits and self._links:
+            self.manual_block = manuals.block(hits, self._links.base)
+        shown = len(hits) if self.manual_block else 0
+        return {"pages_shown": shown, "note": "The user sees them below your reply. You don't."}
 
     async def run(self, name: str, payload: object) -> tuple[str, bool]:
         """The result for the model, and whether it is an error. Never raises for bad input."""
@@ -494,6 +552,7 @@ class Toolbox:
                 doc = saved(Document, record.document)
                 new = self._private.sure or (self._private.latest if not doc.customer else "")
                 if new and new != doc.customer and not self._starts:
+                    self._show = self._show or doc.accepted()  # now there can be a PDF
                     doc = doc.model_copy(update={"customer": new})
                     await build.identities(db, record, doc)
                     await self._save(db, record, doc)
@@ -513,6 +572,7 @@ class Toolbox:
             record = await self._current(db, lock=True)
             if record is None:
                 return None
+            pdf = await self._pdf_link(db, record)
             # Showing a quote is no change to it, so the date of the last change stays.
             shown = {"shown_generation": record.generation, "modified": Estimate.modified}
             await db.execute(update(Estimate).where(Estimate.id == record.id).values(shown))
@@ -533,7 +593,21 @@ class Toolbox:
                 self._rates,
                 (had.job, had.names()) if had else None,
                 no_labor=self._lacks_labor(doc),
+                pdf=pdf,
             )
+
+    async def _pdf_link(self, db: AsyncSession, record: Estimate) -> str:
+        """A link to the PDF of an accepted quote, or "". The PDF is made here if it's not there."""
+        doc = saved(Document, record.document)
+        if self._links is None or not doc.accepted() or not doc.customer:
+            return ""
+        try:
+            async with db.begin_nested():
+                revision = await current_pdf(db, record, doc, await preferences(db))
+            return self._links.to(record.id, revision, time.time())
+        except (SQLAlchemyError, ValueError, ArithmeticError, OSError) as exc:
+            log.error("pdf_not_made", error=type(exc).__name__)
+            return ""
 
     async def add_cart(self, cart: Cart) -> None:
         """Put a pasted cart on the quote, or start one with it. All of it, or CartError."""
@@ -800,6 +874,7 @@ class Toolbox:
         car = await self._with_engine(
             db, Car(year=body.year, make=body.make, model=body.model, engine=body.engine), body
         )
+        car = self._by_vin(car, new_quote=body.new_quote)
         no_amounts(car.text(), body.work)
         if not car.text():
             raise ToolError("Ask the user for the year, make and model first.")

@@ -1100,28 +1100,14 @@ dialog h2 {
 #addParts {
   margin: 10px 0;
 }
-#chat {
-  max-height: 16rem;
-  overflow: auto;
-}
-#chat article {
-  border-bottom: 1px solid currentColor;
-  padding: 12px 0;
-}
-#chat,
 #results,
 .internal {
   overflow-wrap: anywhere;
 }
-.internal,
-#chat article {
+.internal {
   white-space: pre-line;
 }
-#approval:empty,
-#chat:empty {
-  display: none;
-}
-#copilot {
+#notes {
   position: fixed;
   inset: 0 0 0 auto;
   width: min(408px, 100vw);
@@ -1134,15 +1120,12 @@ dialog h2 {
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
 }
-#copilot:not([hidden]),
-#reviewLines:not(:empty),
-#approval:not(:empty),
-#copilot [data-summary]:not(:empty) {
+#notes:not([hidden]) {
   display: grid;
   align-content: start;
   gap: 12px;
 }
-#copilot > .section-title {
+#notes > .section-title {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -1151,43 +1134,36 @@ dialog h2 {
   justify-content: space-between;
   border-bottom: 1px solid var(--line);
 }
-#copilot h2 {
+#notes h2 {
   font-size: 20px;
 }
-#copilot details {
+#notes details {
   padding: 12px;
   border-radius: 10px;
   background: var(--pale);
 }
-#copilot summary {
+#notes summary {
   font-weight: 650;
   cursor: pointer;
   color: var(--green);
 }
-#copilot details > * + * {
+#notes details > * + * {
   margin-top: 9px;
 }
-#copilot fieldset {
+#notes fieldset {
   min-width: 0;
   border: 1px solid var(--line);
 }
-#copilot p:empty {
+#notes p:empty {
   display: none;
 }
-#copilot a {
-  color: var(--green);
-}
-#copilot input,
-#copilot select,
-#copilot textarea,
-#copilot label,
-#copilot div {
+#notes input,
+#notes select,
+#notes textarea,
+#notes label,
+#notes div {
   min-width: 0;
   max-width: 100%;
-}
-#copilot [data-summary]:not(:empty) {
-  padding: 14px;
-  background: var(--pale);
 }
 #costs {
   white-space: pre-line;
